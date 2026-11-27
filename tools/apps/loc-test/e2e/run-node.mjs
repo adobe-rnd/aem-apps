@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/* eslint-disable no-console, no-await-in-loop, no-restricted-syntax */
+/* eslint-disable no-console, no-await-in-loop, no-restricted-syntax, import/no-relative-packages */
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -21,12 +21,12 @@ import { argv, env, exit } from 'node:process';
 import { pathToFileURL } from 'node:url';
 import {
   createCore, createApi, fetchFromToken,
-} from '@adobe/aem-boilerplate/tools/deps/da-translation-core/core.js';
-import { DaMerge, canonicalize } from '@adobe/aem-boilerplate/tools/deps/da-translation-core/canonicalize.js';
-import { normalizeSettings, stringify } from '@adobe/aem-boilerplate/tools/apps/loc-test/fixtures.js';
+} from '../../../deps/da-translation-core/core.js';
+import { DaMerge, canonicalize } from '../../../deps/da-translation-core/canonicalize.js';
+import { normalizeSettings, stringify } from '../fixtures.js';
 import {
   setupConfig, loadConfig, status, cleanup,
-} from '@adobe/aem-boilerplate/tools/apps/loc-test/steps.js';
+} from '../steps.js';
 
 const MAX = 1500;
 const ADMIN_ORIGINS = ['https://admin.da.live', 'https://admin.hlx.page', 'https://api.aem.live'];
