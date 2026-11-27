@@ -1,0 +1,153 @@
+/*
+ * Copyright 2026 Adobe Systems Incorporated
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+export const ROOT = '/msm-next-checks';
+export const MARKER_PATH = `${ROOT}/loc-test-marker.json`;
+export const MARKER_KEY = 'createdBy';
+export const MARKER_VALUE = 'loc-test';
+export const LOCATIONS_PATH = '/.da/loc/config/locations.json';
+export const TRANSLATION_PATH = '/.da/loc/config/translation.json';
+export const CONNECTOR = 'sample';
+export const CREDENTIAL_FIELD = 'apiKey';
+export const FAKE_SECRET = 'fake-api-key';
+export const PAGE_NAME = 'test-page.html';
+export const SETTINGS_KEY = 'loc-test-settings';
+
+export const DEFAULT_SETTINGS = {
+  org: 'shsteimer',
+  site: 'da-playground',
+  gateway: 'http://localhost:8787',
+  devBase: '{gateway}/dev/connectors',
+  source: `${ROOT}/en`,
+  target: `${ROOT}/de`,
+  sourceLanguage: 'en',
+  targetLanguage: 'de',
+};
+
+const trim = (value) => String(value ?? '').trim();
+const clean = (value) => trim(value).replace(/\/+$/, '');
+
+export function normalizeSettings(input = {}) {
+  const merged = { ...DEFAULT_SETTINGS };
+  Object.keys(DEFAULT_SETTINGS).forEach((key) => {
+    if (typeof input[key] === 'string' && trim(input[key])) merged[key] = trim(input[key]);
+  });
+  merged.org = merged.org.toLowerCase();
+  merged.site = merged.site.toLowerCase();
+  merged.gateway = clean(merged.gateway);
+  return merged;
+}
+
+export const resolveDevBase = (settings) => clean(settings.devBase
+  .replace('{gateway}', settings.gateway));
+
+export const isTestPath = (path) => typeof path === 'string'
+  && path.startsWith(`${ROOT}/`)
+  && !path.split('/').some((segment) => segment === '..' || segment === '.');
+
+export function settingsProblems(settings) {
+  const problems = [];
+  if (!settings.org) problems.push('org is required');
+  if (!settings.site) problems.push('site is required');
+  if (!isTestPath(`${settings.source}/x`)) problems.push(`source must be under ${ROOT}/`);
+  if (!isTestPath(`${settings.target}/x`)) problems.push(`target must be under ${ROOT}/`);
+  if (settings.source === settings.target) problems.push('source and target must differ');
+  return problems;
+}
+
+export const locationId = (settings, path) => `${settings.site}:${path}`;
+export const sourcePagePath = (settings) => `${settings.source}/${PAGE_NAME}`;
+export const targetPagePath = (settings) => `${settings.target}/${PAGE_NAME}`;
+
+export function locationRows(settings) {
+  return [
+    {
+      path: settings.source,
+      language: settings.sourceLanguage,
+      label: '',
+      level: '',
+      source: '',
+      modes: '',
+      conflictBehaviors: '',
+    },
+    {
+      path: settings.target,
+      language: settings.targetLanguage,
+      label: '',
+      level: '',
+      source: settings.source,
+      modes: 'translate',
+      conflictBehaviors: 'overwrite',
+    },
+  ];
+}
+
+export function translationTables(sealed) {
+  return {
+    connectors: [{ id: CONNECTOR }],
+    routing: [{ language: '*', connector: CONNECTOR }],
+    options: [{ connector: CONNECTOR, key: 'project', value: 'demo' }],
+    credentials: [{
+      connector: CONNECTOR, field: CREDENTIAL_FIELD, sealed: JSON.stringify(sealed),
+    }],
+  };
+}
+
+export const sealRequest = (settings) => ({
+  org: settings.org,
+  target: { site: settings.site },
+  connector: CONNECTOR,
+  field: CREDENTIAL_FIELD,
+  value: FAKE_SECRET,
+});
+
+export const testPageHtml = () => '<body><header></header><main><div><h1>Loc test page</h1><p>This page was created by the loc-test app.</p><p>Translate this sentence into German.</p></div></main><footer></footer></body>';
+
+export const markerTabs = (createdAt) => ({
+  names: ['meta'],
+  tabs: { meta: [{ key: MARKER_KEY, value: MARKER_VALUE }, { key: 'createdAt', value: createdAt }] },
+});
+
+export function hasMarker(sheet) {
+  const rows = sheet?.tabs?.meta ?? [];
+  return rows.some((row) => row.key === MARKER_KEY && row.value === MARKER_VALUE);
+}
+
+export const indexRoot = (path) => `/.da/loc/index${path}`;
+
+export function isTestJob(record) {
+  const items = Array.isArray(record?.items) ? record.items : [];
+  return items.length > 0 && items.every((item) => isTestPath(item?.path));
+}
+
+export const ACTIVE_JOB_STATES = ['running', 'paused', 'waiting'];
+
+export const unwrap = (result, key) => (result?.[key] !== undefined ? result[key] : result);
+
+export const notImplemented = (result) => result?.ok === false && result?.error?.code === 'not-implemented';
+
+export function toJobRefs(result) {
+  const jobs = result?.jobs ?? (Array.isArray(result) ? result : []);
+  return jobs.filter((job) => job?.jobId).map((job) => ({ site: job.site, jobId: job.jobId }));
+}
+
+export function stringify(value) {
+  return JSON.stringify(value, (key, item) => {
+    if (item instanceof Map) return Object.fromEntries(item);
+    if (item instanceof Set) return [...item];
+    if (typeof item === 'function') return undefined;
+    return item;
+  }, 2);
+}

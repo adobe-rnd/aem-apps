@@ -1,0 +1,85 @@
+:host {
+  display: block;
+  max-width: 1000px;
+  margin: 24px auto;
+  padding: 0 16px;
+  font-family: var(--s2-font-family, system-ui, sans-serif);
+  color: var(--s2-gray-800, inherit);
+}
+
+h1 {
+  margin: 0 0 4px;
+}
+
+h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.fields {
+  display: grid;
+  gap: 8px 16px;
+  grid-template-columns: 1fr;
+  margin-bottom: 8px;
+}
+
+.fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.fields input {
+  padding: 6px 8px;
+  font: inherit;
+}
+
+.step,
+.settings {
+  margin: 16px 0;
+  padding: 12px;
+  border: 1px solid var(--s2-gray-300, #ccc);
+  border-radius: 8px;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+.result pre {
+  max-height: 360px;
+  margin: 8px 0 0;
+  padding: 8px;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--s2-gray-100, #f4f4f4);
+  border-radius: 4px;
+}
+
+.status,
+.hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+}
+
+.notice {
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  background: var(--s2-orange-100, #fff3d6);
+  border-radius: 4px;
+}
+
+.error {
+  margin: 8px 0 0;
+  color: var(--s2-red-900, #b00020);
+}
+
+@media (width >= 600px) {
+  .fields {
+    grid-template-columns: 1fr 1fr;
+  }
+}
