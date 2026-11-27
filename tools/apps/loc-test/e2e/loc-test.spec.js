@@ -19,11 +19,13 @@ const profile = process.env.LOC_TEST_PROFILE;
 const ref = process.env.LOC_TEST_REF || 'loc-test-app';
 const appUrl = process.env.LOC_TEST_URL
   || `https://da.live/app/adobe-rnd/aem-apps/tools/apps/loc-test/loc-test?ref=${ref}`;
-const overrides = {
+const settings = {
   org: process.env.LOC_TEST_ORG,
   site: process.env.LOC_TEST_SITE,
   gateway: process.env.LOC_TEST_GATEWAY,
 };
+const missing = ['LOC_TEST_PROFILE', 'LOC_TEST_ORG', 'LOC_TEST_SITE', 'LOC_TEST_GATEWAY']
+  .filter((name) => !process.env[name]);
 
 const test = base.extend({
   context: async ({}, use) => {
@@ -36,7 +38,7 @@ const test = base.extend({
   },
 });
 
-test.skip(!profile, 'Set LOC_TEST_PROFILE to a persistent, signed-in browser profile directory.');
+test.skip(missing.length > 0, `Set ${missing.join(', ')}. The profile must be a persistent, signed-in browser profile directory.`);
 
 async function appFrame(page) {
   await expect.poll(
@@ -64,12 +66,14 @@ test.describe('loc-test app', () => {
   test('runs steps a to h and cleans up', async ({ page }) => {
     await page.goto(appUrl);
     const frame = await appFrame(page);
-    await Promise.all(Object.entries(overrides)
-      .filter(([, value]) => value)
+    await Promise.all(Object.entries({ ...settings, devBase: `${settings.gateway}/dev/connectors` })
       .map(([key, value]) => frame.getByTestId(`setting-${key}`).fill(value)));
 
+    let failure = null;
+    let setupOk = false;
     try {
       await runStep(frame, 'a');
+      setupOk = true;
       await runStep(frame, 'b');
       await runStep(frame, 'c');
       await runStep(frame, 'd');
@@ -80,9 +84,17 @@ test.describe('loc-test app', () => {
       } else {
         test.info().annotations.push({ type: 'note', description: 'Core plan/execute/jobs not implemented; steps f and g skipped.' });
       }
-    } finally {
-      const cleaned = await runStep(frame, 'h');
-      expect(cleaned.text).toContain('loc-test-marker.json');
+    } catch (error) {
+      failure = error;
     }
+    let cleanupFailure = null;
+    try {
+      const cleaned = await runStep(frame, 'h');
+      if (setupOk) expect(cleaned.text).toContain('loc-test-marker.json');
+    } catch (error) {
+      cleanupFailure = error;
+    }
+    if (failure) throw failure;
+    if (cleanupFailure) throw cleanupFailure;
   });
 });

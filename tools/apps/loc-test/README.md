@@ -55,16 +55,16 @@ Steps e to g show "Not available yet" until core's plan, execute, and jobs land 
 
 ## Playwright test
 
-`e2e/` drives steps a to h in a headed browser with a persistent, signed-in profile. It skips unless `LOC_TEST_PROFILE` is set.
+`e2e/` drives steps a to h in a headed browser with a persistent, signed-in profile. It skips unless all required variables are set.
 
 ```sh
 cd tools/apps/loc-test/e2e
 npm install
 npx playwright install chromium
-LOC_TEST_PROFILE=$HOME/.loc-test-profile npx playwright test
+LOC_TEST_PROFILE=$HOME/.loc-test-profile LOC_TEST_ORG=shsteimer LOC_TEST_SITE=da-playground LOC_TEST_GATEWAY=http://localhost:8787 npx playwright test
 ```
 
-First run: the browser opens; sign in to da.live in it, then rerun. Optional variables: `LOC_TEST_ORG`, `LOC_TEST_SITE`, `LOC_TEST_GATEWAY`, `LOC_TEST_REF`, `LOC_TEST_URL`. Step h always runs, so the test deletes its files. While plan, execute, and jobs are not implemented, steps e to g may report "not available" and the test still passes.
+First run: the browser opens; sign in to da.live in it, then rerun. Required variables: `LOC_TEST_PROFILE`, `LOC_TEST_ORG`, `LOC_TEST_SITE`, `LOC_TEST_GATEWAY`; the test sets them in the app. Optional: `LOC_TEST_REF`, `LOC_TEST_URL`. Step h always runs, so the test deletes its files. While plan, execute, and jobs are not implemented, steps e to g may report "not available" and the test still passes.
 
 Without a browser, `DA_TOKEN_FILE=<json with access_token> SITE=org/site GATEWAY=http://localhost:8787 node tools/apps/loc-test/e2e/run-node.mjs [--no-cleanup]` runs steps a, b, d, h through the same `steps.js`. It needs linkedom from the da-tools worktree (`DA_TOOLS`).
 

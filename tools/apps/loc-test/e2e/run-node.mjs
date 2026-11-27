@@ -23,13 +23,12 @@ import {
   createCore, createApi, fetchFromToken,
 } from '../../../deps/da-translation-core/core.js';
 import { DaMerge, canonicalize } from '../../../deps/da-translation-core/canonicalize.js';
-import { normalizeSettings, stringify } from '../fixtures.js';
+import { normalizeSettings, stringify, settingsProblems } from '../fixtures.js';
 import {
   setupConfig, loadConfig, status, cleanup,
 } from '../steps.js';
 
 const MAX = 1500;
-const ADMIN_ORIGINS = ['https://admin.da.live', 'https://admin.hlx.page', 'https://api.aem.live'];
 
 const tokenFile = env.DA_TOKEN_FILE;
 if (!tokenFile) {
@@ -49,9 +48,12 @@ const { parseHTML } = await import(pathToFileURL(join(daTools, 'node_modules/lin
 const { document, DOMParser, Node } = parseHTML('<html><body></body></html>');
 
 const settings = normalizeSettings({ org, site, gateway });
-const fetchWithToken = fetchFromToken(token, {
-  origins: [...ADMIN_ORIGINS, new URL(settings.gateway).origin],
-});
+const problems = settingsProblems(settings);
+if (problems.length) {
+  console.error(`Refusing to run: ${problems.join('; ')}`);
+  exit(2);
+}
+const fetchWithToken = fetchFromToken(token, { gateway: settings.gateway });
 const merge = new DaMerge({
   DOMParser, Node, document, canonicalize,
 });
