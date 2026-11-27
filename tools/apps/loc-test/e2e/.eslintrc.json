@@ -1,0 +1,8 @@
+{
+  "env": { "node": true },
+  "rules": {
+    "import/no-unresolved": "off",
+    "import/no-extraneous-dependencies": "off",
+    "no-empty-pattern": "off"
+  }
+}
