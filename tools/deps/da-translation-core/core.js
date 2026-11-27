@@ -1,0 +1,3499 @@
+var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
+  get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
+}) : x)(function(x) {
+  if (typeof require !== "undefined") return require.apply(this, arguments);
+  throw Error('Dynamic require of "' + x + '" is not supported');
+});
+
+// src/codes.js
+var CODES = Object.freeze([
+  "exists",
+  "forbidden-target",
+  "forbidden-source",
+  "mode-not-allowed",
+  "conflict-behavior-not-allowed",
+  "source-missing",
+  "target-suspended",
+  "source-not-readable",
+  "pending-review",
+  "source-pending-review",
+  "translating",
+  "translate-not-requested",
+  "connector-unavailable",
+  "connector-disabled",
+  "connector-not-allowed",
+  "egress-denied",
+  "scope-required",
+  "rate-limited",
+  "secret-missing",
+  "secret-key-retired",
+  "translation-config-unreadable",
+  "secret-key-deprecated",
+  "job-in-flight",
+  "parent-failed",
+  "advancer-forbidden",
+  "needs-confirmation",
+  "stale-plan",
+  "config-invalid",
+  "config-conflict",
+  "backend-error",
+  "cancelled",
+  "config-changed",
+  "no-loc-write",
+  "translation-baseline-missing",
+  "agent-overwrite-not-allowed",
+  "submission-uncertain",
+  "vendor-sign-in-required",
+  "asset-too-large",
+  "context-missing",
+  "forbidden-publish",
+  "active-loc-projects",
+  "no-config-write",
+  "no-config-site-write",
+  "already-migrated",
+  "msm-site",
+  "locale-language-unknown",
+  "unauthenticated",
+  "payload-too-large",
+  "timeout",
+  "unsupported-message",
+  "not-implemented"
+]);
+var ok = (data = {}) => ({ ok: true, ...data });
+var fail = (code, message, details) => ({
+  ok: false,
+  error: { code, message, ...details === void 0 ? {} : { details } }
+});
+var issue = (level, code, fields = {}) => ({
+  level,
+  code,
+  ...fields
+});
+
+// src/backend/md5.js
+var SHIFTS = [
+  7,
+  12,
+  17,
+  22,
+  7,
+  12,
+  17,
+  22,
+  7,
+  12,
+  17,
+  22,
+  7,
+  12,
+  17,
+  22,
+  5,
+  9,
+  14,
+  20,
+  5,
+  9,
+  14,
+  20,
+  5,
+  9,
+  14,
+  20,
+  5,
+  9,
+  14,
+  20,
+  4,
+  11,
+  16,
+  23,
+  4,
+  11,
+  16,
+  23,
+  4,
+  11,
+  16,
+  23,
+  4,
+  11,
+  16,
+  23,
+  6,
+  10,
+  15,
+  21,
+  6,
+  10,
+  15,
+  21,
+  6,
+  10,
+  15,
+  21,
+  6,
+  10,
+  15,
+  21
+];
+var K = Array.from(
+  { length: 64 },
+  (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32) >>> 0
+);
+var rotl = (value, bits) => (value << bits | value >>> 32 - bits) >>> 0;
+var pad = (bytes) => {
+  const length = bytes.length + 9;
+  const total = Math.ceil(length / 64) * 64;
+  const padded = new Uint8Array(total);
+  padded.set(bytes);
+  padded[bytes.length] = 128;
+  const view = new DataView(padded.buffer);
+  view.setUint32(total - 8, bytes.length * 8 >>> 0, true);
+  view.setUint32(total - 4, Math.floor(bytes.length * 8 / 2 ** 32), true);
+  return view;
+};
+function md5(input) {
+  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : new Uint8Array(input);
+  const view = pad(bytes);
+  let a0 = 1732584193;
+  let b0 = 4023233417;
+  let c0 = 2562383102;
+  let d0 = 271733878;
+  for (let offset = 0; offset < view.byteLength; offset += 64) {
+    let a = a0;
+    let b = b0;
+    let c = c0;
+    let d = d0;
+    for (let i = 0; i < 64; i += 1) {
+      let f;
+      let g;
+      if (i < 16) {
+        f = b & c | ~b & d;
+        g = i;
+      } else if (i < 32) {
+        f = d & b | ~d & c;
+        g = (5 * i + 1) % 16;
+      } else if (i < 48) {
+        f = b ^ c ^ d;
+        g = (3 * i + 5) % 16;
+      } else {
+        f = c ^ (b | ~d);
+        g = 7 * i % 16;
+      }
+      const word = view.getUint32(offset + g * 4, true);
+      const sum = a + (f >>> 0) + K[i] + word >>> 0;
+      a = d;
+      d = c;
+      c = b;
+      b = b + rotl(sum, SHIFTS[i]) >>> 0;
+    }
+    a0 = a0 + a >>> 0;
+    b0 = b0 + b >>> 0;
+    c0 = c0 + c >>> 0;
+    d0 = d0 + d >>> 0;
+  }
+  const out = new DataView(new ArrayBuffer(16));
+  [a0, b0, c0, d0].forEach((word, i) => out.setUint32(i * 4, word, true));
+  return [...new Uint8Array(out.buffer)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// src/backend/http.js
+var DA_ADMIN = "https://admin.da.live";
+var HLX_ADMIN = "https://admin.hlx.page";
+var AEM_API = "https://api.aem.live";
+var encodePath = (path) => path.split("/").map(encodeURIComponent).join("/");
+function parseActions(header) {
+  if (!header) return null;
+  const actions = header.split("=").pop().split(",").map((action) => action.trim()).filter(Boolean);
+  return { read: actions.includes("read"), write: actions.includes("write"), actions };
+}
+var quotedMd5 = (buffer) => `"${md5(buffer)}"`;
+async function readBody(response) {
+  const buffer = await response.arrayBuffer();
+  return { buffer, text: new TextDecoder().decode(buffer) };
+}
+var writeHeaders = ({
+  contentType,
+  ifMatch,
+  ifNoneMatch
+}) => ({
+  "content-type": contentType,
+  ...ifMatch ? { "if-match": ifMatch } : {},
+  ...ifNoneMatch ? { "if-none-match": ifNoneMatch } : {}
+});
+var toAemPath = (path) => {
+  const stripped = path.replace(/\.html$/, "");
+  if (stripped === "/index") return "/";
+  return stripped.endsWith("/index") ? stripped.slice(0, -"index".length) : stripped;
+};
+function normalizeStatus(json, status) {
+  const side = (info) => ({
+    status: info?.status ?? null,
+    lastModified: info?.lastModified ? Date.parse(info.lastModified) : null,
+    permissions: Array.isArray(info?.permissions) ? info.permissions : null
+  });
+  return { ok: true, status, preview: side(json?.preview), live: side(json?.live) };
+}
+
+// src/backend/helix5.js
+var CONTINUATION = "da-continuation-token";
+var lastModifiedOf = (response) => {
+  const value = response.headers.get("last-modified");
+  return value ? Date.parse(value) : null;
+};
+function createHelix5({
+  org,
+  fetch,
+  daAdmin = DA_ADMIN,
+  hlxAdmin = HLX_ADMIN
+}) {
+  const sourceUrl = (site, path) => `${daAdmin}/source/${org}/${site}${encodePath(path)}`;
+  const aemUrl = (route, site, path) => `${hlxAdmin}/${route}/${org}/${site}/main${encodePath(toAemPath(path))}`;
+  const meta = (response) => ({
+    ok: response.ok,
+    status: response.status,
+    exists: response.ok,
+    etag: response.headers.get("etag"),
+    lastModified: lastModifiedOf(response),
+    actions: parseActions(response.headers.get("x-da-actions"))
+  });
+  async function get({ site, path }) {
+    const response = await fetch(sourceUrl(site, path), { cache: "no-store" });
+    if (!response.ok) return { ...meta(response), text: null };
+    const { buffer, text } = await readBody(response);
+    const result = meta(response);
+    return { ...result, etag: result.etag ?? quotedMd5(buffer), text };
+  }
+  async function stat({ site, path }) {
+    const response = await fetch(sourceUrl(site, path), { method: "HEAD", cache: "no-store" });
+    const result = meta(response);
+    if (!response.ok || result.etag) return result;
+    const full = await get({ site, path });
+    return { ...result, etag: full.etag, lastModified: result.lastModified ?? full.lastModified };
+  }
+  async function put({
+    site,
+    path,
+    body,
+    contentType,
+    ifMatch,
+    ifNoneMatch
+  }) {
+    const response = await fetch(sourceUrl(site, path), {
+      method: "PUT",
+      headers: writeHeaders({ contentType, ifMatch, ifNoneMatch }),
+      body
+    });
+    return { ok: response.ok, status: response.status, etag: response.headers.get("etag") };
+  }
+  async function remove({ site, path }) {
+    const response = await fetch(sourceUrl(site, path), { method: "DELETE" });
+    return { ok: response.ok, status: response.status };
+  }
+  async function list({ site, path }) {
+    const prefix = `/${org}/${site}`;
+    const base = `${daAdmin}/list/${org}/${site}${encodePath(path === "/" ? "" : path)}`;
+    const items = [];
+    let token = null;
+    do {
+      const response = await fetch(base, {
+        cache: "no-store",
+        headers: token ? { [CONTINUATION]: token } : {}
+      });
+      if (!response.ok) return { ok: false, status: response.status, items: [] };
+      const page = await response.json();
+      page.forEach((item) => {
+        if (!item?.name) return;
+        items.push({
+          path: item.path.slice(prefix.length),
+          name: item.ext ? `${item.name}.${item.ext}` : item.name,
+          isFolder: !item.ext,
+          lastModified: item.lastModified ?? null
+        });
+      });
+      token = response.headers.get(CONTINUATION);
+    } while (token);
+    return { ok: true, status: 200, items };
+  }
+  async function permissions({ site, path }) {
+    const response = await fetch(sourceUrl(site, path), { method: "HEAD", cache: "no-store" });
+    const actions = parseActions(response.headers.get("x-da-actions"));
+    if (response.status === 403) return { known: true, read: false, write: false };
+    return actions ? { known: true, ...actions } : { known: false };
+  }
+  const aem = {
+    async status({ site, path }) {
+      const response = await fetch(aemUrl("status", site, path), { cache: "no-store" });
+      if (!response.ok) return { ok: false, status: response.status };
+      return normalizeStatus(await response.json(), response.status);
+    },
+    async preview({ site, path }) {
+      const response = await fetch(aemUrl("preview", site, path), { method: "POST" });
+      return { ok: response.ok, status: response.status };
+    },
+    async publish({ site, path }) {
+      const response = await fetch(aemUrl("live", site, path), { method: "POST" });
+      return { ok: response.ok, status: response.status };
+    }
+  };
+  return {
+    kind: "helix5",
+    source: {
+      get,
+      stat,
+      put,
+      delete: remove,
+      list
+    },
+    permissions,
+    aem
+  };
+}
+
+// src/backend/helix6.js
+var FOLDER = "application/folder";
+var lastModifiedOf2 = (response) => {
+  const value = response.headers.get("last-modified");
+  return value ? Date.parse(value) : null;
+};
+function createHelix6({ org, fetch, aemApi = AEM_API }) {
+  const siteUrl = (site) => `${aemApi}/${org}/sites/${site}`;
+  const sourceUrl = (site, path) => `${siteUrl(site)}/source${encodePath(path)}`;
+  const aemUrl = (route, site, path) => `${siteUrl(site)}/${route}${encodePath(toAemPath(path))}`;
+  const meta = (response) => ({
+    ok: response.ok,
+    status: response.status,
+    exists: response.ok,
+    etag: response.headers.get("etag"),
+    lastModified: lastModifiedOf2(response),
+    actions: null
+  });
+  async function get({ site, path }) {
+    const response = await fetch(sourceUrl(site, path), { cache: "no-store" });
+    return { ...meta(response), text: response.ok ? await response.text() : null };
+  }
+  async function stat({ site, path }) {
+    const response = await fetch(sourceUrl(site, path), { method: "HEAD", cache: "no-store" });
+    return meta(response);
+  }
+  async function put({
+    site,
+    path,
+    body,
+    contentType,
+    ifMatch,
+    ifNoneMatch
+  }) {
+    const response = await fetch(sourceUrl(site, path), {
+      method: "PUT",
+      headers: writeHeaders({ contentType, ifMatch, ifNoneMatch }),
+      body
+    });
+    return { ok: response.ok, status: response.status, etag: response.headers.get("etag") };
+  }
+  async function remove({ site, path }) {
+    const response = await fetch(sourceUrl(site, path), { method: "DELETE" });
+    return { ok: response.ok, status: response.status };
+  }
+  async function list({ site, path }) {
+    const folder = path === "/" ? "" : path.replace(/\/$/, "");
+    const response = await fetch(`${sourceUrl(site, folder)}/`, { cache: "no-store" });
+    if (!response.ok) return { ok: false, status: response.status, items: [] };
+    const entries = await response.json();
+    const items = (Array.isArray(entries) ? entries : []).filter((entry) => entry?.name).map((entry) => {
+      const isFolder = entry["content-type"] === FOLDER || entry.name.endsWith("/");
+      const name = entry.name.replace(/\/$/, "");
+      return {
+        path: `${folder}/${name}`,
+        name,
+        isFolder,
+        lastModified: entry["last-modified"] ? Date.parse(entry["last-modified"]) : null
+      };
+    });
+    return { ok: true, status: 200, items };
+  }
+  async function status({ site, path }) {
+    const response = await fetch(`${siteUrl(site)}/status${encodePath(toAemPath(path))}`, { cache: "no-store" });
+    if (!response.ok) return { ok: false, status: response.status };
+    return normalizeStatus(await response.json(), response.status);
+  }
+  async function permissions({ site, path }) {
+    const result = await status({ site, path });
+    if (result.status === 403) return { known: true, read: false, write: false };
+    const granted = result.preview?.permissions;
+    if (!result.ok || !granted) return { known: false };
+    return { known: true, read: granted.includes("read"), write: granted.includes("write") };
+  }
+  const aem = {
+    status,
+    async preview({ site, path }) {
+      const response = await fetch(aemUrl("preview", site, path), { method: "POST" });
+      return { ok: response.ok, status: response.status };
+    },
+    async publish({ site, path }) {
+      const response = await fetch(aemUrl("live", site, path), { method: "POST" });
+      return { ok: response.ok, status: response.status };
+    }
+  };
+  return {
+    kind: "helix6",
+    source: {
+      get,
+      stat,
+      put,
+      delete: remove,
+      list
+    },
+    permissions,
+    aem
+  };
+}
+
+// src/backend/index.js
+var UPGRADE_HEADER = "x-api-upgrade-available";
+var siteName = (name) => String(name ?? "").replace(/\/$/, "");
+var visible = (name) => name && !name.startsWith(".");
+function createApi({
+  org,
+  fetch,
+  hlx6,
+  daAdmin = DA_ADMIN,
+  hlxAdmin = HLX_ADMIN,
+  aemApi = AEM_API
+}) {
+  const backends = /* @__PURE__ */ new Map();
+  const detect = hlx6 ?? (async (site) => {
+    const response = await fetch(`${hlxAdmin}/ping/${org}/${site}`);
+    return response.headers.get(UPGRADE_HEADER) !== null;
+  });
+  const create = async (site) => await detect(site) ? createHelix6({ org, fetch, aemApi }) : createHelix5({
+    org,
+    fetch,
+    daAdmin,
+    hlxAdmin
+  });
+  const backend = (site) => {
+    if (!backends.has(site)) {
+      const pending = create(site);
+      backends.set(site, pending);
+      pending.catch(() => backends.delete(site));
+    }
+    return backends.get(site);
+  };
+  async function listLegacy() {
+    const names = [];
+    let token = null;
+    do {
+      const response = await fetch(`${daAdmin}/list/${org}`, {
+        cache: "no-store",
+        headers: token ? { "da-continuation-token": token } : {}
+      });
+      if (!response.ok) return { ok: false, status: response.status, names };
+      (await response.json()).forEach((item) => names.push(siteName(item.name)));
+      token = response.headers.get("da-continuation-token");
+    } while (token);
+    return { ok: true, status: 200, names };
+  }
+  async function listSources() {
+    const response = await fetch(`${aemApi}/${org}/source/`, { cache: "no-store" });
+    if (!response.ok) return { ok: false, status: response.status, names: [] };
+    const entries = await response.json();
+    return {
+      ok: true,
+      status: 200,
+      names: (Array.isArray(entries) ? entries : []).map((entry) => siteName(entry.name))
+    };
+  }
+  async function listSites() {
+    const results = await Promise.allSettled([listLegacy(), listSources()]);
+    const answers = results.filter((one) => one.status === "fulfilled").map((one) => one.value);
+    const good = answers.filter((answer) => answer.ok);
+    if (!good.length) {
+      return { ok: false, status: answers.find((answer) => answer.status)?.status ?? 0, sites: [] };
+    }
+    const sites = [...new Set(good.flatMap((answer) => answer.names).filter(visible))];
+    return { ok: true, status: 200, sites };
+  }
+  return { backend, listSites };
+}
+
+// src/language.js
+var TAG = /^[a-z]{2,3}(-[a-z]{4})?(-([a-z]{2}|\d{3}))?(-([a-z0-9]{5,8}|\d[a-z0-9]{3}))*$/i;
+function parseLanguage(value) {
+  const raw = String(value ?? "").trim();
+  if (!raw || !TAG.test(raw)) return null;
+  const [language, ...rest] = raw.split("-");
+  const parts = [language.toLowerCase()];
+  rest.forEach((part, index) => {
+    if (index === 0 && part.length === 4 && /^[a-z]+$/i.test(part)) {
+      parts.push(part[0].toUpperCase() + part.slice(1).toLowerCase());
+    } else if (part.length === 2 || /^\d{3}$/.test(part)) {
+      parts.push(part.toUpperCase());
+    } else {
+      parts.push(part.toLowerCase());
+    }
+  });
+  return { tag: parts.join("-"), base: parts[0] };
+}
+var baseLanguage = (value) => parseLanguage(value)?.base ?? null;
+var isSameBaseLanguage = (one, other) => {
+  const first = baseLanguage(one);
+  return Boolean(first) && first === baseLanguage(other);
+};
+function languageLabel(tag) {
+  try {
+    const name = new Intl.DisplayNames(["en"], { type: "language" }).of(tag);
+    if (name && name !== tag) return name;
+  } catch {
+    return tag;
+  }
+  return tag;
+}
+
+// src/paths.js
+var SITE_PATTERN = /^[a-z0-9-]+$/;
+var toId = (site, path) => `${site}:${path}`;
+var siteOf = (id) => id.slice(0, id.indexOf(":"));
+var isHidden = (path) => path.split("/").some((segment) => segment.startsWith("."));
+function normalizePath(raw) {
+  const value = String(raw ?? "").trim();
+  if (!value) return "/";
+  const stripped = `/${value.replace(/^\/+/, "")}`.replace(/\/+$/, "");
+  if (!stripped) return "/";
+  const segments = stripped.slice(1).split("/");
+  if (segments.some((segment) => !segment || segment === "." || segment === ".." || segment.startsWith(".") || /[\s\\?#]/.test(segment))) return null;
+  return stripped;
+}
+var contains = (folder, path) => folder === "/" || path === folder || path.startsWith(`${folder}/`);
+var relativePath = (folder, path) => {
+  if (folder === "/") return path === "/" ? "" : path;
+  return path.slice(folder.length);
+};
+var joinPath = (folder, rel) => {
+  if (folder === "/") return rel || "/";
+  return `${folder}${rel}`;
+};
+var LOCATIONS_FILE = "/.da/loc/config/locations.json";
+var TRANSLATION_FILE = "/.da/loc/config/translation.json";
+var indexPath = (locationPath) => `/.da/loc/index${locationPath === "/" ? "" : locationPath}/index.json`;
+
+// src/config.js
+var MODES = ["copy", "translate"];
+var CONFLICT_BEHAVIORS = ["smart-overwrite", "merge", "overwrite", "create-only"];
+var MAX_DEPTH = 5;
+var CONFIG_VERSION = 1;
+var FIELDS = ["path", "language", "label", "level", "source", "modes", "conflictBehaviors"];
+var HEADERS = Object.fromEntries(FIELDS.map((field) => [field.toLowerCase(), field]));
+var squash = (header) => header.toLowerCase().replace(/[\s_-]/g, "");
+function normalizeRow(raw, unknown) {
+  return Object.entries(raw ?? {}).reduce((fields, [key, value]) => {
+    const field = HEADERS[squash(key)];
+    if (field) fields[field] = String(value ?? "").trim();
+    else if (unknown) unknown.add(key);
+    return fields;
+  }, {});
+}
+function parseSource(raw, site) {
+  const value = String(raw ?? "").trim();
+  if (value.startsWith("/")) {
+    const path2 = normalizePath(value);
+    return path2 ? { id: toId(site, path2) } : { invalid: "source" };
+  }
+  const colon = value.indexOf(":");
+  if (colon <= 0) return { invalid: "source" };
+  const sourceSite = value.slice(0, colon).trim().toLowerCase();
+  if (!SITE_PATTERN.test(sourceSite)) return { invalid: "site" };
+  const path = normalizePath(value.slice(colon + 1));
+  return path ? { id: toId(sourceSite, path) } : { invalid: "source" };
+}
+var toList = (value) => [...new Set(String(value ?? "").split(",").map((item) => item.trim().toLowerCase()).filter(Boolean))];
+function listField(fields, field, allowed, fallback, fail2) {
+  const values = toList(fields[field]);
+  if (!values.length) return [...fallback];
+  const unknown = values.filter((value) => !allowed.includes(value));
+  if (unknown.length) {
+    fail2(field === "modes" ? "invalid-modes" : "invalid-conflict-behavior", field, `Unknown ${field}: ${unknown.join(", ")}.`);
+  }
+  return values.filter((value) => allowed.includes(value));
+}
+function parseRow(fields, { site, index }, report) {
+  const rowContext = { site, row: index };
+  const path = normalizePath(fields.path);
+  if (!path) {
+    report(issue("error", "invalid-path", {
+      ...rowContext,
+      field: "path",
+      message: `Invalid path "${fields.path}".`
+    }));
+    return null;
+  }
+  const id = toId(site, path);
+  const fail2 = (code, field, message, level = "error") => report(issue(level, code, {
+    ...rowContext,
+    field,
+    locationId: id,
+    message
+  }));
+  const language = parseLanguage(fields.language);
+  if (!language) fail2("invalid-language", "language", `Invalid language "${fields.language ?? ""}".`);
+  const tag = language?.tag ?? (fields.language ?? "");
+  const location = {
+    id,
+    site,
+    path,
+    language: tag,
+    label: fields.label || (language ? languageLabel(tag) : id),
+    level: fields.level ?? "",
+    source: null,
+    modes: [],
+    conflictBehaviors: [],
+    valid: true,
+    resolved: true
+  };
+  if (!fields.source) {
+    if (fields.modes || fields.conflictBehaviors) {
+      fail2("root-has-relationship-settings", fields.modes ? "modes" : "conflictBehaviors", "A root location sets modes or conflict behaviors; they are ignored.", "warning");
+    }
+    return location;
+  }
+  const source = parseSource(fields.source, site);
+  if (source.invalid === "site") {
+    report(issue("error", "invalid-site", {
+      ...rowContext,
+      field: "source",
+      message: `Invalid source site in "${fields.source}".`
+    }));
+    return null;
+  }
+  if (source.invalid) fail2("invalid-source", "source", `Invalid source "${fields.source}". Use "site:/path" or "/path".`);
+  location.source = source.id ?? null;
+  location.modes = listField(fields, "modes", MODES, ["copy"], fail2);
+  location.conflictBehaviors = listField(fields, "conflictBehaviors", CONFLICT_BEHAVIORS, ["smart-overwrite"], fail2);
+  return location;
+}
+function parseLocations(rows, { site }) {
+  const issues = [];
+  const report = (entry) => issues.push(entry);
+  const locations = /* @__PURE__ */ new Map();
+  const unknown = /* @__PURE__ */ new Set();
+  (rows ?? []).forEach((raw, index) => {
+    const fields = normalizeRow(raw, unknown);
+    if (!Object.values(fields).some(Boolean)) return;
+    const location = parseRow(fields, { site, index }, report);
+    if (!location) return;
+    if (locations.has(location.id)) {
+      report(issue("error", "duplicate-location", {
+        site,
+        row: index,
+        locationId: location.id,
+        message: `Location ${location.id} is defined more than once.`
+      }));
+      return;
+    }
+    locations.set(location.id, location);
+  });
+  unknown.forEach((header) => report(issue("warning", "unknown-column", {
+    site,
+    row: null,
+    field: header,
+    message: `Unknown column "${header}".`
+  })));
+  return { locations, issues };
+}
+var ownErrorIds = (issues) => new Set(issues.filter((entry) => entry.level === "error" && entry.locationId).map((entry) => entry.locationId));
+
+// src/sheet.js
+var toRows = (tab) => Array.isArray(tab?.data) ? tab.data : [];
+function parseSheet(text) {
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!json || typeof json !== "object") return null;
+  if (Array.isArray(json.data)) {
+    return { names: ["data"], tabs: { data: toRows(json) }, single: true };
+  }
+  const names = Array.isArray(json[":names"]) ? json[":names"].filter((name) => json[name] && typeof json[name] === "object") : Object.keys(json).filter((key) => !key.startsWith(":") && Array.isArray(json[key]?.data));
+  return {
+    names,
+    tabs: Object.fromEntries(names.map((name) => [name, toRows(json[name])])),
+    single: false
+  };
+}
+var stringify = (row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value === null || value === void 0 ? "" : String(value)]));
+function serializeSheet({ names, tabs }) {
+  const json = { ":names": names, ":version": 3, ":type": "multi-sheet" };
+  names.forEach((name) => {
+    const data = (tabs[name] ?? []).map(stringify);
+    json[name] = {
+      total: data.length,
+      limit: data.length,
+      offset: 0,
+      data
+    };
+  });
+  return JSON.stringify(json);
+}
+function withTab(sheet, name, rows) {
+  const names = sheet?.names?.includes(name) ? sheet.names : [...sheet?.names ?? [], name];
+  return { names, tabs: { ...sheet?.tabs ?? {}, [name]: rows } };
+}
+
+// src/tree.js
+var ancestorsOf = (locations, location) => {
+  const result = [];
+  const seen = /* @__PURE__ */ new Set([location.id]);
+  let current = location.source ? locations.get(location.source) : null;
+  while (current && !seen.has(current.id)) {
+    result.push(current);
+    seen.add(current.id);
+    current = current.source ? locations.get(current.source) : null;
+  }
+  return result;
+};
+function findCycles(locations) {
+  const inCycle = /* @__PURE__ */ new Set();
+  const done = /* @__PURE__ */ new Set();
+  locations.forEach((start) => {
+    const stack = [];
+    let current = start;
+    while (current && !done.has(current.id)) {
+      const at = stack.indexOf(current.id);
+      if (at !== -1) {
+        stack.slice(at).forEach((id) => inCycle.add(id));
+        break;
+      }
+      stack.push(current.id);
+      current = current.source ? locations.get(current.source) : null;
+    }
+    stack.forEach((id) => done.add(id));
+  });
+  return inCycle;
+}
+function checkTree(locations, loadedSites, report) {
+  const unresolved = /* @__PURE__ */ new Set();
+  locations.forEach((location) => {
+    const { id, source } = location;
+    if (!source || locations.has(source)) return;
+    const sourceSite = siteOf(source);
+    if (loadedSites.has(sourceSite)) {
+      report(issue("error", "unknown-source", {
+        site: location.site,
+        locationId: id,
+        field: "source",
+        message: `Source ${source} is not a configured location.`
+      }));
+    } else {
+      unresolved.add(id);
+      report(issue("warning", "source-unresolved", {
+        site: location.site,
+        locationId: id,
+        field: "source",
+        message: `Source ${source} was not found: the config of site ${sourceSite} can't be read.`
+      }));
+    }
+  });
+  const inCycle = findCycles(locations);
+  inCycle.forEach((id) => report(issue("error", "cycle", {
+    site: siteOf(id),
+    locationId: id,
+    field: "source",
+    message: `Location ${id} is part of a source cycle.`
+  })));
+  locations.forEach((location) => {
+    if (inCycle.has(location.id)) return;
+    const depth = ancestorsOf(locations, location).length + 1;
+    if (depth === MAX_DEPTH + 1) {
+      report(issue("error", "max-depth", {
+        site: location.site,
+        locationId: location.id,
+        field: "source",
+        message: `Location ${location.id} is ${depth} levels deep; the maximum is ${MAX_DEPTH}.`
+      }));
+    }
+  });
+  locations.forEach((location) => {
+    const source = location.source && locations.get(location.source);
+    if (!source || !parseLanguage(source.language) || !parseLanguage(location.language)) return;
+    const base = { site: location.site, locationId: location.id, field: "modes" };
+    const same = isSameBaseLanguage(source.language, location.language);
+    if (location.modes.includes("translate") && same) {
+      report(issue("error", "translate-same-language", {
+        ...base,
+        message: `Cannot translate ${source.language} to ${location.language}.`
+      }));
+    }
+    if (!location.modes.includes("translate") && !same) {
+      report(issue("warning", "cross-language-without-translate", {
+        ...base,
+        message: `Copy from ${source.language} to ${location.language} crosses languages without translate.`
+      }));
+    }
+  });
+  return { unresolved, inCycle };
+}
+function propagate(locations, { issues, unresolved, inCycle }, report) {
+  const own = ownErrorIds(issues);
+  locations.forEach((location) => {
+    const ancestors = ancestorsOf(locations, location);
+    const base = { site: location.site, locationId: location.id, field: "source" };
+    if (!inCycle.has(location.id)) {
+      const bad = ancestors.find((ancestor) => own.has(ancestor.id));
+      if (bad) {
+        report(issue("error", "invalid-ancestor", {
+          ...base,
+          related: bad.id,
+          message: `The source chain includes the invalid location ${bad.id}.`
+        }));
+      }
+    }
+    if (unresolved.has(location.id)) {
+      location.resolved = false;
+      return;
+    }
+    const open = ancestors.find((ancestor) => unresolved.has(ancestor.id));
+    if (open) {
+      location.resolved = false;
+      report(issue("warning", "ancestor-unresolved", {
+        ...base,
+        related: open.id,
+        message: `The source chain is incomplete above ${open.id}.`
+      }));
+    }
+  });
+}
+function buildModel({ sites }) {
+  const issues = [];
+  const report = (entry) => issues.push(entry);
+  const locations = /* @__PURE__ */ new Map();
+  const loadedSites = /* @__PURE__ */ new Set();
+  Object.entries(sites).forEach(([site, rows]) => {
+    if (!rows) return;
+    loadedSites.add(site);
+    const parsed = parseLocations(rows, { site });
+    parsed.issues.forEach(report);
+    parsed.locations.forEach((location, id) => {
+      if (!locations.has(id)) locations.set(id, location);
+    });
+  });
+  const state = checkTree(locations, loadedSites, report);
+  propagate(locations, { issues, ...state }, report);
+  ownErrorIds(issues).forEach((id) => {
+    const location = locations.get(id);
+    if (location) location.valid = false;
+  });
+  return { locations, issues, loadedSites };
+}
+function findLocation(model, site, path) {
+  if (!path?.startsWith("/") || isHidden(path)) return null;
+  let found = null;
+  model.locations.forEach((location) => {
+    if (location.site !== site || !contains(location.path, path)) return;
+    if (!found || location.path.length > found.path.length) found = location;
+  });
+  return found;
+}
+function mapInto(model, from, path, to) {
+  const mapped = joinPath(to.path, relativePath(from.path, path));
+  const owner = findLocation(model, to.site, mapped);
+  if (owner?.id !== to.id) return null;
+  return { site: to.site, path: mapped, location: to };
+}
+function sourcePage(model, site, path) {
+  const location = findLocation(model, site, path);
+  const source = location?.source && model.locations.get(location.source);
+  return source ? mapInto(model, location, path, source) : null;
+}
+function sourceChain(model, site, path) {
+  const location = findLocation(model, site, path);
+  if (!location) return [];
+  const chain = [{ site, path, location }];
+  const seen = /* @__PURE__ */ new Set([location.id]);
+  let next = sourcePage(model, site, path);
+  while (next && !seen.has(next.location.id)) {
+    chain.push(next);
+    seen.add(next.location.id);
+    next = sourcePage(model, next.site, next.path);
+  }
+  return chain;
+}
+var targetLocations = (model, id) => [...model.locations.values()].filter((location) => location.source === id && location.id !== id);
+function targetPages(model, site, path) {
+  const location = findLocation(model, site, path);
+  if (!location) return [];
+  return targetLocations(model, location.id).map((target) => mapInto(model, location, path, target)).filter(Boolean);
+}
+function targetPath(model, location, sourcePath) {
+  const source = model.locations.get(location.source);
+  if (!source) return null;
+  const mapped = joinPath(location.path, relativePath(source.path, sourcePath));
+  return findLocation(model, location.site, mapped)?.id === location.id ? mapped : null;
+}
+
+// src/translation-config.js
+var TABLES = {
+  connectors: ["id"],
+  routing: ["language", "connector"],
+  options: ["connector", "key", "value"],
+  credentials: ["connector", "field", "sealed"],
+  context: ["connector", "name", "path"],
+  "dnt-content-rules": ["content"],
+  "dnt-sheet-rules": ["pattern", "action"],
+  "custom-doc-rules": ["block", "rule"]
+};
+var clean = (value) => String(value ?? "").trim();
+var pick = (rows, columns) => (rows ?? []).map((row) => Object.fromEntries(columns.map((column) => [column, clean(row[column])]))).filter((row) => Object.values(row).some(Boolean));
+function parseTranslationSheet(sheet) {
+  if (!sheet) return { pointer: null, tables: {}, ignoredTables: false };
+  const use = pick(sheet.tabs.use, ["site"])[0]?.site?.toLowerCase() ?? null;
+  const tables = Object.fromEntries(Object.entries(TABLES).map(([name, columns]) => [name, pick(sheet.tabs[name], columns)]));
+  const ignoredTables = Boolean(use) && Object.values(tables).some((rows) => rows.length);
+  return {
+    pointer: use,
+    tables: use ? {} : tables,
+    ignoredTables
+  };
+}
+function toTranslationSheet({ use, ...tables }) {
+  if (use) return { names: ["use"], tabs: { use: [{ site: use }] } };
+  const names = Object.keys(TABLES).filter((name) => (tables[name] ?? []).length);
+  return {
+    names: names.length ? names : ["connectors"],
+    tabs: Object.fromEntries(Object.keys(TABLES).map((name) => [name, tables[name] ?? []]))
+  };
+}
+function validateTables(input) {
+  const problems = [];
+  const { use, ...tables } = input ?? {};
+  if (use !== void 0 && !SITE_PATTERN.test(String(use).toLowerCase())) problems.push("use: invalid site name");
+  Object.keys(tables).forEach((name) => {
+    if (!TABLES[name]) problems.push(`unknown table ${name}`);
+  });
+  return problems;
+}
+function routingFor(tables, language) {
+  const rows = tables.routing ?? [];
+  const parsed = parseLanguage(language);
+  const exact = rows.find((row) => parseLanguage(row.language)?.tag === parsed?.tag);
+  const base = rows.find((row) => parseLanguage(row.language)?.tag === parsed?.base);
+  return exact ?? base ?? rows.find((row) => row.language === "*") ?? null;
+}
+function checkTranslation({
+  location,
+  effective,
+  manifests
+}) {
+  const base = { site: location.site, locationId: location.id, field: "modes" };
+  const out = [];
+  if (!effective.ok) {
+    if (effective.unreadable) {
+      out.push(issue("warning", "translation-config-unreadable", {
+        ...base,
+        message: "The translation config can't be read by this user."
+      }));
+    }
+    effective.issues.filter((entry) => entry.level === "error").forEach((entry) => out.push({
+      ...entry,
+      ...base
+    }));
+    return out;
+  }
+  const route = routingFor(effective.tables, location.language);
+  if (!route) {
+    out.push(issue("error", "translation-not-configured", {
+      ...base,
+      message: `No routing row covers ${location.language}.`
+    }));
+    return out;
+  }
+  const allowed = (effective.tables.connectors ?? []).some((row) => row.id === route.connector);
+  if (!allowed) {
+    out.push(issue("error", "connector-not-allowed", {
+      ...base,
+      message: `Connector ${route.connector} is not on the allowlist.`
+    }));
+    return out;
+  }
+  const manifest = manifests?.[route.connector];
+  if (manifest) {
+    const set = new Set((effective.tables.credentials ?? []).filter((row) => row.connector === route.connector && row.sealed).map((row) => row.field));
+    (manifest.credentials ?? []).filter((field) => field.required && !set.has(field.name)).forEach((field) => out.push(issue("error", "secret-missing", {
+      ...base,
+      message: `Connector ${route.connector} needs the credential ${field.name}.`
+    })));
+  }
+  return out;
+}
+
+// src/config-service.js
+var JSON_TYPE = "application/json";
+var TRANSLATION_CODES = /* @__PURE__ */ new Set([
+  "translation-not-configured",
+  "connector-not-allowed",
+  "secret-missing",
+  "translation-config-chain",
+  "translation-config-invalid-pointer"
+]);
+var metaVersion = (sheet) => {
+  const row = (sheet?.tabs.meta ?? []).find((entry) => String(entry.key ?? "").trim() === "version");
+  return row ? Number(row.value) : CONFIG_VERSION;
+};
+function createConfigService({ api, getManifests = () => null }) {
+  const sites = /* @__PURE__ */ new Map();
+  const translations = /* @__PURE__ */ new Map();
+  let discovered = null;
+  async function readSheet(site, path) {
+    const backend = await api.backend(site);
+    const result = await backend.source.get({ site, path });
+    if (result.status === 404) return { ok: true, exists: false, sheet: null, etag: null };
+    if ([401, 403].includes(result.status)) {
+      return { ok: false, forbidden: true, status: result.status };
+    }
+    if (!result.ok) return { ok: false, status: result.status };
+    const sheet = parseSheet(result.text);
+    if (!sheet) return { ok: false, malformed: true, status: result.status };
+    return {
+      ok: true,
+      exists: true,
+      sheet,
+      etag: result.etag,
+      lastModified: result.lastModified
+    };
+  }
+  function loadSite(site) {
+    if (!sites.has(site)) {
+      sites.set(site, readSheet(site, LOCATIONS_FILE).then((file) => {
+        if (!file.ok) return { site, ...file, rows: null };
+        const version = metaVersion(file.sheet);
+        if (version !== CONFIG_VERSION) return { site, ...file, rows: null, badVersion: version };
+        return { site, ...file, rows: file.sheet?.tabs.locations ?? [] };
+      }));
+    }
+    return sites.get(site);
+  }
+  async function loadUpward(site, override) {
+    const rowsBySite = {};
+    const files = {};
+    const queue = [site];
+    while (queue.length) {
+      const next = queue.shift();
+      if (!(next in rowsBySite)) {
+        const file = next === site && override ? { rows: override } : await loadSite(next);
+        files[next] = file;
+        rowsBySite[next] = file.rows;
+        const model = buildModel({ sites: { [next]: file.rows } });
+        model.locations.forEach((location) => {
+          if (location.source) {
+            const from = location.source.slice(0, location.source.indexOf(":"));
+            if (!(from in rowsBySite) && !queue.includes(from)) queue.push(from);
+          }
+        });
+      }
+    }
+    return { rowsBySite, files };
+  }
+  async function effectiveTranslation(site) {
+    if (!translations.has(site)) {
+      translations.set(site, (async () => {
+        const own = await readSheet(site, TRANSLATION_FILE);
+        if (!own.ok) {
+          return {
+            ok: false,
+            unreadable: Boolean(own.forbidden),
+            issues: [],
+            status: own.status
+          };
+        }
+        const parsed = parseTranslationSheet(own.sheet);
+        const issues = [];
+        if (!parsed.pointer) {
+          return {
+            ok: true,
+            scope: "site",
+            configSite: site,
+            pointer: null,
+            tables: parsed.tables,
+            issues,
+            etags: { own: own.etag }
+          };
+        }
+        const fault = (code, message) => ({
+          ok: false,
+          issues: [issue("error", code, { site, message })]
+        });
+        if (parsed.pointer === site) return fault("translation-config-invalid-pointer", "The pointer names the site itself.");
+        if (parsed.ignoredTables) {
+          issues.push(issue("warning", "translation-config-pointer-ignored-tables", {
+            site,
+            message: "The file has a pointer and its own tables; the tables are ignored."
+          }));
+        }
+        const shared = await readSheet(parsed.pointer, TRANSLATION_FILE);
+        if (shared.forbidden) return { ok: false, unreadable: true, issues };
+        if (!shared.ok) return { ok: false, issues, status: shared.status };
+        if (!shared.exists) return fault("translation-config-invalid-pointer", `The pointer names ${parsed.pointer}, which has no translation config.`);
+        const target = parseTranslationSheet(shared.sheet);
+        if (target.pointer) return fault("translation-config-chain", `${parsed.pointer} also has a pointer.`);
+        return {
+          ok: true,
+          scope: "shared",
+          configSite: parsed.pointer,
+          pointer: parsed.pointer,
+          tables: target.tables,
+          issues,
+          etags: { own: own.etag, shared: shared.etag }
+        };
+      })());
+    }
+    return translations.get(site);
+  }
+  async function checks(model, site) {
+    const out = [];
+    const effective = await effectiveTranslation(site);
+    effective.issues?.filter((entry) => entry.level === "warning").forEach((entry) => out.push(entry));
+    const manifests = getManifests();
+    [...model.locations.values()].filter((location) => location.site === site && location.valid && location.modes.includes("translate")).forEach((location) => out.push(...checkTranslation({ location, effective, manifests })));
+    return out;
+  }
+  function finish(model, extra, site) {
+    const locations = [...model.locations.values()].filter((location) => location.site === site);
+    const issues = [...model.issues.filter((entry) => entry.site === site), ...extra];
+    const errors = issues.filter((entry) => entry.level === "error" && entry.locationId);
+    const blocked = new Set(errors.filter((entry) => TRANSLATION_CODES.has(entry.code)).map((entry) => entry.locationId));
+    const invalid = new Set(errors.filter((entry) => !TRANSLATION_CODES.has(entry.code)).map((entry) => entry.locationId));
+    locations.forEach((location) => {
+      if (invalid.has(location.id)) location.valid = false;
+      location.translateBlocked = blocked.has(location.id);
+    });
+    return { locations, issues };
+  }
+  async function modelFor(site, override) {
+    const { rowsBySite, files } = await loadUpward(site, override);
+    return { model: buildModel({ sites: rowsBySite }), files };
+  }
+  async function read(site) {
+    const { model, files } = await modelFor(site);
+    const own = files[site];
+    if (!own.ok) {
+      if (own.forbidden) return fail("config-invalid", `The config of ${site} can't be read by this user.`, { status: own.status });
+      return fail("backend-error", `Reading the config of ${site} failed with status ${own.status ?? 0}`, { status: own.status });
+    }
+    if (own.badVersion !== void 0) return fail("config-invalid", `Unsupported config version ${own.badVersion}.`);
+    const extra = await checks(model, site);
+    return ok({
+      rows: own.rows,
+      etag: own.etag,
+      meta: own.sheet?.tabs.meta ?? [],
+      exists: own.exists,
+      ...finish(model, extra, site),
+      model
+    });
+  }
+  async function validate(site, rows) {
+    const { model } = await modelFor(site, rows);
+    const extra = await checks(model, site);
+    return ok({ ...finish(model, extra, site), model });
+  }
+  async function write(site, rows, { etag } = {}) {
+    const checked = await validate(site, rows);
+    const errors = checked.issues.filter((entry) => entry.level === "error");
+    if (errors.length) return fail("config-invalid", "The config has errors.", { issues: checked.issues });
+    const backend = await api.backend(site);
+    const access = await backend.permissions({ site, path: LOCATIONS_FILE });
+    if (access.known && !access.write) return fail("no-config-write", "No write access to the loc config.");
+    const current = await readSheet(site, LOCATIONS_FILE);
+    if (!current.ok) return fail("backend-error", `Reading the config of ${site} failed with status ${current.status ?? 0}`, { status: current.status });
+    if ((current.etag ?? null) !== (etag ?? null)) return fail("config-conflict", "The config changed since it was read.");
+    const meta = (current.sheet?.tabs.meta ?? []).filter((row) => row.key !== "version");
+    const base = withTab(withTab(current.sheet, "locations", rows), "meta", [{ key: "version", value: String(CONFIG_VERSION) }, ...meta]);
+    const result = await backend.source.put({
+      site,
+      path: LOCATIONS_FILE,
+      body: serializeSheet(base),
+      contentType: JSON_TYPE,
+      ...etag ? { ifMatch: etag } : { ifNoneMatch: "*" }
+    });
+    sites.delete(site);
+    discovered = null;
+    if (result.status === 412) return fail("config-conflict", "The config changed since it was read.");
+    if (result.status === 401 || result.status === 403) return fail("no-config-write", "No write access to the loc config.");
+    if (!result.ok) return fail("backend-error", `Writing the config failed with status ${result.status}`, { status: result.status });
+    return ok({ etag: result.etag, issues: checked.issues });
+  }
+  async function discoverModel() {
+    if (!discovered) {
+      discovered = (async () => {
+        const listed = await api.listSites();
+        const names = listed.ok ? listed.sites : [];
+        const rowsBySite = {};
+        const queue = [...names];
+        while (queue.length) {
+          const next = queue.shift();
+          if (!(next in rowsBySite)) {
+            rowsBySite[next] = (await loadSite(next)).rows;
+            buildModel({ sites: { [next]: rowsBySite[next] } }).locations.forEach((location) => {
+              const from = location.source && siteOf(location.source);
+              if (from && !(from in rowsBySite)) queue.push(from);
+            });
+          }
+        }
+        return { model: buildModel({ sites: rowsBySite }), partial: !listed.ok };
+      })();
+    }
+    return discovered;
+  }
+  async function tree(site) {
+    if (site) {
+      const upward = await modelFor(site);
+      const full = await discoverModel();
+      if (full.partial || !full.model.locations.size) {
+        return { model: upward.model, partial: true };
+      }
+      return full;
+    }
+    return discoverModel();
+  }
+  async function readTranslation(site) {
+    const effective = await effectiveTranslation(site);
+    if (!effective.ok) {
+      if (effective.unreadable) return fail("translation-config-unreadable", "The translation config can't be read by this user.");
+      const first = effective.issues[0];
+      if (first) return fail("config-invalid", first.message, { issues: effective.issues });
+      return fail("backend-error", `Reading the translation config failed with status ${effective.status ?? 0}`, { status: effective.status });
+    }
+    return ok(effective);
+  }
+  async function writeTranslation({ site }, tables, { etag } = {}) {
+    const problems = validateTables(tables);
+    if (tables?.use && String(tables.use).toLowerCase() === site) problems.push("use: a site can't point at itself");
+    if (problems.length) return fail("config-invalid", problems.join("; "), { problems });
+    const backend = await api.backend(site);
+    const access = await backend.permissions({ site, path: TRANSLATION_FILE });
+    if (access.known && !access.write) return fail("no-config-write", "No write access to the translation config.");
+    const result = await backend.source.put({
+      site,
+      path: TRANSLATION_FILE,
+      body: serializeSheet(toTranslationSheet(tables)),
+      contentType: JSON_TYPE,
+      ...etag ? { ifMatch: etag } : { ifNoneMatch: "*" }
+    });
+    translations.clear();
+    if (result.status === 412) return fail("config-conflict", "The translation config changed since it was read.");
+    if (result.status === 401 || result.status === 403) return fail("no-config-write", "No write access to the translation config.");
+    if (!result.ok) return fail("backend-error", `Writing the translation config failed with status ${result.status}`, { status: result.status });
+    return ok({ etag: result.etag });
+  }
+  const clear = () => {
+    sites.clear();
+    translations.clear();
+    discovered = null;
+  };
+  return {
+    readSheet,
+    read,
+    validate,
+    write,
+    tree,
+    modelFor,
+    readTranslation,
+    writeTranslation,
+    effectiveTranslation,
+    clear
+  };
+}
+
+// ../da-merge/src/object_hash.js
+!(function(e) {
+  var t;
+  "object" == typeof exports ? module.exports = e() : "function" == typeof define && define.amd ? define(e) : ("undefined" != typeof window ? t = window : "undefined" != typeof global ? t = global : "undefined" != typeof self && (t = self), t.objectHash = e());
+})(function() {
+  return (function r(o, i, u) {
+    function s(n, e2) {
+      if (!i[n]) {
+        if (!o[n]) {
+          var t = "function" == typeof __require && __require;
+          if (!e2 && t) return t(n, true);
+          if (a) return a(n, true);
+          throw new Error("Cannot find module '" + n + "'");
+        }
+        e2 = i[n] = { exports: {} };
+        o[n][0].call(e2.exports, function(e3) {
+          var t2 = o[n][1][e3];
+          return s(t2 || e3);
+        }, e2, e2.exports, r, o, i, u);
+      }
+      return i[n].exports;
+    }
+    for (var a = "function" == typeof __require && __require, e = 0; e < u.length; e++) s(u[e]);
+    return s;
+  })({ 1: [function(w, b, m) {
+    !function(e, n, s, c, d, h, p, g, y) {
+      "use strict";
+      var r = w("crypto");
+      function t(e2, t2) {
+        t2 = u(e2, t2);
+        var n2;
+        return void 0 === (n2 = "passthrough" !== t2.algorithm ? r.createHash(t2.algorithm) : new l()).write && (n2.write = n2.update, n2.end = n2.update), f(t2, n2).dispatch(e2), n2.update || n2.end(""), n2.digest ? n2.digest("buffer" === t2.encoding ? void 0 : t2.encoding) : (e2 = n2.read(), "buffer" !== t2.encoding ? e2.toString(t2.encoding) : e2);
+      }
+      (m = b.exports = t).sha1 = function(e2) {
+        return t(e2);
+      }, m.keys = function(e2) {
+        return t(e2, { excludeValues: true, algorithm: "sha1", encoding: "hex" });
+      }, m.MD5 = function(e2) {
+        return t(e2, { algorithm: "md5", encoding: "hex" });
+      }, m.keysMD5 = function(e2) {
+        return t(e2, { algorithm: "md5", encoding: "hex", excludeValues: true });
+      };
+      var o = r.getHashes ? r.getHashes().slice() : ["sha1", "md5"], i = (o.push("passthrough"), ["buffer", "hex", "binary", "base64"]);
+      function u(e2, t2) {
+        var n2 = {};
+        if (n2.algorithm = (t2 = t2 || {}).algorithm || "sha1", n2.encoding = t2.encoding || "hex", n2.excludeValues = !!t2.excludeValues, n2.algorithm = n2.algorithm.toLowerCase(), n2.encoding = n2.encoding.toLowerCase(), n2.ignoreUnknown = true === t2.ignoreUnknown, n2.respectType = false !== t2.respectType, n2.respectFunctionNames = false !== t2.respectFunctionNames, n2.respectFunctionProperties = false !== t2.respectFunctionProperties, n2.unorderedArrays = true === t2.unorderedArrays, n2.unorderedSets = false !== t2.unorderedSets, n2.unorderedObjects = false !== t2.unorderedObjects, n2.replacer = t2.replacer || void 0, n2.excludeKeys = t2.excludeKeys || void 0, void 0 === e2) throw new Error("Object argument required.");
+        for (var r2 = 0; r2 < o.length; ++r2) o[r2].toLowerCase() === n2.algorithm.toLowerCase() && (n2.algorithm = o[r2]);
+        if (-1 === o.indexOf(n2.algorithm)) throw new Error('Algorithm "' + n2.algorithm + '"  not supported. supported values: ' + o.join(", "));
+        if (-1 === i.indexOf(n2.encoding) && "passthrough" !== n2.algorithm) throw new Error('Encoding "' + n2.encoding + '"  not supported. supported values: ' + i.join(", "));
+        return n2;
+      }
+      function a(e2) {
+        if ("function" == typeof e2) return null != /^function\s+\w*\s*\(\s*\)\s*{\s+\[native code\]\s+}$/i.exec(Function.prototype.toString.call(e2));
+      }
+      function f(o2, t2, i2) {
+        i2 = i2 || [];
+        function u2(e2) {
+          return t2.update ? t2.update(e2, "utf8") : t2.write(e2, "utf8");
+        }
+        return { dispatch: function(e2) {
+          return this["_" + (null === (e2 = o2.replacer ? o2.replacer(e2) : e2) ? "null" : typeof e2)](e2);
+        }, _object: function(t3) {
+          var n2, e2 = Object.prototype.toString.call(t3), r2 = /\[object (.*)\]/i.exec(e2);
+          r2 = (r2 = r2 ? r2[1] : "unknown:[" + e2 + "]").toLowerCase();
+          if (0 <= (e2 = i2.indexOf(t3))) return this.dispatch("[CIRCULAR:" + e2 + "]");
+          if (i2.push(t3), void 0 !== s && s.isBuffer && s.isBuffer(t3)) return u2("buffer:"), u2(t3);
+          if ("object" === r2 || "function" === r2 || "asyncfunction" === r2) return e2 = Object.keys(t3), o2.unorderedObjects && (e2 = e2.sort()), false === o2.respectType || a(t3) || e2.splice(0, 0, "prototype", "__proto__", "constructor"), o2.excludeKeys && (e2 = e2.filter(function(e3) {
+            return !o2.excludeKeys(e3);
+          })), u2("object:" + e2.length + ":"), n2 = this, e2.forEach(function(e3) {
+            n2.dispatch(e3), u2(":"), o2.excludeValues || n2.dispatch(t3[e3]), u2(",");
+          });
+          if (!this["_" + r2]) {
+            if (o2.ignoreUnknown) return u2("[" + r2 + "]");
+            throw new Error('Unknown object type "' + r2 + '"');
+          }
+          this["_" + r2](t3);
+        }, _array: function(e2, t3) {
+          t3 = void 0 !== t3 ? t3 : false !== o2.unorderedArrays;
+          var n2 = this;
+          if (u2("array:" + e2.length + ":"), !t3 || e2.length <= 1) return e2.forEach(function(e3) {
+            return n2.dispatch(e3);
+          });
+          var r2 = [], t3 = e2.map(function(e3) {
+            var t4 = new l(), n3 = i2.slice();
+            return f(o2, t4, n3).dispatch(e3), r2 = r2.concat(n3.slice(i2.length)), t4.read().toString();
+          });
+          return i2 = i2.concat(r2), t3.sort(), this._array(t3, false);
+        }, _date: function(e2) {
+          return u2("date:" + e2.toJSON());
+        }, _symbol: function(e2) {
+          return u2("symbol:" + e2.toString());
+        }, _error: function(e2) {
+          return u2("error:" + e2.toString());
+        }, _boolean: function(e2) {
+          return u2("bool:" + e2.toString());
+        }, _string: function(e2) {
+          u2("string:" + e2.length + ":"), u2(e2.toString());
+        }, _function: function(e2) {
+          u2("fn:"), a(e2) ? this.dispatch("[native]") : this.dispatch(e2.toString()), false !== o2.respectFunctionNames && this.dispatch("function-name:" + String(e2.name)), o2.respectFunctionProperties && this._object(e2);
+        }, _number: function(e2) {
+          return u2("number:" + e2.toString());
+        }, _xml: function(e2) {
+          return u2("xml:" + e2.toString());
+        }, _null: function() {
+          return u2("Null");
+        }, _undefined: function() {
+          return u2("Undefined");
+        }, _regexp: function(e2) {
+          return u2("regex:" + e2.toString());
+        }, _uint8array: function(e2) {
+          return u2("uint8array:"), this.dispatch(Array.prototype.slice.call(e2));
+        }, _uint8clampedarray: function(e2) {
+          return u2("uint8clampedarray:"), this.dispatch(Array.prototype.slice.call(e2));
+        }, _int8array: function(e2) {
+          return u2("int8array:"), this.dispatch(Array.prototype.slice.call(e2));
+        }, _uint16array: function(e2) {
+          return u2("uint16array:"), this.dispatch(Array.prototype.slice.call(e2));
+        }, _int16array: function(e2) {
+          return u2("int16array:"), this.dispatch(Array.prototype.slice.call(e2));
+        }, _uint32array: function(e2) {
+          return u2("uint32array:"), this.dispatch(Array.prototype.slice.call(e2));
+        }, _int32array: function(e2) {
+          return u2("int32array:"), this.dispatch(Array.prototype.slice.call(e2));
+        }, _float32array: function(e2) {
+          return u2("float32array:"), this.dispatch(Array.prototype.slice.call(e2));
+        }, _float64array: function(e2) {
+          return u2("float64array:"), this.dispatch(Array.prototype.slice.call(e2));
+        }, _arraybuffer: function(e2) {
+          return u2("arraybuffer:"), this.dispatch(new Uint8Array(e2));
+        }, _url: function(e2) {
+          return u2("url:" + e2.toString());
+        }, _map: function(e2) {
+          u2("map:");
+          e2 = Array.from(e2);
+          return this._array(e2, false !== o2.unorderedSets);
+        }, _set: function(e2) {
+          u2("set:");
+          e2 = Array.from(e2);
+          return this._array(e2, false !== o2.unorderedSets);
+        }, _file: function(e2) {
+          return u2("file:"), this.dispatch([e2.name, e2.size, e2.type, e2.lastModfied]);
+        }, _blob: function() {
+          if (o2.ignoreUnknown) return u2("[blob]");
+          throw Error('Hashing Blob objects is currently not supported\n(see https://github.com/puleos/object-hash/issues/26)\nUse "options.replacer" or "options.ignoreUnknown"\n');
+        }, _domwindow: function() {
+          return u2("domwindow");
+        }, _bigint: function(e2) {
+          return u2("bigint:" + e2.toString());
+        }, _process: function() {
+          return u2("process");
+        }, _timer: function() {
+          return u2("timer");
+        }, _pipe: function() {
+          return u2("pipe");
+        }, _tcp: function() {
+          return u2("tcp");
+        }, _udp: function() {
+          return u2("udp");
+        }, _tty: function() {
+          return u2("tty");
+        }, _statwatcher: function() {
+          return u2("statwatcher");
+        }, _securecontext: function() {
+          return u2("securecontext");
+        }, _connection: function() {
+          return u2("connection");
+        }, _zlib: function() {
+          return u2("zlib");
+        }, _context: function() {
+          return u2("context");
+        }, _nodescript: function() {
+          return u2("nodescript");
+        }, _httpparser: function() {
+          return u2("httpparser");
+        }, _dataview: function() {
+          return u2("dataview");
+        }, _signal: function() {
+          return u2("signal");
+        }, _fsevent: function() {
+          return u2("fsevent");
+        }, _tlswrap: function() {
+          return u2("tlswrap");
+        } };
+      }
+      function l() {
+        return { buf: "", write: function(e2) {
+          this.buf += e2;
+        }, end: function(e2) {
+          this.buf += e2;
+        }, read: function() {
+          return this.buf;
+        } };
+      }
+      m.writeToStream = function(e2, t2, n2) {
+        return void 0 === n2 && (n2 = t2, t2 = {}), f(t2 = u(e2, t2), n2).dispatch(e2);
+      };
+    }.call(this, w("lYpoI2"), "undefined" != typeof self ? self : "undefined" != typeof window ? window : {}, w("buffer").Buffer, arguments[3], arguments[4], arguments[5], arguments[6], "/fake_9a5aa49d.js", "/");
+  }, { buffer: 3, crypto: 5, lYpoI2: 11 }], 2: [function(e, t, f) {
+    !function(e2, t2, n, r, o, i, u, s, a) {
+      !(function(e3) {
+        "use strict";
+        var a2 = "undefined" != typeof Uint8Array ? Uint8Array : Array, t3 = "+".charCodeAt(0), n2 = "/".charCodeAt(0), r2 = "0".charCodeAt(0), o2 = "a".charCodeAt(0), i2 = "A".charCodeAt(0), u2 = "-".charCodeAt(0), s2 = "_".charCodeAt(0);
+        function f2(e4) {
+          e4 = e4.charCodeAt(0);
+          return e4 === t3 || e4 === u2 ? 62 : e4 === n2 || e4 === s2 ? 63 : e4 < r2 ? -1 : e4 < r2 + 10 ? e4 - r2 + 26 + 26 : e4 < i2 + 26 ? e4 - i2 : e4 < o2 + 26 ? e4 - o2 + 26 : void 0;
+        }
+        e3.toByteArray = function(e4) {
+          var t4, n3;
+          if (0 < e4.length % 4) throw new Error("Invalid string. Length must be a multiple of 4");
+          var r3 = e4.length, r3 = "=" === e4.charAt(r3 - 2) ? 2 : "=" === e4.charAt(r3 - 1) ? 1 : 0, o3 = new a2(3 * e4.length / 4 - r3), i3 = 0 < r3 ? e4.length - 4 : e4.length, u3 = 0;
+          function s3(e5) {
+            o3[u3++] = e5;
+          }
+          for (t4 = 0; t4 < i3; t4 += 4, 0) s3((16711680 & (n3 = f2(e4.charAt(t4)) << 18 | f2(e4.charAt(t4 + 1)) << 12 | f2(e4.charAt(t4 + 2)) << 6 | f2(e4.charAt(t4 + 3)))) >> 16), s3((65280 & n3) >> 8), s3(255 & n3);
+          return 2 == r3 ? s3(255 & (n3 = f2(e4.charAt(t4)) << 2 | f2(e4.charAt(t4 + 1)) >> 4)) : 1 == r3 && (s3((n3 = f2(e4.charAt(t4)) << 10 | f2(e4.charAt(t4 + 1)) << 4 | f2(e4.charAt(t4 + 2)) >> 2) >> 8 & 255), s3(255 & n3)), o3;
+        }, e3.fromByteArray = function(e4) {
+          var t4, n3, r3, o3, i3 = e4.length % 3, u3 = "";
+          function s3(e5) {
+            return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".charAt(e5);
+          }
+          for (t4 = 0, r3 = e4.length - i3; t4 < r3; t4 += 3) n3 = (e4[t4] << 16) + (e4[t4 + 1] << 8) + e4[t4 + 2], u3 += s3((o3 = n3) >> 18 & 63) + s3(o3 >> 12 & 63) + s3(o3 >> 6 & 63) + s3(63 & o3);
+          switch (i3) {
+            case 1:
+              u3 = (u3 += s3((n3 = e4[e4.length - 1]) >> 2)) + s3(n3 << 4 & 63) + "==";
+              break;
+            case 2:
+              u3 = (u3 = (u3 += s3((n3 = (e4[e4.length - 2] << 8) + e4[e4.length - 1]) >> 10)) + s3(n3 >> 4 & 63)) + s3(n3 << 2 & 63) + "=";
+          }
+          return u3;
+        };
+      })(void 0 === f ? this.base64js = {} : f);
+    }.call(this, e("lYpoI2"), "undefined" != typeof self ? self : "undefined" != typeof window ? window : {}, e("buffer").Buffer, arguments[3], arguments[4], arguments[5], arguments[6], "/node_modules/gulp-browserify/node_modules/base64-js/lib/b64.js", "/node_modules/gulp-browserify/node_modules/base64-js/lib");
+  }, { buffer: 3, lYpoI2: 11 }], 3: [function(O, e, H) {
+    !function(e2, n, f, r, h, p, g, y, w) {
+      var a = O("base64-js"), i = O("ieee754");
+      function f(e3, t2, n2) {
+        if (!(this instanceof f)) return new f(e3, t2, n2);
+        var r2, o2, i2, u2, s2 = typeof e3;
+        if ("base64" === t2 && "string" == s2) for (e3 = (u2 = e3).trim ? u2.trim() : u2.replace(/^\s+|\s+$/g, ""); e3.length % 4 != 0; ) e3 += "=";
+        if ("number" == s2) r2 = j(e3);
+        else if ("string" == s2) r2 = f.byteLength(e3, t2);
+        else {
+          if ("object" != s2) throw new Error("First argument needs to be a number, array or string.");
+          r2 = j(e3.length);
+        }
+        if (f._useTypedArrays ? o2 = f._augment(new Uint8Array(r2)) : ((o2 = this).length = r2, o2._isBuffer = true), f._useTypedArrays && "number" == typeof e3.byteLength) o2._set(e3);
+        else if (C(u2 = e3) || f.isBuffer(u2) || u2 && "object" == typeof u2 && "number" == typeof u2.length) for (i2 = 0; i2 < r2; i2++) f.isBuffer(e3) ? o2[i2] = e3.readUInt8(i2) : o2[i2] = e3[i2];
+        else if ("string" == s2) o2.write(e3, 0, t2);
+        else if ("number" == s2 && !f._useTypedArrays && !n2) for (i2 = 0; i2 < r2; i2++) o2[i2] = 0;
+        return o2;
+      }
+      function b(e3, t2, n2, r2) {
+        return f._charsWritten = c((function(e4) {
+          for (var t3 = [], n3 = 0; n3 < e4.length; n3++) t3.push(255 & e4.charCodeAt(n3));
+          return t3;
+        })(t2), e3, n2, r2);
+      }
+      function m(e3, t2, n2, r2) {
+        return f._charsWritten = c((function(e4) {
+          for (var t3, n3, r3 = [], o2 = 0; o2 < e4.length; o2++) n3 = e4.charCodeAt(o2), t3 = n3 >> 8, n3 = n3 % 256, r3.push(n3), r3.push(t3);
+          return r3;
+        })(t2), e3, n2, r2);
+      }
+      function v(e3, t2, n2) {
+        var r2 = "";
+        n2 = Math.min(e3.length, n2);
+        for (var o2 = t2; o2 < n2; o2++) r2 += String.fromCharCode(e3[o2]);
+        return r2;
+      }
+      function o(e3, t2, n2, r2) {
+        r2 || (d("boolean" == typeof n2, "missing or invalid endian"), d(null != t2, "missing offset"), d(t2 + 1 < e3.length, "Trying to read beyond buffer length"));
+        var o2, r2 = e3.length;
+        if (!(r2 <= t2)) return n2 ? (o2 = e3[t2], t2 + 1 < r2 && (o2 |= e3[t2 + 1] << 8)) : (o2 = e3[t2] << 8, t2 + 1 < r2 && (o2 |= e3[t2 + 1])), o2;
+      }
+      function u(e3, t2, n2, r2) {
+        r2 || (d("boolean" == typeof n2, "missing or invalid endian"), d(null != t2, "missing offset"), d(t2 + 3 < e3.length, "Trying to read beyond buffer length"));
+        var o2, r2 = e3.length;
+        if (!(r2 <= t2)) return n2 ? (t2 + 2 < r2 && (o2 = e3[t2 + 2] << 16), t2 + 1 < r2 && (o2 |= e3[t2 + 1] << 8), o2 |= e3[t2], t2 + 3 < r2 && (o2 += e3[t2 + 3] << 24 >>> 0)) : (t2 + 1 < r2 && (o2 = e3[t2 + 1] << 16), t2 + 2 < r2 && (o2 |= e3[t2 + 2] << 8), t2 + 3 < r2 && (o2 |= e3[t2 + 3]), o2 += e3[t2] << 24 >>> 0), o2;
+      }
+      function _(e3, t2, n2, r2) {
+        if (r2 || (d("boolean" == typeof n2, "missing or invalid endian"), d(null != t2, "missing offset"), d(t2 + 1 < e3.length, "Trying to read beyond buffer length")), !(e3.length <= t2)) return r2 = o(e3, t2, n2, true), 32768 & r2 ? -1 * (65535 - r2 + 1) : r2;
+      }
+      function E(e3, t2, n2, r2) {
+        if (r2 || (d("boolean" == typeof n2, "missing or invalid endian"), d(null != t2, "missing offset"), d(t2 + 3 < e3.length, "Trying to read beyond buffer length")), !(e3.length <= t2)) return r2 = u(e3, t2, n2, true), 2147483648 & r2 ? -1 * (4294967295 - r2 + 1) : r2;
+      }
+      function I(e3, t2, n2, r2) {
+        return r2 || (d("boolean" == typeof n2, "missing or invalid endian"), d(t2 + 3 < e3.length, "Trying to read beyond buffer length")), i.read(e3, t2, n2, 23, 4);
+      }
+      function A(e3, t2, n2, r2) {
+        return r2 || (d("boolean" == typeof n2, "missing or invalid endian"), d(t2 + 7 < e3.length, "Trying to read beyond buffer length")), i.read(e3, t2, n2, 52, 8);
+      }
+      function s(e3, t2, n2, r2, o2) {
+        o2 || (d(null != t2, "missing value"), d("boolean" == typeof r2, "missing or invalid endian"), d(null != n2, "missing offset"), d(n2 + 1 < e3.length, "trying to write beyond buffer length"), Y(t2, 65535));
+        o2 = e3.length;
+        if (!(o2 <= n2)) for (var i2 = 0, u2 = Math.min(o2 - n2, 2); i2 < u2; i2++) e3[n2 + i2] = (t2 & 255 << 8 * (r2 ? i2 : 1 - i2)) >>> 8 * (r2 ? i2 : 1 - i2);
+      }
+      function l(e3, t2, n2, r2, o2) {
+        o2 || (d(null != t2, "missing value"), d("boolean" == typeof r2, "missing or invalid endian"), d(null != n2, "missing offset"), d(n2 + 3 < e3.length, "trying to write beyond buffer length"), Y(t2, 4294967295));
+        o2 = e3.length;
+        if (!(o2 <= n2)) for (var i2 = 0, u2 = Math.min(o2 - n2, 4); i2 < u2; i2++) e3[n2 + i2] = t2 >>> 8 * (r2 ? i2 : 3 - i2) & 255;
+      }
+      function B(e3, t2, n2, r2, o2) {
+        o2 || (d(null != t2, "missing value"), d("boolean" == typeof r2, "missing or invalid endian"), d(null != n2, "missing offset"), d(n2 + 1 < e3.length, "Trying to write beyond buffer length"), F(t2, 32767, -32768)), e3.length <= n2 || s(e3, 0 <= t2 ? t2 : 65535 + t2 + 1, n2, r2, o2);
+      }
+      function L(e3, t2, n2, r2, o2) {
+        o2 || (d(null != t2, "missing value"), d("boolean" == typeof r2, "missing or invalid endian"), d(null != n2, "missing offset"), d(n2 + 3 < e3.length, "Trying to write beyond buffer length"), F(t2, 2147483647, -2147483648)), e3.length <= n2 || l(e3, 0 <= t2 ? t2 : 4294967295 + t2 + 1, n2, r2, o2);
+      }
+      function U(e3, t2, n2, r2, o2) {
+        o2 || (d(null != t2, "missing value"), d("boolean" == typeof r2, "missing or invalid endian"), d(null != n2, "missing offset"), d(n2 + 3 < e3.length, "Trying to write beyond buffer length"), D(t2, 34028234663852886e22, -34028234663852886e22)), e3.length <= n2 || i.write(e3, t2, n2, r2, 23, 4);
+      }
+      function x(e3, t2, n2, r2, o2) {
+        o2 || (d(null != t2, "missing value"), d("boolean" == typeof r2, "missing or invalid endian"), d(null != n2, "missing offset"), d(n2 + 7 < e3.length, "Trying to write beyond buffer length"), D(t2, 17976931348623157e292, -17976931348623157e292)), e3.length <= n2 || i.write(e3, t2, n2, r2, 52, 8);
+      }
+      H.Buffer = f, H.SlowBuffer = f, H.INSPECT_MAX_BYTES = 50, f.poolSize = 8192, f._useTypedArrays = (function() {
+        try {
+          var e3 = new ArrayBuffer(0), t2 = new Uint8Array(e3);
+          return t2.foo = function() {
+            return 42;
+          }, 42 === t2.foo() && "function" == typeof t2.subarray;
+        } catch (e4) {
+          return false;
+        }
+      })(), f.isEncoding = function(e3) {
+        switch (String(e3).toLowerCase()) {
+          case "hex":
+          case "utf8":
+          case "utf-8":
+          case "ascii":
+          case "binary":
+          case "base64":
+          case "raw":
+          case "ucs2":
+          case "ucs-2":
+          case "utf16le":
+          case "utf-16le":
+            return true;
+          default:
+            return false;
+        }
+      }, f.isBuffer = function(e3) {
+        return !(null == e3 || !e3._isBuffer);
+      }, f.byteLength = function(e3, t2) {
+        var n2;
+        switch (e3 += "", t2 || "utf8") {
+          case "hex":
+            n2 = e3.length / 2;
+            break;
+          case "utf8":
+          case "utf-8":
+            n2 = T(e3).length;
+            break;
+          case "ascii":
+          case "binary":
+          case "raw":
+            n2 = e3.length;
+            break;
+          case "base64":
+            n2 = M(e3).length;
+            break;
+          case "ucs2":
+          case "ucs-2":
+          case "utf16le":
+          case "utf-16le":
+            n2 = 2 * e3.length;
+            break;
+          default:
+            throw new Error("Unknown encoding");
+        }
+        return n2;
+      }, f.concat = function(e3, t2) {
+        if (d(C(e3), "Usage: Buffer.concat(list, [totalLength])\nlist should be an Array."), 0 === e3.length) return new f(0);
+        if (1 === e3.length) return e3[0];
+        if ("number" != typeof t2) for (o2 = t2 = 0; o2 < e3.length; o2++) t2 += e3[o2].length;
+        for (var n2 = new f(t2), r2 = 0, o2 = 0; o2 < e3.length; o2++) {
+          var i2 = e3[o2];
+          i2.copy(n2, r2), r2 += i2.length;
+        }
+        return n2;
+      }, f.prototype.write = function(e3, t2, n2, r2) {
+        isFinite(t2) ? isFinite(n2) || (r2 = n2, n2 = void 0) : (a2 = r2, r2 = t2, t2 = n2, n2 = a2), t2 = Number(t2) || 0;
+        var o2, i2, u2, s2, a2 = this.length - t2;
+        switch ((!n2 || a2 < (n2 = Number(n2))) && (n2 = a2), r2 = String(r2 || "utf8").toLowerCase()) {
+          case "hex":
+            o2 = (function(e4, t3, n3, r3) {
+              n3 = Number(n3) || 0;
+              var o3 = e4.length - n3;
+              (!r3 || o3 < (r3 = Number(r3))) && (r3 = o3), d((o3 = t3.length) % 2 == 0, "Invalid hex string"), o3 / 2 < r3 && (r3 = o3 / 2);
+              for (var i3 = 0; i3 < r3; i3++) {
+                var u3 = parseInt(t3.substr(2 * i3, 2), 16);
+                d(!isNaN(u3), "Invalid hex string"), e4[n3 + i3] = u3;
+              }
+              return f._charsWritten = 2 * i3, i3;
+            })(this, e3, t2, n2);
+            break;
+          case "utf8":
+          case "utf-8":
+            i2 = this, u2 = t2, s2 = n2, o2 = f._charsWritten = c(T(e3), i2, u2, s2);
+            break;
+          case "ascii":
+          case "binary":
+            o2 = b(this, e3, t2, n2);
+            break;
+          case "base64":
+            i2 = this, u2 = t2, s2 = n2, o2 = f._charsWritten = c(M(e3), i2, u2, s2);
+            break;
+          case "ucs2":
+          case "ucs-2":
+          case "utf16le":
+          case "utf-16le":
+            o2 = m(this, e3, t2, n2);
+            break;
+          default:
+            throw new Error("Unknown encoding");
+        }
+        return o2;
+      }, f.prototype.toString = function(e3, t2, n2) {
+        var r2, o2, i2, u2, s2 = this;
+        if (e3 = String(e3 || "utf8").toLowerCase(), t2 = Number(t2) || 0, (n2 = void 0 !== n2 ? Number(n2) : s2.length) === t2) return "";
+        switch (e3) {
+          case "hex":
+            r2 = (function(e4, t3, n3) {
+              var r3 = e4.length;
+              (!t3 || t3 < 0) && (t3 = 0);
+              (!n3 || n3 < 0 || r3 < n3) && (n3 = r3);
+              for (var o3 = "", i3 = t3; i3 < n3; i3++) o3 += k(e4[i3]);
+              return o3;
+            })(s2, t2, n2);
+            break;
+          case "utf8":
+          case "utf-8":
+            r2 = (function(e4, t3, n3) {
+              var r3 = "", o3 = "";
+              n3 = Math.min(e4.length, n3);
+              for (var i3 = t3; i3 < n3; i3++) e4[i3] <= 127 ? (r3 += N(o3) + String.fromCharCode(e4[i3]), o3 = "") : o3 += "%" + e4[i3].toString(16);
+              return r3 + N(o3);
+            })(s2, t2, n2);
+            break;
+          case "ascii":
+          case "binary":
+            r2 = v(s2, t2, n2);
+            break;
+          case "base64":
+            o2 = s2, u2 = n2, r2 = 0 === (i2 = t2) && u2 === o2.length ? a.fromByteArray(o2) : a.fromByteArray(o2.slice(i2, u2));
+            break;
+          case "ucs2":
+          case "ucs-2":
+          case "utf16le":
+          case "utf-16le":
+            r2 = (function(e4, t3, n3) {
+              for (var r3 = e4.slice(t3, n3), o3 = "", i3 = 0; i3 < r3.length; i3 += 2) o3 += String.fromCharCode(r3[i3] + 256 * r3[i3 + 1]);
+              return o3;
+            })(s2, t2, n2);
+            break;
+          default:
+            throw new Error("Unknown encoding");
+        }
+        return r2;
+      }, f.prototype.toJSON = function() {
+        return { type: "Buffer", data: Array.prototype.slice.call(this._arr || this, 0) };
+      }, f.prototype.copy = function(e3, t2, n2, r2) {
+        if (t2 = t2 || 0, (r2 = r2 || 0 === r2 ? r2 : this.length) !== (n2 = n2 || 0) && 0 !== e3.length && 0 !== this.length) {
+          d(n2 <= r2, "sourceEnd < sourceStart"), d(0 <= t2 && t2 < e3.length, "targetStart out of bounds"), d(0 <= n2 && n2 < this.length, "sourceStart out of bounds"), d(0 <= r2 && r2 <= this.length, "sourceEnd out of bounds"), r2 > this.length && (r2 = this.length);
+          var o2 = (r2 = e3.length - t2 < r2 - n2 ? e3.length - t2 + n2 : r2) - n2;
+          if (o2 < 100 || !f._useTypedArrays) for (var i2 = 0; i2 < o2; i2++) e3[i2 + t2] = this[i2 + n2];
+          else e3._set(this.subarray(n2, n2 + o2), t2);
+        }
+      }, f.prototype.slice = function(e3, t2) {
+        var n2 = this.length;
+        if (e3 = S(e3, n2, 0), t2 = S(t2, n2, n2), f._useTypedArrays) return f._augment(this.subarray(e3, t2));
+        for (var r2 = t2 - e3, o2 = new f(r2, void 0, true), i2 = 0; i2 < r2; i2++) o2[i2] = this[i2 + e3];
+        return o2;
+      }, f.prototype.get = function(e3) {
+        return console.log(".get() is deprecated. Access using array indexes instead."), this.readUInt8(e3);
+      }, f.prototype.set = function(e3, t2) {
+        return console.log(".set() is deprecated. Access using array indexes instead."), this.writeUInt8(e3, t2);
+      }, f.prototype.readUInt8 = function(e3, t2) {
+        if (t2 || (d(null != e3, "missing offset"), d(e3 < this.length, "Trying to read beyond buffer length")), !(e3 >= this.length)) return this[e3];
+      }, f.prototype.readUInt16LE = function(e3, t2) {
+        return o(this, e3, true, t2);
+      }, f.prototype.readUInt16BE = function(e3, t2) {
+        return o(this, e3, false, t2);
+      }, f.prototype.readUInt32LE = function(e3, t2) {
+        return u(this, e3, true, t2);
+      }, f.prototype.readUInt32BE = function(e3, t2) {
+        return u(this, e3, false, t2);
+      }, f.prototype.readInt8 = function(e3, t2) {
+        if (t2 || (d(null != e3, "missing offset"), d(e3 < this.length, "Trying to read beyond buffer length")), !(e3 >= this.length)) return 128 & this[e3] ? -1 * (255 - this[e3] + 1) : this[e3];
+      }, f.prototype.readInt16LE = function(e3, t2) {
+        return _(this, e3, true, t2);
+      }, f.prototype.readInt16BE = function(e3, t2) {
+        return _(this, e3, false, t2);
+      }, f.prototype.readInt32LE = function(e3, t2) {
+        return E(this, e3, true, t2);
+      }, f.prototype.readInt32BE = function(e3, t2) {
+        return E(this, e3, false, t2);
+      }, f.prototype.readFloatLE = function(e3, t2) {
+        return I(this, e3, true, t2);
+      }, f.prototype.readFloatBE = function(e3, t2) {
+        return I(this, e3, false, t2);
+      }, f.prototype.readDoubleLE = function(e3, t2) {
+        return A(this, e3, true, t2);
+      }, f.prototype.readDoubleBE = function(e3, t2) {
+        return A(this, e3, false, t2);
+      }, f.prototype.writeUInt8 = function(e3, t2, n2) {
+        n2 || (d(null != e3, "missing value"), d(null != t2, "missing offset"), d(t2 < this.length, "trying to write beyond buffer length"), Y(e3, 255)), t2 >= this.length || (this[t2] = e3);
+      }, f.prototype.writeUInt16LE = function(e3, t2, n2) {
+        s(this, e3, t2, true, n2);
+      }, f.prototype.writeUInt16BE = function(e3, t2, n2) {
+        s(this, e3, t2, false, n2);
+      }, f.prototype.writeUInt32LE = function(e3, t2, n2) {
+        l(this, e3, t2, true, n2);
+      }, f.prototype.writeUInt32BE = function(e3, t2, n2) {
+        l(this, e3, t2, false, n2);
+      }, f.prototype.writeInt8 = function(e3, t2, n2) {
+        n2 || (d(null != e3, "missing value"), d(null != t2, "missing offset"), d(t2 < this.length, "Trying to write beyond buffer length"), F(e3, 127, -128)), t2 >= this.length || (0 <= e3 ? this.writeUInt8(e3, t2, n2) : this.writeUInt8(255 + e3 + 1, t2, n2));
+      }, f.prototype.writeInt16LE = function(e3, t2, n2) {
+        B(this, e3, t2, true, n2);
+      }, f.prototype.writeInt16BE = function(e3, t2, n2) {
+        B(this, e3, t2, false, n2);
+      }, f.prototype.writeInt32LE = function(e3, t2, n2) {
+        L(this, e3, t2, true, n2);
+      }, f.prototype.writeInt32BE = function(e3, t2, n2) {
+        L(this, e3, t2, false, n2);
+      }, f.prototype.writeFloatLE = function(e3, t2, n2) {
+        U(this, e3, t2, true, n2);
+      }, f.prototype.writeFloatBE = function(e3, t2, n2) {
+        U(this, e3, t2, false, n2);
+      }, f.prototype.writeDoubleLE = function(e3, t2, n2) {
+        x(this, e3, t2, true, n2);
+      }, f.prototype.writeDoubleBE = function(e3, t2, n2) {
+        x(this, e3, t2, false, n2);
+      }, f.prototype.fill = function(e3, t2, n2) {
+        if (t2 = t2 || 0, n2 = n2 || this.length, d("number" == typeof (e3 = "string" == typeof (e3 = e3 || 0) ? e3.charCodeAt(0) : e3) && !isNaN(e3), "value is not a number"), d(t2 <= n2, "end < start"), n2 !== t2 && 0 !== this.length) {
+          d(0 <= t2 && t2 < this.length, "start out of bounds"), d(0 <= n2 && n2 <= this.length, "end out of bounds");
+          for (var r2 = t2; r2 < n2; r2++) this[r2] = e3;
+        }
+      }, f.prototype.inspect = function() {
+        for (var e3 = [], t2 = this.length, n2 = 0; n2 < t2; n2++) if (e3[n2] = k(this[n2]), n2 === H.INSPECT_MAX_BYTES) {
+          e3[n2 + 1] = "...";
+          break;
+        }
+        return "<Buffer " + e3.join(" ") + ">";
+      }, f.prototype.toArrayBuffer = function() {
+        if ("undefined" == typeof Uint8Array) throw new Error("Buffer.toArrayBuffer not supported in this browser");
+        if (f._useTypedArrays) return new f(this).buffer;
+        for (var e3 = new Uint8Array(this.length), t2 = 0, n2 = e3.length; t2 < n2; t2 += 1) e3[t2] = this[t2];
+        return e3.buffer;
+      };
+      var t = f.prototype;
+      function S(e3, t2, n2) {
+        return "number" != typeof e3 ? n2 : t2 <= (e3 = ~~e3) ? t2 : 0 <= e3 || 0 <= (e3 += t2) ? e3 : 0;
+      }
+      function j(e3) {
+        return (e3 = ~~Math.ceil(+e3)) < 0 ? 0 : e3;
+      }
+      function C(e3) {
+        return (Array.isArray || function(e4) {
+          return "[object Array]" === Object.prototype.toString.call(e4);
+        })(e3);
+      }
+      function k(e3) {
+        return e3 < 16 ? "0" + e3.toString(16) : e3.toString(16);
+      }
+      function T(e3) {
+        for (var t2 = [], n2 = 0; n2 < e3.length; n2++) {
+          var r2 = e3.charCodeAt(n2);
+          if (r2 <= 127) t2.push(e3.charCodeAt(n2));
+          else for (var o2 = n2, i2 = (55296 <= r2 && r2 <= 57343 && n2++, encodeURIComponent(e3.slice(o2, n2 + 1)).substr(1).split("%")), u2 = 0; u2 < i2.length; u2++) t2.push(parseInt(i2[u2], 16));
+        }
+        return t2;
+      }
+      function M(e3) {
+        return a.toByteArray(e3);
+      }
+      function c(e3, t2, n2, r2) {
+        for (var o2 = 0; o2 < r2 && !(o2 + n2 >= t2.length || o2 >= e3.length); o2++) t2[o2 + n2] = e3[o2];
+        return o2;
+      }
+      function N(e3) {
+        try {
+          return decodeURIComponent(e3);
+        } catch (e4) {
+          return String.fromCharCode(65533);
+        }
+      }
+      function Y(e3, t2) {
+        d("number" == typeof e3, "cannot write a non-number as a number"), d(0 <= e3, "specified a negative value for writing an unsigned value"), d(e3 <= t2, "value is larger than maximum value for type"), d(Math.floor(e3) === e3, "value has a fractional component");
+      }
+      function F(e3, t2, n2) {
+        d("number" == typeof e3, "cannot write a non-number as a number"), d(e3 <= t2, "value larger than maximum allowed value"), d(n2 <= e3, "value smaller than minimum allowed value"), d(Math.floor(e3) === e3, "value has a fractional component");
+      }
+      function D(e3, t2, n2) {
+        d("number" == typeof e3, "cannot write a non-number as a number"), d(e3 <= t2, "value larger than maximum allowed value"), d(n2 <= e3, "value smaller than minimum allowed value");
+      }
+      function d(e3, t2) {
+        if (!e3) throw new Error(t2 || "Failed assertion");
+      }
+      f._augment = function(e3) {
+        return e3._isBuffer = true, e3._get = e3.get, e3._set = e3.set, e3.get = t.get, e3.set = t.set, e3.write = t.write, e3.toString = t.toString, e3.toLocaleString = t.toString, e3.toJSON = t.toJSON, e3.copy = t.copy, e3.slice = t.slice, e3.readUInt8 = t.readUInt8, e3.readUInt16LE = t.readUInt16LE, e3.readUInt16BE = t.readUInt16BE, e3.readUInt32LE = t.readUInt32LE, e3.readUInt32BE = t.readUInt32BE, e3.readInt8 = t.readInt8, e3.readInt16LE = t.readInt16LE, e3.readInt16BE = t.readInt16BE, e3.readInt32LE = t.readInt32LE, e3.readInt32BE = t.readInt32BE, e3.readFloatLE = t.readFloatLE, e3.readFloatBE = t.readFloatBE, e3.readDoubleLE = t.readDoubleLE, e3.readDoubleBE = t.readDoubleBE, e3.writeUInt8 = t.writeUInt8, e3.writeUInt16LE = t.writeUInt16LE, e3.writeUInt16BE = t.writeUInt16BE, e3.writeUInt32LE = t.writeUInt32LE, e3.writeUInt32BE = t.writeUInt32BE, e3.writeInt8 = t.writeInt8, e3.writeInt16LE = t.writeInt16LE, e3.writeInt16BE = t.writeInt16BE, e3.writeInt32LE = t.writeInt32LE, e3.writeInt32BE = t.writeInt32BE, e3.writeFloatLE = t.writeFloatLE, e3.writeFloatBE = t.writeFloatBE, e3.writeDoubleLE = t.writeDoubleLE, e3.writeDoubleBE = t.writeDoubleBE, e3.fill = t.fill, e3.inspect = t.inspect, e3.toArrayBuffer = t.toArrayBuffer, e3;
+      };
+    }.call(this, O("lYpoI2"), "undefined" != typeof self ? self : "undefined" != typeof window ? window : {}, O("buffer").Buffer, arguments[3], arguments[4], arguments[5], arguments[6], "/node_modules/gulp-browserify/node_modules/buffer/index.js", "/node_modules/gulp-browserify/node_modules/buffer");
+  }, { "base64-js": 2, buffer: 3, ieee754: 10, lYpoI2: 11 }], 4: [function(c, d, e) {
+    !function(e2, t, a, n, r, o, i, u, s) {
+      var a = c("buffer").Buffer, f = 4, l = new a(f);
+      l.fill(0);
+      d.exports = { hash: function(e3, t2, n2, r2) {
+        for (var o2 = t2((function(e4, t3) {
+          e4.length % f != 0 && (n3 = e4.length + (f - e4.length % f), e4 = a.concat([e4, l], n3));
+          for (var n3, r3 = [], o3 = t3 ? e4.readInt32BE : e4.readInt32LE, i3 = 0; i3 < e4.length; i3 += f) r3.push(o3.call(e4, i3));
+          return r3;
+        })(e3 = a.isBuffer(e3) ? e3 : new a(e3), r2), 8 * e3.length), t2 = r2, i2 = new a(n2), u2 = t2 ? i2.writeInt32BE : i2.writeInt32LE, s2 = 0; s2 < o2.length; s2++) u2.call(i2, o2[s2], 4 * s2, true);
+        return i2;
+      } };
+    }.call(this, c("lYpoI2"), "undefined" != typeof self ? self : "undefined" != typeof window ? window : {}, c("buffer").Buffer, arguments[3], arguments[4], arguments[5], arguments[6], "/node_modules/gulp-browserify/node_modules/crypto-browserify/helpers.js", "/node_modules/gulp-browserify/node_modules/crypto-browserify");
+  }, { buffer: 3, lYpoI2: 11 }], 5: [function(v, e, _) {
+    !function(l, c, u, d, h, p, g, y, w) {
+      var u = v("buffer").Buffer, e2 = v("./sha"), t = v("./sha256"), n = v("./rng"), b = { sha1: e2, sha256: t, md5: v("./md5") }, s = 64, a = new u(s);
+      function r(e3, n2) {
+        var r2 = b[e3 = e3 || "sha1"], o2 = [];
+        return r2 || i("algorithm:", e3, "is not yet supported"), { update: function(e4) {
+          return u.isBuffer(e4) || (e4 = new u(e4)), o2.push(e4), e4.length, this;
+        }, digest: function(e4) {
+          var t2 = u.concat(o2), t2 = n2 ? (function(e5, t3, n3) {
+            u.isBuffer(t3) || (t3 = new u(t3)), u.isBuffer(n3) || (n3 = new u(n3)), t3.length > s ? t3 = e5(t3) : t3.length < s && (t3 = u.concat([t3, a], s));
+            for (var r3 = new u(s), o3 = new u(s), i2 = 0; i2 < s; i2++) r3[i2] = 54 ^ t3[i2], o3[i2] = 92 ^ t3[i2];
+            return n3 = e5(u.concat([r3, n3])), e5(u.concat([o3, n3]));
+          })(r2, n2, t2) : r2(t2);
+          return o2 = null, e4 ? t2.toString(e4) : t2;
+        } };
+      }
+      function i() {
+        var e3 = [].slice.call(arguments).join(" ");
+        throw new Error([e3, "we accept pull requests", "http://github.com/dominictarr/crypto-browserify"].join("\n"));
+      }
+      a.fill(0), _.createHash = function(e3) {
+        return r(e3);
+      }, _.createHmac = r, _.randomBytes = function(e3, t2) {
+        if (!t2 || !t2.call) return new u(n(e3));
+        try {
+          t2.call(this, void 0, new u(n(e3)));
+        } catch (e4) {
+          t2(e4);
+        }
+      };
+      var o, f = ["createCredentials", "createCipher", "createCipheriv", "createDecipher", "createDecipheriv", "createSign", "createVerify", "createDiffieHellman", "pbkdf2"], m = function(e3) {
+        _[e3] = function() {
+          i("sorry,", e3, "is not implemented yet");
+        };
+      };
+      for (o in f) m(f[o], o);
+    }.call(this, v("lYpoI2"), "undefined" != typeof self ? self : "undefined" != typeof window ? window : {}, v("buffer").Buffer, arguments[3], arguments[4], arguments[5], arguments[6], "/node_modules/gulp-browserify/node_modules/crypto-browserify/index.js", "/node_modules/gulp-browserify/node_modules/crypto-browserify");
+  }, { "./md5": 6, "./rng": 7, "./sha": 8, "./sha256": 9, buffer: 3, lYpoI2: 11 }], 6: [function(w, b, e) {
+    !function(e2, r, o, i, u, a, f, l, y) {
+      var t = w("./helpers");
+      function n(e3, t2) {
+        e3[t2 >> 5] |= 128 << t2 % 32, e3[14 + (t2 + 64 >>> 9 << 4)] = t2;
+        for (var n2 = 1732584193, r2 = -271733879, o2 = -1732584194, i2 = 271733878, u2 = 0; u2 < e3.length; u2 += 16) {
+          var s2 = n2, a2 = r2, f2 = o2, l2 = i2, n2 = c(n2, r2, o2, i2, e3[u2 + 0], 7, -680876936), i2 = c(i2, n2, r2, o2, e3[u2 + 1], 12, -389564586), o2 = c(o2, i2, n2, r2, e3[u2 + 2], 17, 606105819), r2 = c(r2, o2, i2, n2, e3[u2 + 3], 22, -1044525330);
+          n2 = c(n2, r2, o2, i2, e3[u2 + 4], 7, -176418897), i2 = c(i2, n2, r2, o2, e3[u2 + 5], 12, 1200080426), o2 = c(o2, i2, n2, r2, e3[u2 + 6], 17, -1473231341), r2 = c(r2, o2, i2, n2, e3[u2 + 7], 22, -45705983), n2 = c(n2, r2, o2, i2, e3[u2 + 8], 7, 1770035416), i2 = c(i2, n2, r2, o2, e3[u2 + 9], 12, -1958414417), o2 = c(o2, i2, n2, r2, e3[u2 + 10], 17, -42063), r2 = c(r2, o2, i2, n2, e3[u2 + 11], 22, -1990404162), n2 = c(n2, r2, o2, i2, e3[u2 + 12], 7, 1804603682), i2 = c(i2, n2, r2, o2, e3[u2 + 13], 12, -40341101), o2 = c(o2, i2, n2, r2, e3[u2 + 14], 17, -1502002290), n2 = d(n2, r2 = c(r2, o2, i2, n2, e3[u2 + 15], 22, 1236535329), o2, i2, e3[u2 + 1], 5, -165796510), i2 = d(i2, n2, r2, o2, e3[u2 + 6], 9, -1069501632), o2 = d(o2, i2, n2, r2, e3[u2 + 11], 14, 643717713), r2 = d(r2, o2, i2, n2, e3[u2 + 0], 20, -373897302), n2 = d(n2, r2, o2, i2, e3[u2 + 5], 5, -701558691), i2 = d(i2, n2, r2, o2, e3[u2 + 10], 9, 38016083), o2 = d(o2, i2, n2, r2, e3[u2 + 15], 14, -660478335), r2 = d(r2, o2, i2, n2, e3[u2 + 4], 20, -405537848), n2 = d(n2, r2, o2, i2, e3[u2 + 9], 5, 568446438), i2 = d(i2, n2, r2, o2, e3[u2 + 14], 9, -1019803690), o2 = d(o2, i2, n2, r2, e3[u2 + 3], 14, -187363961), r2 = d(r2, o2, i2, n2, e3[u2 + 8], 20, 1163531501), n2 = d(n2, r2, o2, i2, e3[u2 + 13], 5, -1444681467), i2 = d(i2, n2, r2, o2, e3[u2 + 2], 9, -51403784), o2 = d(o2, i2, n2, r2, e3[u2 + 7], 14, 1735328473), n2 = h(n2, r2 = d(r2, o2, i2, n2, e3[u2 + 12], 20, -1926607734), o2, i2, e3[u2 + 5], 4, -378558), i2 = h(i2, n2, r2, o2, e3[u2 + 8], 11, -2022574463), o2 = h(o2, i2, n2, r2, e3[u2 + 11], 16, 1839030562), r2 = h(r2, o2, i2, n2, e3[u2 + 14], 23, -35309556), n2 = h(n2, r2, o2, i2, e3[u2 + 1], 4, -1530992060), i2 = h(i2, n2, r2, o2, e3[u2 + 4], 11, 1272893353), o2 = h(o2, i2, n2, r2, e3[u2 + 7], 16, -155497632), r2 = h(r2, o2, i2, n2, e3[u2 + 10], 23, -1094730640), n2 = h(n2, r2, o2, i2, e3[u2 + 13], 4, 681279174), i2 = h(i2, n2, r2, o2, e3[u2 + 0], 11, -358537222), o2 = h(o2, i2, n2, r2, e3[u2 + 3], 16, -722521979), r2 = h(r2, o2, i2, n2, e3[u2 + 6], 23, 76029189), n2 = h(n2, r2, o2, i2, e3[u2 + 9], 4, -640364487), i2 = h(i2, n2, r2, o2, e3[u2 + 12], 11, -421815835), o2 = h(o2, i2, n2, r2, e3[u2 + 15], 16, 530742520), n2 = p(n2, r2 = h(r2, o2, i2, n2, e3[u2 + 2], 23, -995338651), o2, i2, e3[u2 + 0], 6, -198630844), i2 = p(i2, n2, r2, o2, e3[u2 + 7], 10, 1126891415), o2 = p(o2, i2, n2, r2, e3[u2 + 14], 15, -1416354905), r2 = p(r2, o2, i2, n2, e3[u2 + 5], 21, -57434055), n2 = p(n2, r2, o2, i2, e3[u2 + 12], 6, 1700485571), i2 = p(i2, n2, r2, o2, e3[u2 + 3], 10, -1894986606), o2 = p(o2, i2, n2, r2, e3[u2 + 10], 15, -1051523), r2 = p(r2, o2, i2, n2, e3[u2 + 1], 21, -2054922799), n2 = p(n2, r2, o2, i2, e3[u2 + 8], 6, 1873313359), i2 = p(i2, n2, r2, o2, e3[u2 + 15], 10, -30611744), o2 = p(o2, i2, n2, r2, e3[u2 + 6], 15, -1560198380), r2 = p(r2, o2, i2, n2, e3[u2 + 13], 21, 1309151649), n2 = p(n2, r2, o2, i2, e3[u2 + 4], 6, -145523070), i2 = p(i2, n2, r2, o2, e3[u2 + 11], 10, -1120210379), o2 = p(o2, i2, n2, r2, e3[u2 + 2], 15, 718787259), r2 = p(r2, o2, i2, n2, e3[u2 + 9], 21, -343485551), n2 = g(n2, s2), r2 = g(r2, a2), o2 = g(o2, f2), i2 = g(i2, l2);
+        }
+        return Array(n2, r2, o2, i2);
+      }
+      function s(e3, t2, n2, r2, o2, i2) {
+        return g((t2 = g(g(t2, e3), g(r2, i2))) << o2 | t2 >>> 32 - o2, n2);
+      }
+      function c(e3, t2, n2, r2, o2, i2, u2) {
+        return s(t2 & n2 | ~t2 & r2, e3, t2, o2, i2, u2);
+      }
+      function d(e3, t2, n2, r2, o2, i2, u2) {
+        return s(t2 & r2 | n2 & ~r2, e3, t2, o2, i2, u2);
+      }
+      function h(e3, t2, n2, r2, o2, i2, u2) {
+        return s(t2 ^ n2 ^ r2, e3, t2, o2, i2, u2);
+      }
+      function p(e3, t2, n2, r2, o2, i2, u2) {
+        return s(n2 ^ (t2 | ~r2), e3, t2, o2, i2, u2);
+      }
+      function g(e3, t2) {
+        var n2 = (65535 & e3) + (65535 & t2);
+        return (e3 >> 16) + (t2 >> 16) + (n2 >> 16) << 16 | 65535 & n2;
+      }
+      b.exports = function(e3) {
+        return t.hash(e3, n, 16);
+      };
+    }.call(this, w("lYpoI2"), "undefined" != typeof self ? self : "undefined" != typeof window ? window : {}, w("buffer").Buffer, arguments[3], arguments[4], arguments[5], arguments[6], "/node_modules/gulp-browserify/node_modules/crypto-browserify/md5.js", "/node_modules/gulp-browserify/node_modules/crypto-browserify");
+  }, { "./helpers": 4, buffer: 3, lYpoI2: 11 }], 7: [function(e, l, t) {
+    !function(e2, t2, n, r, o, i, u, s, f) {
+      var a;
+      l.exports = a || function(e3) {
+        for (var t3, n2 = new Array(e3), r2 = 0; r2 < e3; r2++) 0 == (3 & r2) && (t3 = 4294967296 * Math.random()), n2[r2] = t3 >>> ((3 & r2) << 3) & 255;
+        return n2;
+      };
+    }.call(this, e("lYpoI2"), "undefined" != typeof self ? self : "undefined" != typeof window ? window : {}, e("buffer").Buffer, arguments[3], arguments[4], arguments[5], arguments[6], "/node_modules/gulp-browserify/node_modules/crypto-browserify/rng.js", "/node_modules/gulp-browserify/node_modules/crypto-browserify");
+  }, { buffer: 3, lYpoI2: 11 }], 8: [function(c, d, e) {
+    !function(e2, t, n, r, o, s, a, f, l) {
+      var i = c("./helpers");
+      function u(l2, c2) {
+        l2[c2 >> 5] |= 128 << 24 - c2 % 32, l2[15 + (c2 + 64 >> 9 << 4)] = c2;
+        for (var e3, t2, n2, r2 = Array(80), o2 = 1732584193, i2 = -271733879, u2 = -1732584194, s2 = 271733878, d2 = -1009589776, h = 0; h < l2.length; h += 16) {
+          for (var p = o2, g = i2, y = u2, w = s2, b = d2, a2 = 0; a2 < 80; a2++) {
+            r2[a2] = a2 < 16 ? l2[h + a2] : v(r2[a2 - 3] ^ r2[a2 - 8] ^ r2[a2 - 14] ^ r2[a2 - 16], 1);
+            var f2 = m(m(v(o2, 5), (f2 = i2, t2 = u2, n2 = s2, (e3 = a2) < 20 ? f2 & t2 | ~f2 & n2 : !(e3 < 40) && e3 < 60 ? f2 & t2 | f2 & n2 | t2 & n2 : f2 ^ t2 ^ n2)), m(m(d2, r2[a2]), (e3 = a2) < 20 ? 1518500249 : e3 < 40 ? 1859775393 : e3 < 60 ? -1894007588 : -899497514)), d2 = s2, s2 = u2, u2 = v(i2, 30), i2 = o2, o2 = f2;
+          }
+          o2 = m(o2, p), i2 = m(i2, g), u2 = m(u2, y), s2 = m(s2, w), d2 = m(d2, b);
+        }
+        return Array(o2, i2, u2, s2, d2);
+      }
+      function m(e3, t2) {
+        var n2 = (65535 & e3) + (65535 & t2);
+        return (e3 >> 16) + (t2 >> 16) + (n2 >> 16) << 16 | 65535 & n2;
+      }
+      function v(e3, t2) {
+        return e3 << t2 | e3 >>> 32 - t2;
+      }
+      d.exports = function(e3) {
+        return i.hash(e3, u, 20, true);
+      };
+    }.call(this, c("lYpoI2"), "undefined" != typeof self ? self : "undefined" != typeof window ? window : {}, c("buffer").Buffer, arguments[3], arguments[4], arguments[5], arguments[6], "/node_modules/gulp-browserify/node_modules/crypto-browserify/sha.js", "/node_modules/gulp-browserify/node_modules/crypto-browserify");
+  }, { "./helpers": 4, buffer: 3, lYpoI2: 11 }], 9: [function(c, d, e) {
+    !function(e2, t, n, r, u, s, a, f, l) {
+      function b(e3, t2) {
+        var n2 = (65535 & e3) + (65535 & t2);
+        return (e3 >> 16) + (t2 >> 16) + (n2 >> 16) << 16 | 65535 & n2;
+      }
+      function o(e3, l2) {
+        var c2, d2 = new Array(1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221, 3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580, 3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986, 2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895, 666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037, 2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344, 430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779, 1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298), t2 = new Array(1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225), n2 = new Array(64);
+        e3[l2 >> 5] |= 128 << 24 - l2 % 32, e3[15 + (l2 + 64 >> 9 << 4)] = l2;
+        for (var r2, o2, h = 0; h < e3.length; h += 16) {
+          for (var i2 = t2[0], u2 = t2[1], s2 = t2[2], p = t2[3], a2 = t2[4], g = t2[5], y = t2[6], w = t2[7], f2 = 0; f2 < 64; f2++) n2[f2] = f2 < 16 ? e3[f2 + h] : b(b(b((o2 = n2[f2 - 2], m(o2, 17) ^ m(o2, 19) ^ v(o2, 10)), n2[f2 - 7]), (o2 = n2[f2 - 15], m(o2, 7) ^ m(o2, 18) ^ v(o2, 3))), n2[f2 - 16]), c2 = b(b(b(b(w, m(o2 = a2, 6) ^ m(o2, 11) ^ m(o2, 25)), a2 & g ^ ~a2 & y), d2[f2]), n2[f2]), r2 = b(m(r2 = i2, 2) ^ m(r2, 13) ^ m(r2, 22), i2 & u2 ^ i2 & s2 ^ u2 & s2), w = y, y = g, g = a2, a2 = b(p, c2), p = s2, s2 = u2, u2 = i2, i2 = b(c2, r2);
+          t2[0] = b(i2, t2[0]), t2[1] = b(u2, t2[1]), t2[2] = b(s2, t2[2]), t2[3] = b(p, t2[3]), t2[4] = b(a2, t2[4]), t2[5] = b(g, t2[5]), t2[6] = b(y, t2[6]), t2[7] = b(w, t2[7]);
+        }
+        return t2;
+      }
+      var i = c("./helpers"), m = function(e3, t2) {
+        return e3 >>> t2 | e3 << 32 - t2;
+      }, v = function(e3, t2) {
+        return e3 >>> t2;
+      };
+      d.exports = function(e3) {
+        return i.hash(e3, o, 32, true);
+      };
+    }.call(this, c("lYpoI2"), "undefined" != typeof self ? self : "undefined" != typeof window ? window : {}, c("buffer").Buffer, arguments[3], arguments[4], arguments[5], arguments[6], "/node_modules/gulp-browserify/node_modules/crypto-browserify/sha256.js", "/node_modules/gulp-browserify/node_modules/crypto-browserify");
+  }, { "./helpers": 4, buffer: 3, lYpoI2: 11 }], 10: [function(e, t, f) {
+    !function(e2, t2, n, r, o, i, u, s, a) {
+      f.read = function(e3, t3, n2, r2, o2) {
+        var i2, u2, l = 8 * o2 - r2 - 1, c = (1 << l) - 1, d = c >> 1, s2 = -7, a2 = n2 ? o2 - 1 : 0, f2 = n2 ? -1 : 1, o2 = e3[t3 + a2];
+        for (a2 += f2, i2 = o2 & (1 << -s2) - 1, o2 >>= -s2, s2 += l; 0 < s2; i2 = 256 * i2 + e3[t3 + a2], a2 += f2, s2 -= 8) ;
+        for (u2 = i2 & (1 << -s2) - 1, i2 >>= -s2, s2 += r2; 0 < s2; u2 = 256 * u2 + e3[t3 + a2], a2 += f2, s2 -= 8) ;
+        if (0 === i2) i2 = 1 - d;
+        else {
+          if (i2 === c) return u2 ? NaN : 1 / 0 * (o2 ? -1 : 1);
+          u2 += Math.pow(2, r2), i2 -= d;
+        }
+        return (o2 ? -1 : 1) * u2 * Math.pow(2, i2 - r2);
+      }, f.write = function(e3, t3, l, n2, r2, c) {
+        var o2, i2, u2 = 8 * c - r2 - 1, s2 = (1 << u2) - 1, a2 = s2 >> 1, d = 23 === r2 ? Math.pow(2, -24) - Math.pow(2, -77) : 0, f2 = n2 ? 0 : c - 1, h = n2 ? 1 : -1, c = t3 < 0 || 0 === t3 && 1 / t3 < 0 ? 1 : 0;
+        for (t3 = Math.abs(t3), isNaN(t3) || t3 === 1 / 0 ? (i2 = isNaN(t3) ? 1 : 0, o2 = s2) : (o2 = Math.floor(Math.log(t3) / Math.LN2), t3 * (n2 = Math.pow(2, -o2)) < 1 && (o2--, n2 *= 2), 2 <= (t3 += 1 <= o2 + a2 ? d / n2 : d * Math.pow(2, 1 - a2)) * n2 && (o2++, n2 /= 2), s2 <= o2 + a2 ? (i2 = 0, o2 = s2) : 1 <= o2 + a2 ? (i2 = (t3 * n2 - 1) * Math.pow(2, r2), o2 += a2) : (i2 = t3 * Math.pow(2, a2 - 1) * Math.pow(2, r2), o2 = 0)); 8 <= r2; e3[l + f2] = 255 & i2, f2 += h, i2 /= 256, r2 -= 8) ;
+        for (o2 = o2 << r2 | i2, u2 += r2; 0 < u2; e3[l + f2] = 255 & o2, f2 += h, o2 /= 256, u2 -= 8) ;
+        e3[l + f2 - h] |= 128 * c;
+      };
+    }.call(this, e("lYpoI2"), "undefined" != typeof self ? self : "undefined" != typeof window ? window : {}, e("buffer").Buffer, arguments[3], arguments[4], arguments[5], arguments[6], "/node_modules/gulp-browserify/node_modules/ieee754/index.js", "/node_modules/gulp-browserify/node_modules/ieee754");
+  }, { buffer: 3, lYpoI2: 11 }], 11: [function(e, h, t) {
+    !function(e2, t2, n, r, o, f, l, c, d) {
+      var i, u, s;
+      function a() {
+      }
+      (e2 = h.exports = {}).nextTick = (u = "undefined" != typeof window && window.setImmediate, s = "undefined" != typeof window && window.postMessage && window.addEventListener, u ? function(e3) {
+        return window.setImmediate(e3);
+      } : s ? (i = [], window.addEventListener("message", function(e3) {
+        var t3 = e3.source;
+        t3 !== window && null !== t3 || "process-tick" !== e3.data || (e3.stopPropagation(), 0 < i.length && i.shift()());
+      }, true), function(e3) {
+        i.push(e3), window.postMessage("process-tick", "*");
+      }) : function(e3) {
+        setTimeout(e3, 0);
+      }), e2.title = "browser", e2.browser = true, e2.env = {}, e2.argv = [], e2.on = a, e2.addListener = a, e2.once = a, e2.off = a, e2.removeListener = a, e2.removeAllListeners = a, e2.emit = a, e2.binding = function(e3) {
+        throw new Error("process.binding is not supported");
+      }, e2.cwd = function() {
+        return "/";
+      }, e2.chdir = function(e3) {
+        throw new Error("process.chdir is not supported");
+      };
+    }.call(this, e("lYpoI2"), "undefined" != typeof self ? self : "undefined" != typeof window ? window : {}, e("buffer").Buffer, arguments[3], arguments[4], arguments[5], arguments[6], "/node_modules/gulp-browserify/node_modules/process/browser.js", "/node_modules/gulp-browserify/node_modules/process");
+  }, { buffer: 3, lYpoI2: 11 }] }, {}, [1])(1);
+});
+
+// ../da-merge/src/hashes.js
+var ROLLOUT_BASE_KEY = "rolloutbase";
+
+// ../da-merge/src/markup.js
+var ADDED_TAG = "da-diff-added";
+var DELETED_TAG = "da-diff-deleted";
+var BASE_TAG = "da-diff-base";
+var LOC_MARKERS = `${DELETED_TAG}, ${ADDED_TAG}, [${ADDED_TAG}], da-loc-added, da-loc-deleted, [loc-temp-dom]`;
+var SIDE = { source: "source", local: "local" };
+var MARKER_SELECTOR = `${DELETED_TAG}, ${ADDED_TAG}, [${ADDED_TAG}]`;
+
+// ../da-merge/src/regional-diff.js
+var DELETED_OPEN = `<${DELETED_TAG} data-mdast="ignore">`;
+var OPEN_MARKUP = `${LOC_MARKERS}, ${BASE_TAG}`;
+var removeLocTags = (html) => {
+  const locElsToRemove = html.querySelectorAll(`${DELETED_TAG}, [loc-temp-dom], da-loc-deleted, ${BASE_TAG}`);
+  locElsToRemove.forEach((el) => el.remove());
+  const daLocAddedEls = html.querySelectorAll(`da-loc-added, ${ADDED_TAG}`);
+  daLocAddedEls.forEach((el) => {
+    const parent = el.parentNode;
+    if (!parent) return;
+    while (el.firstChild) {
+      parent.insertBefore(el.firstChild, el);
+    }
+    parent.removeChild(el);
+  });
+  html.querySelectorAll("*").forEach((el) => [...el.attributes].filter(({ name }) => name === ADDED_TAG || name.startsWith("data-diff-")).forEach(({ name }) => el.removeAttribute(name)));
+};
+
+// ../da-merge/src/metadata.js
+function joinContent(first, other) {
+  const merged = first.cloneNode(true);
+  merged.append(first.ownerDocument.createTextNode(","), ...[...other.childNodes].map((node) => node.cloneNode(true)));
+  return merged;
+}
+function getElementMetadata(el) {
+  if (!el) return {};
+  return [...el.childNodes].reduce((rdx, row) => {
+    if (row.children) {
+      const spelled = row.children[0].textContent.trim();
+      const key = spelled.toLowerCase();
+      const first = rdx[key];
+      const content = first && row.children[1] ? joinContent(first.content, row.children[1]) : row.children[1];
+      const text = content?.textContent.trim().toLowerCase();
+      if (key && content) rdx[key] = { content, text, key: first?.key ?? spelled };
+    }
+    return rdx;
+  }, {});
+}
+
+// ../da-merge/src/smart-overwrite.js
+var DA_METADATA_SELECTOR = "body > .da-metadata";
+var toBasePath = (path) => path.toLowerCase();
+function getRolloutBase(metadataEl, path) {
+  const value = getElementMetadata(metadataEl)[ROLLOUT_BASE_KEY]?.content.textContent.trim();
+  const parts = value?.split("|") || [];
+  if (parts.length !== 2) return null;
+  const [basePath, hashes] = parts;
+  if (toBasePath(basePath) !== toBasePath(path)) return null;
+  const list = hashes ? hashes.split(",") : [];
+  return list.every((hash) => /^[0-9a-f]{12}$/.test(hash)) ? list : null;
+}
+
+// ../da-merge/src/resolve.js
+var CHOICE = Object.freeze({
+  source: "source",
+  mine: "mine",
+  both: "both",
+  neither: "neither"
+});
+var SIDE_OF_TYPE = { diff_deleted: SIDE.source, diff_added: SIDE.local };
+
+// src/hashing.js
+var HASH_VERSION = 1;
+var SUSPENDED_KEY = "msm-suspended";
+var TRANSLATE_SOURCE_KEY = "translatesource";
+var toHex = (buffer) => [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+async function sha256(text) {
+  return toHex(await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+}
+var fingerprint = (hashes) => sha256(hashes.join(","));
+var metadataText = (metadata, key) => metadata[key]?.content.textContent.trim() || null;
+function createPageAnalyzer({ merge, canonicalize }) {
+  const canonical = (html) => {
+    try {
+      return { html: canonicalize ? canonicalize(html) : html, lossless: true };
+    } catch {
+      return { html, lossless: false };
+    }
+  };
+  return async function analyze(html, { site, fullPath, equivalentSites = [] }) {
+    const hashing = { site, config: { equivalentSites } };
+    const raw = merge.parse(html);
+    const markers = Boolean(raw.querySelector(LOC_MARKERS));
+    const normal = merge.parse(canonical(html).html);
+    const metadataEl = normal.querySelector(DA_METADATA_SELECTOR);
+    const metadata = getElementMetadata(metadataEl);
+    const unmarked = normal.cloneNode(true);
+    removeLocTags(unmarked);
+    const rawUnmarked = raw.cloneNode(true);
+    removeLocTags(rawUnmarked);
+    const hashes = await merge.getBlockHashes({ doc: unmarked, ...hashing });
+    const rawHashes = await merge.getBlockHashes({ doc: rawUnmarked, ...hashing });
+    return {
+      hashes,
+      rawHashes,
+      fingerprint: await fingerprint(hashes),
+      markers,
+      meta: {
+        suspended: metadataText(metadata, SUSPENDED_KEY),
+        translatesource: metadataText(metadata, TRANSLATE_SOURCE_KEY),
+        hasBase: Boolean(metadata[ROLLOUT_BASE_KEY]),
+        base: getRolloutBase(metadataEl, fullPath)
+      }
+    };
+  };
+}
+function remapBase(base, analyses) {
+  const known = new Set(analyses.flatMap((one) => one.hashes));
+  const legacy = /* @__PURE__ */ new Map();
+  analyses.forEach((one) => {
+    if (one.rawHashes.length !== one.hashes.length) return;
+    one.rawHashes.forEach((hash, index) => {
+      const canonical = one.hashes[index];
+      if (hash && canonical && hash !== canonical) legacy.set(hash, canonical);
+    });
+  });
+  return base.map((hash) => known.has(hash) ? hash : legacy.get(hash) ?? hash);
+}
+
+// src/index-store.js
+var INDEX_VERSION = 1;
+var ATTEMPTS = 3;
+var configKeyOf = (location) => `${location.source ?? ""}|${location.language}|${location.modes.join(",")}`;
+var emptyIndex = (location) => ({
+  version: INDEX_VERSION,
+  hashVersion: HASH_VERSION,
+  configKey: configKeyOf(location),
+  pending: {},
+  jobs: [],
+  status: {}
+});
+var usable = (index, location) => index && index.version === INDEX_VERSION && index.hashVersion === HASH_VERSION && index.configKey === configKeyOf(location);
+function parse(text, location) {
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return { index: emptyIndex(location), stale: true };
+  }
+  if (usable(json, location)) {
+    return {
+      index: { ...emptyIndex(location), ...json, status: json.status ?? {}, jobs: json.jobs ?? [] },
+      stale: false
+    };
+  }
+  const keep = json?.version === INDEX_VERSION ? { pending: json.pending ?? {}, jobs: json.jobs ?? [] } : {};
+  return { index: { ...emptyIndex(location), ...keep }, stale: true };
+}
+function createIndexStore({ api }) {
+  async function read(site, location) {
+    const backend = await api.backend(site);
+    const result = await backend.source.get({ site, path: indexPath(location.path) });
+    const fresh = { index: emptyIndex(location), etag: null, stale: true };
+    if (result.status === 404) return { ok: true, ...fresh };
+    if (!result.ok) return { ok: false, status: result.status, ...fresh };
+    return { ok: true, ...parse(result.text, location), etag: result.etag };
+  }
+  async function update(site, location, mutate) {
+    const backend = await api.backend(site);
+    for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+      const current = await read(site, location);
+      if (!current.ok) return { ok: false, status: current.status };
+      const index = mutate(structuredClone(current.index));
+      const result = await backend.source.put({
+        site,
+        path: indexPath(location.path),
+        body: JSON.stringify(index),
+        contentType: "application/json",
+        ...current.etag ? { ifMatch: current.etag } : { ifNoneMatch: "*" }
+      });
+      if (result.ok) return { ok: true, index, etag: result.etag };
+      if (result.status !== 412) return { ok: false, status: result.status };
+    }
+    return { ok: false, status: 412 };
+  }
+  return { read, update };
+}
+function entryFromStatus(status, {
+  source,
+  target,
+  publishCheckedAt = null
+}) {
+  return {
+    relationState: status.relationState,
+    sync: status.sync,
+    publish: status.publish,
+    publishCheckedAt,
+    srcFingerprint: source?.analysis?.fingerprint ?? null,
+    tgtFingerprint: target?.analysis?.fingerprint ?? null,
+    customized: status.customized,
+    srcLM: source?.lastModified ?? null,
+    tgtLM: target?.lastModified ?? null,
+    srcETag: source?.etag ?? null,
+    tgtETag: target?.etag ?? null,
+    checkedAt: status.checkedAt,
+    lastCopy: status.lastCopy
+  };
+}
+
+// src/status-compute.js
+var SYNC_ORDER = [
+  "translating",
+  "pending-review",
+  "unknown",
+  "source-pending-review",
+  "source-missing",
+  "no-baseline",
+  "behind",
+  "current"
+];
+var baseOf = (tag) => String(tag).split("-")[0].toLowerCase();
+var isTranslateRelationship = (location, sourceLocation) => Boolean(sourceLocation) && location.modes.includes("translate") && baseOf(sourceLocation.language) !== baseOf(location.language);
+function publishState(side, lastModified) {
+  if (!side || side.status === null || side.status === void 0) return "unknown";
+  if (side.status === 404) return "none";
+  if (side.status !== 200 || !lastModified || !side.lastModified) return "unknown";
+  return side.lastModified >= lastModified ? "current" : "behind";
+}
+function relationOf({
+  location,
+  target,
+  hasSource,
+  baseline,
+  suspended
+}) {
+  if (!location.source) return "root";
+  if (!target.exists) return "not-created";
+  if (suspended) return "suspended";
+  return !baseline && !hasSource ? "independent" : "copied";
+}
+function compare({
+  translate,
+  meta,
+  source,
+  target
+}) {
+  if (translate) {
+    const customized = meta.base ? remapBase(meta.base, [source.analysis, target.analysis]).join(",") !== target.analysis.hashes.join(",") : null;
+    return { behind: meta.translatesource !== source.analysis.fingerprint, customized };
+  }
+  const mapped = remapBase(meta.base, [source.analysis, target.analysis]).join(",");
+  return {
+    behind: mapped !== source.analysis.hashes.join(","),
+    customized: mapped !== target.analysis.hashes.join(",")
+  };
+}
+function evaluate({
+  location,
+  translate,
+  target,
+  source,
+  redacted,
+  job
+}) {
+  const flags = /* @__PURE__ */ new Set();
+  const reasons = [];
+  const mark = (value, reason) => {
+    flags.add(value);
+    if (reason && !reasons.includes(reason)) reasons.push(reason);
+  };
+  const meta = target.analysis?.meta ?? {};
+  const hasSource = Boolean(source?.exists);
+  let customized = null;
+  if (job?.state === "translating") mark("translating", "translating");
+  if (target.exists && target.analysis?.markers) mark("pending-review", "pending-review");
+  if (!location.source) {
+    flags.add("current");
+  } else if (redacted) {
+    mark("unknown", "source-not-readable");
+  } else if (target.exists) {
+    const baseline = translate ? Boolean(meta.translatesource) : Boolean(meta.base);
+    const legacy = translate && !baseline && (meta.hasBase || hasSource);
+    if (legacy) mark("unknown", "translation-baseline-missing");
+    if (hasSource && source.analysis.markers) mark("source-pending-review", "source-pending-review");
+    if (!hasSource && (baseline || translate && meta.hasBase)) mark("source-missing", "source-missing");
+    if (!baseline && !legacy && hasSource) mark("no-baseline");
+    if (!baseline && !legacy && !hasSource) flags.add("current");
+    if (baseline && hasSource) {
+      const result = compare({
+        translate,
+        meta,
+        source,
+        target
+      });
+      customized = result.customized;
+      flags.add(result.behind ? "behind" : "current");
+    }
+  } else if (hasSource) mark("unknown");
+  else mark("source-missing", "source-missing");
+  return { flags, reasons, customized };
+}
+var actionsFor = ({
+  location,
+  relationState,
+  target,
+  source,
+  redacted,
+  writable,
+  destructive
+}) => {
+  const suspended = relationState === "suspended";
+  const copied = relationState === "copied";
+  const hasSource = Boolean(source?.exists);
+  return [
+    {
+      action: "copy",
+      enabled: Boolean(location.source) && !suspended && writable && hasSource && !redacted,
+      reasons: [
+        ...suspended ? ["target-suspended"] : [],
+        ...location.source && !writable ? ["forbidden-target"] : [],
+        ...location.source && !redacted && !hasSource ? ["source-missing"] : [],
+        ...redacted ? ["source-not-readable"] : []
+      ],
+      destructive
+    },
+    {
+      action: "suspend",
+      enabled: copied && writable,
+      reasons: [],
+      destructive: false
+    },
+    {
+      action: "resume",
+      enabled: suspended && writable,
+      reasons: [],
+      destructive: false
+    },
+    {
+      action: "publish",
+      enabled: target.exists,
+      reasons: [],
+      destructive: false
+    }
+  ];
+};
+function computeStatus({
+  site,
+  path,
+  location,
+  sourceRef,
+  sourceLocation,
+  target,
+  source,
+  redacted = false,
+  job = null,
+  publish = null,
+  canWrite = null,
+  now = Date.now(),
+  lastCopy = null
+}) {
+  const translate = isTranslateRelationship(location, sourceLocation);
+  const meta = target.analysis?.meta ?? {};
+  const { flags, reasons, customized } = evaluate({
+    location,
+    translate,
+    target,
+    source,
+    redacted,
+    job
+  });
+  const baseline = translate ? meta.translatesource || meta.hasBase : meta.base;
+  const relationState = relationOf({
+    location,
+    target,
+    hasSource: Boolean(source?.exists),
+    baseline,
+    suspended: Boolean(meta.suspended)
+  });
+  const sync = SYNC_ORDER.find((value) => flags.has(value)) ?? "unknown";
+  const destructive = customized === true && location.conflictBehaviors[0] === "overwrite";
+  return {
+    site,
+    path,
+    locationId: location.id,
+    relationState,
+    sync,
+    customized,
+    reasons,
+    vendor: job?.vendor ?? null,
+    lastCopy,
+    publish: publish ?? { preview: "unknown", live: "unknown" },
+    source: redacted || !sourceRef ? null : { site: sourceRef.site, path: sourceRef.path },
+    job: job ? { ref: job.ref, state: job.state } : null,
+    actions: actionsFor({
+      location,
+      relationState,
+      target,
+      source,
+      redacted,
+      writable: canWrite !== false,
+      destructive
+    }),
+    checkedAt: now,
+    stale: false
+  };
+}
+
+// src/status-service.js
+var CONCURRENCY = 4;
+async function pool(items, limit, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  const run = async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      results[index] = await fn(items[index], index);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+  return results;
+}
+var relationFor = (location, exists) => {
+  if (!location.source) return "root";
+  return exists ? "copied" : "not-created";
+};
+var isPage = (item) => !item.isFolder && item.name.endsWith(".html");
+var SYNC_REASONS = {
+  "pending-review": ["pending-review"],
+  "source-pending-review": ["source-pending-review"],
+  "source-missing": ["source-missing"],
+  translating: ["translating"]
+};
+function createStatusService({
+  org,
+  api,
+  config,
+  merge,
+  canonicalize,
+  clock = Date.now,
+  log = () => {
+  },
+  jobs = null
+}) {
+  const analyze = createPageAnalyzer({ merge, canonicalize });
+  const indexStore = createIndexStore({ api });
+  const listeners = /* @__PURE__ */ new Set();
+  const noIndexWrite = /* @__PURE__ */ new Set();
+  const equivalent = (location, sourceRef) => [.../* @__PURE__ */ new Set([
+    location.site,
+    sourceRef?.site ?? (location.source ? siteOf(location.source) : location.site)
+  ])];
+  async function loadPage(site, path, equivalentSites) {
+    const backend = await api.backend(site);
+    const result = await backend.source.get({ site, path });
+    if (result.status === 404) return { exists: false };
+    if (result.status === 401 || result.status === 403) return { exists: false, forbidden: true };
+    if (!result.ok) return { exists: false, failed: result.status };
+    return {
+      exists: true,
+      etag: result.etag,
+      lastModified: result.lastModified,
+      actions: result.actions,
+      analysis: await analyze(result.text, { site, fullPath: `/${org}/${site}${path}`, equivalentSites })
+    };
+  }
+  async function modelFor(site) {
+    return (await config.modelFor(site)).model;
+  }
+  async function live(model, location, site, path, { withPublish = true, lastCopy = null } = {}) {
+    const sourceRef = location.source ? sourcePage(model, site, path) : null;
+    const sourceLocation = location.source ? model.locations.get(location.source) ?? null : null;
+    const equivalentSites = equivalent(location, sourceRef);
+    const target = await loadPage(site, path, equivalentSites);
+    if (target.forbidden || target.failed) {
+      return fail("backend-error", `Reading ${site}${path} failed with status ${target.failed ?? 403}`, { status: target.failed ?? 403 });
+    }
+    let source = null;
+    let redacted = false;
+    if (location.source) {
+      if (!location.resolved) {
+        redacted = true;
+      } else if (sourceRef) {
+        source = await loadPage(sourceRef.site, sourceRef.path, equivalentSites);
+        redacted = Boolean(source.forbidden);
+        if (source.failed) {
+          return fail("backend-error", `Reading ${sourceRef.site}${sourceRef.path} failed with status ${source.failed}`, { status: source.failed });
+        }
+      } else {
+        source = { exists: false };
+      }
+    }
+    let publish = null;
+    if (withPublish && target.exists) {
+      const backend = await api.backend(site);
+      const aem = await backend.aem.status({ site, path }).catch(() => ({ ok: false }));
+      publish = {
+        preview: aem.ok ? publishState(aem.preview, target.lastModified) : "unknown",
+        live: aem.ok ? publishState(aem.live, target.lastModified) : "unknown"
+      };
+    }
+    const job = jobs?.find?.({ site, path }) ?? null;
+    const writable = target.actions ? target.actions.write : null;
+    const computed = computeStatus({
+      site,
+      path,
+      location,
+      sourceRef,
+      sourceLocation,
+      target,
+      source,
+      redacted,
+      job,
+      publish,
+      canWrite: writable,
+      now: clock(),
+      lastCopy
+    });
+    return ok({
+      status: computed,
+      source,
+      target,
+      sourceRef
+    });
+  }
+  function unavailable(location, site, path, reasons, targetExists) {
+    const base = computeStatus({
+      site,
+      path,
+      location,
+      sourceRef: null,
+      sourceLocation: null,
+      target: { exists: targetExists },
+      redacted: true,
+      now: clock()
+    });
+    return {
+      ...base,
+      relationState: relationFor(location, targetExists),
+      reasons,
+      sync: "unknown",
+      actions: base.actions.map((action) => action.action === "copy" ? { ...action, reasons } : action)
+    };
+  }
+  async function guarded(site, location, path, run) {
+    if (!location.valid) {
+      const backend = await api.backend(site);
+      const stat = await backend.source.stat({ site, path });
+      return ok({ status: unavailable(location, site, path, ["config-invalid"], stat.exists) });
+    }
+    return run();
+  }
+  async function writeIndex(site, location, entries) {
+    if (noIndexWrite.has(site) || !Object.keys(entries).length) return;
+    const result = await indexStore.update(site, location, (index) => {
+      Object.entries(entries).forEach(([path, entry]) => {
+        index.status[path] = entry;
+        delete index.pending[path];
+      });
+      return index;
+    }).catch((error) => ({ ok: false, error }));
+    if (!result.ok) {
+      if ([401, 403].includes(result.status)) noIndexWrite.add(site);
+      log("index-write-failed", { site, status: result.status });
+    }
+  }
+  async function status(site, path) {
+    const model = await modelFor(site);
+    const location = findLocation(model, site, path);
+    if (!location) return fail("config-invalid", `No location in ${site} contains ${path}.`);
+    return guarded(site, location, path, async () => {
+      const cached = await indexStore.read(site, location).catch(() => null);
+      const lastCopy = cached?.index.status[path]?.lastCopy ?? null;
+      const result = await live(model, location, site, path, { lastCopy });
+      if (!result.ok) return result;
+      await writeIndex(site, location, {
+        [path]: entryFromStatus(result.status, { source: result.source, target: result.target })
+      });
+      return ok({ status: result.status });
+    }).then((result) => result.ok ? ok(result.status) : result);
+  }
+  function fromEntry(model, location, site, path, entry, stale) {
+    const sourceRef = location.source ? sourcePage(model, site, path) : null;
+    const redacted = Boolean(location.source) && !location.resolved;
+    const writable = true;
+    const reasons = redacted ? ["source-not-readable"] : [...SYNC_REASONS[entry.sync] ?? []];
+    const exists = entry.relationState !== "not-created";
+    return {
+      site,
+      path,
+      locationId: location.id,
+      relationState: entry.relationState,
+      sync: redacted && !["translating", "pending-review"].includes(entry.sync) ? "unknown" : entry.sync,
+      customized: entry.customized ?? null,
+      reasons,
+      vendor: null,
+      lastCopy: entry.lastCopy ?? null,
+      publish: entry.publish ?? { preview: "unknown", live: "unknown" },
+      source: redacted || !sourceRef ? null : { site: sourceRef.site, path: sourceRef.path },
+      job: jobs?.find?.({ site, path }) ?? null,
+      actions: actionsFor({
+        location,
+        relationState: entry.relationState,
+        target: { exists },
+        source: { exists: entry.sync !== "source-missing" },
+        redacted,
+        writable,
+        destructive: false
+      }),
+      checkedAt: entry.checkedAt,
+      stale
+    };
+  }
+  function placeholder(location, site, path, targetListed) {
+    const relationState = relationFor(location, targetListed);
+    return {
+      site,
+      path,
+      locationId: location.id,
+      relationState,
+      sync: "unknown",
+      customized: null,
+      reasons: [],
+      vendor: null,
+      lastCopy: null,
+      publish: { preview: "unknown", live: "unknown" },
+      source: null,
+      job: null,
+      actions: [],
+      checkedAt: null,
+      stale: true
+    };
+  }
+  async function listing(model, location, folder) {
+    const { site } = location;
+    const backend = await api.backend(site);
+    const target = await backend.source.list({ site, path: folder });
+    const sourceFolder = location.source ? sourcePage(model, site, folder) : null;
+    let source = { ok: false, items: [] };
+    if (sourceFolder) {
+      const sourceBackend = await api.backend(sourceFolder.site);
+      source = await sourceBackend.source.list({
+        site: sourceFolder.site,
+        path: sourceFolder.path
+      });
+    }
+    const pages = /* @__PURE__ */ new Map();
+    (target.items ?? []).filter(isPage).forEach((item) => {
+      if (findLocation(model, site, item.path)?.id !== location.id) return;
+      pages.set(item.path, { tgtLM: item.lastModified, srcLM: null, targetListed: true });
+    });
+    (source.items ?? []).filter(isPage).forEach((item) => {
+      const mapped = targetPath(model, location, item.path);
+      if (!mapped) return;
+      const entry = pages.get(mapped) ?? { tgtLM: null, srcLM: null, targetListed: false };
+      pages.set(mapped, { ...entry, srcLM: item.lastModified });
+    });
+    return { pages, ok: target.ok };
+  }
+  async function lastModifiedFor(model, location, paths) {
+    const stats = await pool(paths, CONCURRENCY, async (path) => {
+      const backend = await api.backend(location.site);
+      const target = await backend.source.stat({ site: location.site, path });
+      const sourceRef = location.source ? sourcePage(model, location.site, path) : null;
+      let src = null;
+      if (sourceRef) {
+        const sourceBackend = await api.backend(sourceRef.site);
+        const stat = await sourceBackend.source.stat({
+          site: sourceRef.site,
+          path: sourceRef.path
+        });
+        src = stat.lastModified ?? null;
+      }
+      return [path, {
+        tgtLM: target.exists ? target.lastModified : null,
+        srcLM: src,
+        targetListed: target.exists
+      }];
+    });
+    return new Map(stats);
+  }
+  const emit = (payload) => listeners.forEach((callback) => {
+    try {
+      callback(payload);
+    } catch (error) {
+      log("listener-failed", { message: error.message });
+    }
+  });
+  async function refreshPaths(model, location, paths) {
+    const entries = {};
+    const items = [];
+    await pool(paths, CONCURRENCY, async (path) => {
+      const result = await live(model, location, location.site, path, { withPublish: false }).catch((error) => fail("backend-error", error.message));
+      if (!result.ok) return;
+      entries[path] = entryFromStatus(result.status, {
+        source: result.source,
+        target: result.target
+      });
+      items.push(result.status);
+    });
+    await writeIndex(location.site, location, entries);
+    return items;
+  }
+  async function statusMany(locationId, { paths, folder, refresh = "stale" } = {}) {
+    const site = siteOf(locationId);
+    const model = await modelFor(site);
+    const location = model.locations.get(locationId);
+    if (!location) return fail("config-invalid", `Unknown location ${locationId}.`);
+    const stored = await indexStore.read(site, location).catch(() => ({ ok: false, index: null, stale: true }));
+    const cache = stored.index?.status ?? {};
+    const known = stored.stale ? {} : cache;
+    const found = paths ? await lastModifiedFor(model, location, paths) : (await listing(model, location, folder ?? location.path)).pages;
+    const staleSet = /* @__PURE__ */ new Set();
+    const items = [...found.entries()].map(([path, info]) => {
+      const entry = known[path];
+      const changed = !entry || entry.tgtLM !== (info.tgtLM ?? null) || entry.srcLM !== (info.srcLM ?? null);
+      if (changed || refresh === "all") staleSet.add(path);
+      if (!entry) return placeholder(location, site, path, info.targetListed);
+      return fromEntry(model, location, site, path, entry, changed);
+    });
+    const stalePaths = [...staleSet];
+    let done = Promise.resolve([]);
+    if (refresh !== "none" && stalePaths.length) {
+      done = refreshPaths(model, location, stalePaths).then((fresh) => {
+        emit({ locationId, items: fresh });
+        return fresh;
+      }).catch((error) => {
+        log("refresh-failed", { message: error.message });
+        return [];
+      });
+    }
+    return ok({ items, stale: stalePaths.length, done });
+  }
+  const onStatus = (callback) => {
+    listeners.add(callback);
+    return () => listeners.delete(callback);
+  };
+  return {
+    status,
+    statusMany,
+    onStatus,
+    indexStore
+  };
+}
+
+// src/core.js
+var notImplemented = (name) => async () => fail("not-implemented", `${name} is not implemented yet.`);
+var guard = (fn) => async (...args) => {
+  try {
+    return await fn(...args);
+  } catch (error) {
+    return fail("backend-error", error?.message ?? String(error));
+  }
+};
+var guardAll = (object) => Object.fromEntries(Object.entries(object).map(([key, value]) => [key, typeof value === "function" ? guard(value) : value]));
+var lower = (site) => String(site ?? "").trim().toLowerCase();
+function createCore({
+  org,
+  fetch,
+  parser,
+  merge,
+  connectors,
+  api,
+  canonicalize,
+  gateway,
+  origins = {},
+  hlx6,
+  jobs: jobsProvider,
+  clock = Date.now,
+  log = () => {
+  }
+} = {}) {
+  if (!org || typeof fetch !== "function") throw new TypeError("createCore requires org and fetch");
+  if (!merge || typeof merge.parse !== "function" || typeof merge.getBlockHashes !== "function") {
+    throw new TypeError("createCore requires merge, a DaMerge instance");
+  }
+  const toCanonical = canonicalize ?? parser?.canonicalize;
+  if (typeof toCanonical !== "function") {
+    throw new TypeError("createCore requires canonicalize (an option, or parser.canonicalize)");
+  }
+  const backends = api ?? createApi({
+    org,
+    fetch,
+    hlx6,
+    ...origins
+  });
+  let manifests = null;
+  const config = createConfigService({ org, api: backends, getManifests: () => manifests });
+  const statusService = createStatusService({
+    org,
+    api: backends,
+    config,
+    merge,
+    canonicalize: toCanonical,
+    clock,
+    log,
+    jobs: jobsProvider
+  });
+  connectors?.manifests?.().then((result) => {
+    if (result.ok) manifests = result.connectors;
+  }).catch(() => {
+  });
+  const gatewayUrl = gateway?.replace(/\/+$/, "");
+  async function credentialHealth({ site }) {
+    if (!gatewayUrl) return fail("connector-unavailable", "No gateway is configured.");
+    const response = await fetch(`${gatewayUrl}/credential-health?org=${encodeURIComponent(org)}&site=${encodeURIComponent(lower(site))}`, { cache: "no-store" });
+    if (!response.ok) return fail("backend-error", `The gateway answered ${response.status}.`, { status: response.status });
+    return ok({ health: await response.json() });
+  }
+  async function testConnection(site, connector) {
+    if (!connectors) return fail("connector-unavailable", "No connector host is configured.");
+    const name = lower(site);
+    const effective = await config.effectiveTranslation(name);
+    if (!effective.ok) return fail("translation-config-unreadable", "The translation config can't be read.");
+    if (!(effective.tables.connectors ?? []).some((row) => row.id === connector)) {
+      return fail("connector-not-allowed", `Connector ${connector} is not on the allowlist.`);
+    }
+    const { model } = await config.modelFor(name);
+    const backend = await backends.backend(name);
+    const candidates = [...model.locations.values()].filter((location) => location.site === name && location.valid && location.source);
+    const writable = [];
+    await Promise.all(candidates.map(async (location) => {
+      const access = await backend.permissions({ site: name, path: location.path });
+      if (access.known && access.write) writable.push(location.path);
+    }));
+    if (!writable.length) return fail("forbidden-target", "No target location of this site is writable.");
+    const options = Object.fromEntries((effective.tables.options ?? []).filter((row) => row.connector === connector).map((row) => [row.key, row.value]));
+    const called = await connectors.call({
+      connector,
+      method: "languages",
+      input: { options },
+      scope: { site: name, locations: writable }
+    });
+    return called.ok ? ok({ languages: called.result }) : called;
+  }
+  async function diffSummary2(site, path) {
+    const backend = await backends.backend(lower(site));
+    const page = await backend.source.get({ site: lower(site), path });
+    if (page.status === 404) return fail("source-missing", `${site}${path} does not exist.`);
+    if (!page.ok) return fail("backend-error", `Reading ${site}${path} failed with status ${page.status}`, { status: page.status });
+    return ok({ summary: merge.diffSummary(page.text) });
+  }
+  const core = {
+    config: guardAll({
+      read: (site) => config.read(lower(site)),
+      validate: (site, rows) => config.validate(lower(site), rows),
+      write: (site, rows, options) => config.write(lower(site), rows, options),
+      detectLegacy: notImplemented("config.detectLegacy"),
+      migrate: notImplemented("config.migrate")
+    }),
+    translation: guardAll({
+      read: (site) => config.readTranslation(lower(site)),
+      write: (target, tables, options) => config.writeTranslation({ site: lower(target.site) }, tables, options),
+      credentialHealth,
+      testConnection
+    }),
+    tree: guard(async (site) => {
+      const { model, partial } = await config.tree(site ? lower(site) : void 0);
+      const locations = [...model.locations.values()];
+      return ok({
+        locations,
+        relationships: locations.filter((location) => location.source).map((location) => ({ source: location.source, target: location.id })),
+        issues: model.issues,
+        partial
+      });
+    }),
+    location: guard(async (site, path) => {
+      const { model } = await config.modelFor(lower(site));
+      return ok({ location: findLocation(model, lower(site), path) });
+    }),
+    targets: guard(async (site, path) => {
+      const { model } = await config.modelFor(lower(site));
+      const location = findLocation(model, lower(site), path);
+      return ok({ targets: location ? targetLocations(model, location.id) : [] });
+    }),
+    status: guard((site, path) => statusService.status(lower(site), path)),
+    statusMany: guard((locationId, options) => statusService.statusMany(locationId, options)),
+    onStatus: statusService.onStatus,
+    needsAction: notImplemented("needsAction"),
+    plan: notImplemented("plan"),
+    execute: notImplemented("execute"),
+    jobs: {
+      list: notImplemented("jobs.list"),
+      get: notImplemented("jobs.get"),
+      advance: notImplemented("jobs.advance"),
+      retry: notImplemented("jobs.retry"),
+      cancel: notImplemented("jobs.cancel"),
+      archive: notImplemented("jobs.archive"),
+      resolveSubmission: notImplemented("jobs.resolveSubmission")
+    },
+    diffSummary: guard(diffSummary2),
+    clearCache: () => config.clear(),
+    parser,
+    connectors,
+    constants: { TRANSLATION_FILE }
+  };
+  return core;
+}
+
+// src/auth.js
+var PRIVILEGED = [HLX_ADMIN, AEM_API];
+function fetchFromToken(token, {
+  fetch = globalThis.fetch?.bind(globalThis),
+  origins = [DA_ADMIN, HLX_ADMIN, AEM_API]
+} = {}) {
+  const allowed = new Set(origins);
+  const privileged = new Set(PRIVILEGED);
+  return (url, init = {}) => {
+    const { origin } = new URL(typeof url === "string" ? url : url.url);
+    if (!allowed.has(origin)) return fetch(url, init);
+    const headers = new Headers(init.headers);
+    headers.set("authorization", `Bearer ${token}`);
+    if (privileged.has(origin)) headers.set("x-content-source-authorization", `Bearer ${token}`);
+    return fetch(url, { ...init, headers });
+  };
+}
+var fetchFromSdk = (actions) => (url, init) => actions.daFetch(url, init);
+
+// src/host/child.js
+var BOOTSTRAP = `
+const { src } = document.querySelector('script[integrity]');
+const connector = await import(src).then((module) => module.default, () => null);
+const wire = (port) => {
+  const waiting = new Map();
+  let counter = 0;
+  port.onmessage = async ({ data }) => {
+    if (data.type === 'reply') {
+      waiting.get(data.rid)?.(data.result);
+      waiting.delete(data.rid);
+      return;
+    }
+    if (data.type !== 'call') return;
+    const host = {
+      message: (message) => new Promise((resolve) => {
+        counter += 1;
+        waiting.set(counter, resolve);
+        port.postMessage({ type: 'message', cid: data.id, rid: counter, message });
+      }),
+    };
+    try {
+      const method = connector[data.method];
+      if (typeof method !== 'function') throw new Error('unknown method ' + data.method);
+      port.postMessage({ type: 'result', id: data.id, result: await method(data.input, host) });
+    } catch (error) {
+      port.postMessage({ type: 'error', id: data.id, message: String(error?.message ?? error) });
+    }
+  };
+};
+window.addEventListener('message', ({ data, ports }) => {
+  if (data?.type === 'init' && ports[0]) wire(ports[0]);
+});
+parent.postMessage({ type: connector ? 'ready' : 'load-error' }, '*');
+`;
+var SAFE_URL = /^[^\s"'<>;,]+$/;
+var INTEGRITY = /^sha(256|384|512)-[A-Za-z0-9+/]+={0,2}$/;
+var isSafeUrl = (value) => {
+  if (typeof value !== "string" || !SAFE_URL.test(value)) return false;
+  try {
+    const url = new URL(value);
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    return url.protocol === "https:" || url.protocol === "http:" && local;
+  } catch {
+    return false;
+  }
+};
+var isIntegrity = (value) => typeof value === "string" && INTEGRITY.test(value);
+function buildCsp({ folder, bootHash: bootHash2 }) {
+  return `default-src 'none'; script-src 'sha256-${bootHash2}' ${folder}`;
+}
+function buildSrcdoc({
+  url,
+  integrity,
+  csp
+}) {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"></head><body><script type="module" src="${url}" integrity="${integrity}" crossorigin="anonymous"><\/script><script type="module">${BOOTSTRAP}<\/script></body></html>`;
+}
+
+// src/host/protocol.js
+var CDN_BASE = "https://cdn.jsdelivr.net/npm";
+var MESSAGE_TYPES = Object.freeze(["egress", "upload", "log"]);
+var METHODS = Object.freeze(["languages", "submit", "reconcile", "status", "fetch", "cancel"]);
+var MAX_STATE_BYTES = 64 * 1024;
+var MAX_BODY_BYTES = 10 * 1024 * 1024;
+var MAX_LOG_BYTES = 2048;
+var BROWSER_TIMEOUT_MS = 3e4;
+var ID = /^[a-z0-9][a-z0-9-]*$/;
+var VERSION = /^[0-9A-Za-z.+-]+$/;
+var ENTRY = /^[A-Za-z0-9._-]+$/;
+function entryLocation(manifest, { devBaseUrl } = {}) {
+  const { id, version, entry } = manifest;
+  if (!ID.test(id ?? "") || !VERSION.test(version ?? "") || !ENTRY.test(entry ?? "")) return null;
+  let url;
+  if (devBaseUrl) {
+    url = devBaseUrl.includes("{") ? devBaseUrl.replace("{id}", id).replace("{version}", version).replace("{entry}", entry) : `${devBaseUrl.replace(/\/+$/, "")}/${id}/${version}/${entry}`;
+  } else {
+    url = `${CDN_BASE}/@adobe/aem-translation-connector-${id}@${version}/dist/${entry}`;
+  }
+  const folder = devBaseUrl ? url.slice(0, url.lastIndexOf("/") + 1) : `${CDN_BASE}/@adobe/aem-translation-connector-${id}@${version}/`;
+  return { url, folder };
+}
+function hostMatches(host, patterns = []) {
+  return patterns.some((pattern) => {
+    if (pattern.startsWith("*.")) return host.endsWith(pattern.slice(1)) && host.length > pattern.length - 1;
+    return host === pattern;
+  });
+}
+var byteLength = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
+var GATEWAY_OUTCOMES = Object.freeze({
+  "forbidden-target": { state: "forbidden", reason: "forbidden-target" },
+  "connector-not-allowed": { state: "blocked", reason: "connector-not-allowed" },
+  "connector-disabled": { state: "blocked", reason: "connector-disabled" },
+  "egress-denied": { state: "failed", reason: "egress-denied" },
+  "translation-config-unreadable": { state: "blocked", reason: "translation-config-unreadable" },
+  "secret-missing": { state: "blocked", reason: "secret-missing" },
+  "secret-key-retired": { state: "blocked", reason: "secret-key-retired" },
+  "payload-too-large": { state: "failed", reason: "payload-too-large" },
+  "vendor-sign-in-required": { state: "blocked", reason: "vendor-sign-in-required" },
+  "translation-config-invalid": { state: "blocked", reason: "translation-config-invalid" },
+  "scope-invalid": { state: "blocked", reason: "scope-invalid" },
+  "secret-invalid": { state: "blocked", reason: "secret-invalid" },
+  "invalid-request": { state: "failed", reason: "invalid-request" },
+  "auth-profile-unsupported": { state: "failed", reason: "auth-profile-unsupported" },
+  "backend-error": { state: null, reason: "backend-error" },
+  unauthenticated: { state: null, reason: "unauthenticated" },
+  "rate-limited": { state: null, reason: "rate-limited" },
+  "vendor-unreachable": { state: "failed", reason: "vendor-error" },
+  "vendor-timeout": { state: "failed", reason: "vendor-error" }
+});
+var outcomeFor = (code) => GATEWAY_OUTCOMES[code] ?? null;
+var STATUS_CODES = {
+  401: "unauthenticated",
+  413: "payload-too-large",
+  429: "rate-limited",
+  502: "vendor-unreachable",
+  504: "vendor-timeout"
+};
+async function gatewayError(response) {
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  const detail = body?.error && typeof body.error === "object" ? body.error : body;
+  const code = detail?.code ?? (typeof body?.error === "string" ? body.error : null) ?? STATUS_CODES[response.status] ?? "vendor-error";
+  const retry = Number(response.headers.get("retry-after"));
+  return {
+    code,
+    message: detail?.message ?? `The gateway answered ${response.status}.`,
+    status: response.status,
+    ...Number.isFinite(retry) && response.headers.get("retry-after") ? { retryAfter: retry } : {}
+  };
+}
+var hostError = (code, message) => ({ error: { code, message } });
+
+// src/host/host.js
+var isObject = (value) => value && typeof value === "object" && !Array.isArray(value);
+var usable2 = (manifest) => isObject(manifest) && typeof manifest.id === "string" && typeof manifest.version === "string" && typeof manifest.entry === "string" && isIntegrity(manifest.integrity);
+function createConnectorHost({
+  org,
+  gateway,
+  fetch,
+  rawFetch = globalThis.fetch?.bind(globalThis),
+  runtime,
+  devBaseUrl,
+  timeoutMs = BROWSER_TIMEOUT_MS,
+  manifestTtlMs = 6e4,
+  clock = Date.now,
+  vendorSessions,
+  log = () => {
+  }
+}) {
+  const base = gateway.replace(/\/+$/, "");
+  const sandboxes = /* @__PURE__ */ new Map();
+  let cached = null;
+  async function loadManifests(force) {
+    if (!force && cached && clock() - cached.at < manifestTtlMs) return cached.result;
+    let result;
+    try {
+      const response = await fetch(`${base}/connectors`, { cache: "no-store" });
+      if (!response.ok) {
+        result = fail("connector-unavailable", `The gateway answered ${response.status} for /connectors.`, { status: response.status });
+      } else {
+        const json = await response.json();
+        const entries = Object.entries(json?.connectors ?? {}).filter(([, manifest]) => usable2(manifest));
+        result = ok({ connectors: Object.fromEntries(entries) });
+      }
+    } catch (error) {
+      result = fail("connector-unavailable", `The gateway can't be reached: ${error.message}`);
+    }
+    if (result.ok) cached = { at: clock(), result };
+    return result;
+  }
+  async function sandboxFor(manifest) {
+    const key = `${manifest.id}@${manifest.version}#${manifest.integrity}`;
+    if (sandboxes.has(key)) return sandboxes.get(key);
+    sandboxes.forEach((entry, other) => {
+      if (other.startsWith(`${manifest.id}@`) && other !== key) {
+        entry.then((sandbox) => sandbox.kill(), () => {
+        });
+        sandboxes.delete(other);
+      }
+    });
+    const location = entryLocation(manifest, { devBaseUrl });
+    if (!location || !isSafeUrl(location.url) || !isSafeUrl(location.folder)) {
+      throw new Error(`The manifest of ${manifest.id} has an unsafe entry.`);
+    }
+    const pending = runtime.createSandbox({
+      manifest,
+      url: location.url,
+      folder: location.folder,
+      integrity: manifest.integrity
+    });
+    sandboxes.set(key, pending);
+    pending.catch(() => sandboxes.delete(key));
+    return pending;
+  }
+  const forget = (manifest) => {
+    const key = `${manifest.id}@${manifest.version}#${manifest.integrity}`;
+    const pending = sandboxes.get(key);
+    sandboxes.delete(key);
+    pending?.then((sandbox) => sandbox.kill(), () => {
+    });
+  };
+  async function egress(message, context) {
+    const {
+      url,
+      method = "GET",
+      headers = {},
+      body,
+      bodyEncoding
+    } = message;
+    if (typeof url !== "string" || typeof method !== "string" || !isObject(headers) || body !== void 0 && typeof body !== "string" || bodyEncoding !== void 0 && bodyEncoding !== "base64") {
+      return hostError("unsupported-message", "The egress message is malformed.");
+    }
+    if (body && body.length > MAX_BODY_BYTES) return hostError("payload-too-large", "The request body is over 10 MB.");
+    const left = Math.max(0, context.deadline - clock());
+    if (left === 0) return hostError("timeout", "The call ran out of time.");
+    const session = context.manifest.auth?.profile === "user-session" ? context.vendorSession ?? vendorSessions?.(context.manifest.id) ?? null : null;
+    if (context.manifest.auth?.profile === "user-session" && !session) {
+      return hostError("vendor-sign-in-required", "Sign in to the vendor first.");
+    }
+    const payload = {
+      connector: { id: context.manifest.id, version: context.manifest.version },
+      scope: { org, site: context.scope.site, locations: context.scope.locations },
+      request: {
+        url,
+        method,
+        headers,
+        ...body === void 0 ? {} : { body },
+        ...bodyEncoding ? { bodyEncoding } : {}
+      },
+      deadlineMs: left,
+      ...session ? { vendorSession: session } : {}
+    };
+    const controller = new AbortController();
+    const timer = globalThis.setTimeout(() => controller.abort(), left);
+    try {
+      const response = await fetch(`${base}/egress`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+      if (!response.ok) return { error: await gatewayError(response) };
+      const json = await response.json();
+      if (json.warnings?.length) context.warnings.push(...json.warnings);
+      return {
+        status: json.status,
+        headers: json.headers ?? {},
+        body: json.body,
+        ...json.bodyEncoding ? { bodyEncoding: json.bodyEncoding } : {}
+      };
+    } catch (error) {
+      return hostError(controller.signal.aborted ? "timeout" : "vendor-error", `The gateway call failed: ${error.message}`);
+    } finally {
+      globalThis.clearTimeout(timer);
+    }
+  }
+  async function upload(message, context) {
+    const { itemId, url, method = "PUT", headers = {} } = message;
+    let host;
+    try {
+      host = new URL(url).hostname;
+    } catch {
+      return hostError("unsupported-message", "The upload URL is malformed.");
+    }
+    if (!url.startsWith("https://") || !hostMatches(host, context.manifest.signedUrlHosts)) {
+      return hostError("egress-denied", "The upload host is not in signedUrlHosts.");
+    }
+    const asset = await context.assets?.read(itemId);
+    if (!asset) return hostError("not-found", `No bytes for item ${itemId}.`);
+    try {
+      const response = await rawFetch(url, {
+        method,
+        headers: { ...headers, ...asset.contentType ? { "content-type": asset.contentType } : {} },
+        body: asset.bytes,
+        credentials: "omit",
+        referrerPolicy: "no-referrer"
+      });
+      return { status: response.status, headers: Object.fromEntries(response.headers.entries()) };
+    } catch (error) {
+      return hostError("vendor-error", `The upload failed: ${error.message}`);
+    }
+  }
+  function record(message, context) {
+    const fits = message.data !== void 0 && byteLength(message.data) <= MAX_LOG_BYTES;
+    const data = fits ? message.data : void 0;
+    log("connector-log", {
+      connector: context.manifest.id,
+      level: String(message.level ?? "info"),
+      message: String(message.message ?? "").slice(0, 500),
+      data
+    });
+    return {};
+  }
+  async function dispatch(message, context) {
+    if (!isObject(message) || !MESSAGE_TYPES.includes(message.type)) {
+      return hostError("unsupported-message", "The message type is not supported.");
+    }
+    if (message.type === "egress") return egress(message, context);
+    if (message.type === "upload") return upload(message, context);
+    return record(message, context);
+  }
+  async function call({
+    connector,
+    method,
+    input = {},
+    scope,
+    vendorSession,
+    assets,
+    timeoutMs: limit = timeoutMs
+  }) {
+    if (!METHODS.includes(method)) return fail("unsupported-message", `Unknown connector method ${method}.`);
+    if (!scope?.site || !Array.isArray(scope.locations) || !scope.locations.length) {
+      return fail("scope-required", "A call needs the target site and at least one location.");
+    }
+    const loaded = await loadManifests();
+    if (!loaded.ok) return loaded;
+    const manifest = loaded.connectors[connector];
+    if (!manifest) return fail("connector-unavailable", `The gateway has no connector ${connector}.`);
+    const context = {
+      manifest,
+      scope,
+      vendorSession,
+      assets,
+      warnings: [],
+      deadline: clock() + limit
+    };
+    let sandbox;
+    try {
+      sandbox = await sandboxFor(manifest);
+    } catch (error) {
+      log("sandbox-failed", { connector, message: error.message });
+      return fail("connector-unavailable", `The connector ${connector} can't be loaded: ${error.message}`);
+    }
+    let timer;
+    const expired = new Promise((resolve) => {
+      timer = globalThis.setTimeout(() => resolve({ type: "timeout" }), limit);
+    });
+    const outcome = await Promise.race([
+      sandbox.call({ method, input, onMessage: (message) => dispatch(message, context) }),
+      expired
+    ]);
+    globalThis.clearTimeout(timer);
+    if (outcome.type === "timeout") {
+      forget(manifest);
+      return fail("timeout", `The ${method} call took longer than ${limit} ms.`);
+    }
+    if (outcome.type === "error") {
+      if (outcome.message === "killed") return fail("timeout", "The connector was stopped.");
+      return fail("vendor-error", outcome.message);
+    }
+    const { result } = outcome;
+    if (isObject(result) && result.error) {
+      return { ok: false, error: result.error, warnings: context.warnings };
+    }
+    const oversized = isObject(result) && result.state !== void 0 && byteLength(result.state) > MAX_STATE_BYTES;
+    if (oversized) {
+      return fail("payload-too-large", "The connector state is over 64 KB.");
+    }
+    return ok({ result, warnings: context.warnings });
+  }
+  const dispose = () => {
+    sandboxes.forEach((pending) => pending.then((sandbox) => sandbox.kill(), () => {
+    }));
+    sandboxes.clear();
+  };
+  return {
+    manifests: (force = false) => loadManifests(force),
+    call,
+    dispose
+  };
+}
+
+// src/host/browser-runtime.js
+var LOAD_TIMEOUT_MS = 1e4;
+async function bootHash(crypto) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(BOOTSTRAP));
+  return btoa(String.fromCharCode(...new Uint8Array(digest)));
+}
+function createBrowserRuntime({ document, loadTimeoutMs = LOAD_TIMEOUT_MS }) {
+  const view = document.defaultView;
+  async function createSandbox({ url, folder, integrity }) {
+    const csp = buildCsp({ folder, bootHash: await bootHash(view.crypto) });
+    const frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.hidden = true;
+    const channel = new view.MessageChannel();
+    const pending = /* @__PURE__ */ new Map();
+    let counter = 0;
+    const ready = new Promise((resolve, reject) => {
+      const wait = {};
+      const stop = () => {
+        view.clearTimeout(wait.timer);
+        view.removeEventListener("message", wait.listen);
+      };
+      wait.listen = (event) => {
+        if (event.source !== frame.contentWindow) return;
+        const type = event.data?.type;
+        if (type !== "ready" && type !== "load-error") return;
+        stop();
+        if (type === "ready") resolve();
+        else reject(new Error("The connector failed to load or failed its integrity check."));
+      };
+      wait.timer = view.setTimeout(() => {
+        stop();
+        reject(new Error("The connector did not start in time."));
+      }, loadTimeoutMs);
+      view.addEventListener("message", wait.listen);
+    });
+    frame.srcdoc = buildSrcdoc({ url, integrity, csp });
+    document.body.append(frame);
+    const kill = () => {
+      channel.port1.close();
+      frame.remove();
+      pending.forEach(({ resolve }) => resolve({ type: "error", message: "killed" }));
+      pending.clear();
+    };
+    try {
+      await ready;
+    } catch (error) {
+      kill();
+      throw error;
+    }
+    channel.port1.onmessage = async ({ data }) => {
+      if (data.type === "message") {
+        const entry = pending.get(data.cid);
+        const result = entry ? await entry.onMessage(data.message) : { error: { code: "unsupported-message", message: "No call is waiting." } };
+        channel.port1.postMessage({ type: "reply", rid: data.rid, result });
+        return;
+      }
+      if (data.type === "result" || data.type === "error") {
+        pending.get(data.id)?.resolve(data);
+        pending.delete(data.id);
+      }
+    };
+    frame.contentWindow.postMessage({ type: "init" }, "*", [channel.port2]);
+    return {
+      call: ({ method, input, onMessage }) => new Promise((resolve) => {
+        counter += 1;
+        pending.set(counter, { resolve, onMessage });
+        channel.port1.postMessage({
+          type: "call",
+          id: counter,
+          method,
+          input
+        });
+      }),
+      kill
+    };
+  }
+  return { createSandbox };
+}
+export {
+  CDN_BASE,
+  CODES,
+  CONFLICT_BEHAVIORS,
+  HASH_VERSION,
+  MAX_DEPTH,
+  MESSAGE_TYPES,
+  METHODS,
+  MODES,
+  SYNC_ORDER,
+  buildModel,
+  computeStatus,
+  createApi,
+  createBrowserRuntime,
+  createConnectorHost,
+  createCore,
+  entryLocation,
+  fail,
+  fetchFromSdk,
+  fetchFromToken,
+  findLocation,
+  fingerprint,
+  ok,
+  outcomeFor,
+  parseLocations,
+  parseSheet,
+  serializeSheet,
+  sourceChain,
+  sourcePage,
+  targetPages
+};
