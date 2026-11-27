@@ -36,7 +36,7 @@ DA_TOOLS=/path/to/da-tools npm run build:loc-test-deps
 
 | Connector id | `sample`. One connector only; routing is `*` to it |
 | Connector options | JSON object, default `{"project":"demo"}`. Becomes the `options` rows |
-| Credentials | JSON list of `{field, value}`, default `[{"field":"apiKey","value":"fake-api-key"}]`. The field is masked in the UI. Each entry is sealed through the gateway and only the sealed value is written. The values are saved in `localStorage` with the other settings, so use fake or test values only |
+| Credentials | JSON list of `{field, value}`, default `[{"field":"apiKey","value":"fake-api-key"}]`. The field is masked in the UI. Each entry is sealed through the gateway and only the sealed value is written. Values are kept in memory only: `localStorage` saves the field names with empty values, and the app clears the values after step a succeeds. Enter them again before each step a. The Node runner and Playwright read `LOC_TEST_CREDENTIALS` from the environment |
 
 The locations must stay under `/msm-next-checks/`.
 

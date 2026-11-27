@@ -20,7 +20,8 @@ import {
   DEFAULT_SETTINGS, MARKER_PATH, LOCATIONS_PATH, TRANSLATION_PATH, normalizeSettings,
   settingsProblems, resolveDevBase, locationRows, translationTables, markerTabs, hasMarker,
   isTestPath, isTestJob, toJobRefs, sourcePagePath, targetPagePath, gatewayProblem,
-  isFixtureLocations, isFixtureTranslation, connectorSettings, sealRequests,
+  isFixtureLocations, isFixtureTranslation, connectorSettings, sealRequests, persistableSettings,
+  blankCredentials,
 } from '../../../../tools/apps/loc-test/fixtures.js';
 import {
   cleanup, setupConfig, status, planTranslate,
@@ -207,6 +208,31 @@ describe('loc-test connector settings', () => {
     assert.equal(requests[0].body.connector, 'my-vendor');
     assert.equal(requests[0].body.value, 's3cret');
     assert.deepEqual(requests[0].body.target, { site: 'da-playground' });
+  });
+});
+
+describe('loc-test credential persistence', () => {
+  it('keeps field names but no values in saved settings', () => {
+    const saved = persistableSettings({
+      ...DEFAULT_SETTINGS,
+      credentials: '[{"field":"token","value":"s3cret"},{"field":"user","value":"u-secret"}]',
+    });
+    assert.equal(saved.credentials.includes('s3cret'), false);
+    assert.equal(saved.credentials.includes('u-secret'), false);
+    assert.deepEqual(JSON.parse(saved.credentials), [
+      { field: 'token', value: '' }, { field: 'user', value: '' },
+    ]);
+    assert.equal(JSON.stringify(saved).includes('fake-api-key'), false);
+    assert.equal(blankCredentials(DEFAULT_SETTINGS).includes('fake-api-key'), false);
+  });
+
+  it('refuses setup with an empty credential value but still allows cleanup checks', async () => {
+    const blank = { ...DEFAULT_SETTINGS, credentials: blankCredentials(DEFAULT_SETTINGS) };
+    assert.deepEqual(settingsProblems(blank), []);
+    const { ctx } = fakeContext(new Map(), { settings: blank });
+    const result = await setupConfig(ctx);
+    assert.equal(result.error.code, 'credentials-missing');
+    assert.deepEqual(result.error.details.fields, ['apiKey']);
   });
 });
 

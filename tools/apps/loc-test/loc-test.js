@@ -23,6 +23,7 @@ import {
 import { DaMerge, canonicalize } from '../../deps/da-translation-core/canonicalize.js';
 import {
   DEFAULT_SETTINGS, SETTINGS_KEY, normalizeSettings, resolveDevBase, stringify, settingsProblems,
+  persistableSettings, blankCredentials,
 } from './fixtures.js';
 import {
   setupConfig, loadConfig, testConnection, status, planTranslate, executePlan, advanceOnce,
@@ -85,7 +86,7 @@ function loadSettings() {
 
 function saveSettings(settings) {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(persistableSettings(settings)));
   } catch {
     console.warn('Settings were not saved.');
   }
@@ -187,6 +188,14 @@ class LocTestApp extends LitElement {
     saveSettings(this._settings);
   }
 
+  async runSetup() {
+    const result = await this.run('a', setupConfig);
+    if (result?.ok) {
+      this._settings = { ...this._settings, credentials: blankCredentials(this._settings) };
+      saveSettings(this._settings);
+    }
+  }
+
   async runPlan() {
     const outcome = await this.run('e', (ctx) => planTranslate(ctx));
     this._plan = outcome?.plan ?? null;
@@ -259,7 +268,7 @@ class LocTestApp extends LitElement {
   render() {
     const settings = this._settings;
     const handlers = {
-      a: () => this.run('a', setupConfig),
+      a: () => this.runSetup(),
       b: () => this.run('b', loadConfig),
       c: () => this.run('c', testConnection),
       d: () => this.run('d', status),

@@ -20,7 +20,7 @@ import {
   ACTIVE_JOB_STATES, settingsProblems, locationId, sourcePagePath, targetPagePath,
   locationRows, translationTables, sealRequests, testPageHtml, markerTabs, hasMarker,
   indexRoot, isTestJob, isTestPath, unwrap, toJobRefs, isFixtureLocations, isFixtureTranslation,
-  connectorSettings, markerEtags,
+  connectorSettings, markerEtags, missingCredentials,
 } from './fixtures.js';
 
 const fault = (code, message, details) => ({
@@ -118,6 +118,10 @@ export async function setupConfig(ctx) {
     return fault('refused', 'Existing loc config does not look like the loc-test fixture. Nothing was written.', {
       locationsMatches: locationsOk, translationMatches: translationOk,
     });
+  }
+  const missing = missingCredentials(settings);
+  if (missing.length) {
+    return fault('credentials-missing', 'Enter a value for every credential field.', { fields: missing });
   }
   const steps = {};
   const etags = {};

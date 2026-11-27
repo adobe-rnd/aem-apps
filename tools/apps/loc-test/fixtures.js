@@ -96,15 +96,29 @@ export function connectorSettings(settings) {
     const parsed = JSON.parse(settings.credentials || '[]');
     const valid = Array.isArray(parsed) && parsed.every((entry) => entry
       && typeof entry.field === 'string' && /^[A-Za-z0-9_.-]+$/.test(entry.field)
-      && typeof entry.value === 'string' && entry.value);
+      && typeof entry.value === 'string');
     if (!valid) throw new Error('shape');
     credentials = parsed.map((entry) => ({ field: entry.field, value: entry.value }));
   } catch {
-    problems.push('credentials must be a JSON list of {field, value} with non-empty strings');
+    problems.push('credentials must be a JSON list of {field, value} strings');
   }
   return {
     connector, options, credentials, problems,
   };
+}
+
+export function blankCredentials(settings) {
+  const { credentials } = connectorSettings(settings);
+  return JSON.stringify(credentials.map((entry) => ({ field: entry.field, value: '' })));
+}
+
+export const persistableSettings = (settings) => ({
+  ...settings, credentials: blankCredentials(settings),
+});
+
+export function missingCredentials(settings) {
+  return connectorSettings(settings).credentials.filter((entry) => !entry.value)
+    .map((entry) => entry.field);
 }
 
 export function settingsProblems(settings) {
