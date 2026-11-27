@@ -80,13 +80,9 @@ test.describe('loc-test app', () => {
       await runStep(frame, 'b');
       await runStep(frame, 'c');
       await runStep(frame, 'd');
-      const planned = await runStep(frame, 'e', { allowUnavailable: true });
-      if (!planned.unavailable) {
-        await runStep(frame, 'f', { allowUnavailable: true });
-        await runStep(frame, 'g', { allowUnavailable: true });
-      } else {
-        test.info().annotations.push({ type: 'note', description: 'Core plan/execute/jobs not implemented; steps f and g skipped.' });
-      }
+      await runStep(frame, 'e');
+      await runStep(frame, 'f');
+      await runStep(frame, 'g');
     } catch (error) {
       failure = error;
     }

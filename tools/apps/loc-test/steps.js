@@ -17,7 +17,8 @@
 import { parseSheet, serializeSheet } from '../../deps/da-translation-core/core.js';
 import {
   MARKER_PATH, LOCATIONS_PATH, TRANSLATION_PATH, PAGE_NAME,
-  ACTIVE_JOB_STATES, settingsProblems, locationId, sourcePagePath, targetPagePath,
+  TERMINAL_JOB_STATES, needsConfirmation, settingsProblems, locationId,
+  sourcePagePath, targetPagePath,
   locationRows, translationTables, sealRequests, testPageHtml, markerTabs, hasMarker,
   indexRoot, isTestJob, isTestPath, unwrap, toJobRefs, isFixtureLocations, isFixtureTranslation,
   connectorSettings, markerEtags, missingCredentials,
@@ -258,49 +259,70 @@ export async function planTranslate(ctx) {
   };
 }
 
-export async function executePlan(ctx, plan, { onLog, maxAdvances = 20, delayMs = 2000 } = {}) {
+export async function executePlan(ctx, plan, {
+  onLog, maxAdvances = 20, delayMs = 2000, confirm = false, confirmDestructive,
+} = {}) {
   const bad = precheck(ctx);
   if (bad) {
     return {
-      ok: false, result: bad, refs: [], advances: [],
+      ok: false, result: bad, refs: [], advances: [], pending: [],
     };
   }
   const { core } = ctx;
   const log = (entry) => onLog?.(entry);
-  const started = await core.execute(plan, { onProgress: (event) => log({ progress: event }) });
+  const started = await core.execute(plan, {
+    ...(confirm ? { confirm: true } : {}),
+    onProgress: (event) => log({ progress: event }),
+  });
   log({ execute: started });
   if (started.ok === false) {
     return {
-      ok: false, result: started, refs: [], advances: [],
+      ok: false,
+      result: started,
+      refs: [],
+      advances: [],
+      pending: [],
+      needsConfirmation: started.error?.code === 'needs-confirmation',
     };
   }
   const refs = toJobRefs(started);
   const advances = [];
+  const pending = [];
   for (const ref of refs) {
     for (let i = 0; i < maxAdvances; i += 1) {
-      const advanced = await core.jobs.advance(ref, {});
+      const advanced = await core.jobs.advance(
+        ref,
+        confirmDestructive ? { confirmDestructive } : {},
+      );
       const job = advanced.ok === false ? null : unwrap(advanced, 'job');
       const entry = {
         ref, attempt: i + 1, state: job?.state ?? null, result: advanced,
       };
       advances.push(entry);
       log({ advance: entry });
-      if (advanced.ok === false || !ACTIVE_JOB_STATES.includes(job?.state)) break;
+      if (advanced.ok === false || !job || TERMINAL_JOB_STATES.includes(job.state)) break;
+      const waiting = needsConfirmation(job);
+      if (waiting.length && !confirmDestructive) {
+        pending.push({ ref, items: waiting });
+        break;
+      }
       await pause(delayMs);
     }
   }
   return {
-    ok: advances.every((entry) => entry.result.ok !== false),
+    ok: advances.every((entry) => entry.result.ok !== false)
+      && advances.every((entry) => entry.state !== 'done-with-issues'),
     result: started,
     refs,
     advances,
+    pending,
   };
 }
 
-export async function advanceOnce(ctx, ref) {
+export async function advanceOnce(ctx, ref, { confirmDestructive } = {}) {
   const bad = precheck(ctx);
   if (bad) return bad;
-  return ctx.core.jobs.advance(ref, {});
+  return ctx.core.jobs.advance(ref, confirmDestructive ? { confirmDestructive } : {});
 }
 
 export async function showJob(ctx, refs) {

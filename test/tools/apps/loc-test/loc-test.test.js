@@ -21,10 +21,10 @@ import {
   settingsProblems, resolveDevBase, locationRows, translationTables, markerTabs, hasMarker,
   isTestPath, isTestJob, toJobRefs, sourcePagePath, targetPagePath, gatewayProblem,
   isFixtureLocations, isFixtureTranslation, connectorSettings, sealRequests, persistableSettings,
-  blankCredentials,
+  blankCredentials, needsConfirmation, TERMINAL_JOB_STATES,
 } from '../../../../tools/apps/loc-test/fixtures.js';
 import {
-  cleanup, setupConfig, status, planTranslate,
+  cleanup, setupConfig, status, planTranslate, executePlan, advanceOnce, showJob,
 } from '../../../../tools/apps/loc-test/steps.js';
 
 const etagOf = (text) => `"${text.length}"`;
@@ -125,8 +125,9 @@ describe('loc-test fixtures', () => {
   });
 
   it('only treats jobs with every item under the test root as test jobs', () => {
-    assert.equal(isTestJob({ items: [{ path: '/msm-next-checks/en/a.html' }] }), true);
-    assert.equal(isTestJob({ items: [{ path: '/msm-next-checks/en/a.html' }, { path: '/en/b.html' }] }), false);
+    assert.equal(isTestJob({ jobId: 'j', items: [{ path: '/msm-next-checks/en/a.html' }] }), true);
+    assert.equal(isTestJob({ jobId: 'j', items: [{ path: '/msm-next-checks/en/a.html' }, { path: '/en/b.html' }] }), false);
+    assert.equal(isTestJob({ items: [{ path: '/msm-next-checks/en/a.html' }] }), false);
     assert.equal(isTestJob({ items: [] }), false);
     assert.equal(isTestJob(null), false);
   });
@@ -269,7 +270,9 @@ describe('loc-test cleanup', () => {
   const goodMarker = () => marker({
     locations: etagOf(locations), translation: etagOf(translation),
   });
-  const job = (path) => JSON.stringify({ items: [{ path }] });
+  const job = (path) => JSON.stringify({
+    version: 1, jobId: 'j1', site: 'da-playground', items: [{ path }],
+  });
 
   it('deletes only the test subtrees, matching config, and foreign-free jobs', async () => {
     const files = new Map([
@@ -338,5 +341,94 @@ describe('loc-test cleanup', () => {
     assert.deepEqual([...files.keys()].sort(), [
       LOCATIONS_PATH, TRANSLATION_PATH, '/msm-next-checks/en/unrelated.html',
     ]);
+  });
+});
+
+describe('loc-test job steps', () => {
+  const ref = { site: 'da-playground', jobId: 'j1' };
+  const record = (state, items = []) => ({
+    version: 1, jobId: 'j1', site: 'da-playground', state, items,
+  });
+  const make = (advances, extra = {}) => {
+    const calls = [];
+    const queue = [...advances];
+    const { ctx } = fakeContext(new Map());
+    ctx.core = {
+      plan: async () => ({ ok: true, plan: { id: 'p1' } }),
+      execute: async (plan, options) => {
+        calls.push(['execute', options]);
+        return extra.execute ?? {
+          ok: true, groupId: 'g', jobs: [record('running')], notStarted: [],
+        };
+      },
+      jobs: {
+        advance: async (r, options) => {
+          calls.push(['advance', options]);
+          return queue.shift();
+        },
+        get: async () => ({ ok: true, job: record('done'), etag: 'e' }),
+        list: async () => ({ ok: true, jobs: [] }),
+      },
+    };
+    return { ctx, calls };
+  };
+  const adv = (state, items) => ({ ok: true, job: record(state, items), etag: 'e' });
+
+  it('lists the terminal states', () => {
+    assert.deepEqual(TERMINAL_JOB_STATES, ['done', 'done-with-issues', 'cancelled']);
+  });
+
+  it('unwraps the plan from the plan envelope', async () => {
+    const { ctx } = make([]);
+    const result = await planTranslate(ctx);
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.plan, { id: 'p1' });
+  });
+
+  it('derives refs from job records and advances until a terminal state', async () => {
+    const { ctx, calls } = make([adv('waiting'), adv('paused'), adv('done')]);
+    const result = await executePlan(ctx, { id: 'p1' }, { delayMs: 0 });
+    assert.deepEqual(result.refs, [ref]);
+    assert.equal(result.advances.length, 3);
+    assert.equal(result.ok, true);
+    assert.equal(calls.filter((entry) => entry[0] === 'advance').length, 3);
+  });
+
+  it('reports not ok when an advance fails or the job ends with issues', async () => {
+    const failing = make([{ ok: false, error: { code: 'no-loc-write', message: 'x' } }]);
+    assert.equal((await executePlan(failing.ctx, {}, { delayMs: 0 })).ok, false);
+    const issues = make([adv('done-with-issues')]);
+    assert.equal((await executePlan(issues.ctx, {}, { delayMs: 0 })).ok, false);
+  });
+
+  it('stops on needs-confirmation and confirms with the item ETags', async () => {
+    const waiting = [{ key: 'da-playground:/msm-next-checks/de/test-page.html', reasons: ['needs-confirmation'], target: { etag: 't1' } }];
+    const first = make([adv('paused', waiting)]);
+    const stopped = await executePlan(first.ctx, {}, { delayMs: 0 });
+    assert.deepEqual(stopped.pending, [{ ref, items: [{ key: waiting[0].key, targetEtag: 't1' }] }]);
+    assert.equal(stopped.advances.length, 1);
+    assert.deepEqual(needsConfirmation(record('paused', waiting)), [{ key: waiting[0].key, targetEtag: 't1' }]);
+
+    const second = make([adv('done')]);
+    await advanceOnce(second.ctx, ref, { confirmDestructive: stopped.pending[0].items });
+    assert.deepEqual(second.calls[0][1].confirmDestructive, [{ key: waiting[0].key, targetEtag: 't1' }]);
+  });
+
+  it('passes confirm to execute and surfaces needs-confirmation', async () => {
+    const refused = make([], { execute: { ok: false, error: { code: 'needs-confirmation', message: 'x' } } });
+    const result = await executePlan(refused.ctx, {}, { delayMs: 0 });
+    assert.equal(result.ok, false);
+    assert.equal(result.needsConfirmation, true);
+    const confirmed = make([adv('done')]);
+    await executePlan(confirmed.ctx, {}, { delayMs: 0, confirm: true });
+    assert.equal(confirmed.calls[0][1].confirm, true);
+  });
+
+  it('reads job records from the get and list envelopes', async () => {
+    const { ctx } = make([]);
+    ctx.api = { backend: async () => ({ source: { get: async () => ({ ok: true, status: 200, text: '<body></body>' }) } }) };
+    const result = await showJob(ctx, [ref]);
+    assert.equal(result.ok, true);
+    assert.equal(result.jobs[0].job.job.state, 'done');
   });
 });

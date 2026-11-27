@@ -23,7 +23,7 @@ import {
 import { DaMerge, canonicalize } from '../../deps/da-translation-core/canonicalize.js';
 import {
   DEFAULT_SETTINGS, SETTINGS_KEY, normalizeSettings, resolveDevBase, stringify, settingsProblems,
-  persistableSettings, blankCredentials,
+  persistableSettings, blankCredentials, needsConfirmation,
 } from './fixtures.js';
 import {
   setupConfig, loadConfig, testConnection, status, planTranslate, executePlan, advanceOnce,
@@ -60,6 +60,7 @@ const SETTING_FIELDS = [
   ['target', 'Target location'],
   ['sourceLanguage', 'Source language'],
   ['targetLanguage', 'Target language'],
+  ['allowlist', 'Org allowlist (comma-separated, optional)'],
   ['connector', 'Connector id'],
   ['options', 'Connector options (JSON object)'],
   ['credentials', 'Credentials (JSON list of {field, value}, masked)', 'password'],
@@ -95,6 +96,8 @@ function saveSettings(settings) {
 class LocTestApp extends LitElement {
   static properties = {
     token: { attribute: false },
+    user: { attribute: false },
+    _confirm: { state: true },
     _settings: { state: true },
     _runs: { state: true },
     _plan: { state: true },
@@ -108,6 +111,7 @@ class LocTestApp extends LitElement {
     this._runs = {};
     this._plan = null;
     this._refs = [];
+    this._confirm = null;
     this._core = null;
     this._coreKey = null;
   }
@@ -123,6 +127,7 @@ class LocTestApp extends LitElement {
         settings, core: null, api: null, token: this.token,
       };
     }
+    const allowlist = settings.allowlist.split(',').map((entry) => entry.trim()).filter(Boolean);
     const key = JSON.stringify(settings);
     if (this._coreKey !== key) {
       this._core?.connectors?.dispose?.();
@@ -144,6 +149,8 @@ class LocTestApp extends LitElement {
         canonicalize,
         connectors,
         gateway: settings.gateway,
+        ...(this.user ? { user: this.user } : {}),
+        ...(allowlist.length ? { allowlist } : {}),
       });
       this._api = createApi({ org: settings.org, fetch: fetchWithToken });
       this._coreKey = key;
@@ -201,31 +208,54 @@ class LocTestApp extends LitElement {
     this._plan = outcome?.plan ?? null;
   }
 
-  async runExecute() {
+  async runExecute(options = {}) {
     if (!this._plan) {
       this.setRun('f', { error: 'No plan. Run step e first.' });
       return;
     }
     const log = [];
+    this._confirm = null;
     const outcome = await this.run('f', (ctx) => executePlan(ctx, this._plan, {
+      ...options,
       onLog: (entry) => {
         log.push(entry);
         this.setRun('f', { log: [...log] });
       },
     }));
     if (outcome?.refs) this._refs = outcome.refs;
+    if (outcome?.needsConfirmation) this._confirm = { kind: 'plan' };
+    else if (outcome?.pending?.length) this._confirm = { kind: 'jobs', pending: outcome.pending };
   }
 
-  async runAdvance() {
+  async runAdvance(confirmDestructive) {
     if (!this._refs.length) {
       this.setRun('f', { error: 'No job. Run step f first.' });
       return;
     }
+    this._confirm = null;
     await this.run('f', async (ctx) => {
       const results = [];
-      for (const ref of this._refs) results.push({ ref, result: await advanceOnce(ctx, ref) });
-      return { advanced: results };
+      for (const ref of this._refs) {
+        const result = await advanceOnce(ctx, ref, { confirmDestructive });
+        results.push({ ref, result });
+        const waiting = needsConfirmation(result.job);
+        if (waiting.length && !confirmDestructive) {
+          this._confirm = { kind: 'jobs', pending: [{ ref, items: waiting }] };
+        }
+      }
+      return { ok: results.every((entry) => entry.result.ok !== false), advanced: results };
     });
+  }
+
+  async runConfirm() {
+    const confirm = this._confirm;
+    if (!confirm) return;
+    if (confirm.kind === 'plan') {
+      await this.runExecute({ confirm: true });
+      return;
+    }
+    const items = confirm.pending.flatMap((entry) => entry.items);
+    await this.runAdvance(items);
   }
 
   async runShow() {
@@ -259,6 +289,8 @@ class LocTestApp extends LitElement {
             @click=${button}>${run?.running ? 'Running...' : 'Run'}</button>
           ${step.id === 'f' ? html`<button data-testid="advance-f" ?disabled=${busy}
             @click=${() => this.runAdvance()}>Advance once</button>` : nothing}
+          ${step.id === 'f' && this._confirm ? html`<button data-testid="confirm-f" ?disabled=${busy}
+            @click=${() => this.runConfirm()}>Confirm destructive</button>` : nothing}
         </div>
         ${this.renderResult(step.id)}
       </section>
@@ -301,8 +333,10 @@ class LocTestApp extends LitElement {
 customElements.define('loc-test-app', LocTestApp);
 
 (async function init() {
-  const { token } = await DA_SDK;
+  const { context, token } = await DA_SDK;
   const app = document.createElement('loc-test-app');
   app.token = token;
+  const sdkUser = context?.user;
+  app.user = typeof sdkUser === 'string' ? sdkUser : sdkUser?.email || sdkUser?.name || sdkUser?.id;
   document.body.append(app);
 }());

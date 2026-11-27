@@ -34,6 +34,7 @@ export const DEFAULT_SETTINGS = {
   target: `${ROOT}/de`,
   sourceLanguage: 'en',
   targetLanguage: 'de',
+  allowlist: '',
   connector: CONNECTOR,
   options: '{"project":"demo"}',
   credentials: `[{"field":"${CREDENTIAL_FIELD}","value":"${FAKE_SECRET}"}]`,
@@ -230,10 +231,15 @@ export const indexRoot = (path) => `/.da/loc/index${path}`;
 
 export function isTestJob(record) {
   const items = Array.isArray(record?.items) ? record.items : [];
-  return items.length > 0 && items.every((item) => isTestPath(item?.path));
+  return typeof record?.jobId === 'string' && items.length > 0
+    && items.every((item) => isTestPath(item?.path));
 }
 
-export const ACTIVE_JOB_STATES = ['running', 'paused', 'waiting'];
+export const TERMINAL_JOB_STATES = ['done', 'done-with-issues', 'cancelled'];
+
+export const needsConfirmation = (job) => (Array.isArray(job?.items) ? job.items : [])
+  .filter((item) => Array.isArray(item.reasons) && item.reasons.includes('needs-confirmation'))
+  .map((item) => ({ key: item.key, targetEtag: item.target?.etag ?? null }));
 
 export const unwrap = (result, key) => (result?.[key] !== undefined ? result[key] : result);
 

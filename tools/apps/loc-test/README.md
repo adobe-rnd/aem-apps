@@ -44,7 +44,7 @@ To test your own connector, set its id, options, and credentials. Step a seals e
 
 ## Steps
 
-Each step shows the raw JSON result or the error. A step that core has not built yet shows "Not available yet".
+Each step shows the raw JSON result or the error. A method that core reports as `not-implemented` shows "Not available yet".
 
 | Step | Calls | Expected |
 |---|---|---|
@@ -52,12 +52,14 @@ Each step shows the raw JSON result or the error. A step that core has not built
 | b. Load config + tree | `config.read`, `tree`, `translation.read`, `translation.credentialHealth` | No error issues; the `de` location has source `en`; the credential shows as set |
 | c. Test connection | `translation.testConnection(site, connector)` | The connector's languages. Needs the gateway and write on the `de` location |
 | d. Status | `status` for the target page, `statusMany` on the target location (refresh `all`, waits for the background refresh) | The target page is `not-created` |
-| e. Plan translate | `plan({ action: 'translate', ... })` | A plan with one `create` item. Keeps the plan for step f |
-| f. Execute and advance | `execute(plan)`, then `jobs.advance` up to 20 times, 2 s apart, until the job is not active. "Advance once" runs one advance | Job `done`. The stub vendor needs three status polls |
-| g. Show job record and returned page | `jobs.list`, `jobs.get`, then reads the target page | An uppercased copy of the source text at `/msm-next-checks/de/test-page.html` |
+| e. Plan translate | `plan({ action: 'translate', ... })`, reading `{ ok, plan }` | A plan with one `create` item. Keeps the plan for step f |
+| f. Execute and advance | `execute(plan)` (`{ ok, groupId, jobs, notStarted }`; refs come from the job records), then `jobs.advance` up to 20 times, 2 s apart, until the state is `done`, `done-with-issues`, or `cancelled`. "Advance once" runs one advance | Job `done`. The stub vendor needs three status polls. `done-with-issues` shows as `ok: false` |
+| g. Show job record and returned page | `jobs.list` (`{ ok, jobs }`), `jobs.get` (`{ ok, job, etag }`), then reads the target page | An uppercased copy of the source text at `/msm-next-checks/de/test-page.html` |
 | h. Clean up | Deletes the test pages, everything under `/.da/loc/index/msm-next-checks`, job records whose items are all under `/msm-next-checks/`, and (only with the marker) the folder content, config files, and marker | `ok: true`. Without the marker, config files and unknown folder content stay |
 
-Steps e to g show "Not available yet" until core's plan, execute, and jobs land (phase C2).
+Steps e to g need the browser connector host, so the Node runner skips them. If a job item waits with `needs-confirmation`, step f stops and shows a "Confirm destructive" button. That button either reruns `execute` with `confirm: true` (when core refused the plan) or advances with `confirmDestructive` set from the job record's items (`key` and `target.etag`).
+
+Core options: the app passes the SDK user as `user` when it has one, and `allowlist` only when the "Org allowlist" setting is filled in (comma-separated; default none).
 
 ## Playwright test
 
@@ -70,7 +72,7 @@ npx playwright install chromium
 LOC_TEST_PROFILE=$HOME/.loc-test-profile LOC_TEST_ORG=shsteimer LOC_TEST_SITE=da-playground LOC_TEST_GATEWAY=http://localhost:8787 npx playwright test
 ```
 
-First run: the browser opens; sign in to da.live in it, then rerun. Required variables: `LOC_TEST_PROFILE`, `LOC_TEST_ORG`, `LOC_TEST_SITE`, `LOC_TEST_GATEWAY`; the test sets them in the app. Optional: `LOC_TEST_CONNECTOR`, `LOC_TEST_OPTIONS`, `LOC_TEST_CREDENTIALS` (same formats as the settings; defaults are the sample connector), `LOC_TEST_REF`, `LOC_TEST_URL`. Step h always runs, so the test deletes its files. While plan, execute, and jobs are not implemented, steps e to g may report "not available" and the test still passes.
+First run: the browser opens; sign in to da.live in it, then rerun. Required variables: `LOC_TEST_PROFILE`, `LOC_TEST_ORG`, `LOC_TEST_SITE`, `LOC_TEST_GATEWAY`; the test sets them in the app. Optional: `LOC_TEST_CONNECTOR`, `LOC_TEST_OPTIONS`, `LOC_TEST_CREDENTIALS` (same formats as the settings; defaults are the sample connector), `LOC_TEST_REF`, `LOC_TEST_URL`. Step h always runs, so the test deletes its files.
 
 Without a browser, `DA_TOKEN_FILE=<json with access_token> SITE=org/site GATEWAY=http://localhost:8787 node tools/apps/loc-test/e2e/run-node.mjs [--no-cleanup]` runs steps a, b, d, h through the same `steps.js`. It needs linkedom from the da-tools worktree (`DA_TOOLS`). It also reads `LOC_TEST_CONNECTOR`, `LOC_TEST_OPTIONS`, and `LOC_TEST_CREDENTIALS`, and never prints credential values.
 
