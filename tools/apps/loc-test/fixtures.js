@@ -57,10 +57,33 @@ export const isTestPath = (path) => typeof path === 'string'
   && path.startsWith(`${ROOT}/`)
   && !path.split('/').some((segment) => segment === '..' || segment === '.');
 
+export const ALLOWED_GATEWAY_HOSTS = [];
+const NAME = /^[a-z0-9-]+$/;
+
+export function gatewayProblem(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return 'gateway is not a valid URL';
+  }
+  if (url.username || url.password) return 'gateway must not contain credentials';
+  const local = ['localhost', '127.0.0.1'].includes(url.hostname);
+  if (url.protocol === 'http:' && local) return null;
+  if (url.protocol === 'https:' && ALLOWED_GATEWAY_HOSTS.includes(url.hostname)) return null;
+  return 'gateway must be http://localhost, http://127.0.0.1, or an allowlisted https host';
+}
+
 export function settingsProblems(settings) {
   const problems = [];
-  if (!settings.org) problems.push('org is required');
-  if (!settings.site) problems.push('site is required');
+  if (!NAME.test(settings.org)) problems.push('org must match [a-z0-9-]+');
+  if (!NAME.test(settings.site)) problems.push('site must match [a-z0-9-]+');
+  const gateway = gatewayProblem(settings.gateway);
+  if (gateway) problems.push(gateway);
+  else {
+    const dev = gatewayProblem(resolveDevBase(settings));
+    if (dev) problems.push(`dev connector base: ${dev}`);
+  }
   if (!isTestPath(`${settings.source}/x`)) problems.push(`source must be under ${ROOT}/`);
   if (!isTestPath(`${settings.target}/x`)) problems.push(`target must be under ${ROOT}/`);
   if (settings.source === settings.target) problems.push('source and target must differ');
@@ -115,10 +138,34 @@ export const sealRequest = (settings) => ({
 
 export const testPageHtml = () => '<body><header></header><main><div><h1>Loc test page</h1><p>This page was created by the loc-test app.</p><p>Translate this sentence into German.</p></div></main><footer></footer></body>';
 
-export const markerTabs = (createdAt) => ({
+export const markerTabs = (createdAt, etags = {}) => ({
   names: ['meta'],
-  tabs: { meta: [{ key: MARKER_KEY, value: MARKER_VALUE }, { key: 'createdAt', value: createdAt }] },
+  tabs: {
+    meta: [
+      { key: MARKER_KEY, value: MARKER_VALUE },
+      { key: 'createdAt', value: createdAt },
+      { key: 'locationsEtag', value: etags.locations ?? '' },
+      { key: 'translationEtag', value: etags.translation ?? '' },
+    ],
+  },
 });
+
+export function markerEtags(sheet) {
+  const rows = sheet?.tabs?.meta ?? [];
+  const find = (key) => rows.find((row) => row.key === key)?.value || null;
+  return { locations: find('locationsEtag'), translation: find('translationEtag') };
+}
+
+export function isFixtureLocations(sheet) {
+  const rows = (sheet?.tabs?.locations ?? []).filter((row) => Object.values(row).some(Boolean));
+  return rows.length > 0 && rows.every((row) => isTestPath(`${row.path}/x`));
+}
+
+export function isFixtureTranslation(sheet) {
+  if ((sheet?.tabs?.use ?? []).length) return false;
+  const rows = (sheet?.tabs?.connectors ?? []).filter((row) => row.id);
+  return rows.length > 0 && rows.every((row) => row.id === CONNECTOR);
+}
 
 export function hasMarker(sheet) {
   const rows = sheet?.tabs?.meta ?? [];

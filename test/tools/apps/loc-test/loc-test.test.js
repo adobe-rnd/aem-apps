@@ -19,17 +19,35 @@ import { parseLocations, parseSheet, serializeSheet } from '../../../../tools/de
 import {
   DEFAULT_SETTINGS, MARKER_PATH, LOCATIONS_PATH, TRANSLATION_PATH, normalizeSettings,
   settingsProblems, resolveDevBase, locationRows, translationTables, markerTabs, hasMarker,
-  isTestPath, isTestJob, toJobRefs, sourcePagePath, targetPagePath,
+  isTestPath, isTestJob, toJobRefs, sourcePagePath, targetPagePath, gatewayProblem,
+  isFixtureLocations, isFixtureTranslation,
 } from '../../../../tools/apps/loc-test/fixtures.js';
-import { cleanup } from '../../../../tools/apps/loc-test/steps.js';
+import {
+  cleanup, setupConfig, status, planTranslate,
+} from '../../../../tools/apps/loc-test/steps.js';
+
+const etagOf = (text) => `"${text.length}"`;
 
 function fakeContext(files, { settings = DEFAULT_SETTINGS } = {}) {
   const removed = [];
   const source = {
     async get({ path }) {
       return files.has(path)
-        ? { ok: true, status: 200, text: files.get(path) }
+        ? {
+          ok: true, status: 200, text: files.get(path), etag: etagOf(files.get(path)),
+        }
         : { ok: false, status: 404, text: null };
+    },
+    async stat({ path }) {
+      return files.has(path)
+        ? {
+          ok: true, exists: true, status: 200, etag: etagOf(files.get(path)),
+        }
+        : { ok: false, exists: false, status: 404 };
+    },
+    async put({ path, body }) {
+      files.set(path, body);
+      return { ok: true, status: 201, etag: etagOf(body) };
     },
     async delete({ path }) {
       removed.push(path);
@@ -42,8 +60,7 @@ function fakeContext(files, { settings = DEFAULT_SETTINGS } = {}) {
       [...files.keys()].filter((file) => file.startsWith(prefix)).forEach((file) => {
         const rest = file.slice(prefix.length);
         const [head] = rest.split('/');
-        const isFolder = rest.includes('/');
-        names.set(head, { path: `${prefix}${head}`, name: head, isFolder });
+        names.set(head, { path: `${prefix}${head}`, name: head, isFolder: rest.includes('/') });
       });
       return { ok: true, status: 200, items: [...names.values()] };
     },
@@ -57,6 +74,14 @@ function fakeContext(files, { settings = DEFAULT_SETTINGS } = {}) {
     },
   };
 }
+
+const locationsFile = (paths = locationRows(DEFAULT_SETTINGS)) => serializeSheet({
+  names: ['locations', 'meta'],
+  tabs: { locations: paths, meta: [{ key: 'version', value: '1' }] },
+});
+const translationFile = (rows = [{ id: 'sample' }]) => serializeSheet({
+  names: ['connectors'], tabs: { connectors: rows },
+});
 
 describe('loc-test fixtures', () => {
   it('defaults to the da-playground test site', () => {
@@ -109,19 +134,86 @@ describe('loc-test fixtures', () => {
   });
 });
 
+describe('loc-test settings checks', () => {
+  it('accepts only local or allowlisted gateways', () => {
+    assert.equal(gatewayProblem('http://localhost:8787'), null);
+    assert.equal(gatewayProblem('http://127.0.0.1:9000'), null);
+    assert.ok(gatewayProblem('https://evil.example.com'));
+    assert.ok(gatewayProblem('http://evil.example.com'));
+    assert.ok(gatewayProblem('http://localhost.evil.com'));
+    assert.ok(gatewayProblem('http://localhost@evil.com'));
+    assert.ok(gatewayProblem('not a url'));
+  });
+
+  it('validates org and site names', () => {
+    assert.ok(settingsProblems({ ...DEFAULT_SETTINGS, org: 'a/b' }).length);
+    assert.ok(settingsProblems({ ...DEFAULT_SETTINGS, site: 'a b' }).length);
+    assert.ok(settingsProblems({ ...DEFAULT_SETTINGS, gateway: 'https://evil.example.com' }).length);
+  });
+
+  it('recognizes the fixture config shapes', () => {
+    assert.equal(isFixtureLocations(parseSheet(locationsFile())), true);
+    assert.equal(isFixtureLocations(parseSheet(locationsFile([{ path: '/en', language: 'en' }]))), false);
+    assert.equal(isFixtureLocations(parseSheet(locationsFile([]))), false);
+    assert.equal(isFixtureTranslation(parseSheet(translationFile())), true);
+    assert.equal(isFixtureTranslation(parseSheet(translationFile([{ id: 'sample' }, { id: 'other' }]))), false);
+  });
+
+  it('refuses every step when the gateway is not allowed', async () => {
+    const { ctx } = fakeContext(new Map(), { settings: { ...DEFAULT_SETTINGS, gateway: 'https://evil.example.com' } });
+    assert.equal((await setupConfig(ctx)).ok, false);
+    assert.equal((await cleanup(ctx)).ok, false);
+    assert.equal((await status(ctx)).ok, false);
+    assert.equal((await planTranslate(ctx)).ok, false);
+  });
+});
+
+describe('loc-test setup', () => {
+  const marked = (etags = {}) => serializeSheet(markerTabs('2026-01-01T00:00:00Z', etags));
+
+  it('refuses to overwrite config that is marked but not shaped like the fixture', async () => {
+    const files = new Map([
+      [MARKER_PATH, marked()],
+      [LOCATIONS_PATH, locationsFile([{ path: '/en', language: 'en' }])],
+    ]);
+    const { ctx } = fakeContext(files);
+    const result = await setupConfig(ctx);
+    assert.equal(result.ok, false);
+    assert.equal(result.error.code, 'refused');
+    assert.equal(files.get(LOCATIONS_PATH), locationsFile([{ path: '/en', language: 'en' }]));
+  });
+
+  it('deletes the marker when setup fails before anything else is written', async () => {
+    const files = new Map();
+    const { ctx } = fakeContext(files);
+    const original = global.fetch;
+    global.fetch = async () => new Response('no', { status: 500 });
+    const result = await setupConfig(ctx).finally(() => { global.fetch = original; });
+    assert.equal(result.ok, false);
+    assert.equal(files.has(MARKER_PATH), false);
+  });
+});
+
 describe('loc-test cleanup', () => {
-  const marked = serializeSheet(markerTabs('2026-01-01T00:00:00Z'));
+  const locations = locationsFile();
+  const translation = translationFile();
+  const marker = (etags) => serializeSheet(markerTabs('2026-01-01T00:00:00Z', etags));
+  const goodMarker = () => marker({
+    locations: etagOf(locations), translation: etagOf(translation),
+  });
   const job = (path) => JSON.stringify({ items: [{ path }] });
 
-  it('deletes only marked and test-root content, and keeps foreign jobs', async () => {
+  it('deletes only the test subtrees, matching config, and foreign-free jobs', async () => {
     const files = new Map([
-      [MARKER_PATH, marked],
-      [LOCATIONS_PATH, '{}'],
-      [TRANSLATION_PATH, '{}'],
+      [MARKER_PATH, goodMarker()],
+      [LOCATIONS_PATH, locations],
+      [TRANSLATION_PATH, translation],
       [sourcePagePath(DEFAULT_SETTINGS), '<body></body>'],
       [targetPagePath(DEFAULT_SETTINGS), '<body></body>'],
       ['/msm-next-checks/en/sub/other.html', '<body></body>'],
+      ['/msm-next-checks/keep/me.html', '<body></body>'],
       ['/.da/loc/index/msm-next-checks/de/test-page.html/index.json', '{}'],
+      ['/.da/loc/index/msm-next-checks/keep/index.json', '{}'],
       ['/.da/loc/index/other/index.json', '{}'],
       ['/.da/loc/jobs/mine.json', job('/msm-next-checks/en/test-page.html')],
       ['/.da/loc/jobs/theirs.json', job('/en/real.html')],
@@ -131,17 +223,44 @@ describe('loc-test cleanup', () => {
     const result = await cleanup(ctx);
     assert.equal(result.ok, true);
     assert.deepEqual([...files.keys()].sort(), [
+      '/.da/loc/index/msm-next-checks/keep/index.json',
       '/.da/loc/index/other/index.json',
       '/.da/loc/jobs/theirs.json',
       '/en/real.html',
+      '/msm-next-checks/keep/me.html',
     ]);
     assert.equal(result.deleted.at(-1), MARKER_PATH);
   });
 
-  it('keeps config files and the folder sweep without the marker', async () => {
+  it('keeps config that changed since setup, and keeps the marker', async () => {
     const files = new Map([
-      [LOCATIONS_PATH, '{}'],
-      [TRANSLATION_PATH, '{}'],
+      [MARKER_PATH, marker({ locations: '"1"', translation: etagOf(translation) })],
+      [LOCATIONS_PATH, locations],
+      [TRANSLATION_PATH, translation],
+    ]);
+    const { ctx } = fakeContext(files);
+    const result = await cleanup(ctx);
+    assert.equal(files.has(LOCATIONS_PATH), true);
+    assert.equal(files.has(TRANSLATION_PATH), false);
+    assert.equal(files.has(MARKER_PATH), true);
+    assert.ok(result.skipped.some((entry) => entry.path === LOCATIONS_PATH));
+  });
+
+  it('keeps config that does not look like the fixture even with the marker', async () => {
+    const foreign = locationsFile([{ path: '/en', language: 'en' }]);
+    const files = new Map([
+      [MARKER_PATH, marker({ locations: etagOf(foreign) })],
+      [LOCATIONS_PATH, foreign],
+    ]);
+    const { ctx } = fakeContext(files);
+    await cleanup(ctx);
+    assert.equal(files.has(LOCATIONS_PATH), true);
+  });
+
+  it('keeps config files and folder content without the marker', async () => {
+    const files = new Map([
+      [LOCATIONS_PATH, locations],
+      [TRANSLATION_PATH, translation],
       [sourcePagePath(DEFAULT_SETTINGS), '<body></body>'],
       ['/msm-next-checks/en/unrelated.html', '<body></body>'],
     ]);
@@ -151,6 +270,5 @@ describe('loc-test cleanup', () => {
     assert.deepEqual([...files.keys()].sort(), [
       LOCATIONS_PATH, TRANSLATION_PATH, '/msm-next-checks/en/unrelated.html',
     ]);
-    assert.ok(result.skipped.some((entry) => entry.path === LOCATIONS_PATH));
   });
 });

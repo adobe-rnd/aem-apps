@@ -11,6 +11,7 @@
     "tools/deps/**",
     ".thinkrail/**",
     "**/*.css",
+    "**/*.mjs",
     "**/*.md",
     ".husky/**",
     ".github/**",

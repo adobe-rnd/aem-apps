@@ -16,10 +16,11 @@
 /* eslint-disable no-await-in-loop, no-restricted-syntax */
 import { parseSheet, serializeSheet } from '../../deps/da-translation-core/core.js';
 import {
-  ROOT, MARKER_PATH, LOCATIONS_PATH, TRANSLATION_PATH, CONNECTOR, PAGE_NAME,
+  MARKER_PATH, LOCATIONS_PATH, TRANSLATION_PATH, CONNECTOR, PAGE_NAME,
   ACTIVE_JOB_STATES, settingsProblems, locationId, sourcePagePath, targetPagePath,
   locationRows, translationTables, sealRequest, testPageHtml, markerTabs, hasMarker,
-  indexRoot, isTestJob, isTestPath, unwrap, toJobRefs, notImplemented,
+  indexRoot, isTestJob, isTestPath, unwrap, toJobRefs, isFixtureLocations, isFixtureTranslation,
+  markerEtags,
 } from './fixtures.js';
 
 const fault = (code, message, details) => ({
@@ -38,10 +39,20 @@ async function backendFor(ctx) {
   return ctx.api.backend(ctx.settings.site);
 }
 
+function precheck(ctx) {
+  const problems = settingsProblems(ctx.settings);
+  return problems.length ? fault('settings-invalid', problems.join('; ')) : null;
+}
+
 async function readMarker(ctx) {
   const backend = await backendFor(ctx);
   const marker = await backend.source.get({ site: ctx.settings.site, path: MARKER_PATH });
-  return { present: marker.ok && hasMarker(parseSheet(marker.text)), status: marker.status };
+  const sheet = marker.ok ? parseSheet(marker.text) : null;
+  return {
+    present: Boolean(sheet) && hasMarker(sheet),
+    status: marker.status,
+    etags: markerEtags(sheet),
+  };
 }
 
 async function putConditional(backend, {
@@ -76,8 +87,8 @@ async function seal(ctx) {
 
 export async function setupConfig(ctx) {
   const { settings, core } = ctx;
-  const problems = settingsProblems(settings);
-  if (problems.length) return fault('settings-invalid', problems.join('; '));
+  const bad = precheck(ctx);
+  if (bad) return bad;
   const { site } = settings;
   const backend = await backendFor(ctx);
   const marker = await readMarker(ctx);
@@ -90,40 +101,63 @@ export async function setupConfig(ctx) {
       locationsExists: locations.exists, translationExists: translation.exists,
     });
   }
-  const steps = {};
-  const stop = (name, result) => {
-    steps[name] = result;
-    return result.ok === false ? { ok: false, steps } : null;
+  const live = async (path, exists, isFixture) => {
+    if (!exists) return true;
+    const file = await backend.source.get({ site, path });
+    return file.ok && isFixture(parseSheet(file.text));
   };
-
-  const markerPut = await putConditional(backend, {
+  const [locationsOk, translationOk] = await Promise.all([
+    live(LOCATIONS_PATH, locations.exists, isFixtureLocations),
+    live(TRANSLATION_PATH, translation.exists, isFixtureTranslation),
+  ]);
+  if (!locationsOk || !translationOk) {
+    return fault('refused', 'Existing loc config does not look like the loc-test fixture. Nothing was written.', {
+      locationsMatches: locationsOk, translationMatches: translationOk,
+    });
+  }
+  const steps = {};
+  const etags = {};
+  let wrote = false;
+  const saveMarker = () => putConditional(backend, {
     site,
     path: MARKER_PATH,
-    body: serializeSheet(markerTabs(new Date().toISOString())),
+    body: serializeSheet(markerTabs(new Date().toISOString(), etags)),
     contentType: 'application/json',
   });
-  const failedMarker = stop('marker', { ok: markerPut.ok, status: markerPut.status });
-  if (failedMarker) return failedMarker;
+  const fail = async (name, result) => {
+    steps[name] = result;
+    if (!wrote && !marker.present) await backend.source.delete({ site, path: MARKER_PATH });
+    return { ok: false, steps };
+  };
+
+  const markerPut = await saveMarker();
+  steps.marker = { ok: markerPut.ok, status: markerPut.status };
+  if (!markerPut.ok) return fail('marker', steps.marker);
 
   const sealed = await seal(ctx);
-  const failedSeal = stop('seal', sealed.ok ? { ok: true, kid: sealed.kid } : sealed);
-  if (failedSeal) return failedSeal;
+  if (!sealed.ok) return fail('seal', sealed);
+  steps.seal = { ok: true, kid: sealed.kid };
 
   const translationWrite = await core.translation.write(
     { site },
     translationTables(sealed.sealed),
     { etag: translation.exists ? translation.etag : undefined },
   );
-  const failedTranslation = stop('translation', translationWrite);
-  if (failedTranslation) return failedTranslation;
+  steps.translation = translationWrite;
+  if (translationWrite.ok === false) return fail('translation', translationWrite);
+  wrote = true;
+  etags.translation = translationWrite.etag;
+  await saveMarker();
 
   const configWrite = await core.config.write(
     site,
     locationRows(settings),
     { etag: locations.exists ? locations.etag : undefined },
   );
-  const failedConfig = stop('config', configWrite);
-  if (failedConfig) return failedConfig;
+  steps.config = configWrite;
+  if (configWrite.ok === false) return fail('config', configWrite);
+  etags.locations = configWrite.etag;
+  await saveMarker();
 
   const page = await putConditional(backend, {
     site,
@@ -131,12 +165,14 @@ export async function setupConfig(ctx) {
     body: testPageHtml(),
     contentType: 'text/html',
   });
-  stop('page', { ok: page.ok, status: page.status, path: sourcePagePath(settings) });
+  steps.page = { ok: page.ok, status: page.status, path: sourcePagePath(settings) };
   core.clearCache();
   return { ok: page.ok, steps };
 }
 
 export async function loadConfig(ctx) {
+  const bad = precheck(ctx);
+  if (bad) return bad;
   const { core, settings } = ctx;
   const { site } = settings;
   core.clearCache();
@@ -156,16 +192,20 @@ export async function loadConfig(ctx) {
 }
 
 export async function testConnection(ctx) {
+  const bad = precheck(ctx);
+  if (bad) return bad;
   return ctx.core.translation.testConnection(ctx.settings.site, CONNECTOR);
 }
 
 export async function status(ctx) {
+  const bad = precheck(ctx);
+  if (bad) return bad;
   const { core, settings } = ctx;
   const { site } = settings;
-  const one = await core.status(site, targetPagePath(settings));
-  const many = await core.statusMany(locationId(settings, settings.target), { refresh: 'all' });
   const events = [];
   const off = core.onStatus?.((event) => events.push(event));
+  const one = await core.status(site, targetPagePath(settings));
+  const many = await core.statusMany(locationId(settings, settings.target), { refresh: 'all' });
   let settled = null;
   if (many.done) settled = await many.done.then(() => 'done', (error) => `failed: ${error?.message}`);
   off?.();
@@ -173,7 +213,7 @@ export async function status(ctx) {
   const after = await core.statusMany(locationId(settings, settings.target), { refresh: 'none' });
   const { done: afterDone, ...afterRest } = after;
   return {
-    ok: one.ok && many.ok,
+    ok: one.ok !== false && many.ok !== false && after.ok !== false,
     status: one,
     statusMany: rest,
     backgroundRefresh: settled,
@@ -192,16 +232,32 @@ export const translateIntent = (settings) => ({
 });
 
 export async function planTranslate(ctx) {
+  const bad = precheck(ctx);
+  if (bad) return { ok: false, result: bad, plan: null };
   const result = await ctx.core.plan(translateIntent(ctx.settings));
-  return { result, plan: result.ok === false ? null : unwrap(result, 'plan') };
+  return {
+    ok: result.ok !== false,
+    result,
+    plan: result.ok === false ? null : unwrap(result, 'plan'),
+  };
 }
 
 export async function executePlan(ctx, plan, { onLog, maxAdvances = 20, delayMs = 2000 } = {}) {
+  const bad = precheck(ctx);
+  if (bad) {
+    return {
+      ok: false, result: bad, refs: [], advances: [],
+    };
+  }
   const { core } = ctx;
   const log = (entry) => onLog?.(entry);
   const started = await core.execute(plan, { onProgress: (event) => log({ progress: event }) });
   log({ execute: started });
-  if (started.ok === false) return { result: started, refs: [], advances: [] };
+  if (started.ok === false) {
+    return {
+      ok: false, result: started, refs: [], advances: [],
+    };
+  }
   const refs = toJobRefs(started);
   const advances = [];
   for (const ref of refs) {
@@ -217,14 +273,23 @@ export async function executePlan(ctx, plan, { onLog, maxAdvances = 20, delayMs 
       await pause(delayMs);
     }
   }
-  return { result: started, refs, advances };
+  return {
+    ok: advances.every((entry) => entry.result.ok !== false),
+    result: started,
+    refs,
+    advances,
+  };
 }
 
 export async function advanceOnce(ctx, ref) {
+  const bad = precheck(ctx);
+  if (bad) return bad;
   return ctx.core.jobs.advance(ref, {});
 }
 
 export async function showJob(ctx, refs) {
+  const bad = precheck(ctx);
+  if (bad) return bad;
   const { core, settings } = ctx;
   const { site } = settings;
   const list = await core.jobs.list(site, { active: true, archived: true });
@@ -235,7 +300,7 @@ export async function showJob(ctx, refs) {
   const backend = await backendFor(ctx);
   const page = await backend.source.get({ site, path: targetPagePath(settings) });
   return {
-    ok: !notImplemented(list),
+    ok: list.ok !== false && jobs.every((entry) => entry.job.ok !== false),
     list,
     jobs,
     returnedPage: {
@@ -259,6 +324,8 @@ async function walk(backend, site, path, out = []) {
 }
 
 export async function cleanup(ctx) {
+  const bad = precheck(ctx);
+  if (bad) return bad;
   const { settings } = ctx;
   const { site } = settings;
   const backend = await backendFor(ctx);
@@ -271,22 +338,27 @@ export async function cleanup(ctx) {
     if (result.ok || result.status === 404) deleted.push(path);
     else failed.push({ path, status: result.status });
   };
+  const subtrees = [settings.source, settings.target].filter((path) => isTestPath(`${path}/x`));
+
+  const sweep = async (root) => {
+    const files = await walk(backend, site, root);
+    return files.filter((path) => path.startsWith(`${root}/`));
+  };
 
   if (marker.present) {
-    const pages = await walk(backend, site, ROOT);
-    for (const path of pages.filter((entry) => isTestPath(entry) && entry !== MARKER_PATH)) {
-      await remove(path);
+    for (const root of subtrees) {
+      for (const path of await sweep(root)) await remove(path);
     }
   } else {
-    skipped.push({ path: `${ROOT}/**`, reason: 'marker missing' });
+    skipped.push({ path: subtrees.map((root) => `${root}/**`).join(', '), reason: 'marker missing' });
     for (const path of [sourcePagePath(settings), targetPagePath(settings)]) {
       if (isTestPath(path)) await remove(path);
     }
   }
 
-  const indexPrefix = `${indexRoot(ROOT)}/`;
-  const indexed = await walk(backend, site, indexRoot(ROOT));
-  for (const path of indexed.filter((entry) => entry.startsWith(indexPrefix))) await remove(path);
+  for (const root of subtrees) {
+    for (const path of await sweep(indexRoot(root))) await remove(path);
+  }
 
   const jobs = await walk(backend, site, '/.da/loc/jobs');
   for (const path of jobs.filter((entry) => entry.endsWith('.json'))) {
@@ -301,10 +373,36 @@ export async function cleanup(ctx) {
     else skipped.push({ path, reason: 'not a test job' });
   }
 
+  let configKept = false;
+  const removeConfig = async (path, isFixture, recorded) => {
+    const stat = await backend.source.stat({ site, path });
+    if (!stat.exists) return;
+    const file = await backend.source.get({ site, path });
+    if (!file.ok || !isFixture(parseSheet(file.text))) {
+      skipped.push({ path, reason: 'does not match the loc-test fixture' });
+      configKept = true;
+      return;
+    }
+    if (recorded && stat.etag !== recorded) {
+      skipped.push({
+        path, reason: 'changed since setup', recorded, current: stat.etag,
+      });
+      configKept = true;
+      return;
+    }
+    const fresh = await backend.source.stat({ site, path });
+    if (fresh.etag !== stat.etag) {
+      skipped.push({ path, reason: 'changed during cleanup' });
+      configKept = true;
+      return;
+    }
+    await remove(path);
+  };
+
   if (marker.present) {
-    await remove(LOCATIONS_PATH);
-    await remove(TRANSLATION_PATH);
-    await remove(MARKER_PATH);
+    await removeConfig(LOCATIONS_PATH, isFixtureLocations, marker.etags.locations);
+    await removeConfig(TRANSLATION_PATH, isFixtureTranslation, marker.etags.translation);
+    if (!configKept) await remove(MARKER_PATH);
   } else {
     skipped.push({ path: LOCATIONS_PATH, reason: 'marker missing' });
     skipped.push({ path: TRANSLATION_PATH, reason: 'marker missing' });

@@ -22,7 +22,7 @@ import {
 } from '../../deps/da-translation-core/core.js';
 import { DaMerge, canonicalize } from '../../deps/da-translation-core/canonicalize.js';
 import {
-  DEFAULT_SETTINGS, SETTINGS_KEY, normalizeSettings, resolveDevBase, stringify, notImplemented,
+  DEFAULT_SETTINGS, SETTINGS_KEY, normalizeSettings, resolveDevBase, stringify, settingsProblems,
 } from './fixtures.js';
 import {
   setupConfig, loadConfig, testConnection, status, planTranslate, executePlan, advanceOnce,
@@ -30,7 +30,6 @@ import {
 } from './steps.js';
 
 const NX = 'https://da.live/nx2';
-const ADMIN_ORIGINS = ['https://admin.da.live', 'https://admin.hlx.page', 'https://api.aem.live'];
 
 let nexter = null;
 let sl = null;
@@ -111,19 +110,19 @@ class LocTestApp extends LitElement {
 
   context() {
     const settings = normalizeSettings(this._settings);
+    if (settingsProblems(settings).length) {
+      this._core?.connectors?.dispose?.();
+      this._core = null;
+      this._api = null;
+      this._coreKey = null;
+      return {
+        settings, core: null, api: null, token: this.token,
+      };
+    }
     const key = JSON.stringify(settings);
     if (this._coreKey !== key) {
       this._core?.connectors?.dispose?.();
-      const gatewayOrigin = (() => {
-        try {
-          return new URL(settings.gateway).origin;
-        } catch {
-          return null;
-        }
-      })();
-      const fetchWithToken = fetchFromToken(this.token, {
-        origins: [...ADMIN_ORIGINS, ...(gatewayOrigin ? [gatewayOrigin] : [])],
-      });
+      const fetchWithToken = fetchFromToken(this.token, { gateway: settings.gateway });
       const connectors = createConnectorHost({
         org: settings.org,
         gateway: settings.gateway,
@@ -170,11 +169,17 @@ class LocTestApp extends LitElement {
   }
 
   onSetting(key, value) {
+    if (['org', 'site'].includes(key) && value !== this._settings[key]) {
+      this._plan = null;
+      this._refs = [];
+    }
     this._settings = { ...this._settings, [key]: value };
     saveSettings(this._settings);
   }
 
   resetSettings() {
+    this._plan = null;
+    this._refs = [];
     this._settings = { ...DEFAULT_SETTINGS };
     saveSettings(this._settings);
   }
@@ -218,9 +223,8 @@ class LocTestApp extends LitElement {
   renderResult(id) {
     const run = this._runs[id];
     if (!run) return nothing;
-    const unavailable = notImplemented(run.result)
-      || notImplemented(run.result?.result)
-      || (id === 'g' && notImplemented(run.result?.list));
+    const unavailable = run.result?.ok === false
+      && stringify(run.result).includes('"code": "not-implemented"');
     return html`
       <div class="result" data-testid="result-${id}">
         ${run.running ? html`<p class="status">Running...</p>` : nothing}
@@ -234,13 +238,14 @@ class LocTestApp extends LitElement {
 
   renderStep(step, button) {
     const run = this._runs[step.id];
+    const busy = Object.values(this._runs).some((entry) => entry.running);
     return html`
       <section class="step" data-testid="step-${step.id}">
         <h2>${step.label}</h2>
         <div class="actions">
-          <button class="accent" data-testid="run-${step.id}" ?disabled=${run?.running}
+          <button class="accent" data-testid="run-${step.id}" ?disabled=${busy}
             @click=${button}>${run?.running ? 'Running...' : 'Run'}</button>
-          ${step.id === 'f' ? html`<button data-testid="advance-f" ?disabled=${run?.running}
+          ${step.id === 'f' ? html`<button data-testid="advance-f" ?disabled=${busy}
             @click=${() => this.runAdvance()}>Advance once</button>` : nothing}
         </div>
         ${this.renderResult(step.id)}
@@ -273,7 +278,7 @@ class LocTestApp extends LitElement {
                 .value=${settings[key] ?? ''}
                 @input=${(e) => this.onSetting(key, e.target.value)}></label>`)}
         </div>
-        <button data-testid="reset-settings" @click=${() => this.resetSettings()}>Reset to defaults</button>
+        <button data-testid="reset-settings" ?disabled=${Object.values(this._runs).some((entry) => entry.running)} @click=${() => this.resetSettings()}>Reset to defaults</button>
         <p class="hint">Plan: ${this._plan ? 'ready' : 'none'}. Jobs: ${this._refs.length ? this._refs.map((ref) => ref.jobId).join(', ') : 'none'}.</p>
       </section>
       ${STEPS.map((step) => this.renderStep(step, handlers[step.id]))}
