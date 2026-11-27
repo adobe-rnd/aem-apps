@@ -238,6 +238,7 @@ function normalizeStatus(json, status) {
 
 // src/backend/helix5.js
 var CONTINUATION = "da-continuation-token";
+var strong = (etag) => etag && !etag.startsWith("W/") ? etag : null;
 var lastModifiedOf = (response) => {
   const value = response.headers.get("last-modified");
   return value ? Date.parse(value) : null;
@@ -254,7 +255,7 @@ function createHelix5({
     ok: response.ok,
     status: response.status,
     exists: response.ok,
-    etag: response.headers.get("etag"),
+    etag: strong(response.headers.get("etag")),
     lastModified: lastModifiedOf(response),
     actions: parseActions(response.headers.get("x-da-actions"))
   });
@@ -285,7 +286,7 @@ function createHelix5({
       headers: writeHeaders({ contentType, ifMatch, ifNoneMatch }),
       body
     });
-    return { ok: response.ok, status: response.status, etag: response.headers.get("etag") };
+    return { ok: response.ok, status: response.status, etag: strong(response.headers.get("etag")) };
   }
   async function remove({ site, path }) {
     const response = await fetch(sourceUrl(site, path), { method: "DELETE" });
@@ -513,7 +514,12 @@ function createApi({
       return { ok: false, status: answers.find((answer) => answer.status)?.status ?? 0, sites: [] };
     }
     const sites = [...new Set(good.flatMap((answer) => answer.names).filter(visible))];
-    return { ok: true, status: 200, sites };
+    return {
+      ok: true,
+      status: 200,
+      partial: good.length < 2,
+      sites
+    };
   }
   return { backend, listSites };
 }
@@ -702,6 +708,33 @@ function parseLocations(rows, { site }) {
   return { locations, issues };
 }
 var ownErrorIds = (issues) => new Set(issues.filter((entry) => entry.level === "error" && entry.locationId).map((entry) => entry.locationId));
+var normalizeSourceCell = (raw, site) => {
+  const source = parseSource(raw, site);
+  if (!source.id) return raw;
+  const at = source.id.indexOf(":");
+  return source.id.slice(0, at) === site ? source.id.slice(at + 1) : source.id;
+};
+function normalizeRows(rows, { site }) {
+  return (rows ?? []).map((raw) => {
+    const known = {};
+    const extra = {};
+    Object.entries(raw ?? {}).forEach(([key, value]) => {
+      const field = HEADERS[squash(key)];
+      if (field) known[field] = String(value ?? "").trim();
+      else extra[key] = value;
+    });
+    if (!Object.values(known).some(Boolean) && !Object.keys(extra).length) return null;
+    const out = {};
+    if ("path" in known || Object.values(known).some(Boolean)) out.path = normalizePath(known.path) ?? known.path ?? "";
+    if (known.language) out.language = parseLanguage(known.language)?.tag ?? known.language;
+    if (known.label) out.label = known.label;
+    if (known.level) out.level = known.level;
+    if (known.source) out.source = normalizeSourceCell(known.source, site);
+    if (known.modes) out.modes = toList(known.modes).join(",");
+    if (known.conflictBehaviors) out.conflictBehaviors = toList(known.conflictBehaviors).join(",");
+    return { ...out, ...extra };
+  }).filter(Boolean);
+}
 
 // src/sheet.js
 var toRows = (tab) => Array.isArray(tab?.data) ? tab.data : [];
@@ -723,7 +756,11 @@ function parseSheet(text) {
     single: false
   };
 }
-var stringify = (row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value === null || value === void 0 ? "" : String(value)]));
+var cell = (value) => {
+  if (value === null || value === void 0) return "";
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
+};
+var stringify = (row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, cell(value)]));
 function serializeSheet({ names, tabs }) {
   const json = { ":names": names, ":version": 3, ":type": "multi-sheet" };
   names.forEach((name) => {
@@ -944,8 +981,15 @@ var TABLES = {
   "dnt-sheet-rules": ["pattern", "action"],
   "custom-doc-rules": ["block", "rule"]
 };
-var clean = (value) => String(value ?? "").trim();
-var pick = (rows, columns) => (rows ?? []).map((row) => Object.fromEntries(columns.map((column) => [column, clean(row[column])]))).filter((row) => Object.values(row).some(Boolean));
+var clean = (value) => {
+  if (value && typeof value === "object") return JSON.stringify(value);
+  return String(value ?? "").trim();
+};
+var lookup = (row, column) => {
+  const key = Object.keys(row ?? {}).find((name) => name.toLowerCase().replace(/[\s_-]/g, "") === column.toLowerCase());
+  return key === void 0 ? "" : row[key];
+};
+var pick = (rows, columns) => (rows ?? []).map((row) => Object.fromEntries(columns.map((column) => [column, clean(lookup(row, column))]))).filter((row) => Object.values(row).some(Boolean));
 function parseTranslationSheet(sheet) {
   if (!sheet) return { pointer: null, tables: {}, ignoredTables: false };
   const use = pick(sheet.tabs.use, ["site"])[0]?.site?.toLowerCase() ?? null;
@@ -958,12 +1002,10 @@ function parseTranslationSheet(sheet) {
   };
 }
 function toTranslationSheet({ use, ...tables }) {
-  if (use) return { names: ["use"], tabs: { use: [{ site: use }] } };
-  const names = Object.keys(TABLES).filter((name) => (tables[name] ?? []).length);
-  return {
-    names: names.length ? names : ["connectors"],
-    tabs: Object.fromEntries(Object.keys(TABLES).map((name) => [name, tables[name] ?? []]))
-  };
+  if (use) return { names: ["use"], tabs: { use: [{ site: String(use).trim().toLowerCase() }] } };
+  const tabs = Object.fromEntries(Object.entries(TABLES).map(([name, columns]) => [name, pick(tables[name], columns)]));
+  const names = Object.keys(TABLES).filter((name) => tabs[name].length);
+  return { names: names.length ? names : ["connectors"], tabs };
 }
 function validateTables(input) {
   const problems = [];
@@ -1041,7 +1083,7 @@ var metaVersion = (sheet) => {
   const row = (sheet?.tabs.meta ?? []).find((entry) => String(entry.key ?? "").trim() === "version");
   return row ? Number(row.value) : CONFIG_VERSION;
 };
-function createConfigService({ api, getManifests = () => null }) {
+function createConfigService({ api, getManifests = async () => null }) {
   const sites = /* @__PURE__ */ new Map();
   const translations = /* @__PURE__ */ new Map();
   let discovered = null;
@@ -1154,7 +1196,7 @@ function createConfigService({ api, getManifests = () => null }) {
     const out = [];
     const effective = await effectiveTranslation(site);
     effective.issues?.filter((entry) => entry.level === "warning").forEach((entry) => out.push(entry));
-    const manifests = getManifests();
+    const manifests = await getManifests();
     [...model.locations.values()].filter((location) => location.site === site && location.valid && location.modes.includes("translate")).forEach((location) => out.push(...checkTranslation({ location, effective, manifests })));
     return out;
   }
@@ -1208,7 +1250,7 @@ function createConfigService({ api, getManifests = () => null }) {
     if (!current.ok) return fail("backend-error", `Reading the config of ${site} failed with status ${current.status ?? 0}`, { status: current.status });
     if ((current.etag ?? null) !== (etag ?? null)) return fail("config-conflict", "The config changed since it was read.");
     const meta = (current.sheet?.tabs.meta ?? []).filter((row) => row.key !== "version");
-    const base = withTab(withTab(current.sheet, "locations", rows), "meta", [{ key: "version", value: String(CONFIG_VERSION) }, ...meta]);
+    const base = withTab(withTab(current.sheet, "locations", normalizeRows(rows, { site })), "meta", [{ key: "version", value: String(CONFIG_VERSION) }, ...meta]);
     const result = await backend.source.put({
       site,
       path: LOCATIONS_FILE,
@@ -1240,7 +1282,8 @@ function createConfigService({ api, getManifests = () => null }) {
             });
           }
         }
-        return { model: buildModel({ sites: rowsBySite }), partial: !listed.ok };
+        const partial = !listed.ok || Boolean(listed.partial);
+        return { model: buildModel({ sites: rowsBySite }), partial };
       })();
     }
     return discovered;
@@ -2405,18 +2448,26 @@ var actionsFor = ({
   const suspended = relationState === "suspended";
   const copied = relationState === "copied";
   const hasSource = Boolean(source?.exists);
+  const allowed = (mode) => !location.source || location.modes.includes(mode);
+  const base = {
+    enabled: Boolean(location.source) && !suspended && writable && hasSource && !redacted,
+    reasons: [
+      ...suspended ? ["target-suspended"] : [],
+      ...location.source && !writable ? ["forbidden-target"] : [],
+      ...location.source && !redacted && !hasSource ? ["source-missing"] : [],
+      ...redacted ? ["source-not-readable"] : []
+    ],
+    destructive
+  };
+  const forMode = (action, mode) => allowed(mode) ? { action, ...base } : {
+    action,
+    enabled: false,
+    reasons: ["mode-not-allowed"],
+    destructive: false
+  };
   return [
-    {
-      action: "copy",
-      enabled: Boolean(location.source) && !suspended && writable && hasSource && !redacted,
-      reasons: [
-        ...suspended ? ["target-suspended"] : [],
-        ...location.source && !writable ? ["forbidden-target"] : [],
-        ...location.source && !redacted && !hasSource ? ["source-missing"] : [],
-        ...redacted ? ["source-not-readable"] : []
-      ],
-      destructive
-    },
+    forMode("copy", "copy"),
+    ...location.modes.includes("translate") ? [forMode("translate", "translate")] : [],
     {
       action: "suspend",
       enabled: copied && writable,
@@ -2514,6 +2565,7 @@ async function pool(items, limit, fn) {
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
   return results;
 }
+var second = (value) => value === null || value === void 0 ? null : Math.floor(value / 1e3);
 var relationFor = (location, exists) => {
   if (!location.source) return "root";
   return exists ? "copied" : "not-created";
@@ -2673,9 +2725,22 @@ function createStatusService({
       return ok({ status: result.status });
     }).then((result) => result.ok ? ok(result.status) : result);
   }
-  function fromEntry(model, location, site, path, entry, stale) {
+  const readable = /* @__PURE__ */ new Map();
+  function sourceReadable(model, location) {
+    if (!location.source || !location.resolved) return Promise.resolve(!location.source);
+    if (!readable.has(location.id)) {
+      const source = model.locations.get(location.source);
+      readable.set(location.id, (async () => {
+        const backend = await api.backend(source.site);
+        const access = await backend.permissions({ site: source.site, path: source.path });
+        return !(access.known && !access.read);
+      })().catch(() => true));
+    }
+    return readable.get(location.id);
+  }
+  function fromEntry(model, location, site, path, entry, stale, canReadSource) {
     const sourceRef = location.source ? sourcePage(model, site, path) : null;
-    const redacted = Boolean(location.source) && !location.resolved;
+    const redacted = Boolean(location.source) && !canReadSource;
     const writable = true;
     const reasons = redacted ? ["source-not-readable"] : [...SYNC_REASONS[entry.sync] ?? []];
     const exists = entry.relationState !== "not-created";
@@ -2804,13 +2869,14 @@ function createStatusService({
     const cache = stored.index?.status ?? {};
     const known = stored.stale ? {} : cache;
     const found = paths ? await lastModifiedFor(model, location, paths) : (await listing(model, location, folder ?? location.path)).pages;
+    const canReadSource = await sourceReadable(model, location);
     const staleSet = /* @__PURE__ */ new Set();
     const items = [...found.entries()].map(([path, info]) => {
       const entry = known[path];
-      const changed = !entry || entry.tgtLM !== (info.tgtLM ?? null) || entry.srcLM !== (info.srcLM ?? null);
+      const changed = !entry || second(entry.tgtLM) !== second(info.tgtLM) || second(entry.srcLM) !== second(info.srcLM);
       if (changed || refresh === "all") staleSet.add(path);
       if (!entry) return placeholder(location, site, path, info.targetListed);
-      return fromEntry(model, location, site, path, entry, changed);
+      return fromEntry(model, location, site, path, entry, changed, canReadSource);
     });
     const stalePaths = [...staleSet];
     let done = Promise.resolve([]);
@@ -2833,7 +2899,8 @@ function createStatusService({
     status,
     statusMany,
     onStatus,
-    indexStore
+    indexStore,
+    clear: () => readable.clear()
   };
 }
 
@@ -2878,8 +2945,11 @@ function createCore({
     hlx6,
     ...origins
   });
-  let manifests = null;
-  const config = createConfigService({ org, api: backends, getManifests: () => manifests });
+  const getManifests = async () => {
+    const loaded = await connectors?.manifests?.().catch(() => null);
+    return loaded?.ok ? loaded.connectors : null;
+  };
+  const config = createConfigService({ api: backends, getManifests });
   const statusService = createStatusService({
     org,
     api: backends,
@@ -2889,10 +2959,6 @@ function createCore({
     clock,
     log,
     jobs: jobsProvider
-  });
-  connectors?.manifests?.().then((result) => {
-    if (result.ok) manifests = result.connectors;
-  }).catch(() => {
   });
   const gatewayUrl = gateway?.replace(/\/+$/, "");
   async function credentialHealth({ site }) {
@@ -2983,7 +3049,10 @@ function createCore({
       resolveSubmission: notImplemented("jobs.resolveSubmission")
     },
     diffSummary: guard(diffSummary2),
-    clearCache: () => config.clear(),
+    clearCache: () => {
+      config.clear();
+      statusService.clear();
+    },
     parser,
     connectors,
     constants: { TRANSLATION_FILE }
@@ -2995,9 +3064,10 @@ function createCore({
 var PRIVILEGED = [HLX_ADMIN, AEM_API];
 function fetchFromToken(token, {
   fetch = globalThis.fetch?.bind(globalThis),
-  origins = [DA_ADMIN, HLX_ADMIN, AEM_API]
+  origins = [DA_ADMIN, HLX_ADMIN, AEM_API],
+  gateway
 } = {}) {
-  const allowed = new Set(origins);
+  const allowed = /* @__PURE__ */ new Set([...origins, ...gateway ? [new URL(gateway).origin] : []]);
   const privileged = new Set(PRIVILEGED);
   return (url, init = {}) => {
     const { origin } = new URL(typeof url === "string" ? url : url.url);
@@ -3011,9 +3081,20 @@ function fetchFromToken(token, {
 var fetchFromSdk = (actions) => (url, init) => actions.daFetch(url, init);
 
 // src/host/child.js
+var GATE = `
+window.entryLoaded = new Promise((resolve, reject) => {
+  const settle = (event, done) => {
+    if (event.target.tagName === 'SCRIPT' && event.target.integrity) done();
+  };
+  document.addEventListener('load', (event) => settle(event, resolve), true);
+  document.addEventListener('error', (event) => settle(event, reject), true);
+});
+`;
 var BOOTSTRAP = `
 const { src } = document.querySelector('script[integrity]');
-const connector = await import(src).then((module) => module.default, () => null);
+const connector = await window.entryLoaded
+  .then(() => import(src))
+  .then((module) => module.default, () => null);
 const wire = (port) => {
   const waiting = new Map();
   let counter = 0;
@@ -3040,9 +3121,12 @@ const wire = (port) => {
     }
   };
 };
-window.addEventListener('message', ({ data, ports }) => {
-  if (data?.type === 'init' && ports[0]) wire(ports[0]);
-});
+const accept = ({ data, ports, source }) => {
+  if (source !== parent || data?.type !== 'init' || !ports[0]) return;
+  window.removeEventListener('message', accept);
+  wire(ports[0]);
+};
+window.addEventListener('message', accept);
 parent.postMessage({ type: connector ? 'ready' : 'load-error' }, '*');
 `;
 var SAFE_URL = /^[^\s"'<>;,]+$/;
@@ -3058,15 +3142,20 @@ var isSafeUrl = (value) => {
   }
 };
 var isIntegrity = (value) => typeof value === "string" && INTEGRITY.test(value);
-function buildCsp({ folder, bootHash: bootHash2 }) {
-  return `default-src 'none'; script-src 'sha256-${bootHash2}' ${folder}`;
+var importMapText = ({ url, integrity }) => JSON.stringify({
+  integrity: { [url]: integrity }
+});
+var inlineScripts = (entry) => [GATE, importMapText(entry), BOOTSTRAP];
+function buildCsp({ folder, hashes }) {
+  const sources = hashes.map((hash) => `'sha256-${hash}'`).join(" ");
+  return `default-src 'none'; script-src ${sources} ${folder}`;
 }
 function buildSrcdoc({
   url,
   integrity,
   csp
 }) {
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"></head><body><script type="module" src="${url}" integrity="${integrity}" crossorigin="anonymous"><\/script><script type="module">${BOOTSTRAP}<\/script></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><script>${GATE}<\/script><script type="importmap">${importMapText({ url, integrity })}<\/script></head><body><script type="module" src="${url}" integrity="${integrity}" crossorigin="anonymous"><\/script><script type="module">${BOOTSTRAP}<\/script></body></html>`;
 }
 
 // src/host/protocol.js
@@ -3256,7 +3345,11 @@ function createConnectorHost({
         body: JSON.stringify(payload),
         signal: controller.signal
       });
-      if (!response.ok) return { error: await gatewayError(response) };
+      if (!response.ok) {
+        const error = await gatewayError(response);
+        context.gatewayErrors.push({ ...error, outcome: outcomeFor(error.code) });
+        return { error };
+      }
       const json = await response.json();
       if (json.warnings?.length) context.warnings.push(...json.warnings);
       return {
@@ -3339,6 +3432,7 @@ function createConnectorHost({
       vendorSession,
       assets,
       warnings: [],
+      gatewayErrors: [],
       deadline: clock() + limit
     };
     let sandbox;
@@ -3367,13 +3461,18 @@ function createConnectorHost({
     }
     const { result } = outcome;
     if (isObject(result) && result.error) {
-      return { ok: false, error: result.error, warnings: context.warnings };
+      return {
+        ok: false,
+        error: result.error,
+        warnings: context.warnings,
+        gatewayErrors: context.gatewayErrors
+      };
     }
     const oversized = isObject(result) && result.state !== void 0 && byteLength(result.state) > MAX_STATE_BYTES;
     if (oversized) {
       return fail("payload-too-large", "The connector state is over 64 KB.");
     }
-    return ok({ result, warnings: context.warnings });
+    return ok({ result, warnings: context.warnings, gatewayErrors: context.gatewayErrors });
   }
   const dispose = () => {
     sandboxes.forEach((pending) => pending.then((sandbox) => sandbox.kill(), () => {
@@ -3389,14 +3488,16 @@ function createConnectorHost({
 
 // src/host/browser-runtime.js
 var LOAD_TIMEOUT_MS = 1e4;
-async function bootHash(crypto) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(BOOTSTRAP));
+async function hashOf(crypto, text) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return btoa(String.fromCharCode(...new Uint8Array(digest)));
 }
 function createBrowserRuntime({ document, loadTimeoutMs = LOAD_TIMEOUT_MS }) {
   const view = document.defaultView;
   async function createSandbox({ url, folder, integrity }) {
-    const csp = buildCsp({ folder, bootHash: await bootHash(view.crypto) });
+    const scripts = inlineScripts({ url, integrity });
+    const hashes = await Promise.all(scripts.map((text) => hashOf(view.crypto, text)));
+    const csp = buildCsp({ folder, hashes });
     const frame = document.createElement("iframe");
     frame.setAttribute("sandbox", "allow-scripts");
     frame.hidden = true;
