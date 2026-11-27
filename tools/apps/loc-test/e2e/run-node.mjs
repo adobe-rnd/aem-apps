@@ -47,7 +47,14 @@ const daTools = env.DA_TOOLS || join(homedir(), 'dev/worktrees/da-tools-translat
 const { parseHTML } = await import(pathToFileURL(join(daTools, 'node_modules/linkedom/esm/index.js')));
 const { document, DOMParser, Node } = parseHTML('<html><body></body></html>');
 
-const settings = normalizeSettings({ org, site, gateway });
+const settings = normalizeSettings({
+  org,
+  site,
+  gateway,
+  connector: env.LOC_TEST_CONNECTOR,
+  options: env.LOC_TEST_OPTIONS,
+  credentials: env.LOC_TEST_CREDENTIALS,
+});
 const problems = settingsProblems(settings);
 if (problems.length) {
   console.error(`Refusing to run: ${problems.join('; ')}`);

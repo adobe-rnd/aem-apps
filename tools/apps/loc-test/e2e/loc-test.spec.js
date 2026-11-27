@@ -23,6 +23,9 @@ const settings = {
   org: process.env.LOC_TEST_ORG,
   site: process.env.LOC_TEST_SITE,
   gateway: process.env.LOC_TEST_GATEWAY,
+  connector: process.env.LOC_TEST_CONNECTOR || 'sample',
+  options: process.env.LOC_TEST_OPTIONS || '{"project":"demo"}',
+  credentials: process.env.LOC_TEST_CREDENTIALS || '[{"field":"apiKey","value":"fake-api-key"}]',
 };
 const missing = ['LOC_TEST_PROFILE', 'LOC_TEST_ORG', 'LOC_TEST_SITE', 'LOC_TEST_GATEWAY']
   .filter((name) => !process.env[name]);

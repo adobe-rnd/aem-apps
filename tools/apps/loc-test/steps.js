@@ -16,11 +16,11 @@
 /* eslint-disable no-await-in-loop, no-restricted-syntax */
 import { parseSheet, serializeSheet } from '../../deps/da-translation-core/core.js';
 import {
-  MARKER_PATH, LOCATIONS_PATH, TRANSLATION_PATH, CONNECTOR, PAGE_NAME,
+  MARKER_PATH, LOCATIONS_PATH, TRANSLATION_PATH, PAGE_NAME,
   ACTIVE_JOB_STATES, settingsProblems, locationId, sourcePagePath, targetPagePath,
-  locationRows, translationTables, sealRequest, testPageHtml, markerTabs, hasMarker,
+  locationRows, translationTables, sealRequests, testPageHtml, markerTabs, hasMarker,
   indexRoot, isTestJob, isTestPath, unwrap, toJobRefs, isFixtureLocations, isFixtureTranslation,
-  markerEtags,
+  connectorSettings, markerEtags,
 } from './fixtures.js';
 
 const fault = (code, message, details) => ({
@@ -68,15 +68,15 @@ async function putConditional(backend, {
   });
 }
 
-async function seal(ctx) {
+async function seal(ctx, body) {
   const { settings, token } = ctx;
   const response = await fetch(`${settings.gateway}/seal`, {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify(sealRequest(settings)),
+    body: JSON.stringify(body),
   });
   const text = await response.text();
-  if (!response.ok) return fault('seal-failed', `The gateway answered ${response.status}.`, { body: text });
+  if (!response.ok) return fault('seal-failed', `The gateway answered ${response.status}.`);
   try {
     const { sealed } = JSON.parse(text);
     return { ok: true, sealed, kid: sealed?.kid };
@@ -108,7 +108,11 @@ export async function setupConfig(ctx) {
   };
   const [locationsOk, translationOk] = await Promise.all([
     live(LOCATIONS_PATH, locations.exists, isFixtureLocations),
-    live(TRANSLATION_PATH, translation.exists, isFixtureTranslation),
+    live(
+      TRANSLATION_PATH,
+      translation.exists,
+      (sheet) => isFixtureTranslation(sheet, connectorSettings(settings).connector),
+    ),
   ]);
   if (!locationsOk || !translationOk) {
     return fault('refused', 'Existing loc config does not look like the loc-test fixture. Nothing was written.', {
@@ -134,13 +138,18 @@ export async function setupConfig(ctx) {
   steps.marker = { ok: markerPut.ok, status: markerPut.status };
   if (!markerPut.ok) return fail('marker', steps.marker);
 
-  const sealed = await seal(ctx);
-  if (!sealed.ok) return fail('seal', sealed);
-  steps.seal = { ok: true, kid: sealed.kid };
+  const sealedList = [];
+  steps.seal = [];
+  for (const request of sealRequests(settings)) {
+    const sealed = await seal(ctx, request.body);
+    if (!sealed.ok) return fail('seal', { ...sealed, field: request.field });
+    sealedList.push({ field: request.field, sealed: sealed.sealed });
+    steps.seal.push({ field: request.field, ok: true, kid: sealed.kid });
+  }
 
   const translationWrite = await core.translation.write(
     { site },
-    translationTables(sealed.sealed),
+    translationTables(settings, sealedList),
     { etag: translation.exists ? translation.etag : undefined },
   );
   steps.translation = translationWrite;
@@ -194,7 +203,10 @@ export async function loadConfig(ctx) {
 export async function testConnection(ctx) {
   const bad = precheck(ctx);
   if (bad) return bad;
-  return ctx.core.translation.testConnection(ctx.settings.site, CONNECTOR);
+  return ctx.core.translation.testConnection(
+    ctx.settings.site,
+    connectorSettings(ctx.settings).connector,
+  );
 }
 
 export async function status(ctx) {
@@ -401,7 +413,11 @@ export async function cleanup(ctx) {
 
   if (marker.present) {
     await removeConfig(LOCATIONS_PATH, isFixtureLocations, marker.etags.locations);
-    await removeConfig(TRANSLATION_PATH, isFixtureTranslation, marker.etags.translation);
+    await removeConfig(
+      TRANSLATION_PATH,
+      (sheet) => isFixtureTranslation(sheet, connectorSettings(settings).connector),
+      marker.etags.translation,
+    );
     if (!configKept) await remove(MARKER_PATH);
   } else {
     skipped.push({ path: LOCATIONS_PATH, reason: 'marker missing' });

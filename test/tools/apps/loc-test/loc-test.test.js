@@ -20,7 +20,7 @@ import {
   DEFAULT_SETTINGS, MARKER_PATH, LOCATIONS_PATH, TRANSLATION_PATH, normalizeSettings,
   settingsProblems, resolveDevBase, locationRows, translationTables, markerTabs, hasMarker,
   isTestPath, isTestJob, toJobRefs, sourcePagePath, targetPagePath, gatewayProblem,
-  isFixtureLocations, isFixtureTranslation,
+  isFixtureLocations, isFixtureTranslation, connectorSettings, sealRequests,
 } from '../../../../tools/apps/loc-test/fixtures.js';
 import {
   cleanup, setupConfig, status, planTranslate,
@@ -110,9 +110,11 @@ describe('loc-test fixtures', () => {
   });
 
   it('builds translation tables with a sealed credential as JSON text', () => {
-    const tables = translationTables({ kid: 'k', iv: 'i', ct: 'c' });
+    const tables = translationTables(DEFAULT_SETTINGS, [{ field: 'apiKey', sealed: { kid: 'k', iv: 'i', ct: 'c' } }]);
     assert.deepEqual(tables.routing, [{ language: '*', connector: 'sample' }]);
+    assert.deepEqual(tables.options, [{ connector: 'sample', key: 'project', value: 'demo' }]);
     assert.deepEqual(JSON.parse(tables.credentials[0].sealed), { kid: 'k', iv: 'i', ct: 'c' });
+    assert.equal(tables.credentials[0].field, 'apiKey');
   });
 
   it('round-trips the marker through the sheet format', () => {
@@ -155,8 +157,10 @@ describe('loc-test settings checks', () => {
     assert.equal(isFixtureLocations(parseSheet(locationsFile())), true);
     assert.equal(isFixtureLocations(parseSheet(locationsFile([{ path: '/en', language: 'en' }]))), false);
     assert.equal(isFixtureLocations(parseSheet(locationsFile([]))), false);
-    assert.equal(isFixtureTranslation(parseSheet(translationFile())), true);
-    assert.equal(isFixtureTranslation(parseSheet(translationFile([{ id: 'sample' }, { id: 'other' }]))), false);
+    assert.equal(isFixtureTranslation(parseSheet(translationFile()), 'sample'), true);
+    assert.equal(isFixtureTranslation(parseSheet(translationFile([{ id: 'sample' }, { id: 'other' }])), 'sample'), false);
+    assert.equal(isFixtureTranslation(parseSheet(translationFile([{ id: 'mine' }])), 'mine'), true);
+    assert.equal(isFixtureTranslation(parseSheet(translationFile([{ id: 'mine' }])), 'sample'), false);
   });
 
   it('refuses every step when the gateway is not allowed', async () => {
@@ -165,6 +169,44 @@ describe('loc-test settings checks', () => {
     assert.equal((await cleanup(ctx)).ok, false);
     assert.equal((await status(ctx)).ok, false);
     assert.equal((await planTranslate(ctx)).ok, false);
+  });
+});
+
+describe('loc-test connector settings', () => {
+  const custom = {
+    ...DEFAULT_SETTINGS,
+    connector: 'my-vendor',
+    options: '{"region":"eu","retries":3}',
+    credentials: '[{"field":"token","value":"s3cret"},{"field":"user","value":"u"}]',
+  };
+
+  it('parses connector, options and credentials', () => {
+    const parsed = connectorSettings(custom);
+    assert.equal(parsed.connector, 'my-vendor');
+    assert.deepEqual(parsed.options, { region: 'eu', retries: '3' });
+    assert.equal(parsed.credentials.length, 2);
+    assert.deepEqual(settingsProblems(custom), []);
+  });
+
+  it('rejects a bad connector id, options and credentials', () => {
+    assert.ok(settingsProblems({ ...custom, connector: 'My Vendor' }).length);
+    assert.ok(settingsProblems({ ...custom, options: '[1]' }).length);
+    assert.ok(settingsProblems({ ...custom, options: 'nope' }).length);
+    assert.ok(settingsProblems({ ...custom, credentials: '{"a":1}' }).length);
+    assert.ok(settingsProblems({ ...custom, credentials: '[{"field":"","value":"x"}]' }).length);
+  });
+
+  it('does not put credential values in the problems text', () => {
+    const text = settingsProblems({ ...custom, credentials: '[{"field":"","value":"s3cret"}]' }).join(' ');
+    assert.equal(text.includes('s3cret'), false);
+  });
+
+  it('builds one seal request per credential for the configured connector', () => {
+    const requests = sealRequests(custom);
+    assert.deepEqual(requests.map((entry) => entry.field), ['token', 'user']);
+    assert.equal(requests[0].body.connector, 'my-vendor');
+    assert.equal(requests[0].body.value, 's3cret');
+    assert.deepEqual(requests[0].body.target, { site: 'da-playground' });
   });
 });
 

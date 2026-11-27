@@ -34,7 +34,13 @@ DA_TOOLS=/path/to/da-tools npm run build:loc-test-deps
 | Source / target location | `/msm-next-checks/en` / `/msm-next-checks/de` |
 | Source / target language | `en` / `de` |
 
+| Connector id | `sample`. One connector only; routing is `*` to it |
+| Connector options | JSON object, default `{"project":"demo"}`. Becomes the `options` rows |
+| Credentials | JSON list of `{field, value}`, default `[{"field":"apiKey","value":"fake-api-key"}]`. The field is masked in the UI. Each entry is sealed through the gateway and only the sealed value is written. The values are saved in `localStorage` with the other settings, so use fake or test values only |
+
 The locations must stay under `/msm-next-checks/`.
+
+To test your own connector, set its id, options, and credentials. Step a seals every credential for that connector and field, and writes the connectors, routing, options, and credentials rows. Step c tests that connector. The connector must be installed in the gateway (the dev gateway serves dev connectors from `{gateway}/dev/connectors`). Steps a and h treat the config as the app's own only if its single connector is the configured id, so change the connector only after running step h.
 
 ## Steps
 
@@ -42,9 +48,9 @@ Each step shows the raw JSON result or the error. A step that core has not built
 
 | Step | Calls | Expected |
 |---|---|---|
-| a. Set up test config | Marker file `/msm-next-checks/loc-test-marker.json`; gateway `POST /seal` with a fake value; `translation.write`; `config.write`; writes `/msm-next-checks/en/test-page.html` | `ok`. Refuses, writing nothing, if a loc config exists without the marker |
+| a. Set up test config | Marker file `/msm-next-checks/loc-test-marker.json`; gateway `POST /seal` for each credential; `translation.write`; `config.write`; writes `/msm-next-checks/en/test-page.html` | `ok`. Refuses, writing nothing, if a loc config exists without the marker |
 | b. Load config + tree | `config.read`, `tree`, `translation.read`, `translation.credentialHealth` | No error issues; the `de` location has source `en`; the credential shows as set |
-| c. Test connection | `translation.testConnection(site, 'sample')` | The sample connector's languages. Needs the gateway and write on the `de` location |
+| c. Test connection | `translation.testConnection(site, connector)` | The connector's languages. Needs the gateway and write on the `de` location |
 | d. Status | `status` for the target page, `statusMany` on the target location (refresh `all`, waits for the background refresh) | The target page is `not-created` |
 | e. Plan translate | `plan({ action: 'translate', ... })` | A plan with one `create` item. Keeps the plan for step f |
 | f. Execute and advance | `execute(plan)`, then `jobs.advance` up to 20 times, 2 s apart, until the job is not active. "Advance once" runs one advance | Job `done`. The stub vendor needs three status polls |
@@ -64,8 +70,8 @@ npx playwright install chromium
 LOC_TEST_PROFILE=$HOME/.loc-test-profile LOC_TEST_ORG=shsteimer LOC_TEST_SITE=da-playground LOC_TEST_GATEWAY=http://localhost:8787 npx playwright test
 ```
 
-First run: the browser opens; sign in to da.live in it, then rerun. Required variables: `LOC_TEST_PROFILE`, `LOC_TEST_ORG`, `LOC_TEST_SITE`, `LOC_TEST_GATEWAY`; the test sets them in the app. Optional: `LOC_TEST_REF`, `LOC_TEST_URL`. Step h always runs, so the test deletes its files. While plan, execute, and jobs are not implemented, steps e to g may report "not available" and the test still passes.
+First run: the browser opens; sign in to da.live in it, then rerun. Required variables: `LOC_TEST_PROFILE`, `LOC_TEST_ORG`, `LOC_TEST_SITE`, `LOC_TEST_GATEWAY`; the test sets them in the app. Optional: `LOC_TEST_CONNECTOR`, `LOC_TEST_OPTIONS`, `LOC_TEST_CREDENTIALS` (same formats as the settings; defaults are the sample connector), `LOC_TEST_REF`, `LOC_TEST_URL`. Step h always runs, so the test deletes its files. While plan, execute, and jobs are not implemented, steps e to g may report "not available" and the test still passes.
 
-Without a browser, `DA_TOKEN_FILE=<json with access_token> SITE=org/site GATEWAY=http://localhost:8787 node tools/apps/loc-test/e2e/run-node.mjs [--no-cleanup]` runs steps a, b, d, h through the same `steps.js`. It needs linkedom from the da-tools worktree (`DA_TOOLS`).
+Without a browser, `DA_TOKEN_FILE=<json with access_token> SITE=org/site GATEWAY=http://localhost:8787 node tools/apps/loc-test/e2e/run-node.mjs [--no-cleanup]` runs steps a, b, d, h through the same `steps.js`. It needs linkedom from the da-tools worktree (`DA_TOOLS`). It also reads `LOC_TEST_CONNECTOR`, `LOC_TEST_OPTIONS`, and `LOC_TEST_CREDENTIALS`, and never prints credential values.
 
 Unit tests for the fixtures and the cleanup rules are in `test/tools/apps/loc-test/` and run with `npm test`.

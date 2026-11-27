@@ -34,6 +34,9 @@ export const DEFAULT_SETTINGS = {
   target: `${ROOT}/de`,
   sourceLanguage: 'en',
   targetLanguage: 'de',
+  connector: CONNECTOR,
+  options: '{"project":"demo"}',
+  credentials: `[{"field":"${CREDENTIAL_FIELD}","value":"${FAKE_SECRET}"}]`,
 };
 
 const trim = (value) => String(value ?? '').trim();
@@ -74,8 +77,38 @@ export function gatewayProblem(value) {
   return 'gateway must be http://localhost, http://127.0.0.1, or an allowlisted https host';
 }
 
-export function settingsProblems(settings) {
+export function connectorSettings(settings) {
   const problems = [];
+  const connector = trim(settings.connector);
+  if (!NAME.test(connector)) problems.push('connector must match [a-z0-9-]+');
+  let options = {};
+  try {
+    const parsed = JSON.parse(settings.options || '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('shape');
+    options = Object.fromEntries(Object.entries(parsed).map(([key, value]) => [
+      key, typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value),
+    ]));
+  } catch {
+    problems.push('options must be a JSON object');
+  }
+  let credentials = [];
+  try {
+    const parsed = JSON.parse(settings.credentials || '[]');
+    const valid = Array.isArray(parsed) && parsed.every((entry) => entry
+      && typeof entry.field === 'string' && /^[A-Za-z0-9_.-]+$/.test(entry.field)
+      && typeof entry.value === 'string' && entry.value);
+    if (!valid) throw new Error('shape');
+    credentials = parsed.map((entry) => ({ field: entry.field, value: entry.value }));
+  } catch {
+    problems.push('credentials must be a JSON list of {field, value} with non-empty strings');
+  }
+  return {
+    connector, options, credentials, problems,
+  };
+}
+
+export function settingsProblems(settings) {
+  const problems = [...connectorSettings(settings).problems];
   if (!NAME.test(settings.org)) problems.push('org must match [a-z0-9-]+');
   if (!NAME.test(settings.site)) problems.push('site must match [a-z0-9-]+');
   const gateway = gatewayProblem(settings.gateway);
@@ -117,24 +150,31 @@ export function locationRows(settings) {
   ];
 }
 
-export function translationTables(sealed) {
+export function translationTables(settings, sealedList) {
+  const { connector, options } = connectorSettings(settings);
   return {
-    connectors: [{ id: CONNECTOR }],
-    routing: [{ language: '*', connector: CONNECTOR }],
-    options: [{ connector: CONNECTOR, key: 'project', value: 'demo' }],
-    credentials: [{
-      connector: CONNECTOR, field: CREDENTIAL_FIELD, sealed: JSON.stringify(sealed),
-    }],
+    connectors: [{ id: connector }],
+    routing: [{ language: '*', connector }],
+    options: Object.entries(options).map(([key, value]) => ({ connector, key, value })),
+    credentials: sealedList.map((entry) => ({
+      connector, field: entry.field, sealed: JSON.stringify(entry.sealed),
+    })),
   };
 }
 
-export const sealRequest = (settings) => ({
-  org: settings.org,
-  target: { site: settings.site },
-  connector: CONNECTOR,
-  field: CREDENTIAL_FIELD,
-  value: FAKE_SECRET,
-});
+export function sealRequests(settings) {
+  const { connector, credentials } = connectorSettings(settings);
+  return credentials.map((credential) => ({
+    field: credential.field,
+    body: {
+      org: settings.org,
+      target: { site: settings.site },
+      connector,
+      field: credential.field,
+      value: credential.value,
+    },
+  }));
+}
 
 export const testPageHtml = () => '<body><header></header><main><div><h1>Loc test page</h1><p>This page was created by the loc-test app.</p><p>Translate this sentence into German.</p></div></main><footer></footer></body>';
 
@@ -161,10 +201,10 @@ export function isFixtureLocations(sheet) {
   return rows.length > 0 && rows.every((row) => isTestPath(`${row.path}/x`));
 }
 
-export function isFixtureTranslation(sheet) {
+export function isFixtureTranslation(sheet, connector) {
   if ((sheet?.tabs?.use ?? []).length) return false;
   const rows = (sheet?.tabs?.connectors ?? []).filter((row) => row.id);
-  return rows.length > 0 && rows.every((row) => row.id === CONNECTOR);
+  return rows.length > 0 && rows.every((row) => row.id === connector);
 }
 
 export function hasMarker(sheet) {

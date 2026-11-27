@@ -59,6 +59,9 @@ const SETTING_FIELDS = [
   ['target', 'Target location'],
   ['sourceLanguage', 'Source language'],
   ['targetLanguage', 'Target language'],
+  ['connector', 'Connector id'],
+  ['options', 'Connector options (JSON object)'],
+  ['credentials', 'Credentials (JSON list of {field, value}, masked)', 'password'],
 ];
 
 const STEPS = [
@@ -272,9 +275,9 @@ class LocTestApp extends LitElement {
       <section class="settings" data-testid="settings">
         <h2>Settings</h2>
         <div class="fields">
-          ${SETTING_FIELDS.map(([key, label]) => html`
+          ${SETTING_FIELDS.map(([key, label, type]) => html`
             <label><span>${label}</span>
-              <input type="text" data-testid="setting-${key}" autocomplete="off"
+              <input type="${type || 'text'}" data-testid="setting-${key}" autocomplete="off"
                 .value=${settings[key] ?? ''}
                 @input=${(e) => this.onSetting(key, e.target.value)}></label>`)}
         </div>
