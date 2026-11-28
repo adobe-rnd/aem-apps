@@ -454,6 +454,18 @@ describe('loc-test job steps', () => {
     assert.deepEqual(second.calls[0][1].confirmDestructive, [{ key: waiting[0].key, targetEtag: 't1' }]);
   });
 
+  it('confirms with the live target ETag when the page changed after the plan', async () => {
+    const path = '/msm-next-checks/de/test-page.html';
+    const item = {
+      key: `da-playground:${path}`, site: 'da-playground', path, target: { etag: 'planned' },
+    };
+    const { ctx, calls } = make([adv('done')]);
+    ctx.core.jobs.get = async () => ({ ok: true, job: record('paused', [item]), etag: 'e' });
+    ctx.api = { backend: async () => ({ source: { stat: async () => ({ exists: true, etag: 'live' }) } }) };
+    await advanceOnce(ctx, ref, { confirmDestructive: [{ key: item.key, targetEtag: 'planned' }] });
+    assert.deepEqual(calls[0][1].confirmDestructive, [{ key: item.key, targetEtag: 'live' }]);
+  });
+
   it('passes confirm to execute and surfaces needs-confirmation', async () => {
     const refused = make([], { execute: { ok: false, error: { code: 'needs-confirmation', message: 'x' } } });
     const result = await executePlan(refused.ctx, {}, { delayMs: 0 });

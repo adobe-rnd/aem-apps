@@ -57,7 +57,7 @@ Each step shows the raw JSON result or the error. A method that core reports as 
 | g. Show job record and returned page | `jobs.list` (`{ ok, jobs }`), `jobs.get` (`{ ok, job, etag }`), then reads the target page | An uppercased copy of the source text at `/msm-next-checks/de/test-page.html` |
 | h. Clean up | Deletes the test pages, everything under `/.da/loc/index/msm-next-checks`, job records whose items are all under `/msm-next-checks/`, and (only with the marker) the folder content, config files, and marker | `ok: true`. Without the marker, config files and unknown folder content stay |
 
-Steps e to g need the browser connector host, so the Node runner skips them. If a job item waits with `needs-confirmation`, step f stops and shows a "Confirm destructive" button. That button either reruns `execute` with `confirm: true` (when core refused the plan) or advances with `confirmDestructive` set from the job record's items (`key` and `target.etag`).
+Steps e to g need the browser connector host, so the Node runner skips them. If a job item waits with `needs-confirmation`, step f stops and shows a "Confirm destructive" button. That button either reruns `execute` with `confirm: true` (when core refused the plan) or advances with `confirmDestructive` set from the job record's items (`key`) and each target page's live ETag, read when you confirm. The record's `target.etag` is stale when the page changed after the plan.
 
 Core options: the app passes the SDK user as `user` when it has one, and always an `allowlist`: the "Org allowlist" setting (comma-separated, or `*`), or the current org when it is empty. The Node runner passes the org.
 

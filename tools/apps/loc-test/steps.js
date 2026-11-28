@@ -319,10 +319,27 @@ export async function executePlan(ctx, plan, {
   };
 }
 
+async function liveConfirmations(ctx, ref, confirmations) {
+  const got = await ctx.core.jobs.get(ref);
+  const items = got.ok === false ? [] : unwrap(got, 'job').items ?? [];
+  return Promise.all(confirmations.map(async (confirmation) => {
+    const item = items.find((entry) => entry.key === confirmation.key);
+    if (!item) return confirmation;
+    const backend = await ctx.api.backend(item.site);
+    const current = await backend.source.stat({ site: item.site, path: item.path });
+    return current.exists
+      ? { key: confirmation.key, targetEtag: current.etag }
+      : confirmation;
+  }));
+}
+
 export async function advanceOnce(ctx, ref, { confirmDestructive } = {}) {
   const bad = precheck(ctx);
   if (bad) return bad;
-  return ctx.core.jobs.advance(ref, confirmDestructive ? { confirmDestructive } : {});
+  if (!confirmDestructive) return ctx.core.jobs.advance(ref, {});
+  return ctx.core.jobs.advance(ref, {
+    confirmDestructive: await liveConfirmations(ctx, ref, confirmDestructive),
+  });
 }
 
 export async function showJob(ctx, refs) {
