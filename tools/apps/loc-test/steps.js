@@ -21,7 +21,7 @@ import {
   sourcePagePath, targetPagePath,
   locationRows, translationTables, sealRequests, testPageHtml, markerTabs, hasMarker,
   indexRoot, isTestJob, isTestPath, unwrap, toJobRefs, isFixtureLocations, isFixtureTranslation,
-  connectorSettings, markerEtags, missingCredentials,
+  connectorSettings, markerEtags, missingCredentials, retryDelay, itemSummary,
 } from './fixtures.js';
 
 const fault = (code, message, details) => ({
@@ -306,7 +306,7 @@ export async function executePlan(ctx, plan, {
         pending.push({ ref, items: waiting });
         break;
       }
-      await pause(delayMs);
+      await pause(retryDelay(job, Date.now(), delayMs));
     }
   }
   return {
@@ -333,7 +333,12 @@ export async function showJob(ctx, refs) {
   const list = await core.jobs.list(site, { active: true, archived: true });
   const jobs = [];
   for (const ref of refs) {
-    jobs.push({ ref, job: await core.jobs.get(ref) });
+    const got = await core.jobs.get(ref);
+    jobs.push({
+      ref,
+      job: got,
+      ...(got.ok === false ? {} : { summary: itemSummary(unwrap(got, 'job')) }),
+    });
   }
   const backend = await backendFor(ctx);
   const page = await backend.source.get({ site, path: targetPagePath(settings) });

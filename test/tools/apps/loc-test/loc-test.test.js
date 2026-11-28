@@ -21,7 +21,7 @@ import {
   settingsProblems, resolveDevBase, locationRows, translationTables, markerTabs, hasMarker,
   isTestPath, isTestJob, toJobRefs, sourcePagePath, targetPagePath, gatewayProblem,
   isFixtureLocations, isFixtureTranslation, connectorSettings, sealRequests, persistableSettings,
-  blankCredentials, needsConfirmation, TERMINAL_JOB_STATES,
+  blankCredentials, needsConfirmation, allowlistFor, retryDelay, itemSummary, TERMINAL_JOB_STATES,
 } from '../../../../tools/apps/loc-test/fixtures.js';
 import {
   cleanup, setupConfig, status, planTranslate, executePlan, advanceOnce, showJob,
@@ -344,6 +344,38 @@ describe('loc-test cleanup', () => {
   });
 });
 
+describe('loc-test core options', () => {
+  it('defaults the allowlist to the org and accepts a list or *', () => {
+    assert.deepEqual(allowlistFor(normalizeSettings({ org: 'acme' })), ['acme']);
+    assert.deepEqual(allowlistFor({ org: 'acme', allowlist: 'a, b' }), ['a', 'b']);
+    assert.equal(allowlistFor({ org: 'acme', allowlist: '*' }), '*');
+  });
+
+  it('waits for the earliest retryAt, capped, and falls back to the delay', () => {
+    const now = 1000;
+    const job = { items: [{ retryAt: 6000 }, { retryAt: 3000 }, { state: 'done' }] };
+    assert.equal(retryDelay(job, now, 200), 2000);
+    assert.equal(retryDelay({ items: [{ retryAt: 999999 }] }, now, 200, 5000), 5000);
+    assert.equal(retryDelay({ items: [{ retryAt: 500 }] }, now, 200), 200);
+    assert.equal(retryDelay({ items: [] }, now, 200), 200);
+  });
+
+  it('summarizes items with reasons, retryAt, and confirmations', () => {
+    const job = {
+      confirmed: [{ key: 'a', targetEtag: 't' }],
+      items: [{
+        key: 'a', state: 'blocked', reasons: ['target-suspended'], retryAt: 5,
+      }],
+    };
+    assert.deepEqual(itemSummary(job), {
+      confirmed: [{ key: 'a', targetEtag: 't' }],
+      items: [{
+        key: 'a', state: 'blocked', reasons: ['target-suspended'], retryAt: 5,
+      }],
+    });
+  });
+});
+
 describe('loc-test job steps', () => {
   const ref = { site: 'da-playground', jobId: 'j1' };
   const record = (state, items = []) => ({
@@ -392,6 +424,14 @@ describe('loc-test job steps', () => {
     assert.equal(result.advances.length, 3);
     assert.equal(result.ok, true);
     assert.equal(calls.filter((entry) => entry[0] === 'advance').length, 3);
+  });
+
+  it('keeps advancing a waiting job that has a retryAt', async () => {
+    const waiting = [{ key: 'k', state: 'translating', retryAt: 0 }];
+    const { ctx } = make([adv('waiting', waiting), adv('waiting', waiting), adv('done')]);
+    const result = await executePlan(ctx, {}, { delayMs: 0 });
+    assert.equal(result.advances.length, 3);
+    assert.equal(result.ok, true);
   });
 
   it('reports not ok when an advance fails or the job ends with issues', async () => {

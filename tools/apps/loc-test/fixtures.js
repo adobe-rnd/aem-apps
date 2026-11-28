@@ -258,3 +258,29 @@ export function stringify(value) {
     return item;
   }, 2);
 }
+
+export function allowlistFor(settings) {
+  const entries = String(settings.allowlist ?? '').split(',').map((entry) => entry.trim())
+    .filter(Boolean);
+  if (entries.includes('*')) return '*';
+  return entries.length ? entries : [settings.org];
+}
+
+const toMs = (value) => (typeof value === 'number' ? value : Date.parse(value));
+
+export function retryDelay(job, now, fallback, cap = 30000) {
+  const times = (Array.isArray(job?.items) ? job.items : [])
+    .map((item) => toMs(item.retryAt)).filter((time) => Number.isFinite(time) && time > now);
+  if (!times.length) return fallback;
+  return Math.min(Math.max(Math.min(...times) - now, fallback), cap);
+}
+
+export const itemSummary = (job) => ({
+  confirmed: job?.confirmed ?? [],
+  items: (Array.isArray(job?.items) ? job.items : []).map((item) => ({
+    key: item.key,
+    state: item.state,
+    reasons: item.reasons ?? [],
+    ...(item.retryAt ? { retryAt: item.retryAt } : {}),
+  })),
+});

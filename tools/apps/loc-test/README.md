@@ -59,7 +59,9 @@ Each step shows the raw JSON result or the error. A method that core reports as 
 
 Steps e to g need the browser connector host, so the Node runner skips them. If a job item waits with `needs-confirmation`, step f stops and shows a "Confirm destructive" button. That button either reruns `execute` with `confirm: true` (when core refused the plan) or advances with `confirmDestructive` set from the job record's items (`key` and `target.etag`).
 
-Core options: the app passes the SDK user as `user` when it has one, and `allowlist` only when the "Org allowlist" setting is filled in (comma-separated; default none).
+Core options: the app passes the SDK user as `user` when it has one, and always an `allowlist`: the "Org allowlist" setting (comma-separated, or `*`), or the current org when it is empty. The Node runner passes the org.
+
+Step f keeps advancing a `waiting` job. When items carry `retryAt`, it waits until the earliest one (at most 30 s) before the next advance. Step g adds a per-job summary of item states, reasons (for example `target-suspended`, `vendor-sign-in-required`, `job-in-flight`), `retryAt`, and `job.confirmed`.
 
 ## Playwright test
 

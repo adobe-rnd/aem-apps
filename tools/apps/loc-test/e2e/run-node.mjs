@@ -65,7 +65,12 @@ const merge = new DaMerge({
   DOMParser, Node, document, canonicalize,
 });
 const core = createCore({
-  org: settings.org, fetch: fetchWithToken, merge, canonicalize, gateway: settings.gateway,
+  org: settings.org,
+  fetch: fetchWithToken,
+  merge,
+  canonicalize,
+  gateway: settings.gateway,
+  allowlist: [settings.org],
 });
 const ctx = {
   settings, core, token, api: createApi({ org: settings.org, fetch: fetchWithToken }),

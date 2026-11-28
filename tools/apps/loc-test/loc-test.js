@@ -23,7 +23,7 @@ import {
 import { DaMerge, canonicalize } from '../../deps/da-translation-core/canonicalize.js';
 import {
   DEFAULT_SETTINGS, SETTINGS_KEY, normalizeSettings, resolveDevBase, stringify, settingsProblems,
-  persistableSettings, blankCredentials, needsConfirmation,
+  persistableSettings, blankCredentials, needsConfirmation, allowlistFor,
 } from './fixtures.js';
 import {
   setupConfig, loadConfig, testConnection, status, planTranslate, executePlan, advanceOnce,
@@ -60,7 +60,7 @@ const SETTING_FIELDS = [
   ['target', 'Target location'],
   ['sourceLanguage', 'Source language'],
   ['targetLanguage', 'Target language'],
-  ['allowlist', 'Org allowlist (comma-separated, optional)'],
+  ['allowlist', 'Org allowlist (comma-separated, * for all; empty means this org)'],
   ['connector', 'Connector id'],
   ['options', 'Connector options (JSON object)'],
   ['credentials', 'Credentials (JSON list of {field, value}, masked)', 'password'],
@@ -127,7 +127,7 @@ class LocTestApp extends LitElement {
         settings, core: null, api: null, token: this.token,
       };
     }
-    const allowlist = settings.allowlist.split(',').map((entry) => entry.trim()).filter(Boolean);
+    const allowlist = allowlistFor(settings);
     const key = JSON.stringify(settings);
     if (this._coreKey !== key) {
       this._core?.connectors?.dispose?.();
@@ -150,7 +150,7 @@ class LocTestApp extends LitElement {
         connectors,
         gateway: settings.gateway,
         ...(this.user ? { user: this.user } : {}),
-        ...(allowlist.length ? { allowlist } : {}),
+        allowlist,
       });
       this._api = createApi({ org: settings.org, fetch: fetchWithToken });
       this._coreKey = key;
