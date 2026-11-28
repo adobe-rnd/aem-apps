@@ -106,13 +106,16 @@ var MARKER = "migratedfrom";
 function createLegacyDetector({ api, config }) {
   async function detect(site) {
     const backend = await api.backend(site);
-    const [old, active, file, access] = await Promise.all([
+    const [old, orgOld, active, file, access] = await Promise.all([
       backend.source.stat({ site, path: OLD_CONFIG }),
+      api.orgStat ? api.orgStat(OLD_CONFIG) : { ok: false, status: 404, exists: false },
       backend.source.list({ site, path: OLD_ACTIVE }),
       config.readSheet(site, LOCATIONS_FILE),
       backend.permissions({ site, path: LOCATIONS_FILE })
     ]);
-    const sources = old.exists ? ["loc-site"] : [];
+    const readable = (result) => result.ok || result.status === 404;
+    const unreadable = !readable(old) || !readable(orgOld) || !readable(active) || !readable(file);
+    const sources = [...old.exists ? ["loc-site"] : [], ...orgOld.exists && !old.exists ? ["loc-org"] : []];
     const activeProjects = (active.items ?? []).filter((item) => !item.isFolder).map((item) => item.path);
     const migrated = (file.sheet?.tabs.meta ?? []).some((row) => String(row.key ?? "").trim().toLowerCase() === MARKER && String(row.value ?? "").trim());
     const blockers = [
@@ -125,7 +128,8 @@ function createLegacyDetector({ api, config }) {
       sources,
       activeProjects,
       blockers,
-      migrated
+      migrated,
+      unreadable
     };
   }
   return { detect };
@@ -1039,7 +1043,7 @@ function createPageAnalyzer({ merge, canonicalize }) {
       return { html, lossless: false };
     }
   };
-  return async function analyze(html, { site, fullPath, equivalentSites = [] }) {
+  return async function analyze(html, { site, fullPath: fullPath2, equivalentSites = [] }) {
     const hashing = { site, config: { equivalentSites } };
     const raw = merge.parse(html);
     const markers = Boolean(raw.querySelector(LOC_MARKERS));
@@ -1061,7 +1065,7 @@ function createPageAnalyzer({ merge, canonicalize }) {
         suspended: metadataText(metadata, SUSPENDED_KEY),
         translatesource: metadataText(metadata, TRANSLATE_SOURCE_KEY),
         hasBase: Boolean(metadata[ROLLOUT_BASE_KEY]),
-        base: getRolloutBase(metadataEl, fullPath)
+        base: getRolloutBase(metadataEl, fullPath2)
       }
     };
   };
@@ -1651,6 +1655,45 @@ var EXPECT_ORDER = [
   "blocked",
   "forbidden"
 ];
+function evaluateItem({
+  st,
+  found,
+  source,
+  redacted,
+  parentPending,
+  conflictBehavior
+}) {
+  const result = (expect2, reasons2 = [], extra = {}) => ({
+    expect: expect2,
+    reasons: reasons2,
+    destructive: false,
+    suspended: false,
+    ...extra
+  });
+  if (redacted && !parentPending) return result("forbidden", ["forbidden-source"]);
+  if (!parentPending && !source?.exists) return result("skipped", ["source-missing"]);
+  if (st.relationState === "suspended") return result("skipped", ["target-suspended"], { suspended: true });
+  if (conflictBehavior === "create-only" && found.exists) return result("skipped", ["exists"]);
+  if (!parentPending && source?.analysis?.markers) return result("blocked", ["source-pending-review"]);
+  let expect = "update";
+  const reasons = [];
+  if (!found.exists) expect = "create";
+  else if (found.analysis?.markers) {
+    expect = "conflicts-likely";
+    reasons.push("pending-review");
+  } else if (parentPending && st.relationState === "independent") {
+    expect = "conflicts-likely";
+  } else if (st.sync === "current" && !parentPending) expect = "up-to-date";
+  else if (st.customized === true || ["no-baseline", "unknown"].includes(st.sync)) {
+    expect = "conflicts-likely";
+  }
+  const destructive = conflictBehavior === "overwrite" && found.exists && expect !== "up-to-date" && st.customized !== false;
+  return result(expect, reasons, { destructive });
+}
+async function jobInFlight(indexStore, location, path, selfJobId = null) {
+  const stored = await indexStore.read(location.site, location).catch(() => null);
+  return (stored?.index.jobs ?? []).some((entry) => entry.ref.jobId !== selfJobId && entry.items?.includes(path));
+}
 var baseOf = (tag) => String(tag).split("-")[0].toLowerCase();
 var stable = (value) => {
   if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
@@ -1685,18 +1728,18 @@ async function currentETags(deps, row) {
 }
 function createPlanner(deps) {
   const {
-    org,
     api,
     config,
     status,
     indexStore,
     clock,
     user,
-    allowlist,
-    legacy
+    gates
   } = deps;
   async function expand(pages) {
-    if (Array.isArray(pages)) return pages.map(({ site: site2, path }) => ({ site: site2.toLowerCase(), path }));
+    if (Array.isArray(pages)) {
+      return pages.map(({ site: site2, path }) => ({ site: site2.toLowerCase(), path }));
+    }
     const site = pages.site.toLowerCase();
     const backend = await api.backend(site);
     const found = [];
@@ -1713,16 +1756,15 @@ function createPlanner(deps) {
     return found.sort((a, b) => a.path.localeCompare(b.path));
   }
   async function plan(intent) {
-    if (allowlist && !allowlist.includes(org)) {
-      return fail("org-not-allowed", `The org ${org} is not enabled for planning.`);
-    }
+    const closed = gates.orgGate();
+    if (closed) return closed;
     if (intent?.action !== "translate") {
       return fail("not-implemented", `The action ${intent?.action} is not implemented yet.`);
     }
     if (!intent.pages) return fail("config-invalid", "The intent names no pages.");
     const cascade = intent.cascade !== false;
     const infos = /* @__PURE__ */ new Map();
-    const gates = /* @__PURE__ */ new Map();
+    const siteGates = /* @__PURE__ */ new Map();
     const permissions = /* @__PURE__ */ new Map();
     const indexes = /* @__PURE__ */ new Map();
     const { model, partial } = await config.tree();
@@ -1738,16 +1780,8 @@ function createPlanner(deps) {
       return infos.get(site);
     };
     const gate = (site) => {
-      if (!gates.has(site)) {
-        gates.set(site, (async () => {
-          const found = await legacy.detect(site);
-          if (found.legacy && !found.migrated) {
-            return fail("legacy-config-not-migrated", `The site ${site} has the old loc config and is not migrated.`, { site });
-          }
-          return null;
-        })());
-      }
-      return gates.get(site);
+      if (!siteGates.has(site)) siteGates.set(site, gates.site(site));
+      return siteGates.get(site);
     };
     const allowed = (site, path) => {
       const key = `${site}|${path}`;
@@ -1797,7 +1831,7 @@ function createPlanner(deps) {
         reasons: [],
         destructive: false
       };
-      const stop = (expect2, ...reasons2) => ({ item: { ...item, expect: expect2, reasons: reasons2 }, suspended: false });
+      const stop = (expect, ...reasons) => ({ item: { ...item, expect, reasons }, suspended: false });
       if (blockedBy) return stop("blocked", blockedBy);
       const blocked = await gate(site);
       if (blocked) throw blocked;
@@ -1825,28 +1859,32 @@ function createPlanner(deps) {
         target: found,
         redacted
       } = inspected;
-      item.target = { exists: found.exists, etag: found.etag ?? null, relationState: st.relationState };
+      item.target = {
+        exists: found.exists,
+        etag: found.etag ?? null,
+        relationState: st.relationState
+      };
       item.source.etag = source?.etag ?? null;
-      if (redacted && !parentPending) return stop("forbidden", "forbidden-source");
-      if (!parentPending && !source?.exists) return stop("skipped", "source-missing");
-      if (st.relationState === "suspended") {
-        return { item: { ...item, expect: "skipped", reasons: ["target-suspended"] }, suspended: true };
+      const verdict = evaluateItem({
+        st,
+        found,
+        source,
+        redacted,
+        parentPending,
+        conflictBehavior: item.conflictBehavior
+      });
+      if (!["skipped", "forbidden", "blocked"].includes(verdict.expect) && await inFlight(target, path)) {
+        return stop("blocked", "job-in-flight");
       }
-      if (item.conflictBehavior === "create-only" && found.exists) return stop("skipped", "exists");
-      if (!parentPending && source?.analysis?.markers) return stop("blocked", "source-pending-review");
-      if (await inFlight(target, path)) return stop("blocked", "job-in-flight");
-      let expect = "update";
-      const reasons = [];
-      if (!found.exists) expect = "create";
-      else if (found.analysis?.markers) {
-        expect = "conflicts-likely";
-        reasons.push("pending-review");
-      } else if (st.sync === "current" && !parentPending) expect = "up-to-date";
-      else if (st.customized === true || ["no-baseline", "unknown"].includes(st.sync)) {
-        expect = "conflicts-likely";
-      }
-      const destructive2 = item.conflictBehavior === "overwrite" && found.exists && expect !== "up-to-date" && st.customized !== false;
-      return { item: { ...item, expect, reasons, destructive: destructive2 }, suspended: false };
+      return {
+        item: {
+          ...item,
+          expect: verdict.expect,
+          reasons: verdict.reasons,
+          destructive: verdict.destructive
+        },
+        suspended: verdict.suspended
+      };
     }
     async function visit({
       sourceRef,
@@ -1961,11 +1999,12 @@ function createPlanner(deps) {
     result.fingerprint = await planFingerprint(result);
     return ok({ plan: result });
   }
-  return { plan, info: (site) => deps.config.read(site), sourcePage, TRANSLATION_FILE };
+  return { plan };
 }
 
 // src/dnt.js
 var DNT_CLASS = "dnt-text";
+var ADDED = "data-dnt-added";
 var TOKEN = "\\{\\{[^{}]+\\}\\}";
 var TEXT = 3;
 var ELEMENT = 1;
@@ -2007,7 +2046,11 @@ function applyDnt({ merge, html, rules = [] }) {
   const doc = merge.parse(html);
   const literals = [...new Set(rules.filter(Boolean))].sort((a, b) => b.length - a.length).map(escape);
   const pattern = new RegExp(`(${[...literals, TOKEN].join("|")})`, "g");
-  doc.querySelectorAll("code, body > .da-metadata").forEach((el) => el.setAttribute("translate", "no"));
+  doc.querySelectorAll("code, body > .da-metadata").forEach((el) => {
+    if (el.getAttribute("translate") === "no") return;
+    el.setAttribute("translate", "no");
+    el.setAttribute(ADDED, "");
+  });
   wrapMatches(doc, pattern);
   return serialize(doc);
 }
@@ -2017,55 +2060,98 @@ function restoreDnt({ merge, html }) {
     span.parentNode.insertBefore(doc.createTextNode(span.textContent), span);
     span.parentNode.removeChild(span);
   });
-  doc.querySelectorAll('[translate="no"]').forEach((el) => el.removeAttribute("translate"));
+  doc.querySelectorAll(`[${ADDED}]`).forEach((el) => {
+    el.removeAttribute("translate");
+    el.removeAttribute(ADDED);
+  });
+  return serialize(doc);
+}
+var URL_ATTRS = ["href", "src", "srcset", "poster", "action", "formaction", "xlink:href", "data"];
+var SAFE_SCHEMES = ["http", "https", "mailto", "tel"];
+var DROPPED = ["script", "iframe", "object", "embed"];
+function safeUrl(value) {
+  const compact = [...String(value)].filter((char) => char.charCodeAt(0) > 32).join("");
+  const scheme = compact.match(/^([a-z][a-z0-9+.-]*):/i);
+  return !scheme || SAFE_SCHEMES.includes(scheme[1].toLowerCase());
+}
+function unsafeAttribute(el, name) {
+  if (name.toLowerCase().startsWith("on")) return true;
+  return URL_ATTRS.includes(name.toLowerCase()) && !safeUrl(el.getAttribute(name));
+}
+function sanitizeTranslated({ merge, html, sourceHtml = null }) {
+  const doc = merge.parse(html);
+  const source = sourceHtml ? merge.parse(sourceHtml) : null;
+  doc.querySelectorAll(DROPPED.join(",")).forEach((el) => el.remove());
+  doc.querySelectorAll("body > .da-metadata").forEach((el) => el.remove());
+  const counters = /* @__PURE__ */ new Map();
+  doc.body.querySelectorAll("*").forEach((el) => {
+    const tag = el.nodeName.toLowerCase();
+    const index = counters.get(tag) ?? 0;
+    counters.set(tag, index + 1);
+    [...el.attributes].map((attribute) => attribute.name).filter((name) => unsafeAttribute(el, name)).forEach((name) => {
+      el.removeAttribute(name);
+      const original = source?.body.querySelectorAll(tag)[index]?.getAttribute(name);
+      if (original && !name.toLowerCase().startsWith("on") && safeUrl(original)) {
+        el.setAttribute(name, original);
+      }
+    });
+  });
+  const metadata = source?.querySelector("body > .da-metadata");
+  if (metadata) {
+    const copy = doc.importNode ? doc.importNode(metadata, true) : metadata.cloneNode(true);
+    const footer = doc.querySelector("body > footer");
+    if (footer) doc.body.insertBefore(copy, footer);
+    else doc.body.append(copy);
+  }
   return serialize(doc);
 }
 
-// src/jobs/runner.js
+// src/jobs/helpers.js
 var CALL_TIMEOUT_MS = 3e4;
-var SETTLE_MS = 5 * 60 * 1e3;
 var CONCURRENCY = 4;
 var RETRIES = 3;
 var DONE = ["done", "up-to-date"];
 var FAILED = ["failed", "forbidden", "stale-plan", "cancelled"];
 var OPEN = ["pending", "running", "translating"];
+var ACTIVE_BLOCKS = ["vendor-sign-in-required", "secret-missing", "secret-key-retired", "job-in-flight"];
+var WAIT_CODES = ["rate-limited", "unauthenticated", "connector-unavailable"];
+var AMBIGUOUS_CODES = ["vendor-error", "timeout"];
+var AMBIGUOUS_GATEWAY = ["vendor-unreachable", "vendor-timeout"];
+var DEFAULT_RETRY_SECONDS = 60;
+function waitingOnParent(item, items) {
+  const parent = item.parentKey ? items.get(item.parentKey) : null;
+  if (item.reasons.some((reason) => ACTIVE_BLOCKS.includes(reason))) return true;
+  if (!parent) return false;
+  return OPEN.includes(parent.state) || parent.state === "needs-review" || parent.state === "blocked" && waitingOnParent(parent, items);
+}
 var LostLease = class extends Error {
 };
+var byKey = (job) => new Map(job.items.map((item) => [item.key, item]));
 var now = (ctx) => ctx.base.server + (ctx.deps.clock() - ctx.base.local);
-function createRunner(deps) {
+var fullPath = (org, site, path) => `/${org}/${site}${path}`;
+function createHelpers(deps) {
   const {
-    org,
     api,
-    config,
-    status,
-    store,
-    indexStore,
-    merge,
-    connectors,
     clock,
     sleep,
     user,
-    log,
+    store,
     view
   } = deps;
   const client = globalThis.crypto.randomUUID();
-  const byKey = (job) => new Map(job.items.map((item) => [item.key, item]));
   const setItem = (ctx, item, state, reasons = []) => {
     item.state = state;
     item.reasons = reasons;
     item.updatedAt = clock();
+    delete item.retryAt;
     ctx.changed = true;
   };
-  async function save(ctx) {
-    const result = await store.write(ctx.job, ctx.etag);
-    if (!result.ok) {
-      if (result.status === 412) throw new LostLease("The job changed under this client.");
-      throw new Error(`Saving the job failed with status ${result.status}`);
-    }
-    ctx.etag = result.etag;
-    if (result.date) ctx.base = { server: result.date, local: clock() };
-    publish(ctx.job, ctx.model);
-  }
+  const locked = (ctx, fn) => {
+    const run = ctx.lock.then(fn);
+    ctx.lock = run.catch(() => {
+    });
+    return run;
+  };
   function publish(job, model) {
     job.items.forEach((item) => {
       const key = `${item.site}:${item.path}`;
@@ -2082,12 +2168,23 @@ function createRunner(deps) {
       }
     });
   }
-  async function ensureLease(ctx, needMs) {
-    const remaining = ctx.job.lease.until - now(ctx);
-    if (remaining >= needMs) return;
-    ctx.job.lease.until = now(ctx) + LEASE_MS;
-    await save(ctx);
+  async function rawSave(ctx) {
+    const result = await store.write(ctx.job, ctx.etag);
+    if (!result.ok) {
+      if (result.status === 412) throw new LostLease("The job changed under this client.");
+      throw new Error(`Saving the job failed with status ${result.status}`);
+    }
+    ctx.etag = result.etag;
+    if (result.date) ctx.base = { server: result.date, local: clock() };
+    publish(ctx.job, ctx.model);
   }
+  const save = (ctx) => locked(ctx, () => rawSave(ctx));
+  const ensureLease = (ctx, needMs) => locked(ctx, async () => {
+    if (!ctx.job.lease) return;
+    if (ctx.job.lease.until - now(ctx) >= needMs) return;
+    ctx.job.lease.until = now(ctx) + LEASE_MS;
+    await rawSave(ctx);
+  });
   async function backendCall(fn) {
     let last;
     for (let attempt = 0; attempt < RETRIES; attempt += 1) {
@@ -2101,7 +2198,7 @@ function createRunner(deps) {
     }
     return last;
   }
-  const creator = (ctx) => !user || !ctx.job.createdBy || ctx.job.createdBy === user;
+  const creator = (ctx) => Boolean(user) && ctx.job.createdBy === user;
   function denied(ctx, item) {
     if (creator(ctx)) setItem(ctx, item, "forbidden", ["forbidden-target"]);
     else setItem(ctx, item, "pending", ["advancer-forbidden"]);
@@ -2110,126 +2207,7 @@ function createRunner(deps) {
     const backend = await api.backend(site);
     return backendCall(() => backend.source.get({ site, path }));
   }
-  function relationship(ctx, item) {
-    const location = ctx.model.locations.get(item.locationId);
-    const found = location && findLocation(ctx.model, item.site, item.path);
-    if (!location || found?.id !== location.id) return { reason: "config-changed" };
-    if (!location.valid) return { reason: "config-invalid" };
-    if (item.op === "translate" && location.translateBlocked) return { reason: "config-invalid" };
-    const mode = item.op === "translate" ? "translate" : "copy";
-    if (!location.modes.includes(mode) && !(mode === "copy" && location.modes.includes("translate"))) {
-      return { reason: "config-changed" };
-    }
-    if (!location.conflictBehaviors.includes(item.conflictBehavior)) return { reason: "config-changed" };
-    const sourceRef = sourcePage(ctx.model, item.site, item.path);
-    if (!sourceRef) return { reason: "config-changed" };
-    return { location, sourceRef };
-  }
-  const confirmedFor = (ctx, item, etag) => ctx.confirmed.get(item.key) === etag || ctx.job.parent && item.destructive && !item.reasons.includes("needs-confirmation");
-  async function applyItem(ctx, item, { html = null, revision = null } = {}) {
-    const rel = relationship(ctx, item);
-    if (rel.reason) {
-      setItem(ctx, item, "blocked", [rel.reason]);
-      return;
-    }
-    const { location, sourceRef } = rel;
-    const backend = await api.backend(item.site);
-    const translated = html !== null;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const target = await read(item.site, item.path);
-      if ([401, 403].includes(target.status)) return denied(ctx, item);
-      if (!target.ok && target.status !== 404) {
-        return setItem(ctx, item, "failed", ["backend-error"]);
-      }
-      let source = html;
-      if (!translated) {
-        const page = await read(sourceRef.site, sourceRef.path);
-        if (page.status === 404) return setItem(ctx, item, "skipped", ["source-missing"]);
-        if ([401, 403].includes(page.status)) return denied(ctx, item);
-        if (!page.ok) return setItem(ctx, item, "failed", ["backend-error"]);
-        source = page.text;
-        item.source.etag = page.etag ?? item.source.etag;
-      }
-      const planned = item.target.etag;
-      if (item.expect !== "create" && !target.exists) {
-        return setItem(ctx, item, "stale-plan", ["stale-plan"]);
-      }
-      let destructive = false;
-      if (target.exists) {
-        const inspected = await status.inspect(ctx.model, location, item.site, item.path);
-        const customized = inspected.ok ? inspected.status.customized : null;
-        destructive = item.conflictBehavior === "overwrite" && customized !== false;
-        const changed = Boolean(planned) && target.etag !== planned;
-        if (changed && !translated && attempt === 0) {
-          const worse = inspected.ok && inspected.status.sync === "pending-review" && EXPECT_ORDER.indexOf("conflicts-likely") > EXPECT_ORDER.indexOf(item.expect);
-          if (worse) return setItem(ctx, item, "stale-plan", ["stale-plan"]);
-        }
-      }
-      const confirmedByPlan = ctx.planConfirmed?.has(item.key) && ctx.planConfirmed.get(item.key) === (planned ?? target.etag);
-      if (destructive && !confirmedFor(ctx, item, target.etag) && !confirmedByPlan) {
-        item.destructive = true;
-        return setItem(ctx, item, translated ? "translating" : "pending", ["needs-confirmation"]);
-      }
-      item.destructive = destructive;
-      const path = `/${org}/${item.site}${item.path}`;
-      const applied = await merge.applyCopy({
-        source,
-        target: target.exists ? target.text : null,
-        behavior: item.conflictBehavior,
-        path,
-        sourcePath: `/${org}/${sourceRef.site}${sourceRef.path}`,
-        site: item.site,
-        config: {},
-        equivalentSites: [.../* @__PURE__ */ new Set([sourceRef.site, item.site])],
-        recordBaseline: true
-      }).catch((error) => ({ error }));
-      if (applied.error) return setItem(ctx, item, "failed", [applied.error.code ?? "invalid-content"]);
-      const counts = applied.report.counts ?? {};
-      item.report = {
-        applied: counts.applied ?? 0,
-        keptLocal: counts.keptLocal ?? 0,
-        needsReview: counts.needsReview ?? 0
-      };
-      let finalHtml = applied.html;
-      if (revision) {
-        const basis = finalHtml ?? target.text;
-        finalHtml = basis ? withMetadataRow(merge.parse(basis), { key: "translatesource", value: revision }) : basis;
-      }
-      if (applied.report.outcome === "skipped") return setItem(ctx, item, "skipped", [applied.report.reason ?? "exists"]);
-      if (!finalHtml || target.exists && finalHtml === target.text) {
-        return setItem(ctx, item, "up-to-date");
-      }
-      const put = await backendCall(() => backend.source.put({
-        site: item.site,
-        path: item.path,
-        body: finalHtml,
-        contentType: "text/html",
-        ...target.exists ? { ifMatch: target.etag } : { ifNoneMatch: "*" }
-      }));
-      if (put.status === 412) {
-        if (attempt === 0) continue;
-        return setItem(ctx, item, "stale-plan", ["stale-plan"]);
-      }
-      if ([401, 403].includes(put.status)) return denied(ctx, item);
-      if (!put.ok) return setItem(ctx, item, "failed", ["backend-error"]);
-      item.target.etag = put.etag ?? null;
-      item.target.exists = true;
-      setItem(ctx, item, item.report.needsReview > 0 ? "needs-review" : "done");
-      ctx.applied.push({
-        location,
-        path: item.path,
-        lastCopy: {
-          at: clock(),
-          by: user ?? null,
-          jobRef: { site: ctx.job.site, jobId: ctx.job.jobId },
-          counts: item.report
-        }
-      });
-      return void 0;
-    }
-    return void 0;
-  }
-  function parentVerdict(ctx, item, items) {
+  function parentVerdict(item, items) {
     const parent = item.parentKey ? items.get(item.parentKey) : null;
     if (!parent) return { go: true };
     if (DONE.includes(parent.state)) return { go: true };
@@ -2242,40 +2220,12 @@ function createRunner(deps) {
     if (parent.state === "blocked") return { block: ["parent-failed"] };
     return { wait: true };
   }
-  async function clearReviewed(ctx, items) {
-    await Promise.all([...items.values()].filter((item) => item.state === "needs-review").map(async (item) => {
-      const page = await read(item.site, item.path);
-      if (page.ok && !merge.parse(page.text).querySelector(LOC_MARKERS)) setItem(ctx, item, "done");
-    }));
-  }
-  function settleChildren(ctx) {
-    const items = byKey(ctx.job);
-    let moved = false;
-    ctx.job.items.forEach((item) => {
-      const waiting = item.state === "pending" || item.state === "blocked" && item.parentKey && items.has(item.parentKey);
-      if (!waiting || item.reasons.includes("needs-confirmation")) return;
-      const verdict = parentVerdict(ctx, item, items);
-      if (verdict.skip) {
-        setItem(ctx, item, "skipped", verdict.skip);
-        moved = true;
-      } else if (verdict.block && item.state === "pending") {
-        setItem(ctx, item, "blocked", verdict.block);
-        moved = true;
-      } else if (verdict.block && item.state === "blocked" && item.reasons[0] !== verdict.block[0]) {
-        setItem(ctx, item, "blocked", verdict.block);
-        moved = true;
-      } else if (verdict.go && item.state === "blocked" && item.parentKey && !item.reasons.includes("config-changed") && !item.reasons.includes("config-invalid") && !item.reasons.includes("job-in-flight") && !item.reasons.includes("source-pending-review") && !item.reasons.includes("conflict-behavior-not-allowed")) {
-        setItem(ctx, item, "pending");
-        moved = true;
-      }
-    });
-    return moved;
-  }
   const ready = (ctx, item) => {
     if (item.state !== "pending") return false;
+    if (item.retryAt && item.retryAt > now(ctx)) return false;
     if (item.reasons.includes("needs-confirmation") && !ctx.confirmed.has(item.key)) return false;
     if (item.reasons.includes("advancer-forbidden") && !ctx.retryForbidden) return false;
-    return parentVerdict(ctx, item, byKey(ctx.job)).go === true;
+    return parentVerdict(item, byKey(ctx.job)).go === true;
   };
   async function pool2(ctx, list, fn) {
     let next = 0;
@@ -2288,30 +2238,212 @@ function createRunner(deps) {
     };
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, list.length) }, run));
   }
-  async function runCopies(ctx) {
-    const items = ctx.job.items.filter((item) => item.op === "copy" && ready(ctx, item));
-    if (!items.length) return false;
-    await pool2(ctx, items, async (item) => {
-      setItem(ctx, item, "running");
-      await applyItem(ctx, item);
-      if (item.state === "running") setItem(ctx, item, "failed", ["backend-error"]);
+  const confirmedFor = (ctx, item, etag) => ctx.confirmed.get(item.key) === etag || (ctx.job.confirmed ?? []).some((one) => one.key === item.key && one.targetEtag === etag);
+  return {
+    client,
+    setItem,
+    save,
+    ensureLease,
+    backendCall,
+    creator,
+    denied,
+    read,
+    parentVerdict,
+    ready,
+    pool: pool2,
+    confirmedFor,
+    publish
+  };
+}
+
+// src/jobs/apply.js
+var EXPECT_STATE = { forbidden: "forbidden", blocked: "blocked", skipped: "skipped" };
+function relationship(ctx, item) {
+  const location = ctx.model.locations.get(item.locationId);
+  const found = location && findLocation(ctx.model, item.site, item.path);
+  if (!location || found?.id !== location.id) return { reason: "config-changed" };
+  if (!location.valid) return { reason: "config-invalid" };
+  if (item.op === "translate" && location.translateBlocked) return { reason: "config-invalid" };
+  const mode = item.op === "translate" ? "translate" : "copy";
+  if (!location.modes.includes(mode) && !(mode === "copy" && location.modes.includes("translate"))) {
+    return { reason: "config-changed" };
+  }
+  if (!location.conflictBehaviors.includes(item.conflictBehavior)) return { reason: "config-changed" };
+  const sourceRef = sourcePage(ctx.model, item.site, item.path);
+  if (!sourceRef) return { reason: "config-changed" };
+  return { location, sourceRef };
+}
+function createApply(deps, h) {
+  const {
+    org,
+    api,
+    status,
+    merge,
+    clock,
+    user,
+    sanitize
+  } = deps;
+  async function recheck(ctx, item, location, translated) {
+    const inspected = await status.inspect(ctx.model, location, item.site, item.path);
+    if (!inspected.ok) {
+      const refused = inspected.error.details?.status === 403;
+      return {
+        state: refused ? "forbidden" : "failed",
+        reasons: [refused ? "forbidden-target" : "backend-error"]
+      };
+    }
+    const verdict = evaluateItem({
+      st: inspected.status,
+      found: inspected.target,
+      source: inspected.source,
+      redacted: inspected.redacted,
+      parentPending: translated,
+      conflictBehavior: item.conflictBehavior
     });
-    await save(ctx);
+    const mapped = EXPECT_STATE[verdict.expect];
+    if (mapped) return { state: mapped, reasons: verdict.reasons };
+    if (EXPECT_ORDER.indexOf(verdict.expect) > EXPECT_ORDER.indexOf(item.expect)) {
+      return { state: "stale-plan", reasons: ["stale-plan"] };
+    }
+    return { verdict };
+  }
+  async function applyItem(ctx, item, options = {}, attempt = 0) {
+    const { html = null, revision = null } = options;
+    const rel = relationship(ctx, item);
+    if (rel.reason) {
+      return h.setItem(ctx, item, "blocked", [rel.reason]);
+    }
+    const { location, sourceRef } = rel;
+    const backend = await api.backend(item.site);
+    const translated = html !== null;
+    {
+      const target = await h.read(item.site, item.path);
+      if ([401, 403].includes(target.status)) return h.denied(ctx, item);
+      if (!target.ok && target.status !== 404) return h.setItem(ctx, item, "failed", ["backend-error"]);
+      const page = await h.read(sourceRef.site, sourceRef.path);
+      let source = html;
+      if (!translated) {
+        if (page.status === 404) return h.setItem(ctx, item, "skipped", ["source-missing"]);
+        if ([401, 403].includes(page.status)) return h.denied(ctx, item);
+        if (!page.ok) return h.setItem(ctx, item, "failed", ["backend-error"]);
+        source = page.text;
+        item.source.etag = page.etag ?? item.source.etag;
+      } else {
+        source = sanitize({ merge, html, sourceHtml: page.ok ? page.text : null });
+      }
+      if (item.expect !== "create" && !target.exists) return h.setItem(ctx, item, "stale-plan", ["stale-plan"]);
+      const checked = await recheck(ctx, item, location, translated);
+      if (checked.state) return h.setItem(ctx, item, checked.state, checked.reasons);
+      const { verdict } = checked;
+      if (verdict.destructive && !h.confirmedFor(ctx, item, target.etag)) {
+        item.destructive = true;
+        return h.setItem(ctx, item, translated ? "translating" : "pending", ["needs-confirmation"]);
+      }
+      item.destructive = verdict.destructive;
+      const applied = await merge.applyCopy({
+        source,
+        target: target.exists ? target.text : null,
+        behavior: item.conflictBehavior,
+        path: fullPath(org, item.site, item.path),
+        sourcePath: fullPath(org, sourceRef.site, sourceRef.path),
+        site: item.site,
+        config: {},
+        equivalentSites: [.../* @__PURE__ */ new Set([sourceRef.site, item.site])],
+        recordBaseline: true
+      }).catch((error) => ({ error }));
+      if (applied.error) return h.setItem(ctx, item, "failed", [applied.error.code ?? "invalid-content"]);
+      const counts = applied.report.counts ?? {};
+      item.report = {
+        applied: counts.applied ?? 0,
+        keptLocal: counts.keptLocal ?? 0,
+        needsReview: counts.needsReview ?? 0
+      };
+      let finalHtml = applied.html;
+      if (revision) {
+        const basis = finalHtml ?? target.text;
+        finalHtml = basis ? withMetadataRow(merge.parse(basis), { key: "translatesource", value: revision }) : basis;
+      }
+      if (applied.report.outcome === "skipped") {
+        return h.setItem(ctx, item, "skipped", [applied.report.reason ?? "exists"]);
+      }
+      if (!finalHtml || target.exists && finalHtml === target.text) return h.setItem(ctx, item, "up-to-date");
+      const put = await h.backendCall(() => backend.source.put({
+        site: item.site,
+        path: item.path,
+        body: finalHtml,
+        contentType: "text/html",
+        ...target.exists ? { ifMatch: target.etag } : { ifNoneMatch: "*" }
+      }));
+      if (put.status === 412) {
+        if (attempt === 0) return applyItem(ctx, item, options, 1);
+        return h.setItem(ctx, item, "stale-plan", ["stale-plan"]);
+      }
+      if ([401, 403].includes(put.status)) return h.denied(ctx, item);
+      if (!put.ok) return h.setItem(ctx, item, "failed", ["backend-error"]);
+      item.target.etag = put.etag ?? null;
+      item.target.exists = true;
+      h.setItem(ctx, item, item.report.needsReview > 0 ? "needs-review" : "done");
+      ctx.applied.push({
+        location,
+        path: item.path,
+        lastCopy: {
+          at: clock(),
+          by: user ?? null,
+          jobRef: { site: ctx.job.site, jobId: ctx.job.jobId },
+          counts: item.report
+        }
+      });
+      return void 0;
+    }
+  }
+  async function runCopies(ctx) {
+    const items = ctx.job.items.filter((item) => item.op === "copy" && h.ready(ctx, item));
+    if (!items.length) return false;
+    await h.pool(ctx, items, async (item) => {
+      await h.ensureLease(ctx, 6e4);
+      h.setItem(ctx, item, "running");
+      await applyItem(ctx, item);
+      if (item.state === "running") h.setItem(ctx, item, "failed", ["backend-error"]);
+    });
+    await h.save(ctx);
     return true;
   }
-  function mapFailure(result) {
-    const gateway = result.gatewayErrors?.find((entry) => entry.outcome?.state);
-    if (gateway) return { state: gateway.outcome.state, reason: gateway.outcome.reason };
-    if (result.gatewayErrors?.length) return { wait: true };
-    const code = result.error?.code;
-    if (["rate-limited", "timeout", "connector-unavailable", "unauthenticated"].includes(code)) return { wait: true };
-    if (code === "vendor-sign-in-required") return { state: "blocked", reason: code };
-    return { state: "failed", reason: code ?? "vendor-error" };
+  return { applyItem, runCopies };
+}
+
+// src/jobs/vendor.js
+var SETTLE_MS = 5 * 60 * 1e3;
+function classify(result) {
+  const codes = (result.gatewayErrors ?? []).map((entry) => entry.code);
+  const code = result.error?.code;
+  const retryAfter = result.error?.retryAfter ?? (result.gatewayErrors ?? []).find((entry) => entry.retryAfter)?.retryAfter;
+  if (AMBIGUOUS_CODES.includes(code) || codes.some((one) => AMBIGUOUS_GATEWAY.includes(one))) {
+    return { kind: "ambiguous" };
   }
-  async function callConnector(ctx, entry, method, input, locations) {
-    await ensureLease(ctx, CALL_TIMEOUT_MS + LEASE_MARGIN_MS);
+  const gateway = (result.gatewayErrors ?? []).find((entry) => entry.outcome?.state);
+  if (gateway) return { kind: "state", state: gateway.outcome.state, reason: gateway.outcome.reason };
+  if (result.gatewayErrors?.length || WAIT_CODES.includes(code)) return { kind: "wait", retryAfter };
+  if (code === "vendor-sign-in-required") return { kind: "state", state: "blocked", reason: code };
+  return { kind: "state", state: "failed", reason: code ?? "vendor-error" };
+}
+function createVendor(deps, h) {
+  const {
+    org,
+    config,
+    status,
+    merge,
+    connectors,
+    clock,
+    sleep
+  } = deps;
+  const members = (ctx, index) => ctx.job.items.filter((item) => item.connectorRef === index);
+  const pathsOf = (ctx, list) => [...new Set(list.map((item) => ctx.model.locations.get(item.locationId)?.path).filter(Boolean))];
+  const canCall = (ctx) => ctx.deadline === Infinity || ctx.deadline - clock() >= CALL_TIMEOUT_MS;
+  async function callConnector(ctx, entry, method, input, locations, { retry = true } = {}) {
+    if (!canCall(ctx)) return { ok: false, skipped: true };
+    await h.ensureLease(ctx, CALL_TIMEOUT_MS + LEASE_MARGIN_MS);
     let result;
-    for (let attempt = 0; attempt < RETRIES; attempt += 1) {
+    for (let attempt = 0; attempt < (retry ? RETRIES : 1); attempt += 1) {
       result = await connectors.call({
         connector: entry.connector,
         method,
@@ -2323,68 +2455,77 @@ function createRunner(deps) {
     }
     return result;
   }
-  const langOf = (ctx, item) => ctx.model.locations.get(item.locationId)?.language;
-  function submissionItems(ctx, entryIndex) {
-    return ctx.job.items.filter((item) => item.connectorRef === entryIndex);
+  function holdBack(ctx, list, retryAfter) {
+    const seconds = retryAfter ?? DEFAULT_RETRY_SECONDS;
+    list.forEach((item) => {
+      delete item.connectorRef;
+      h.setItem(ctx, item, "pending");
+      item.retryAt = now(ctx) + seconds * 1e3;
+    });
   }
-  async function submitTranslations(ctx) {
-    if (!connectors) return false;
-    const pending = ctx.job.items.filter((item) => item.op === "translate" && item.connectorRef === void 0 && ready(ctx, item));
-    if (!pending.length) return false;
-    const loaded = await connectors.manifests();
-    const translation = await config.effectiveTranslation(ctx.job.site);
-    if (!loaded.ok || !translation.ok) {
-      pending.forEach((item) => setItem(ctx, item, "blocked", ["connector-unavailable"]));
-      await save(ctx);
-      return true;
-    }
-    const groups2 = /* @__PURE__ */ new Map();
+  async function prepare(ctx, pending, loaded, translation) {
+    const found = [];
     await Promise.all(pending.map(async (item) => {
       const rel = relationship(ctx, item);
-      if (rel.reason) return setItem(ctx, item, "blocked", [rel.reason]);
+      if (rel.reason) return h.setItem(ctx, item, "blocked", [rel.reason]);
       const route = routingFor(translation.tables, rel.location.language);
       if (!route || !loaded.connectors[route.connector] || !translation.tables.connectors.some((row) => row.id === route.connector)) {
-        return setItem(ctx, item, "blocked", [route ? "connector-not-allowed" : "config-invalid"]);
+        return h.setItem(ctx, item, "blocked", [route ? "connector-not-allowed" : "config-invalid"]);
       }
-      const page = await read(rel.sourceRef.site, rel.sourceRef.path);
-      if (page.status === 404) return setItem(ctx, item, "skipped", ["source-missing"]);
-      if ([401, 403].includes(page.status)) return denied(ctx, item);
-      if (!page.ok) return setItem(ctx, item, "failed", ["backend-error"]);
-      const sourceLocation = ctx.model.locations.get(rel.location.source);
+      const page = await h.read(rel.sourceRef.site, rel.sourceRef.path);
+      if (page.status === 404) return h.setItem(ctx, item, "skipped", ["source-missing"]);
+      if ([401, 403].includes(page.status)) return h.denied(ctx, item);
+      if (!page.ok) return h.setItem(ctx, item, "failed", ["backend-error"]);
       const analysis = await status.analyze(page.text, {
         site: rel.sourceRef.site,
-        fullPath: `/${org}/${rel.sourceRef.site}${rel.sourceRef.path}`,
+        fullPath: fullPath(org, rel.sourceRef.site, rel.sourceRef.path),
         equivalentSites: [rel.sourceRef.site, item.site]
       });
-      const groupKey = `${sourceLocation.language}|${route.connector}`;
-      const group = groups2.get(groupKey) ?? {
+      found.push({
+        item,
         connector: route.connector,
-        sourceLang: sourceLocation.language,
+        lang: rel.location.language,
+        sourceLang: ctx.model.locations.get(rel.location.source).language,
+        revision: analysis.fingerprint,
+        sourceKey: `${rel.sourceRef.site}:${rel.sourceRef.path}`,
+        path: rel.sourceRef.path,
+        text: page.text
+      });
+      return void 0;
+    }));
+    return found;
+  }
+  function groupBatches(found, loaded, dntRules) {
+    const langsByPage = /* @__PURE__ */ new Map();
+    found.forEach((one) => {
+      const key = `${one.connector}|${one.sourceKey}`;
+      langsByPage.set(key, /* @__PURE__ */ new Set([...langsByPage.get(key) ?? [], one.lang]));
+    });
+    const groups2 = /* @__PURE__ */ new Map();
+    found.forEach((one) => {
+      const langs = [...langsByPage.get(`${one.connector}|${one.sourceKey}`)].sort();
+      const key = `${one.sourceLang}|${one.connector}|${langs.join(",")}`;
+      const group = groups2.get(key) ?? {
+        connector: one.connector,
+        sourceLang: one.sourceLang,
+        langs,
         entries: [],
         pages: /* @__PURE__ */ new Map()
       };
-      group.entries.push({
-        item,
-        lang: rel.location.language,
-        revision: analysis.fingerprint,
-        sourceKey: `${rel.sourceRef.site}:${rel.sourceRef.path}`
-      });
-      group.pages.set(`${rel.sourceRef.site}:${rel.sourceRef.path}`, { path: rel.sourceRef.path, text: page.text });
-      groups2.set(groupKey, group);
-      return void 0;
-    }));
-    const dnt = translation.tables["dnt-content-rules"].map((row) => row.content);
-    const prepared = [];
+      group.entries.push(one);
+      group.pages.set(one.sourceKey, { path: one.path, text: one.text });
+      groups2.set(key, group);
+    });
+    const batches = [];
     groups2.forEach((group) => {
-      const manifest = loaded.connectors[group.connector];
-      const maxItems = manifest.capabilities?.maxBatchItems ?? Infinity;
-      const maxBytes = manifest.capabilities?.maxBatchBytes ?? Infinity;
-      const batches = [];
+      const caps = loaded.connectors[group.connector].capabilities ?? {};
+      const maxItems = caps.maxBatchItems ?? Infinity;
+      const maxBytes = caps.maxBatchBytes ?? Infinity;
       let batch = null;
       [...group.pages.entries()].forEach(([sourceKey, page]) => {
-        const body = applyDnt({ merge, html: page.text, rules: dnt });
+        const body = applyDnt({ merge, html: page.text, rules: dntRules });
         if (!batch || batch.docs.length >= maxItems || batch.bytes + body.length > maxBytes) {
-          batch = { docs: [], bytes: 0, keys: /* @__PURE__ */ new Set() };
+          batch = { group, docs: [], bytes: 0, keys: /* @__PURE__ */ new Set() };
           batches.push(batch);
         }
         batch.docs.push({
@@ -2397,236 +2538,299 @@ function createRunner(deps) {
         batch.bytes += body.length;
         batch.keys.add(sourceKey);
       });
-      batches.forEach((one) => {
-        const members = group.entries.filter((entry2) => one.keys.has(entry2.sourceKey));
-        const langs = [...new Set(members.map((entry2) => entry2.lang))];
-        const entry = {
-          connector: group.connector,
-          version: manifest.version,
-          sourceLang: group.sourceLang,
-          langs,
-          submitOptions: ctx.job.intent.submitOptions?.[group.connector] ?? {},
-          submissionKey: globalThis.crypto.randomUUID(),
-          submit: "pending",
-          pendingAt: clock(),
-          status: {},
-          sourceRevisions: Object.fromEntries(members.map((member) => [member.item.key, member.revision])),
-          state: null,
-          submittedAt: null
-        };
-        ctx.job.connectorJobs.push(entry);
-        const index = ctx.job.connectorJobs.length - 1;
-        members.forEach((member) => {
-          member.item.connectorRef = index;
-        });
-        prepared.push({
-          entry,
-          index,
-          docs: one.docs,
-          members,
-          langs
-        });
-      });
     });
-    await save(ctx);
-    await prepared.reduce(async (previous, one) => {
-      await previous;
-      await submitOne(ctx, one);
-    }, Promise.resolve());
-    await save(ctx);
-    return true;
+    return batches;
   }
-  async function submitOne(ctx, { entry, index, docs, members }) {
-    const locations = [...new Set(members.map((member) => ctx.model.locations.get(member.item.locationId).path))];
+  async function submitOne(ctx, one) {
+    const { entry, docs, list } = one;
     const result = await callConnector(ctx, entry, "submit", {
       submitOptions: entry.submitOptions,
       title: ctx.job.title,
       items: docs,
       targets: entry.langs,
       submissionKey: entry.submissionKey
-    }, locations);
+    }, pathsOf(ctx, list.map((member) => member.item)), { retry: false });
+    if (result.skipped) return "skipped";
     if (result.ok) {
       entry.state = result.result.state ?? null;
       entry.submit = "submitted";
       entry.submittedAt = clock();
-      ctx.polled.add(index);
-      members.forEach((member) => setItem(ctx, member.item, "translating"));
-      return;
+      ctx.polled.add(one.index);
+      list.forEach((member) => h.setItem(ctx, member.item, "translating"));
+      return "ok";
     }
-    const failure = mapFailure(result);
-    if (failure.wait && result.error?.code === "timeout") return;
-    members.forEach((member) => {
-      delete member.item.connectorRef;
-    });
+    const verdict = classify(result);
+    if (verdict.kind === "ambiguous") return "ambiguous";
+    if (verdict.kind === "wait") return { wait: verdict.retryAfter };
     entry.submit = "abandoned";
-    if (failure.wait) return;
-    members.forEach((member) => setItem(ctx, member.item, failure.state, [failure.reason]));
+    list.forEach((member) => {
+      delete member.item.connectorRef;
+      h.setItem(ctx, member.item, verdict.state, [verdict.reason]);
+    });
+    return "failed";
+  }
+  async function submitTranslations(ctx) {
+    if (!connectors) return false;
+    const pending = ctx.job.items.filter((item) => item.op === "translate" && item.connectorRef === void 0 && h.ready(ctx, item));
+    if (!pending.length || !canCall(ctx)) return false;
+    const loaded = await connectors.manifests();
+    const translation = await config.effectiveTranslation(ctx.job.site);
+    if (!loaded.ok || !translation.ok) {
+      pending.forEach((item) => {
+        h.setItem(ctx, item, "pending");
+        item.retryAt = now(ctx) + DEFAULT_RETRY_SECONDS * 1e3;
+      });
+      await h.save(ctx);
+      return true;
+    }
+    const found = await prepare(ctx, pending, loaded, translation);
+    const dnt = translation.tables["dnt-content-rules"].map((row) => row.content);
+    const batches = groupBatches(found, loaded, dnt);
+    const prepared = batches.map((batch) => {
+      const list = found.filter((one) => one.connector === batch.group.connector && batch.keys.has(one.sourceKey) && batch.group.langs.includes(one.lang) && batch.group.entries.includes(one));
+      const manifest = loaded.connectors[batch.group.connector];
+      const entry = {
+        connector: batch.group.connector,
+        version: manifest.version,
+        sourceLang: batch.group.sourceLang,
+        langs: batch.group.langs,
+        submitOptions: ctx.job.intent.submitOptions?.[batch.group.connector] ?? {},
+        submissionKey: globalThis.crypto.randomUUID(),
+        submit: "pending",
+        pendingAt: clock(),
+        status: {},
+        sourceRevisions: Object.fromEntries(list.map((one) => [one.item.key, one.revision])),
+        ids: Object.fromEntries(list.map((one) => [one.item.key, one.sourceKey])),
+        state: null,
+        submittedAt: null
+      };
+      ctx.job.connectorJobs.push(entry);
+      const index = ctx.job.connectorJobs.length - 1;
+      list.forEach((one) => {
+        one.item.connectorRef = index;
+      });
+      return {
+        entry,
+        index,
+        docs: batch.docs,
+        list
+      };
+    });
+    if (!prepared.length) {
+      await h.save(ctx);
+      return true;
+    }
+    await h.save(ctx);
+    let stopAt = prepared.length;
+    let hold = null;
+    for (let at = 0; at < prepared.length && stopAt === prepared.length; at += 1) {
+      const outcome = await submitOne(ctx, prepared[at]);
+      if (outcome === "skipped") {
+        stopAt = at;
+        hold = {};
+      } else if (outcome === "ambiguous") {
+        stopAt = at + 1;
+      } else if (typeof outcome === "object") {
+        stopAt = at;
+        hold = { retryAfter: outcome.wait };
+      }
+    }
+    const unsent = prepared.slice(stopAt);
+    if (unsent.length) {
+      ctx.job.connectorJobs.splice(unsent[0].index);
+      const held = unsent.flatMap((one) => one.list.map((member) => member.item));
+      holdBack(ctx, held, hold?.retryAfter);
+    }
+    await h.save(ctx);
+    return true;
   }
   async function recoverPending(ctx) {
-    const pending = ctx.job.connectorJobs.map((entry, index) => ({ entry, index })).filter(({ entry, index }) => entry.submit === "pending" && submissionItems(ctx, index).some((item) => OPEN.includes(item.state)));
+    const pending = ctx.job.connectorJobs.map((entry, index) => ({ entry, index })).filter(({ entry, index }) => entry.submit === "pending" && members(ctx, index).some((item) => OPEN.includes(item.state)));
     await pending.reduce(async (previous, { entry, index }) => {
       await previous;
-      const members = submissionItems(ctx, index);
-      const paths = [...new Set(members.map((item) => ctx.model.locations.get(item.locationId)?.path).filter(Boolean))];
-      const result = await callConnector(ctx, entry, "reconcile", { submissionKey: entry.submissionKey }, paths);
+      const list = members(ctx, index);
+      const result = await callConnector(
+        ctx,
+        entry,
+        "reconcile",
+        { submissionKey: entry.submissionKey },
+        pathsOf(ctx, list),
+        { retry: false }
+      );
+      if (result.skipped) return;
       if (result.ok && result.result.notFound) {
         if (clock() - entry.pendingAt > SETTLE_MS) {
           entry.submit = "abandoned";
-          members.forEach((item) => {
+          list.forEach((item) => {
             delete item.connectorRef;
-            setItem(ctx, item, "pending");
+            h.setItem(ctx, item, "pending");
           });
         }
       } else if (result.ok) {
         entry.state = result.result.state ?? null;
         entry.submit = "submitted";
         entry.submittedAt = clock();
-        members.forEach((item) => setItem(ctx, item, "translating"));
+        list.forEach((item) => h.setItem(ctx, item, "translating"));
       } else {
         entry.submit = "uncertain";
-        members.forEach((item) => setItem(ctx, item, "translating", ["submission-uncertain"]));
+        list.forEach((item) => h.setItem(ctx, item, "translating", ["submission-uncertain"]));
       }
     }, Promise.resolve());
-    if (pending.length) await save(ctx);
+    if (pending.length) await h.save(ctx);
   }
-  async function pollTranslations(ctx) {
+  function failPoll(ctx, list, polled) {
+    if (polled.error?.code === "not-found") {
+      list.forEach((item) => h.setItem(ctx, item, "failed", ["not-found"]));
+      return;
+    }
+    const verdict = classify(polled);
+    if (verdict.kind === "state") list.forEach((item) => h.setItem(ctx, item, verdict.state, [verdict.reason]));
+    else if (verdict.kind === "ambiguous") {
+      list.forEach((item) => h.setItem(ctx, item, "failed", [polled.error?.code ?? "vendor-error"]));
+    }
+  }
+  async function pollEntry(ctx, entry, index, apply) {
+    const list = members(ctx, index).filter((item) => item.state === "translating");
+    if (!list.length || ctx.out()) return false;
+    const locations = pathsOf(ctx, list);
+    const polled = await callConnector(ctx, entry, "status", { state: entry.state }, locations);
+    if (polled.skipped) return false;
+    if (!polled.ok) {
+      failPoll(ctx, list, polled);
+      return true;
+    }
+    let progress = false;
+    entry.state = polled.result.state ?? entry.state;
+    const reported = polled.result.items ?? [];
+    reported.forEach(({ lang, status: value }) => {
+      entry.status[lang] = { status: value, progress: polled.result.progress ?? null };
+    });
+    const byLang = /* @__PURE__ */ new Map();
+    list.forEach((item) => {
+      const lang = ctx.model.locations.get(item.locationId)?.language;
+      const id = entry.ids?.[item.key];
+      const row = reported.find((one) => one.id === id && one.lang === lang);
+      if (!row) return;
+      if (row.status === "ready") byLang.set(lang, [...byLang.get(lang) ?? [], { item, id }]);
+      else if (row.status === "failed") {
+        h.setItem(ctx, item, "failed", [row.error?.code ?? "vendor-error"]);
+        progress = true;
+      } else if (row.status === "cancelled") {
+        h.setItem(ctx, item, "cancelled", ["cancelled"]);
+        progress = true;
+      }
+    });
+    await h.save(ctx);
+    await [...byLang.entries()].reduce(async (before, [lang, ready]) => {
+      await before;
+      const got = await callConnector(ctx, entry, "fetch", {
+        state: entry.state,
+        lang,
+        ids: [...new Set(ready.map((one) => one.id))]
+      }, locations);
+      if (got.skipped) return;
+      if (!got.ok) {
+        failPoll(ctx, ready.map((one) => one.item), got);
+        progress = true;
+        return;
+      }
+      entry.state = got.result.state ?? entry.state;
+      await Promise.all(ready.map(async ({ item, id }) => {
+        const row = (got.result.items ?? []).find((one) => one.id === id && one.lang === lang && one.html);
+        if (!row) return;
+        h.setItem(ctx, item, "running");
+        await apply(ctx, item, {
+          html: restoreDnt({ merge, html: row.html }),
+          revision: entry.sourceRevisions[item.key]
+        });
+        if (item.state === "running") h.setItem(ctx, item, "stale-plan", ["stale-plan"]);
+        progress = true;
+      }));
+    }, Promise.resolve());
+    await h.save(ctx);
+    return progress;
+  }
+  async function pollTranslations(ctx, apply) {
     if (!connectors) return false;
     let progress = false;
     await ctx.job.connectorJobs.reduce(async (previous, entry, index) => {
       await previous;
       if (entry.submit !== "submitted" || ctx.polled.has(index)) return;
       ctx.polled.add(index);
-      const members = submissionItems(ctx, index).filter((item) => item.state === "translating");
-      if (!members.length || ctx.out()) return;
-      const locations = [...new Set(members.map((item) => ctx.model.locations.get(item.locationId)?.path).filter(Boolean))];
-      const polled = await callConnector(ctx, entry, "status", { state: entry.state }, locations);
-      if (!polled.ok) {
-        const failure = mapFailure(polled);
-        if (failure.state === "failed" && polled.error?.code !== "not-found") {
-          members.forEach((item) => setItem(ctx, item, "failed", [failure.reason]));
-        } else if (polled.error?.code === "not-found") {
-          members.forEach((item) => setItem(ctx, item, "failed", ["not-found"]));
-        } else if (failure.state) {
-          members.forEach((item) => setItem(ctx, item, failure.state, [failure.reason]));
-        }
-        progress = true;
-        return;
-      }
-      entry.state = polled.result.state ?? entry.state;
-      (polled.result.items ?? []).forEach(({ lang, status: value }) => {
-        entry.status[lang] = { status: value, progress: polled.result.progress ?? null };
-      });
-      const reported = polled.result.items ?? [];
-      const readyByLang = /* @__PURE__ */ new Map();
-      members.forEach((item) => {
-        const lang = langOf(ctx, item);
-        const sourceKey = `${item.source.site}:${item.source.path}`;
-        const found = reported.find((row) => row.id === sourceKey && row.lang === lang);
-        if (!found) return;
-        if (found.status === "ready") {
-          readyByLang.set(lang, [...readyByLang.get(lang) ?? [], { item, sourceKey }]);
-        } else if (found.status === "failed") {
-          setItem(ctx, item, "failed", [found.error?.code ?? "vendor-error"]);
-          progress = true;
-        } else if (found.status === "cancelled") {
-          setItem(ctx, item, "cancelled", ["cancelled"]);
-          progress = true;
-        }
-      });
-      await save(ctx);
-      await [...readyByLang.entries()].reduce(async (before, [lang, list]) => {
-        await before;
-        const got = await callConnector(ctx, entry, "fetch", {
-          state: entry.state,
-          lang,
-          ids: [...new Set(list.map((one) => one.sourceKey))]
-        }, locations);
-        if (!got.ok) {
-          const failure = mapFailure(got);
-          if (failure.state) list.forEach(({ item }) => setItem(ctx, item, failure.state, [failure.reason]));
-          progress = true;
-          return;
-        }
-        entry.state = got.result.state ?? entry.state;
-        await Promise.all(list.map(async ({ item, sourceKey }) => {
-          const row = (got.result.items ?? []).find((one) => one.id === sourceKey && one.lang === lang && one.html);
-          if (!row) return;
-          setItem(ctx, item, "running");
-          await applyItem(ctx, item, { html: restoreDnt({ merge, html: row.html }), revision: entry.sourceRevisions[item.key] });
-          if (item.state === "running") setItem(ctx, item, "stale-plan", ["stale-plan"]);
-          progress = true;
-        }));
-      }, Promise.resolve());
-      await save(ctx);
+      if (await pollEntry(ctx, entry, index, apply)) progress = true;
     }, Promise.resolve());
     return progress;
   }
-  function deriveState(ctx) {
-    const { job } = ctx;
-    const items = byKey(job);
-    const open = job.items.filter((item) => OPEN.includes(item.state) || item.state === "blocked" && waitingOnParent(item, items));
-    const followPending = job.followUps.some((entry) => entry.state === "pending");
-    const runnable = job.items.some((item) => item.state === "pending" && (ready(ctx, item) || item.reasons.includes("advancer-forbidden")) || item.reasons.includes("needs-confirmation"));
-    const submittable = job.items.some((item) => item.state === "translating" && job.connectorJobs[item.connectorRef]?.submit === "pending");
-    if (!open.length && !followPending) {
-      const bad = job.items.some((item) => ["failed", "forbidden", "stale-plan", "cancelled", "blocked"].includes(item.state));
-      return bad ? "done-with-issues" : "done";
-    }
-    if (runnable || submittable || followPending && followReady(ctx)) return "paused";
-    return "waiting";
+  return { submitTranslations, recoverPending, pollTranslations };
+}
+
+// src/jobs/followups.js
+var followParents = (entry, items) => entry.items.map((one) => items.get(one.parentKey)).filter(Boolean);
+var parentSettled = (parent, items) => !OPEN.includes(parent.state) && parent.state !== "needs-review" && !(parent.state === "blocked" && waitingOnParent(parent, items));
+function followReady(ctx) {
+  const items = byKey(ctx.job);
+  return ctx.job.followUps.some((entry) => {
+    const parents = followParents(entry, items);
+    return entry.state === "pending" && parents.length && parents.every((one) => parentSettled(one, items));
+  });
+}
+function createFollowUps(deps, h) {
+  const { api, store, clock } = deps;
+  async function carriedItems(ctx, entry, items) {
+    return entry.items.map((one) => {
+      const parent = items.get(one.parentKey);
+      const good = parent && (DONE.includes(parent.state) || parent.state === "skipped" && parent.reasons.includes("exists"));
+      return {
+        key: `${entry.site}:${one.path}`,
+        site: entry.site,
+        path: one.path,
+        locationId: one.locationId,
+        depth: one.depth,
+        kind: "page",
+        pages: [],
+        parentKey: one.parentKey,
+        op: one.op,
+        conflictBehavior: one.conflictBehavior,
+        expect: one.expect,
+        destructive: one.destructive,
+        state: good || !parent ? "pending" : "skipped",
+        reasons: good || !parent ? [] : ["parent-failed"],
+        source: { site: parent?.site ?? ctx.job.site, path: parent?.path ?? one.path, etag: null },
+        target: { etag: one.targetEtag ?? null },
+        report: null,
+        updatedAt: clock()
+      };
+    });
   }
-  function waitingOnParent(item, items) {
-    const parent = item.parentKey ? items.get(item.parentKey) : null;
-    if (!parent) return item.reasons.includes("job-in-flight");
-    return OPEN.includes(parent.state) || parent.state === "needs-review" || parent.state === "blocked" && waitingOnParent(parent, items) || item.reasons.includes("job-in-flight");
-  }
-  function followReady(ctx) {
-    const items = byKey(ctx.job);
-    return ctx.job.followUps.some((entry) => entry.state === "pending" && followParents(entry, items).length && followParents(entry, items).every((parent) => !OPEN.includes(parent.state) && parent.state !== "needs-review"));
-  }
-  const followParents = (entry, items) => entry.items.map((one) => items.get(one.parentKey)).filter(Boolean);
-  async function createFollowUps(ctx) {
+  async function create(ctx) {
     const items = byKey(ctx.job);
     let progress = false;
     await ctx.job.followUps.reduce(async (previous, entry) => {
       await previous;
       const parents = followParents(entry, items);
       if (entry.state !== "pending" || !parents.length) return;
-      if (parents.some((parent) => OPEN.includes(parent.state) || parent.state === "needs-review" || parent.state === "blocked" && waitingOnParent(parent, items))) return;
+      if (!parents.every((parent) => parentSettled(parent, items))) return;
       const backend = await api.backend(entry.site);
       const access = await backend.permissions({ site: entry.site, path: JOBS_DIR });
-      if (access.known && !access.write) return;
-      const jobId = `${ctx.job.jobId}-${entry.site}`;
-      const carried = entry.items.map((one) => {
-        const parent = items.get(one.parentKey);
-        const good = parent && (DONE.includes(parent.state) || parent.state === "skipped" && parent.reasons.includes("exists"));
-        return {
-          key: `${entry.site}:${one.path}`,
-          site: entry.site,
-          path: one.path,
-          locationId: one.locationId,
-          depth: one.depth,
-          kind: "page",
-          pages: [],
-          parentKey: one.parentKey,
-          op: one.op,
-          conflictBehavior: one.conflictBehavior,
-          expect: one.expect,
-          destructive: one.destructive,
-          state: good || !parent ? "pending" : "skipped",
-          reasons: good || !parent ? [] : ["parent-failed"],
-          source: { site: parent?.site ?? ctx.job.site, path: one.path, etag: null },
-          target: { etag: one.targetEtag ?? null },
-          report: null,
-          updatedAt: clock()
-        };
-      });
+      if (access.known && !access.write) {
+        entry.reasons = ["advancer-forbidden"];
+        progress = true;
+        return;
+      }
+      delete entry.reasons;
+      const carried = await carriedItems(ctx, entry, items);
       const carriedKeys = new Set(carried.map((one) => one.key));
       const adopted = ctx.job.followUps.filter((other) => other !== entry && other.state === "pending" && other.items.some((one) => carriedKeys.has(one.parentKey)));
       const first = entry.items[0]?.locationId;
-      const probe = { locationId: first, source: ctx.job.snapshot.find((one) => one.locationId === first)?.source };
-      const changed = JSON.stringify(entry.configETags) !== JSON.stringify(await currentETags(deps, probe));
+      const probe = {
+        locationId: first,
+        source: ctx.job.snapshot.find((one) => one.locationId === first)?.source
+      };
+      const current = await currentETags(deps, probe);
+      const changed = JSON.stringify(entry.configETags) !== JSON.stringify(current);
+      let confirmed = entry.items.filter((one) => one.destructive && one.targetEtag).map((one) => ({ key: `${entry.site}:${one.path}`, targetEtag: one.targetEtag }));
       if (changed) {
+        confirmed = [];
         carried.forEach((one) => {
           one.state = "pending";
           one.reasons = ["needs-confirmation", "config-changed"];
@@ -2634,7 +2838,7 @@ function createRunner(deps) {
       }
       const record = {
         version: 1,
-        jobId,
+        jobId: `${ctx.job.jobId}-${entry.site}`,
         site: entry.site,
         groupId: ctx.job.groupId,
         parent: { site: ctx.job.site, jobId: ctx.job.jobId },
@@ -2646,6 +2850,7 @@ function createRunner(deps) {
         lease: null,
         archivedAt: null,
         intent: ctx.job.intent,
+        confirmed,
         snapshot: ctx.job.snapshot.filter((row) => carried.some((one) => one.locationId === row.locationId)),
         items: carried,
         connectorJobs: [],
@@ -2659,8 +2864,106 @@ function createRunner(deps) {
       });
       progress = true;
     }, Promise.resolve());
-    if (progress) await save(ctx);
+    if (progress) await h.save(ctx);
     return progress;
+  }
+  return { createFollowUps: create };
+}
+
+// src/jobs/runner.js
+function createRunner(base) {
+  const deps = { ...base, sanitize: sanitizeTranslated };
+  const {
+    api,
+    config,
+    status,
+    store,
+    indexStore,
+    clock,
+    user,
+    log,
+    gates
+  } = deps;
+  const h = createHelpers(deps);
+  const apply = createApply(deps, h);
+  const vendor = createVendor(deps, h);
+  const followUps = createFollowUps(deps, h);
+  function deriveState(ctx) {
+    const { job } = ctx;
+    const items = byKey(job);
+    const open = job.items.filter((item) => OPEN.includes(item.state) || item.state === "blocked" && waitingOnParent(item, items));
+    const followPending = job.followUps.some((entry) => entry.state === "pending");
+    const runnable = job.items.some((item) => item.state === "pending" && (h.ready(ctx, item) || item.reasons.includes("advancer-forbidden")) || item.reasons.includes("needs-confirmation"));
+    const submittable = job.items.some((item) => item.state === "translating" && job.connectorJobs[item.connectorRef]?.submit === "pending");
+    if (!open.length && !followPending) {
+      const bad = job.items.some((item) => ["failed", "forbidden", "stale-plan", "cancelled", "blocked"].includes(item.state));
+      return bad ? "done-with-issues" : "done";
+    }
+    if (runnable || submittable || followPending && followReady(ctx)) return "paused";
+    return "waiting";
+  }
+  async function clearReviewed(ctx, items) {
+    await Promise.all([...items.values()].filter((item) => item.state === "needs-review").map(async (item) => {
+      const page = await h.read(item.site, item.path);
+      if (page.ok && !deps.merge.parse(page.text).querySelector(LOC_MARKERS)) h.setItem(ctx, item, "done");
+    }));
+  }
+  function settleChildren(ctx) {
+    const items = byKey(ctx.job);
+    let moved = false;
+    ctx.job.items.forEach((item) => {
+      const waiting = item.state === "pending" || item.state === "blocked" && item.parentKey && items.has(item.parentKey);
+      if (!waiting || item.reasons.includes("needs-confirmation")) return;
+      const verdict = h.parentVerdict(item, items);
+      const parentReasons = [item.parentKey, "parent-failed"];
+      if (verdict.skip) {
+        h.setItem(ctx, item, "skipped", verdict.skip);
+        moved = true;
+      } else if (verdict.block && (item.state === "pending" || item.reasons[0] !== verdict.block[0])) {
+        h.setItem(ctx, item, "blocked", verdict.block);
+        moved = true;
+      } else if (verdict.go && item.state === "blocked" && parentReasons.includes(item.reasons[0])) {
+        h.setItem(ctx, item, "pending");
+        moved = true;
+      }
+    });
+    return moved;
+  }
+  function unblock(ctx) {
+    ctx.job.items.forEach((item) => {
+      if (item.state !== "blocked" || !item.reasons.some((reason) => ACTIVE_BLOCKS.includes(reason))) return;
+      if (item.reasons.includes("job-in-flight")) return;
+      const entry = item.connectorRef === void 0 ? null : ctx.job.connectorJobs[item.connectorRef];
+      h.setItem(ctx, item, entry?.submit === "submitted" ? "translating" : "pending");
+    });
+  }
+  async function recheckInFlight(ctx) {
+    const held = ctx.job.items.filter((item) => item.state === "blocked" && item.reasons.includes("job-in-flight"));
+    await Promise.all(held.map(async (item) => {
+      const location = ctx.model.locations.get(item.locationId);
+      if (!location || await jobInFlight(indexStore, location, item.path, ctx.job.jobId)) return;
+      const inspected = await status.inspect(ctx.model, location, item.site, item.path);
+      if (!inspected.ok) return;
+      const verdict = evaluateItem({
+        st: inspected.status,
+        found: inspected.target,
+        source: inspected.source,
+        redacted: inspected.redacted,
+        parentPending: false,
+        conflictBehavior: item.conflictBehavior
+      });
+      item.expect = verdict.expect;
+      item.destructive = verdict.destructive;
+      item.target = { etag: inspected.target.etag ?? null, exists: inspected.target.exists };
+      item.source.etag = inspected.source?.etag ?? null;
+      const states = {
+        skipped: "skipped",
+        forbidden: "forbidden",
+        blocked: "blocked",
+        "up-to-date": "up-to-date"
+      };
+      h.setItem(ctx, item, states[verdict.expect] ?? "pending", ["skipped", "forbidden", "blocked"].includes(verdict.expect) ? verdict.reasons : []);
+    }));
   }
   async function checkSnapshot(ctx) {
     const rows = ctx.job.snapshot;
@@ -2682,7 +2985,9 @@ function createRunner(deps) {
       const row = rows.find((one) => one.locationId === item.locationId);
       const location = fresh.get(item.locationId);
       const reason = (() => {
-        if (!location || location.source !== row.source || location.language !== row.language) return "config-changed";
+        if (!location || location.source !== row.source || location.language !== row.language) {
+          return "config-changed";
+        }
         const mode = item.op === "translate" ? "translate" : "copy";
         if (!location.modes.includes(mode)) return "config-changed";
         if (!location.conflictBehaviors.includes(item.conflictBehavior)) return "config-changed";
@@ -2691,26 +2996,26 @@ function createRunner(deps) {
         if (item.op === "translate" && (!translation.ok || translation.scope !== row.translationScope || translation.configSite !== row.translationSite)) return "config-changed";
         return null;
       })();
-      if (reason) setItem(ctx, item, "blocked", [reason]);
+      if (reason) h.setItem(ctx, item, "blocked", [reason]);
     });
   }
-  async function syncIndex(ctx) {
-    const { job } = ctx;
+  async function syncIndex(job, model, applied = []) {
     const groups2 = /* @__PURE__ */ new Map();
     job.items.forEach((item) => {
-      const list = groups2.get(item.locationId) ?? [];
-      list.push(item);
-      groups2.set(item.locationId, list);
+      groups2.set(item.locationId, [...groups2.get(item.locationId) ?? [], item]);
     });
     const active = isActive(job);
     await Promise.all([...groups2.entries()].map(async ([locationId, list]) => {
-      const location = ctx.model.locations.get(locationId);
+      const location = model.locations.get(locationId);
       if (!location) return;
       const unfinished = list.filter((item) => OPEN.includes(item.state) || item.state === "blocked" || item.reasons.includes("needs-confirmation"));
       await indexStore.update(location.site, location, (index) => {
         index.jobs = index.jobs.filter((entry) => entry.ref.jobId !== job.jobId);
         if (active && unfinished.length) {
-          index.jobs.push({ ref: { site: job.site, jobId: job.jobId }, items: unfinished.map((item) => item.path) });
+          index.jobs.push({
+            ref: { site: job.site, jobId: job.jobId },
+            items: unfinished.map((item) => item.path)
+          });
         }
         list.forEach((item) => {
           if (active && item.expect === "create" && !item.target.exists && OPEN.includes(item.state)) {
@@ -2721,31 +3026,33 @@ function createRunner(deps) {
       }).catch(() => null);
     }));
     const byLocation = /* @__PURE__ */ new Map();
-    ctx.applied.forEach((one) => {
+    applied.forEach((one) => {
       byLocation.set(one.location.id, [...byLocation.get(one.location.id) ?? [], one]);
     });
-    await Promise.all([...byLocation.values()].map((list) => status.recordApplied(ctx.model, list[0].location, list)));
-    ctx.applied = [];
+    await Promise.all([...byLocation.values()].map((list) => status.recordApplied(model, list[0].location, list)));
   }
-  async function advance(ref, {
-    budgetMs,
-    confirmDestructive = [],
-    planConfirmed = null
-  } = {}) {
+  async function register(job) {
+    const { model } = await config.modelFor(job.site);
+    await syncIndex(job, model);
+  }
+  async function advance(ref, { budgetMs, confirmDestructive = [] } = {}) {
     const loaded = await store.read(ref);
     if (!loaded.ok) {
       return loaded.status === 404 ? fail("config-invalid", `The job ${ref.jobId} does not exist.`) : fail("backend-error", `Reading the job failed with status ${loaded.status}`, { status: loaded.status });
     }
     const { job } = loaded;
     if (!isActive(job)) return ok({ job, etag: loaded.etag });
+    const refused = await gates.check([job.site]);
+    if (refused) return refused;
     const backend = await api.backend(job.site);
     const access = await backend.permissions({ site: job.site, path: JOBS_DIR });
     if (access.known && !access.write) return fail("no-loc-write", "No write access to .da/loc/ in this site.");
-    const base = { server: loaded.now, local: clock() };
     const { lease } = job;
-    if (lease && lease.by.client !== client) {
+    if (lease && lease.by?.client !== h.client) {
       const left = lease.until - loaded.now;
-      if (left > 0 && left <= LEASE_MS + LEASE_MARGIN_MS) return ok({ job, etag: loaded.etag, leased: true });
+      if (left > 0 && left <= LEASE_MS + LEASE_MARGIN_MS) {
+        return ok({ job, etag: loaded.etag, leased: true });
+      }
     }
     config.clear();
     const { model } = await config.modelFor(job.site);
@@ -2753,38 +3060,41 @@ function createRunner(deps) {
       deps,
       job,
       etag: loaded.etag,
-      base,
+      base: { server: loaded.now, local: clock() },
       model,
       applied: [],
       polled: /* @__PURE__ */ new Set(),
+      lock: Promise.resolve(),
       changed: false,
       confirmed: new Map(confirmDestructive.map(({ key, targetEtag }) => [key, targetEtag])),
-      planConfirmed,
       deadline: budgetMs === void 0 ? Infinity : clock() + budgetMs,
       out: () => clock() >= ctx.deadline,
       optionsFor: () => ({})
     };
     const translation = await config.effectiveTranslation(job.site);
-    ctx.optionsFor = (connector) => Object.fromEntries((translation.ok ? translation.tables.options : []).filter((row) => row.connector === connector).map((row) => [row.key, row.value]));
-    job.lease = { by: { client, user: user ?? null }, until: now(ctx) + LEASE_MS };
+    const rows = translation.ok ? translation.tables.options : [];
+    ctx.optionsFor = (connector) => Object.fromEntries(rows.filter((row) => row.connector === connector).map((row) => [row.key, row.value]));
+    job.lease = { by: { client: h.client, user: user ?? null }, until: now(ctx) + LEASE_MS };
     job.state = "running";
     try {
-      await save(ctx);
+      await h.save(ctx);
       await checkSnapshot(ctx);
-      await recoverPending(ctx);
+      unblock(ctx);
+      await recheckInFlight(ctx);
+      await vendor.recoverPending(ctx);
       for (let pass = 0; pass < 100 && !ctx.out(); pass += 1) {
         await clearReviewed(ctx, byKey(job));
         let progress = settleChildren(ctx);
-        progress = await runCopies(ctx) || progress;
-        progress = await submitTranslations(ctx) || progress;
-        progress = await pollTranslations(ctx) || progress;
-        progress = await createFollowUps(ctx) || progress;
+        progress = await apply.runCopies(ctx) || progress;
+        progress = await vendor.submitTranslations(ctx) || progress;
+        progress = await vendor.pollTranslations(ctx, apply.applyItem) || progress;
+        progress = await followUps.createFollowUps(ctx) || progress;
         if (!progress) break;
       }
       job.state = deriveState(ctx);
       job.lease = null;
-      await save(ctx);
-      await syncIndex(ctx);
+      await h.save(ctx);
+      await syncIndex(job, ctx.model, ctx.applied);
     } catch (error) {
       if (error instanceof LostLease) {
         const latest = await store.read(ref);
@@ -2794,7 +3104,7 @@ function createRunner(deps) {
       try {
         job.lease = null;
         job.state = deriveState(ctx);
-        await save(ctx);
+        await h.save(ctx);
       } catch {
         return fail("backend-error", error.message);
       }
@@ -2804,21 +3114,26 @@ function createRunner(deps) {
   }
   return {
     advance,
-    client,
-    deriveState,
-    TRANSLATION_FILE,
-    LOCATIONS_FILE,
-    jobPath,
-    ACTIVE_STATES,
-    FAILED
+    register,
+    client: h.client
   };
 }
 
 // src/jobs/index.js
 var RETRYABLE = ["failed", "stale-plan"];
+var RETRY_BLOCKS = [
+  "config-changed",
+  "config-invalid",
+  "parent-failed",
+  "job-in-flight",
+  "vendor-sign-in-required",
+  "secret-missing",
+  "secret-key-retired",
+  "connector-unavailable"
+];
 var randomId = () => globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 10);
 function createJobs(base) {
-  const { clock, user, allowlist } = base;
+  const { clock, user, gates } = base;
   const store = createJobStore({ api: base.api, clock });
   const view = base.view ?? /* @__PURE__ */ new Map();
   const deps = {
@@ -2882,16 +3197,21 @@ function createJobs(base) {
     updatedAt: clock()
   });
   async function execute(plan, options = {}) {
-    if (allowlist && !allowlist.includes(base.org)) {
-      return fail("org-not-allowed", `The org ${base.org} is not enabled for execution.`);
-    }
     if (await planFingerprint(plan) !== plan.fingerprint) {
       return fail("stale-plan", "The plan does not match its fingerprint.");
     }
-    if (plan.confirm?.required && !options.confirm) {
-      return fail("needs-confirmation", plan.confirm.message);
+    const refused = await gates.check(plan.items.map((item) => item.site));
+    if (refused) return refused;
+    const destructive = plan.items.filter((item) => item.destructive);
+    if (destructive.length && !options.confirm) {
+      const noun = destructive.length === 1 ? "page" : "pages";
+      return fail("needs-confirmation", `${destructive.length} ${noun} with local edits will be overwritten.`);
     }
-    const moved = (await Promise.all(plan.snapshot.map(async (row) => JSON.stringify(await currentETags(deps, row)) !== JSON.stringify(row.configETags)))).some(Boolean);
+    const drift = await Promise.all(plan.snapshot.map(async (row) => {
+      const current = await currentETags(deps, row);
+      return JSON.stringify(current) !== JSON.stringify(row.configETags);
+    }));
+    const moved = drift.some(Boolean);
     if (moved) return fail("stale-plan", "The config changed since the plan was made.");
     const { starts, follow, top, items } = partition(plan);
     const groupId = globalThis.crypto.randomUUID();
@@ -2912,6 +3232,7 @@ function createJobs(base) {
         lease: null,
         archivedAt: null,
         intent: plan.intent,
+        confirmed: options.confirm ? members.filter((item) => item.destructive && item.target.etag).map((item) => ({ key: item.key, targetEtag: item.target.etag })) : [],
         snapshot: plan.snapshot.filter((row) => members.some((item) => item.locationId === row.locationId)),
         items: members.map(toJobItem),
         connectorJobs: [],
@@ -2958,11 +3279,11 @@ function createJobs(base) {
       if (written.ok) created.push(record);
       else notStarted.push(record.site);
     }));
-    const planConfirmed = new Map(plan.items.filter((item) => item.destructive).map((item) => [item.key, item.target.etag]));
     const finished = [];
+    await Promise.all(created.map((record) => runner.register(record)));
     await created.reduce(async (previous, record) => {
       await previous;
-      const result = await runner.advance(refOf(record), { budgetMs: options.budgetMs, planConfirmed });
+      const result = await runner.advance(refOf(record), { budgetMs: options.budgetMs });
       options.onProgress?.({ job: result.ok ? result.job : record });
       finished.push(result.ok ? result.job : record);
     }, Promise.resolve());
@@ -3014,7 +3335,8 @@ function createJobs(base) {
     if (base.connectors) {
       const { model } = await base.config.modelFor(ref.site);
       const translation = await base.config.effectiveTranslation(ref.site);
-      const optionsFor = (connector) => Object.fromEntries((translation.ok ? translation.tables.options : []).filter((row) => row.connector === connector).map((row) => [row.key, row.value]));
+      const rows = translation.ok ? translation.tables.options : [];
+      const optionsFor = (connector) => Object.fromEntries(rows.filter((row) => row.connector === connector).map((row) => [row.key, row.value]));
       await Promise.all(first.job.connectorJobs.map(async (entry, index) => {
         const members = first.job.items.filter((item) => item.connectorRef === index && item.state === "translating");
         if (entry.submit !== "submitted" || !members.length) return;
@@ -3054,7 +3376,7 @@ function createJobs(base) {
       if (job.state === "cancelled") return { error: fail("cancelled", "A cancelled job can't be retried.") };
       job.items.forEach((item) => {
         const selected = !items || items.includes(item.key);
-        const retryable = RETRYABLE.includes(item.state) || item.state === "blocked" && ["config-changed", "config-invalid", "parent-failed"].some((code) => item.reasons.includes(code));
+        const retryable = RETRYABLE.includes(item.state) || item.state === "blocked" && RETRY_BLOCKS.some((code) => item.reasons.includes(code));
         if (!selected || !retryable) return;
         const entry = item.connectorRef === void 0 ? null : job.connectorJobs[item.connectorRef];
         const now2 = fresh.get(item.key);
@@ -3062,7 +3384,11 @@ function createJobs(base) {
           item.expect = now2.exists ? "update" : "create";
           item.target = { etag: now2.exists ? now2.etag : null, exists: Boolean(now2.exists) };
         }
-        if (entry?.submit === "submitted" && item.state === "stale-plan") {
+        const row = job.snapshot.find((one) => one.locationId === item.locationId);
+        const lang = row?.language ?? null;
+        const vendorFailed = lang && entry?.status[lang]?.status === "failed";
+        const resubmit = !entry || entry.submit !== "submitted" || vendorFailed || item.reasons.includes("not-found");
+        if (!resubmit) {
           item.state = "translating";
         } else {
           delete item.connectorRef;
@@ -3175,6 +3501,34 @@ function createJobs(base) {
     isActive,
     siteOf
   };
+}
+
+// src/jobs/gates.js
+var orgAllowed = (allowlist, org) => allowlist === "*" || Array.isArray(allowlist) && allowlist.includes(org);
+function createGates({ org, allowlist, legacy }) {
+  const orgGate = () => orgAllowed(allowlist, org) ? null : fail("org-not-allowed", `The org ${org} is not enabled for planning.`);
+  async function site(name) {
+    let found;
+    try {
+      found = await legacy.detect(name);
+    } catch (error) {
+      return fail("backend-error", `The old loc config of ${name} could not be checked: ${error.message}`);
+    }
+    if (found.unreadable) {
+      return fail("backend-error", `The old loc config of ${name} could not be read.`, { site: name });
+    }
+    if (found.legacy && !found.migrated) {
+      return fail("legacy-config-not-migrated", `The site ${name} has the old loc config and is not migrated.`, { site: name });
+    }
+    return null;
+  }
+  async function check(sites) {
+    const blocked = orgGate();
+    if (blocked) return blocked;
+    const results = await Promise.all([...new Set(sites)].map(site));
+    return results.find(Boolean) ?? null;
+  }
+  return { orgGate, site, check };
 }
 
 // src/backend/md5.js
@@ -3644,7 +3998,11 @@ function createApi({
       sites
     };
   }
-  return { backend, listSites };
+  async function orgStat(path) {
+    const response = await fetch(`${daAdmin}/source/${org}${path}`, { method: "HEAD", cache: "no-store" });
+    return { ok: response.ok, status: response.status, exists: response.ok };
+  }
+  return { backend, listSites, orgStat };
 }
 
 // src/sheet.js
@@ -4698,6 +5056,9 @@ function createCore({
   }
 } = {}) {
   if (!org || typeof fetch !== "function") throw new TypeError("createCore requires org and fetch");
+  if (allowlist !== "*" && !Array.isArray(allowlist)) {
+    throw new TypeError("createCore requires allowlist: an array of orgs, or '*'");
+  }
   if (!merge || typeof merge.parse !== "function" || typeof merge.getBlockHashes !== "function") {
     throw new TypeError("createCore requires merge, a DaMerge instance");
   }
@@ -4751,8 +5112,7 @@ function createCore({
     sleep,
     user,
     log,
-    allowlist,
-    legacy,
+    gates: createGates({ org, allowlist, legacy }),
     view: jobView
   });
   async function credentialHealth({ site }) {
