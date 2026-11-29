@@ -27,6 +27,15 @@ async function legacyImportErrors(filePath, specifier) {
   return result.messages.filter(({ ruleId }) => ruleId === 'no-restricted-imports').length;
 }
 
+// `no-restricted-imports` does not check a dynamic `import()`; a `no-restricted-syntax` rule does.
+async function dynamicLegacyImportErrors(filePath, specifier) {
+  const code = `const name = 'a';\n\nexport default () => import(${specifier});\n`;
+  const [result] = await eslint.lintText(code, { filePath });
+  return result.messages
+    .filter(({ ruleId, message }) => ruleId === 'no-restricted-syntax' && message.includes('legacy/'))
+    .length;
+}
+
 describe('legacy imports', () => {
   it('fail the lint check outside storage.js and legacy/', async () => {
     assert.equal(await legacyImportErrors('tools/apps/any/adapters/schemas.js', './legacy/a.js'), 1);
@@ -44,6 +53,23 @@ describe('legacy imports', () => {
     assert.equal(await legacyImportErrors('tools/apps/any/adapters/legacy/b.js', './a.js'), 0);
     assert.equal(
       await legacyImportErrors('test/tools/apps/any/legacy/a.test.js', '../../../../../tools/apps/any/adapters/legacy/a.js'),
+      0,
+    );
+  });
+
+  it('fail the lint check for a dynamic import outside storage.js and legacy/', async () => {
+    assert.equal(await dynamicLegacyImportErrors('tools/apps/any/adapters/a.js', "'./legacy/a.js'"), 1);
+    const template = ['`./legacy/$', '{name}.js`'].join('');
+    assert.equal(await dynamicLegacyImportErrors('tools/apps/any/adapters/a.js', template), 1);
+    assert.equal(await dynamicLegacyImportErrors('tools/apps/graphql/core/a.js', "'./legacy/a.js'"), 1);
+    assert.equal(await dynamicLegacyImportErrors('tools/apps/schema-editor/ui/a.js', "'../legacy/a.js'"), 1);
+    assert.equal(await dynamicLegacyImportErrors('tools/apps/any/adapters/a.js', "'./not-legacy/a.js'"), 0);
+  });
+
+  it('pass for a dynamic import in storage.js and legacy tests', async () => {
+    assert.equal(await dynamicLegacyImportErrors('tools/apps/any/adapters/storage.js', "'./legacy/a.js'"), 0);
+    assert.equal(
+      await dynamicLegacyImportErrors('test/tools/apps/any/legacy/a.test.js', "'../../x/legacy/a.js'"),
       0,
     );
   });

@@ -1,6 +1,17 @@
 // eslint-disable-next-line import/extensions -- the package exports this subpath without one
 const { rules: airbnbStyle } = require('eslint-config-airbnb-base/rules/style');
 
+const LEGACY_MESSAGE = 'Only storage.js and legacy/ modules import legacy/ code.';
+// `no-restricted-imports` does not check a dynamic `import()`. `\x2F` is `/`, which esquery does
+// not take in a regex.
+const LEGACY_DYNAMIC_IMPORT = {
+  selector: [
+    'ImportExpression > Literal.source[value=/(^|\\x2F)legacy\\x2F/]',
+    'ImportExpression > TemplateLiteral.source > TemplateElement[value.raw=/(^|\\x2F)legacy\\x2F/]',
+  ].join(', '),
+  message: LEGACY_MESSAGE,
+};
+
 module.exports = {
   root: true,
   extends: 'airbnb-base',
@@ -23,14 +34,18 @@ module.exports = {
     'no-restricted-imports': ['error', {
       patterns: [{
         group: ['**/legacy/**'],
-        message: 'Only storage.js and legacy/ modules import legacy/ code.',
+        message: LEGACY_MESSAGE,
       }],
     }],
+    'no-restricted-syntax': [...airbnbStyle['no-restricted-syntax'], LEGACY_DYNAMIC_IMPORT],
   },
   overrides: [
     {
       files: ['tools/apps/**/storage.js', 'tools/apps/**/legacy/**/*.js', 'test/**/legacy/**/*.js'],
-      rules: { 'no-restricted-imports': 'off' },
+      rules: {
+        'no-restricted-imports': 'off',
+        'no-restricted-syntax': airbnbStyle['no-restricted-syntax'],
+      },
     },
     {
       files: ['test/**/*.js'],
@@ -53,7 +68,7 @@ module.exports = {
         'no-restricted-imports': ['error', {
           patterns: [{
             group: ['**/legacy/**'],
-            message: 'Only storage.js and legacy/ modules import legacy/ code.',
+            message: LEGACY_MESSAGE,
           }, {
             group: ['*:*'],
             message: 'Schema editor core is pure: it does not load modules from the network.',
@@ -69,7 +84,7 @@ module.exports = {
         'import/no-unresolved': ['error', { ignore: ['^da-lit$', '^https://'] }],
         'import/prefer-default-export': 'off',
         'class-methods-use-this': 'off',
-        'no-restricted-syntax': [...airbnbStyle['no-restricted-syntax'], {
+        'no-restricted-syntax': [...airbnbStyle['no-restricted-syntax'], LEGACY_DYNAMIC_IMPORT, {
           selector: ':matches(Literal[value=/da\\.live.nx2/], TemplateElement[value.raw=/da\\.live.nx2/])',
           message: 'Load nx2 through `getNx2()` (ui/shared/nx.js): nx2 is expected to become nx.',
         }],
