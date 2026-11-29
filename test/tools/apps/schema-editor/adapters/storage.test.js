@@ -64,6 +64,8 @@ describe('createStorage (Helix 6)', () => {
     assert.equal(opts.headers['Content-Type'], 'application/json');
   });
 
+  // LEGACY(step 1): the ping tests, to the legacy backend ones — see
+  // compatibility-and-retirement.md
   it('pings a Helix 6 site one time for all its actions', async () => {
     const { storage, pings } = setup();
     await storage.list(SITE);

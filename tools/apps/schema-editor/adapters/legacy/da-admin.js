@@ -13,7 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// LEGACY(step 1): the DA admin backend of sites before Helix 6. Retirement step 1 deletes it.
+// LEGACY(step 1): the DA admin backend of sites before Helix 6. Retirement step 1 deletes it
+// — see compatibility-and-retirement.md
 // See helix6-native-json/compatibility-and-retirement.md in the structured content docs.
 
 // The SDK's fetch adds the user's token to any URL, so only known DA admins are used.

@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+// LEGACY(step 2): RUM of legacy use; retirement step 2 deletes this module and the
+// `/tools/deps/rum.js` script of schema-editor.html — see compatibility-and-retirement.md
 // RUM checkpoints that tell when the app still uses legacy code (L5 of the Helix 6 plan). The
 // app page loads /tools/deps/rum.js, which defines `window.hlx.rum.sampleRUM`.
 

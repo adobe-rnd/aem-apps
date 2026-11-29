@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+// LEGACY(step 2): RUM of legacy use; retirement step 2 deletes these tests
+// — see compatibility-and-retirement.md
 /* global globalThis */
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';

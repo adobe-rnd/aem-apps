@@ -13,7 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// LEGACY(step 1): schemas stored as `.html` documents. Retirement step 1 deletes it.
+// LEGACY(step 1): schemas stored as `.html` documents. Retirement step 1 deletes it
+// — see compatibility-and-retirement.md
 // See helix6-native-json/compatibility-and-retirement.md in the structured content docs.
 
 // The JSON is inside one `<pre><code>` block. The da.live form editor and the GraphQL app read

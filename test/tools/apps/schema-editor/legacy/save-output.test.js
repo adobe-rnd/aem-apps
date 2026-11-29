@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+// LEGACY(step 1): tests of the legacy backend; retirement step 1 deletes them — see
+// compatibility-and-retirement.md
 // The output of a legacy (DA) site, recorded before the Helix 6 JSON work (C1, C7): a save
 // must keep writing these bytes, to this path, with this Content-Type.
 import { describe, it } from 'node:test';

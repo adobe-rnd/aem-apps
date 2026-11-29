@@ -17,14 +17,16 @@
 // core the schema repository of that backend.
 import { createDaSource } from './da-source.js';
 import { memoRetry } from './memo.js';
-import { createRum } from './rum.js';
+import { createRum } from './rum.js'; // LEGACY(step 2): RUM of legacy use — see compatibility-and-retirement.md
 import { jsonFormat } from './schema-json.js';
 import { createSchemaRepository } from './schemas.js';
 import { createSourceBus } from './source-bus.js';
 
-const RUM_SOURCE = 'schema-editor';
+const RUM_SOURCE = 'schema-editor'; // LEGACY(step 2): RUM of legacy use — see compatibility-and-retirement.md
 
 // When the AEM admin ping fails (other than 404), nothing is read or written for the site.
+// LEGACY(step 2): with no ping (step 1) and no migration check to load (step 2), no storage
+// is unknown — see compatibility-and-retirement.md
 export const STORAGE_UNKNOWN = Object.freeze({
   error: 'The storage of this site is not known. Try again later. Your changes are not saved.',
   storageUnknown: true,
@@ -61,6 +63,7 @@ async function importMigrationCheck() {
  * module (tests only).
  */
 export function createStorage(sdk, api, {
+  // LEGACY(step 2): RUM of legacy use — see compatibility-and-retirement.md
   rum = createRum(RUM_SOURCE),
   loadLegacy = importLegacy, // LEGACY(step 1): see compatibility-and-retirement.md
   loadMigrationCheck = importMigrationCheck, // LEGACY(step 2): see compatibility-and-retirement.md

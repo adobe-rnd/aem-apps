@@ -17,6 +17,8 @@ import { schemaPath, schemasFolder } from '../core/codeblock.js';
 
 const NOT_FOUND = 404;
 
+// LEGACY(step 2): the `check` hook of the migration check (`NO_CHECK`, the `check` parameter
+// and its calls) — see compatibility-and-retirement.md
 // No schema is blocked.
 const NO_CHECK = {
   list: () => [],

@@ -17,6 +17,8 @@ const failure = (resp) => ({ error: 'Request failed.', status: resp?.status });
 const done = (resp) => (resp?.ok ? { ok: true } : failure(resp));
 
 // The media type of a document follows its extension, as in nx2's `TYPE_MAP`.
+// LEGACY(step 1): `html`, the media type of the legacy `.html` schemas — see
+// compatibility-and-retirement.md
 const TYPES = { html: 'text/html', json: 'application/json' };
 const typeOf = (path) => TYPES[path.slice(path.lastIndexOf('.') + 1).toLowerCase()];
 

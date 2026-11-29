@@ -15,6 +15,9 @@
  */
 // Where the schemas of a site are stored. The file extension depends on the format the storage
 // uses (adapters/storage.js).
+// LEGACY(step 1): nothing here is removed: the code block functions that step 1 removes are in
+// adapters/legacy/schema-html.js, and both backends use these paths — see
+// compatibility-and-retirement.md
 
 const SCHEMAS_DIR = '.da/forms/schemas';
 

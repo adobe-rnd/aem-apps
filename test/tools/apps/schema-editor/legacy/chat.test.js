@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+// LEGACY(step 1): tests of the legacy backend; retirement step 1 deletes them — see
+// compatibility-and-retirement.md
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createChat } from '../../../../../tools/apps/schema-editor/adapters/chat.js';

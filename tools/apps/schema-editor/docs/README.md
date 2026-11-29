@@ -90,8 +90,10 @@ npx stylelint "tools/apps/schema-editor/**/*.css"
 - **Tests** mirror the source tree in
   `test/tools/apps/schema-editor/{core,adapters,ui}`. New logic goes in `core/`
   with a test next to its peers. Tests of legacy code (`adapters/legacy/` and
-  the storage switch) go in `test/tools/apps/schema-editor/legacy/`;
-  `npm run test:no-legacy` runs the others without the legacy folders.
+  the storage switch) go in `test/tools/apps/schema-editor/legacy/`, one
+  retirement step per file (`// LEGACY(step N)` after the license);
+  `npm run test:no-legacy` runs the others without the legacy folders, and
+  `npm run test:no-legacy-step1` without the step 1 files.
 - **SDK conformance**: `core/model/sdk-conformance.test.js` checks the editor
   against the real SC SDK (the pinned `@adobe/da-sc-sdk` devDependency): exact
   output, value checks, imports, and seeded random editing.

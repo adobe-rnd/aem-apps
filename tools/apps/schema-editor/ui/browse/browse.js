@@ -408,6 +408,7 @@ class SeBrowse extends LitElement {
    */
   _renderNew() {
     if (this._status === 'missing') return nothing;
+    // LEGACY(step 2): no storage is unknown after step 2 — see compatibility-and-retirement.md
     if (this._error?.storageUnknown) {
       return html`
         <button type="button" class="nx-btn-accent new-btn" aria-label="New schema" disabled>

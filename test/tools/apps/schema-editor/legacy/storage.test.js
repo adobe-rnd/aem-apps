@@ -13,17 +13,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+// LEGACY(step 1): tests of the legacy backend; retirement step 1 deletes them — see
+// compatibility-and-retirement.md
 /* global globalThis */
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
 import { createStorage } from '../../../../../tools/apps/schema-editor/adapters/storage.js';
 import { wrapSchemaHtml } from '../../../../../tools/apps/schema-editor/adapters/legacy/schema-html.js';
-import { createFakeSdk, json, status } from '../adapters/helpers/fake-sdk.js';
+import { createFakeSdk, status } from '../adapters/helpers/fake-sdk.js';
 import { stubSampleRum } from '../adapters/helpers/fake-rum.js';
 
 const DA = 'https://admin.da.live';
-const BUS = 'https://api.aem.live/acme/sites/web';
 const DOC = '/.da/forms/schemas/article.html';
 const SITE = { org: 'acme', site: 'web' };
 const ARTICLE = { type: 'object', title: 'Article', properties: {} };
@@ -33,8 +34,8 @@ function setup(options) {
   return { ...fake, storage: createStorage(fake.sdk, createDaApi(fake.sdk)) };
 }
 
-// The storage switch with the legacy modules: legacy sites and the Helix 6 migration check. The
-// Helix 6 cases are in ../adapters/storage.test.js.
+// The storage switch with the legacy backend. The Helix 6 cases are in
+// ../adapters/storage.test.js, the migration check in storage-migration.test.js.
 describe('createStorage (legacy)', () => {
   afterEach(() => { delete globalThis.window; });
 
@@ -82,46 +83,5 @@ describe('createStorage (legacy)', () => {
       ['sc-legacy-backend', { source: 'schema-editor', target: '/acme/web' }],
       ['sc-legacy-backend', { source: 'schema-editor', target: '/acme/blog' }],
     ]);
-  });
-
-  it('sends sc-legacy-html one time for an .html schema that a .json schema hides', async () => {
-    const sent = stubSampleRum();
-    const { storage } = setup({
-      hlx6: true,
-      routes: {
-        [`GET ${BUS}/source/.da/forms/schemas/`]: json([
-          { name: 'article.json', 'content-type': 'application/json' },
-          { name: 'article.html', 'content-type': 'text/html' },
-        ]),
-      },
-    });
-    assert.deepEqual((await storage.list(SITE)).items.map(({ name, mark }) => [name, mark]), [
-      ['article', undefined],
-    ]);
-    await storage.list(SITE);
-    assert.deepEqual(sent, [[
-      'sc-legacy-html', { source: 'schema-editor', target: `/acme/web${DOC}` },
-    ]]);
-  });
-
-  it('marks and blocks the .html schemas of a Helix 6 site, with one RUM event each', async () => {
-    const sent = stubSampleRum();
-    const { storage, requests } = setup({
-      hlx6: true,
-      routes: {
-        [`GET ${BUS}/source/.da/forms/schemas/`]: json([{ name: 'article.html', 'content-type': 'text/html' }]),
-        [`GET ${BUS}/source${DOC}`]: () => new Response(wrapSchemaHtml(ARTICLE)),
-      },
-    });
-    const { items } = await storage.list(SITE);
-    assert.equal(items[0].mark, 'Must be migrated');
-    await storage.list(SITE);
-    const blocked = await storage.read({ ...SITE, name: 'article' });
-    assert.match(blocked.error, /old HTML format/);
-    assert.equal((await storage.remove({ ...SITE, name: 'article' })).ok, false);
-    assert.deepEqual(sent, [[
-      'sc-legacy-html', { source: 'schema-editor', target: `/acme/web${DOC}` },
-    ]]);
-    assert.ok(requests().every(({ method, url }) => method === 'GET' && url.endsWith('/')));
   });
 });
