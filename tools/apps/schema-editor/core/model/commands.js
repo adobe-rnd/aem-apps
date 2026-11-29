@@ -17,12 +17,12 @@
 // untouched subtrees are shared, so history can keep snapshots. Invalid requests throw
 // `CommandError`.
 
-import { ELEMENTS, createId, createNode } from './elements.js';
+import { createId, createNode, switchableElements } from './elements.js';
 import {
   deriveKey, deriveDefName, keyClash, validateDefName,
 } from './keys.js';
 import {
-  findNode, getDef, isDescendant, refUsages, siblingKeys, wouldCreateCycle,
+  crossesComponent, findNode, getDef, isDescendant, refUsages, siblingKeys, wouldCreateCycle,
 } from './query.js';
 import { parseSchema } from './parse.js';
 import { stringifySchema } from './serialize.js';
@@ -140,6 +140,9 @@ export function moveNode(model, {
   if (isDescendant(entry.node, parentId)) {
     throw new CommandError('A field cannot be moved into itself');
   }
+  if (crossesComponent(model, nodeId, parentId)) {
+    throw new CommandError('Fields cannot move into or out of a component');
+  }
   let at = index;
   if (entry.parent.id === parentId && entry.parent.kind === 'object' && at > entry.index) at -= 1;
   if (entry.parent.id === parentId && at === entry.index) return { model, label: 'Move' };
@@ -195,84 +198,14 @@ export function updateNode(model, { nodeId, patch }) {
   };
 }
 
-const STRING_TEXT = ['text', 'long-text', 'rich-text'];
-
-function keepDefault(node, el) {
-  if (node.default === undefined) return false;
-  if (node.kind !== el.kind) return false;
-  if (el.kind !== 'string') return el.kind !== 'integer' || Number.isInteger(node.default);
-  if (node.variant === el.variant) return true;
-  if (STRING_TEXT.includes(node.variant) && STRING_TEXT.includes(el.variant)) return true;
-  return el.variant === 'choice' && node.variant !== 'choice'
-    && typeof node.default === 'string';
-}
-
-const ELEMENT_FIELDS = [
-  'variant', 'enum', 'minLength', 'maxLength', 'pattern', 'minimum', 'maximum',
-  'children', 'item', 'minItems', 'maxItems', 'default', 'refDefId', 'raw', 'reason', 'missingType',
-  'requiredUnknown',
-];
-
-/** Switches the element in place; settings that no longer apply are listed in `dropped`. */
+/** Switches between the text elements (`switchableElements`); others would lose content. */
 export function changeElement(model, { nodeId, element }) {
-  const el = ELEMENTS[element];
-  if (!el) throw new CommandError(`Unknown element "${element}"`);
   const { node } = requireEntry(model, nodeId);
-  if (model.root.id === nodeId && el.kind !== 'object' && el.kind !== 'array') {
-    throw new CommandError('The schema must be a Group or a List');
-  }
-
-  const next = { ...omit(node, ELEMENT_FIELDS), kind: el.kind };
-  const fresh = createNode(element);
-  if (el.variant) next.variant = el.variant;
-
-  if (el.kind === 'string') {
-    if (STRING_TEXT.includes(el.variant) && node.kind === 'string') {
-      ['minLength', 'maxLength', 'pattern'].forEach((k) => {
-        if (node[k] !== undefined) next[k] = node[k];
-      });
-    }
-    if (el.variant === 'choice') {
-      next.enum = node.variant === 'choice' ? node.enum : fresh.enum;
-      if (keepDefault(node, el) && !next.enum.includes(node.default)) {
-        next.enum = [...next.enum, node.default];
-      }
-    }
-  }
-  if (el.kind === 'number' || el.kind === 'integer') {
-    if (node.kind === 'number' || node.kind === 'integer') {
-      ['minimum', 'maximum'].forEach((k) => {
-        if (node[k] !== undefined) next[k] = node[k];
-      });
-    }
-  }
-  if (el.kind === 'object') {
-    if (node.kind === 'object') next.children = node.children;
-    else if (node.kind === 'array' && node.item?.kind === 'object') next.children = node.item.children;
-    else next.children = [];
-  }
-  if (el.kind === 'array') {
-    if (node.kind === 'array') {
-      next.item = node.item;
-      ['minItems', 'maxItems'].forEach((k) => {
-        if (node[k] !== undefined) next[k] = node[k];
-      });
-    } else if (node.kind === 'object') {
-      next.item = { ...omit(node, [...FIELD_ONLY, 'description', 'readOnly']), id: createId() };
-    } else {
-      next.item = null;
-    }
-  }
-  if (keepDefault(node, el)) next.default = node.default;
-
-  const dropped = ELEMENT_FIELDS
-    .filter((k) => !['variant', 'children', 'item', 'reason', 'raw', 'refDefId'].includes(k))
-    .filter((k) => node[k] !== undefined && next[k] === undefined);
-
+  const el = switchableElements(node).find(({ id }) => id === element);
+  if (!el) throw new CommandError(`Cannot change this field to "${element}"`);
   return {
-    model: replaceNode(model, nodeId, () => next),
+    model: replaceNode(model, nodeId, () => ({ ...node, variant: el.variant })),
     label: `Change ${node.title || 'field'} to ${el.label}`,
-    dropped,
   };
 }
 
@@ -282,14 +215,10 @@ function assertDefName(model, name, exceptId) {
   if (error) throw new CommandError(error);
 }
 
-export function addDef(model, { name, node } = {}) {
+export function addDef(model, { name } = {}) {
   const defName = name ?? deriveDefName('Component', model.defs.map((d) => d.name));
   assertDefName(model, defName);
-  const def = {
-    id: createId(),
-    name: defName,
-    node: node ? omit(node, FIELD_ONLY) : createNode('group', { title: defName }),
-  };
+  const def = { id: createId(), name: defName, node: createNode('group', { title: defName }) };
   return { model: { ...model, defs: [...model.defs, def] }, label: `Add ${defName}`, defId: def.id };
 }
 
@@ -371,7 +300,7 @@ export function makeComponent(model, { nodeId, name }) {
  * identity (see reconcile.js). Typing merges into one step; an edit that changes nothing is none.
  */
 export function replaceSchema(model, { json }) {
-  const next = reconcile(model, parseSchema(json, { name: model.name }).model);
+  const next = reconcile(model, parseSchema(json, { name: model.name }));
   if (stringifySchema(next) === stringifySchema(model)) return { model, label: 'Edit JSON' };
   return { model: next, label: 'Edit JSON', coalesceKey: 'schema-json' };
 }

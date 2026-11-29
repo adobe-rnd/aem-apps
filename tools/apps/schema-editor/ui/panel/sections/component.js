@@ -20,11 +20,11 @@ import { detachRef, renameDef } from '../../../core/model/commands.js';
 import {
   breadcrumb, getDef, refUsages, wouldCreateCycle,
 } from '../../../core/model/query.js';
-import { validateDefName } from '../../../core/model/keys.js';
 import { icon } from '../../shared/icons.js';
 import { usageLabel } from '../../shared/format.js';
 import { copyText, deleteComponent, editComponent } from '../../shared/actions.js';
 import { section, picker } from './controls.js';
+import { defNameError } from '../def-name.js';
 
 /** Components a reference may point at without making a component contain itself. */
 function componentChoices(model, entry) {
@@ -43,23 +43,29 @@ export function reference(ctx) {
     ${def ? nothing : html`
       <p class="notice is-error">${icon('alert')}
         <span>This component no longer exists. Pick another one or delete the field.</span></p>`}
-    ${picker(ctx, {
-    id: 'ref',
-    label: 'Uses component',
+    ${picker({
+    label: 'Component',
     value: def ? def.id : '',
     options: componentChoices(model, entry),
-    description: def ? `${usageLabel(used)}.` : undefined,
+    description: def
+      ? `${usageLabel(used)}. Its fields are edited in the component.`
+      : undefined,
     onChange: (refDefId) => ctx.update({ refDefId }),
   })}
-    <p class="hint">Its fields show here read-only. Edit the component to change them everywhere it is used.</p>
-    <div class="row-actions">
-      ${def ? html`
+    ${def ? html`
+      <div class="row-actions">
         <button type="button" class="nx-action-btn"
           @click=${() => editComponent(ctx.store, { nodeId: node.id })}>${icon('edit')} Edit component</button>
-        <button type="button" class="nx-action-btn-quiet"
-          @click=${() => ctx.dispatch(detachRef, { nodeId: node.id })}>${icon('unlink')} Detach</button>
-      ` : nothing}
-    </div>
+      </div>
+      <div class="detach">
+        <p class="hint">Detaching copies the component's fields here, to change them for this field
+          only. Later changes to the component won't apply to it.</p>
+        <div class="row-actions">
+          <button type="button" class="nx-action-btn-quiet"
+            @click=${() => ctx.dispatch(detachRef, { nodeId: node.id })}>${icon('unlink')} Detach from component</button>
+        </div>
+      </div>
+    ` : nothing}
   `);
 }
 
@@ -97,10 +103,10 @@ export function component(ctx) {
   const { model, entry } = ctx;
   const { def } = entry;
   const draft = ctx.view.get('nameDraft') ?? def.name;
-  const others = model.defs.filter((d) => d.id !== def.id).map((d) => d.name);
-  const error = draft === def.name ? null : validateDefName(draft, others);
+  const error = defNameError(model, def, draft);
+  // Enter only blurs, so the input's change (fired once, on Enter or blur) commits.
   const onKey = (e) => {
-    if (e.key === 'Enter' && !error) commitName(ctx, def, draft);
+    if (e.key === 'Enter') e.composedPath()[0].blur();
     if (e.key === 'Escape') ctx.view.set('nameDraft', undefined);
   };
   return section('component', 'Component', html`

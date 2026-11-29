@@ -13,26 +13,21 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// JSON Schema → authoring model. Never throws: it only records what it found (unsupported
-// nodes keep a `reason`, other keywords land in `extras`); turning that into issues is the
-// linter's job, so issues have a single source.
+// JSON Schema → authoring model. Never throws: it only records what it found (parts the editor
+// can't edit keep a `reason` and are kept as-is, other keywords land in `extras`). Whether the
+// schema is valid is the SDK's call (see sdk.js).
 
 import { FORMAT_VARIANTS, SEMANTIC_VARIANTS, createId } from './elements.js';
+import { sharedSchemaRef } from './shared.js';
+import { decodePointerToken } from './pointer.js';
+import { isPlainObject } from './json.js';
 
 const TYPES = ['string', 'number', 'integer', 'boolean', 'object', 'array'];
 const COMPOSITION = ['allOf', 'anyOf', 'oneOf', 'not', 'if', 'then', 'else'];
 const ROOT_ONLY_KEYWORDS = Object.freeze(['$schema', '$id', '$vocabulary']);
 const DEFS_PREFIX = '#/$defs/';
-
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-
-function decodePointerToken(token) {
-  return token.replace(/~1/g, '/').replace(/~0/g, '~');
-}
-
-export function encodePointerToken(token) {
-  return token.replace(/~/g, '~0').replace(/\//g, '~1');
-}
+// Keywords next to a shared `$ref` that the inspector edits.
+const SHARED_ANNOTATIONS = Object.freeze(['title', 'description', 'readOnly', 'default']);
 
 function unsupported(json, reason, fields = {}) {
   return {
@@ -84,8 +79,26 @@ function assign(target, json, keys) {
   });
 }
 
+/** A `$ref` to a shared schema (an image, a file): a field whose shape the SDK owns. */
+function parseSharedRef(json, { name, version }) {
+  const node = {
+    id: createId(), kind: 'shared', variant: name, sharedVersion: version, title: '',
+  };
+  assign(node, json, SHARED_ANNOTATIONS);
+  const modelled = ['$ref', ...SHARED_ANNOTATIONS];
+  if (Array.isArray(json.required)) {
+    node.requiredProperties = [...json.required];
+    modelled.push('required');
+  }
+  const extras = collectExtras(json, modelled);
+  if (extras) node.extras = extras;
+  return node;
+}
+
 function parseRef(json, ctx) {
   const ref = json.$ref;
+  const shared = sharedSchemaRef(ref);
+  if (shared) return parseSharedRef(json, shared);
   if (typeof ref !== 'string' || !ref.startsWith('#')) {
     return unsupported(json, 'R8-external-ref');
   }
@@ -164,7 +177,8 @@ function parseNode(json, ctx) {
   return node;
 }
 
-/** `name` is the schema's file name. */
+/** The authoring model of `json`; `name` is the schema's file name. */
+// eslint-disable-next-line import/prefer-default-export
 export function parseSchema(json, { name = '' } = {}) {
   const source = isPlainObject(json) ? json : {};
   const rawDefs = isPlainObject(source.$defs) ? source.$defs : {};
@@ -181,7 +195,8 @@ export function parseSchema(json, { name = '' } = {}) {
   const rootJson = {};
   Object.entries(source).forEach(([key, value]) => {
     if (ROOT_ONLY_KEYWORDS.includes(key)) rootExtras[key] = value;
-    else if (key === '$defs' && isPlainObject(value)) { /* parsed above */ } else rootJson[key] = value;
+    // `$defs`, when an object, is parsed above.
+    else if (key !== '$defs' || !isPlainObject(value)) rootJson[key] = value;
   });
 
   let root;
@@ -195,8 +210,6 @@ export function parseSchema(json, { name = '' } = {}) {
   }
 
   return {
-    model: {
-      version: 1, name, root, defs, rootExtras,
-    },
+    version: 1, name, root, defs, rootExtras,
   };
 }

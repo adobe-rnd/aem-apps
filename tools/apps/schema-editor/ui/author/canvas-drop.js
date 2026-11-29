@@ -21,6 +21,7 @@ import {
   targetKey, toInsertTarget, canDrop, dropHint,
 } from '../../core/dnd/targets.js';
 import { targetFromPath, blockedUseFromPath } from './drop-target.js';
+import { blockedReason, componentOf } from './card-info.js';
 import { BusController } from '../shared/bus-controller.js';
 
 /** What a target looks like on screen: a change of it needs a render. */
@@ -30,10 +31,17 @@ function signature(target) {
   return `${targetKey(target)}|${target.scope ?? ''}|${target.ok}|${target.hint ?? ''}`;
 }
 
+/** Why a target refuses the drop, when its zone shows it (see `markFor`). */
+function refusal(target) {
+  if (!target || target.ok || target.noop) return '';
+  return target.reason ?? '';
+}
+
 /**
  * Drag & drop on the canvas, from cards and the Elements palette. The host renders
  * `markFor(key, scope)` on each zone and `blockedFor(key)` on each component use, and binds
- * `handlers` on the tree. Host contract: `store`, `model`, `requestUpdate()`, `announce(message)`.
+ * `handlers` on the tree. The notes it renders are visual; refusals are announced instead.
+ * Host contract: `store`, `model`, `requestUpdate()`, `announce(message)`.
  */
 export class CanvasDropController {
   /** The hovered target with its verdict, or `{ blocked, key }` over a use's previewed fields. */
@@ -44,7 +52,8 @@ export class CanvasDropController {
 
   constructor(host) {
     this.host = host;
-    this._subscriptions = new BusController(host, (bus) => [
+    // eslint-disable-next-line no-new -- the controller registers itself with the host.
+    new BusController(host, (bus) => [
       bus.dragState.subscribe(({ active }) => {
         this.dragging = active;
         if (!active) this._setTarget(null);
@@ -84,7 +93,12 @@ export class CanvasDropController {
   _setTarget(target) {
     const same = signature(target) === signature(this.target);
     this.target = target;
-    if (!same) this.host.requestUpdate();
+    if (same) return;
+    this.host.requestUpdate();
+    // Once per reason: gaps side by side often refuse for the same one.
+    const reason = refusal(target);
+    if (reason && reason !== this._announced) this.host.announce(reason);
+    this._announced = reason;
   }
 
   _onDragStart(event) {
@@ -114,7 +128,9 @@ export class CanvasDropController {
     if (target) this._setTarget({ ...target, ...verdict, hint: dropHint(drag, verdict) });
     else {
       const use = blockedUseFromPath(event.composedPath());
-      this._setTarget(use && { blocked: true, key: use.key });
+      const def = use && componentOf(model, getNode(model, use.nodeId));
+      // An asset's locked fields refuse drops too, but there is no component to point to.
+      this._setTarget(def ? { blocked: true, key: use.key, reason: blockedReason(def) } : null);
     }
   }
 
@@ -132,12 +148,11 @@ export class CanvasDropController {
     const target = targetFromPath(model, event.composedPath(), event.clientY);
     const verdict = canDrop(model, drag, target);
     this._finish();
-    if (!verdict.ok) return;
-    await this.drop(drag, target);
+    if (verdict.ok) await this._drop(drag, target);
   }
 
-  /** Performs a drop; public for tests and non-pointer callers. */
-  async drop(drag, target) {
+  /** Moves the dragged card, or inserts the palette element, at `target` and announces it. */
+  async _drop(drag, target) {
     const { store } = this.host;
     const parent = getNode(store.model, target.parentId);
     const where = labelOf(store.model, parent) || 'the schema';
@@ -146,14 +161,12 @@ export class CanvasDropController {
       const label = labelOf(store.model, getNode(store.model, drag.nodeId));
       const result = await moveTo(store, drag.nodeId, toInsertTarget(target));
       if (result.ok) this.host.announce(`Moved ${label} to ${where} ${position}.`);
-      return result;
+      return;
     }
     const result = await insertPaletteItem(store, drag.item, toInsertTarget(target));
-    if (result.ok) {
-      const node = findNode(store.model, result.result?.nodeId)?.node;
-      this.host.announce(`Added ${labelOf(store.model, node) || drag.item.label} to ${where} ${position}.`);
-    }
-    return result;
+    if (!result.ok) return;
+    const node = findNode(store.model, result.result?.nodeId)?.node;
+    this.host.announce(`Added ${labelOf(store.model, node) || drag.item.label} to ${where} ${position}.`);
   }
 
   _finish() {

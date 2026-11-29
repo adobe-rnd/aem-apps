@@ -16,7 +16,7 @@
 import { html, nothing } from 'da-lit';
 import { loadStyle } from '../shared/styles.js';
 import { icon } from '../shared/icons.js';
-import { SeField } from './field.js';
+import { SeField, describedBy, invalid } from './field.js';
 
 const style = await loadStyle(import.meta.url);
 
@@ -42,6 +42,7 @@ class SeNumber extends SeField {
     this.step = 1;
     this._holdTimer = 0;
     this._holdInterval = 0;
+    this._holding = false;
   }
 
   disconnectedCallback() {
@@ -78,17 +79,20 @@ class SeNumber extends SeField {
     this.dispatchEvent(new Event(type, { bubbles: true, composed: true }));
   }
 
+  /** Steps the value; false when it is already at the min or max. */
   _stepBy(dir, factor = 1) {
-    if (this.disabled) return;
+    if (this.disabled) return false;
     const stepSize = (this.step || 1) * factor;
     const current = Number(this.value);
     // An empty/invalid value starts stepping from the min (or 0).
     const fallback = this._hasMin() ? this.min : 0;
     const base = Number.isNaN(current) ? fallback : current;
     // toPrecision avoids float dust (e.g. 0.1 + 0.2) accumulating across steps.
-    const next = Number(this._clamp(base + dir * stepSize).toPrecision(15));
-    this.value = String(next);
+    const next = String(Number(this._clamp(base + dir * stepSize).toPrecision(15)));
+    if (next === this.value) return false;
+    this.value = next;
     this._emit('input');
+    return true;
   }
 
   _onKeydown(e) {
@@ -109,26 +113,34 @@ class SeNumber extends SeField {
   _onStepPointerdown(e, dir) {
     if (e.button !== 0 || this.disabled) return;
     e.preventDefault(); // keep focus on the input
-    // Capture so a held pointer drifting off keeps repeating; throws for an inactive pointer.
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* no-op */ }
     this._input?.focus();
     const factor = e.shiftKey ? SHIFT_FACTOR : 1;
     this._stepBy(dir, factor);
+    this._holding = true;
+    // On the window: the pointer may leave the stepper, which disables itself at the min/max.
+    window.addEventListener('pointerup', this._endHold);
+    window.addEventListener('pointercancel', this._endHold);
     this._holdTimer = setTimeout(() => {
-      this._holdInterval = setInterval(() => this._stepBy(dir, factor), HOLD_INTERVAL_MS);
+      this._holdInterval = setInterval(() => {
+        if (!this._stepBy(dir, factor)) this._endHold();
+      }, HOLD_INTERVAL_MS);
     }, HOLD_DELAY_MS);
   }
 
-  _onStepPointerup() {
+  _endHold = () => {
+    if (!this._holding) return;
     this._stopHold();
     this._emit('change');
-  }
+  };
 
   _stopHold() {
     clearTimeout(this._holdTimer);
     clearInterval(this._holdInterval);
     this._holdTimer = 0;
     this._holdInterval = 0;
+    this._holding = false;
+    window.removeEventListener('pointerup', this._endHold);
+    window.removeEventListener('pointercancel', this._endHold);
   }
 
   render() {
@@ -137,13 +149,15 @@ class SeNumber extends SeField {
         <input
           id="control"
           type="number"
-          inputmode="numeric"
+          inputmode=${Number.isInteger(this.step) ? 'numeric' : 'decimal'}
           .value=${this.value ?? ''}
           placeholder=${this.placeholder ?? nothing}
           min=${this._hasMin() ? this.min : nothing}
           max=${this._hasMax() ? this.max : nothing}
           step=${this.step ?? nothing}
           ?disabled=${this.disabled}
+          aria-describedby=${describedBy(this)}
+          aria-invalid=${invalid(this)}
           @input=${this.relay}
           @change=${this.relay}
           @keydown=${this._onKeydown}
@@ -157,8 +171,6 @@ class SeNumber extends SeField {
             tabindex="-1"
             ?disabled=${this.disabled || this._atMax()}
             @pointerdown=${(e) => this._onStepPointerdown(e, 1)}
-            @pointerup=${this._onStepPointerup}
-            @pointercancel=${this._onStepPointerup}
           >${icon('chevronUp', 'form-number-chevron')}</button>
           <button
             type="button"
@@ -166,8 +178,6 @@ class SeNumber extends SeField {
             tabindex="-1"
             ?disabled=${this.disabled || this._atMin()}
             @pointerdown=${(e) => this._onStepPointerdown(e, -1)}
-            @pointerup=${this._onStepPointerup}
-            @pointercancel=${this._onStepPointerup}
           >${icon('chevronDown', 'form-number-chevron')}</button>
         </span>
       </div>

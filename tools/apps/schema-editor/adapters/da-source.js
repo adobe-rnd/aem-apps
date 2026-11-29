@@ -16,53 +16,60 @@
 
 const failure = (resp) => ({ error: 'Request failed.', status: resp?.status });
 const done = (resp) => (resp?.ok ? { ok: true } : failure(resp));
+const UNLOCATED = { error: 'Couldn\'t locate the site\'s content. Try again.' };
 
-// `{path}=read,write`: the actions allowed on the listed folder's content.
-function permissionsOf(resp) {
-  const actions = resp.headers.get('x-da-child-actions') ?? resp.headers.get('x-da-actions');
-  return actions?.split('=').pop().split(',');
-}
-
-// The source bus lists `{ name, content-type }`, with folders as `name/`; DA lists
-// `{ name, ext?, path }` already.
-function fromSourceBus({ name: fileName, 'content-type': type }, folder) {
+// The source bus lists `{ name, content-type, last-modified }`, with folders as `name/`; DA lists
+// `{ name, ext?, path, lastModified }` already.
+function fromSourceBus({ name: fileName, 'content-type': type, 'last-modified': modified }, folder) {
   const isFolder = fileName.endsWith('/') || type === 'application/folder';
   const name = fileName.replace(/\/$/, '');
   const path = `${folder}/${name}`;
   const dot = name.lastIndexOf('.');
-  if (isFolder || dot <= 0) return { name, path };
-  return { name: name.slice(0, dot), ext: name.slice(dot + 1), path };
+  const item = isFolder || dot <= 0
+    ? { name, path }
+    : { name: name.slice(0, dot), ext: name.slice(dot + 1), path };
+  const lastModified = Date.parse(modified);
+  return Number.isNaN(lastModified) ? item : { ...item, lastModified };
 }
 
 /** Document storage over DA (legacy) and the AEM source bus (Helix 6). */
 // eslint-disable-next-line import/prefer-default-export
 export function createDaSource(api) {
-  async function listAll({ path, continuationToken, items = [] }) {
-    const { hlx6, list: url } = await api.locate(path);
+  // Runs `operation(location, args)` once `args.path` is located; nothing runs where it can't be.
+  const located = (operation) => async (args) => {
+    let location;
+    try {
+      location = await api.locate(args.path);
+    } catch {
+      return UNLOCATED;
+    }
+    return operation(location, args);
+  };
+
+  // Every page of the folder, or only the first with `firstPage`.
+  async function listFrom({ hlx6, list: url }, { path, firstPage }, continuationToken) {
     const headers = continuationToken ? { 'da-continuation-token': continuationToken } : {};
     const resp = await api.request(url, { headers });
     const page = resp?.ok ? await resp.json().catch(() => undefined) : undefined;
     if (!Array.isArray(page)) return failure(resp);
-    const listed = hlx6
+    const items = hlx6
       ? page.filter(({ name }) => name && !name.startsWith('.'))
         .map((item) => fromSourceBus(item, path))
       : page;
-    const all = [...items, ...listed];
     const next = resp.headers.get('da-continuation-token');
-    if (next) return listAll({ path, continuationToken: next, items: all });
-    return { items: all, permissions: permissionsOf(resp) };
+    if (!next || firstPage) return { items };
+    const rest = await listFrom({ hlx6, list: url }, { path, firstPage }, next);
+    return rest.error ? rest : { items: [...items, ...rest.items] };
   }
 
-  async function read({ path }) {
-    const { source } = await api.locate(path);
+  const read = located(async ({ source }) => {
     const resp = await api.request(source);
     const text = resp?.ok ? await resp.text().catch(() => undefined) : undefined;
     return text === undefined ? failure(resp) : { text };
-  }
+  });
 
   // DA takes a form upload; the source bus takes the document itself.
-  async function write({ path, text }) {
-    const { hlx6, source } = await api.locate(path);
+  const write = located(async ({ hlx6, source }, { text }) => {
     if (hlx6) {
       const headers = { 'Content-Type': 'text/html' };
       return done(await api.request(source, { method: 'POST', headers, body: text }));
@@ -70,14 +77,11 @@ export function createDaSource(api) {
     const body = new FormData();
     body.append('data', new Blob([text], { type: 'text/html' }));
     return done(await api.request(source, { method: 'POST', body }));
-  }
+  });
 
-  async function remove({ path }) {
-    const { source } = await api.locate(path);
-    return done(await api.request(source, { method: 'DELETE' }));
-  }
+  const remove = located(async ({ source }) => done(await api.request(source, { method: 'DELETE' })));
 
   return {
-    list: ({ path }) => listAll({ path }), read, write, remove,
+    list: located(listFrom), read, write, remove,
   };
 }

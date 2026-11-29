@@ -18,7 +18,7 @@ Lists the site's schemas in columns: title, name, contents (field and component 
 issues) and last modified.
 Search, **Sort** and **New** sit in the top bar (the same 48px bar as the editor, as on
 the da.live browse page); use a row's menu to open, duplicate, copy the JSON or delete.
-The gear at the end of the bar opens the site dialog, to switch to another site. On a phone-width canvas search and **Sort** move to a second row of the bar; in the editor, the Build/Components/Schema switch does the same.
+The gear at the end of the bar opens the site dialog, to switch to another site. On a phone-width canvas search and **Sort** move to a second row of the bar; in the editor, the Build/Components/Code switch does the same.
 **Sort** lists every order (title, name or last modified, either way); clicking the Title,
 Name or Modified heading also sorts by it, newest/Z-A first, and again reverses it.
 **New** starts a schema from blank or from pasted JSON.
@@ -30,7 +30,9 @@ Name or Modified heading also sorts by it, newest/Z-A first, and again reverses 
   them between groups; a blue hint on the insertion line, the highlighted
   item or the edge of an empty area tells what the drop does (Insert here,
   Move here, Replace). Select a
-  card to edit it. A component used as a field
+  card to edit it; its ⋯ menu adds an element below it (**Add below**, a
+  searchable picker), duplicates, moves or deletes it. The arrow keys move
+  between cards, skipping locked ones. A component used as a field
   wears the component colour, indigo, on its icon and the line along its
   fields; its type reads `Component: Address · used in 2 cases` (a narrow canvas
   drops the part after the dot). Its own settings (label, key, required…)
@@ -54,7 +56,7 @@ Name or Modified heading also sorts by it, newest/Z-A first, and again reverses 
   component**. Opening a component from anywhere (the panel, an issue in an unused
   component) shows it here; switching here with a use selected in Build
   shows its component, otherwise the last one shown.
-- **Schema**: the whole schema as JSON text, to edit by hand or paste into.
+- **Code**: the whole schema as JSON text, to edit by hand or paste into.
   Valid text applies as you type (one undo step per burst, so the header's
   Undo works here too); fields keep their identity by key, so the selection
   and Build's state survive. Invalid text is reported after a short pause or
@@ -72,14 +74,16 @@ Name or Modified heading also sorts by it, newest/Z-A first, and again reverses 
   overlays the canvas, under the header so Save and Undo stay in reach. A schema
   opens on Elements.
   - **Elements**: drag an element onto the schema to add it; clicking one
-    adds nothing (with the keyboard, Enter adds it at the selection).
-  - **Properties**: the selected element, as settings or as JSON (the view
+    adds nothing (with the keyboard, Enter adds it at the selection). **Assets**
+    holds Image and File, which use the SC SDK's shared schemas (see
+    [spec](docs/spec.md#assets-shared-schemas)); an Image can require its alt text.
+  - **Properties**: the selected element, as settings or as code (the view
     switch in the header's corner). **Settings**: label, key, description,
     required, and its options (length, pattern, range, choices, list
     limits…). A key another field in the same group uses isn't applied: the
     field says so until you pick another (Escape reverts); a field of a component says which component it belongs to,
     and a component lists where it is used, each a link back to that use.
-    **JSON**: its JSON as saved, with a copy button. A component use is
+    **Code**: its JSON as saved, with a copy button. A component use is
     saved as a reference (`$ref`), so it shows the reference and then the
     component's JSON.
     Clicking or editing an element on the canvas, or adding one, brings Properties
@@ -91,8 +95,8 @@ Name or Modified heading also sorts by it, newest/Z-A first, and again reverses 
     Components page; not offered in Build, which has the Components page.
   - **Issues**: everything the editor or the SC SDK flags, grouped by element
     and named by its labels (`Card › Title`).
-- **Build / Components / Schema**: the header's pages. The whole file's JSON is the
-  schema's own Properties › JSON (click the title to select it), and editable on Schema.
+- **Build / Components / Code**: the header's pages. The whole file's JSON is the
+  schema's own Properties › Code (click the title to select it), and editable on Code.
 - Undo / redo (⌘Z / ⇧⌘Z) and Save (⌘S). Saving is blocked while there are issues
   (warnings and notes don't block it).
 - The header and the tool panel use the da.live canvas chrome: a fixed 48px bar
@@ -100,22 +104,18 @@ Name or Modified heading also sorts by it, newest/Z-A first, and again reverses 
   button and the header's reopen toggle in the same spot, so opening or closing
   the chat or the panel moves nothing.
 
-### AI assistant
+### AI chat
 
-When the shell offers the DA chat to the app, the editor adds:
+The editor has no chat UI of its own: the da.live shell provides the AI chat
+for every app. Where the site has the chat (`ew.enabled` is `true` and
+`ew.disableChat` is not, in the `flags` sheet of the org or site DA config, the
+site overriding the org), **New → Use AI chat** opens it, for the author to
+describe the schema.
 
-- **Chat toggle** (top-left of the header, as in the da.live canvas): opens the
-  chat with the schema as context (and the unsaved draft, if any). Browse shows
-  the same toggle at the start of its bar, with the site's schemas folder as context.
-  Hidden while the chat is open on shells that report panel visibility
-  (`capabilities.panelVisibility`), so only the chat's own close button shows.
-- **Fix with AI** (Issues): sends the issues and the draft to the assistant.
-- **New → With AI…** (browse): asks the assistant to create a schema.
-
-After each completed assistant turn, the editor reloads the schema (the change
-can be undone) and browse reloads its list. The chat is only available when the
-app runs as a site app (`/app/{org}/{site}/…` matching the context) with the EW
-chat enabled; otherwise these actions are hidden.
+The chat takes its context from the shell URL's `#/org/site/path`, so the app
+mirrors its route there (`adapters/shell-url.js`): with a schema open, the chat's
+path is the schema name. The chat reads it when the panel opens, so an
+already-open chat sees a new schema only after it's reopened.
 
 ## Storage
 
@@ -150,9 +150,12 @@ extend the editor.
   ``await import(`${getNx2()}/…`)`` (`ui/shared/nx.js`), never by a literal
   URL; lint enforces this. nx2 is expected to become nx, and then only
   `getNx2` changes.
-- The Structured Content SDK's `validateSchema`, bundled with the app in
-  `tools/deps/da-sc-sdk` from the pinned `@adobe/da-sc-sdk` devDependency.
-- The DA app SDK: `https://da.live/nx/utils/sdk.js` (token, context, chat).
+- The Structured Content SDK, bundled with the app in `tools/deps/da-sc-sdk`
+  from the pinned `@adobe/da-sc-sdk` devDependency. It is the single source of
+  truth for what a schema and its data may be: the editor uses its
+  `validateSchema`, `validateData` and `getSharedSchema` and never re-implements
+  their rules. The editor adds only authoring rules the SDK doesn't have.
+- The DA app SDK: `https://da.live/nx/utils/sdk.js` (token, context).
 
 ## Development
 

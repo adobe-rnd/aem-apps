@@ -17,8 +17,8 @@ import { html, nothing } from 'da-lit';
 import { icon } from '../shared/icons.js';
 import { getNode, labelOf } from '../../core/model/query.js';
 import { topNode } from '../../core/session/modes.js';
-import { insertionPoint } from '../../core/dnd/targets.js';
 import { paletteSections, insertPaletteItem } from '../shared/palette.js';
+import { insertionTarget } from '../shared/actions.js';
 import { startDrag, endDrag } from '../shared/drag-session.js';
 import { loadStyle } from '../shared/styles.js';
 import { getNx2 } from '../shared/nx.js';
@@ -36,7 +36,6 @@ class SeElements extends PanelView {
   static sheets = [style];
 
   static properties = {
-    ...PanelView.properties,
     _query: { state: true },
   };
 
@@ -50,7 +49,7 @@ class SeElements extends PanelView {
   }
 
   get _target() {
-    return insertionPoint(this.model, this.selection, this._top);
+    return insertionTarget(this);
   }
 
   /** Where Enter adds, for screen readers; the visible hint is about dragging. */
@@ -93,9 +92,9 @@ class SeElements extends PanelView {
           @keydown=${(e) => this._onKeyDown(e, item)}
           @dragstart=${(e) => this._onDragStart(e, item)}
           @dragend=${() => endDrag(this.store?.bus)}>
+          <span class="grip">${icon('drag')}</span>
           <span class="node-icon ${item.type === 'component' ? 'is-ref' : ''}">${icon(item.icon)}</span>
           <span class="element-label">${item.label}</span>
-          <span class="grip">${icon('move')}</span>
         </button>
       </li>
     `;

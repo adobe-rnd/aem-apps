@@ -1,6 +1,6 @@
 :host {
   display: block;
-  font-family: var(--s2-font-family, adobe-clean, 'Source Sans Pro', system-ui, sans-serif);
+  font-family: var(--s2-font-family);
 }
 
 :host([disabled]) {

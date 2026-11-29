@@ -16,18 +16,17 @@
 import { html, nothing } from 'da-lit';
 import { loadStyle } from '../shared/styles.js';
 import { icon } from '../shared/icons.js';
-import { SeField } from './field.js';
+import { SeField, describedBy, invalid } from './field.js';
 
 const style = await loadStyle(import.meta.url);
 
 /**
  * `<se-picker>`: a select over `.options` (`{ value, label }[]`) that always shows `.value`. A
- * pick is only reported (`change`, `detail.value`); changing `.syncKey` reverts a rejected pick.
+ * pick is only reported (`change`, `detail.value`).
  */
 class SePicker extends SeField {
   static properties = {
     options: { attribute: false },
-    syncKey: { attribute: false },
     placeholder: { type: String },
   };
 
@@ -54,6 +53,7 @@ class SePicker extends SeField {
     return this.renderField(html`
       <div class="form-control-wrap">
         <select id="control" class="form-control" ?disabled=${this.disabled}
+          aria-describedby=${describedBy(this)} aria-invalid=${invalid(this)}
           @change=${this.handleChange}>
           ${this.placeholder ? html`<option value="" disabled hidden>${this.placeholder}</option>` : nothing}
           ${this.options.map((o) => html`<option value=${o.value}>${o.label}</option>`)}

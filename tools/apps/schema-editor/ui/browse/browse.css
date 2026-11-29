@@ -129,7 +129,7 @@
   padding: 8px;
   border-radius: 10px;
   color: var(--s2-gray-800);
-  font-size: 14px;
+  font-size: var(--s2-body-size-s);
 }
 
 .sort-option {
@@ -190,7 +190,7 @@
 }
 
 .row-title {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--s2-gray-900);
 }
 

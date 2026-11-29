@@ -25,7 +25,8 @@ import { serializeSchema } from './model/serialize.js';
 import { lint, countIssues } from './model/lint.js';
 import { walk } from './model/query.js';
 import { createModel } from './model/elements.js';
-import { validateSchemaName } from './model/keys.js';
+import { isPlainObject } from './model/json.js';
+import { parseSchemaText } from './json-text.js';
 
 /** A sort is `{ property, direction }`: title, name or modified; ascending or descending. */
 export const DEFAULT_SORT = Object.freeze({ property: 'modified', direction: 'descending' });
@@ -34,7 +35,7 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 
 /** Summarises a schema for its browse row. */
 export function summarize(json, name) {
-  const { model } = parseSchema(json, { name });
+  const model = parseSchema(json, { name });
   const fields = [...walk(model)].filter(({ node, def }) => !def && node.key !== undefined).length;
   const counts = countIssues(lint(model));
   return {
@@ -77,8 +78,6 @@ export function toggleSort(sort, property) {
 
 const SCHEMA_TYPES = new Set(['object', 'array', 'string', 'number', 'integer', 'boolean', 'null']);
 
-const isPlainObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
-
 /** Content can have a `type` or `properties` key too, but not with schema values. */
 function looksLikeSchema(json) {
   if (['$schema', '$defs', '$ref'].some((keyword) => keyword in json)) return true;
@@ -91,15 +90,8 @@ function looksLikeSchema(json) {
 
 /** Parses a pasted / uploaded JSON Schema for "New schema › From JSON Schema". */
 export function parseImport(text) {
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch (e) {
-    return { error: `Not valid JSON: ${e.message}` };
-  }
-  if (!json || typeof json !== 'object' || Array.isArray(json)) {
-    return { error: 'The schema must be a JSON object.' };
-  }
+  const { json, error } = parseSchemaText(text);
+  if (error) return { error };
   if (!looksLikeSchema(json)) {
     return {
       error: 'This looks like content, not a JSON Schema. Paste the schema that describes '
@@ -107,10 +99,6 @@ export function parseImport(text) {
     };
   }
   return { json };
-}
-
-export function checkNewName(name, existingNames) {
-  return validateSchemaName(name, existingNames);
 }
 
 export class SchemaCatalog {
@@ -142,11 +130,8 @@ export class SchemaCatalog {
 
   /** Creates a schema: blank (root Group titled `title`), or from `json`. */
   async create({ name, title, json }) {
-    const schema = json
-      ? serializeSchema({ ...parseSchema(json, { name }).model, name })
-      : serializeSchema(createModel({ name, title }));
-    if (!json && title) schema.title = title;
-    return this.write(name, schema);
+    const model = json ? parseSchema(json, { name }) : createModel({ name, title });
+    return this.write(name, serializeSchema(model));
   }
 
   async duplicate({ from, name }) {

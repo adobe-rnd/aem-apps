@@ -15,51 +15,52 @@
  */
 import { describe, it } from 'node:test';
 import { expect } from '../../expect.js';
-import { checkWithSdk } from '../../../../../../tools/apps/schema-editor/core/model/sdk.js';
+import {
+  checkValue, schemaIssues, testPattern,
+} from '../../../../../../tools/apps/schema-editor/core/model/sdk.js';
 import { parseSchema } from '../../../../../../tools/apps/schema-editor/core/model/parse.js';
+import { createNode } from '../../../../../../tools/apps/schema-editor/core/model/elements.js';
 
-const { model } = parseSchema({
-  type: 'object',
-  title: 'R',
-  properties: {
-    group: { type: 'object', title: 'G', properties: { p: { type: 'string', title: 'P' } } },
-  },
-}, { name: 't' });
-const group = model.root.children[0];
-
-describe('schema model SDK check', () => {
-  it('is skipped without a validator', () => {
-    expect(checkWithSdk(model)).to.deep.equal({ valid: true, issues: [] });
+describe('schema model SDK bridge', () => {
+  it('maps the SDK\'s schema issues to the nearest node of their schema path', () => {
+    const model = parseSchema({
+      type: 'object',
+      title: 'R',
+      properties: {
+        group: {
+          type: 'object',
+          title: 'G',
+          properties: { p: { type: 'string', title: 'P', pattern: '(' } },
+        },
+        ext: { $ref: 'https://example.com/x' },
+      },
+    }, { name: 't' });
+    const [group, ext] = model.root.children;
+    const issues = schemaIssues(model);
+    expect(issues.map((i) => [i.code, i.nodeId])).to.deep.equal([
+      ['sdk-invalid-pattern', group.children[0].id],
+      ['sdk-external-ref', ext.id],
+    ]);
+    expect(issues[0]).to.include({ severity: 'error', field: 'pattern' });
+    expect(schemaIssues(parseSchema({ type: 'object', properties: {} }))).to.deep.equal([]);
   });
 
-  it('passes the serialized schema to the validator', () => {
-    let input;
-    checkWithSdk(model, (arg) => {
-      input = arg;
-      return { valid: true };
-    });
-    expect(input.schema.properties.group.properties.p).to.include({ type: 'string' });
+  it('checks a value with the SDK, naming the property of a shared field', () => {
+    expect(checkValue({ kind: 'string', variant: 'date' }, '2026-02-30')).to.be.a('string');
+    expect(checkValue({ kind: 'string', variant: 'date' }, '2024-02-29')).to.equal(null);
+    expect(checkValue({ kind: 'number', maximum: 3 }, 5)).to.be.a('string');
+    const image = createNode('image');
+    expect(checkValue(image, { src: './a.png' })).to.equal(null);
+    expect(checkValue(image, { src: 'nope' })).to.match(/^Source: /);
+    expect(checkValue({ ...image, requiredProperties: ['alt'] }, { src: './a.png' }))
+      .to.match(/^Alt text: /);
   });
 
-  it('maps SDK issues to the nearest node of their schema path', () => {
-    const { valid, issues } = checkWithSdk(model, () => ({
-      valid: false,
-      schemaIssues: [
-        { reason: 'invalid-pattern', message: 'Bad', schemaPath: '/properties/group/properties/p/pattern' },
-        { reason: 'unsupported', message: 'Nope', schemaPath: '/properties/group/minProperties' },
-        { reason: 'odd', message: 'Root' },
-      ],
-    }));
-    expect(valid).to.equal(false);
-    expect(issues.map((i) => i.nodeId))
-      .to.deep.equal([group.children[0].id, group.id, model.root.id]);
-    expect(issues[0]).to.include({ code: 'sdk-invalid-pattern', severity: 'error', source: 'sdk' });
-  });
-
-  it('reports a validator crash on the root', () => {
-    const { valid, issues } = checkWithSdk(model, () => { throw new Error('boom'); });
-    expect(valid).to.equal(false);
-    expect(issues[0]).to.include({ code: 'sdk-crash', nodeId: model.root.id });
-    expect(issues[0].message).to.contain('boom');
+  it('tries a pattern with the SDK', () => {
+    expect(testPattern('', 'x').state).to.equal('empty');
+    expect(testPattern('(', 'x').state).to.equal('invalid');
+    expect(testPattern('^a', '').state).to.equal('empty');
+    expect(testPattern('^a', 'abc').state).to.equal('match');
+    expect(testPattern('^a', 'b').state).to.equal('nomatch');
   });
 });

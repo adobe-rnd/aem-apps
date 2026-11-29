@@ -13,15 +13,20 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// Authoring linter: the authoring rules and keyword applicability that the SDK's
-// `validateSchema` does not report.
+// A schema's issues: the SC SDK's (see sdk.js), then the editor's own, which never repeat an
+// SDK check. The editor adds what it needs to write the file (non-empty, distinct keys and
+// component names; the `required` entries it drops) and its authoring rules: the schema spec
+// rules the SDK doesn't enforce (labels, key format, reserved keys), checks that keep a schema
+// usable (choices, ranges, empty groups, cycles) and hints. Errors block saving.
 // Issue: { code, severity, message, nodeId, schemaPath, defId?, field? }
 
 import { ELEMENTS, PRIMITIVE_KINDS, elementOf } from './elements.js';
 import { KEY_PATTERN, RESERVED_KEYS, DEF_NAME_PATTERN } from './keys.js';
 import {
-  walk, cyclicDefs, refUsages, siblingKeys,
+  walk, siblingKeys, cyclicDefs, refUsages,
 } from './query.js';
+import { encodePointerToken } from './pointer.js';
+import { checkValue, schemaIssues } from './sdk.js';
 
 const SEVERITY_ORDER = Object.freeze({ error: 0, warning: 1, info: 2 });
 
@@ -33,94 +38,25 @@ const HARMLESS_KEYWORDS = ['$comment', '$id', '$anchor', 'examples', 'deprecated
 const STRING_EXCLUSIVE = ['enum', 'format', 'x-semantic-type'];
 const MAX_DEPTH = 4;
 
+// Parts kept as-is that the SDK accepts; it reports the other reasons itself.
 const UNSUPPORTED_REASONS = {
-  'R1-missing-type': ['error', 'Type is missing and cannot be inferred.'],
-  'R2-unsupported-type': ['error', 'This type is not supported.'],
-  'R3-type-array': ['error', 'Nullable / multiple types are not supported.'],
-  'R6-tuple-items': ['error', 'Tuple lists are not supported.'],
-  'R8-external-ref': ['error', 'Only references within this schema are supported.'],
-  'R8-unresolved-ref': ['error', 'Component not found.'],
   'R8-non-defs-ref': ['warning', 'Reference doesn\'t point at a component.'],
   'R11-root-type': ['error', 'The schema must be a Group or a List.'],
-  'unsupported-composition': ['error', 'Combining schemas (allOf, anyOf, oneOf, not, if) is not supported.'],
-  'invalid-node': ['error', 'This entry is not a valid schema.'],
 };
 
 const isNonNegativeInt = (v) => Number.isInteger(v) && v >= 0;
 const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
 
-// No flags: the SDK compiles and tests patterns with a plain `new RegExp(pattern)`.
-function compilePattern(pattern) {
-  try {
-    return new RegExp(pattern);
-  } catch {
-    return null;
+function lintKey(node, parent, report) {
+  if (!node.key) {
+    report('empty-key', 'error', 'Enter a key.', { field: 'key' });
+  } else if (RESERVED_KEYS.includes(node.key)) {
+    report('R10-reserved-key', 'error', `"${node.key}" is reserved.`, { field: 'key' });
+  } else if (!KEY_PATTERN.test(node.key)) {
+    report('R9-invalid-key', 'error', 'Keys start with a letter and use letters, digits or "-".', { field: 'key' });
+  } else if (siblingKeys(parent, node.id).includes(node.key)) {
+    report('dup-key', 'error', `Duplicate key "${node.key}".`, { field: 'key' });
   }
-}
-
-/** Tries a sample against a pattern, for the live tester. */
-export function testPattern(source, sample) {
-  if (!source) return { state: 'empty', message: 'Any text is accepted.' };
-  const re = compilePattern(source);
-  if (!re) return { state: 'invalid', message: 'The pattern is not a valid regular expression.' };
-  if (!sample) return { state: 'empty', message: 'Type a sample to try the pattern.' };
-  return re.test(sample)
-    ? { state: 'match', message: 'Matches.' }
-    : { state: 'nomatch', message: 'Doesn\'t match.' };
-}
-
-const DATE = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-const TIME = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
-const DATE_TIME = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:00(\.0+)?Z$/;
-
-function isCalendarDay(match) {
-  if (!match) return false;
-  const [year, month, day] = match.slice(1, 4).map(Number);
-  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-  return day <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
-}
-
-function checkFormat(variant, value) {
-  if (variant === 'date' && !isCalendarDay(DATE.exec(value))) return 'Must be a date (YYYY-MM-DD).';
-  if (variant === 'time' && !TIME.test(value)) return 'Must be a time (HH:MM or HH:MM:SS).';
-  if (variant === 'date-time' && !isCalendarDay(DATE_TIME.exec(value))) {
-    return 'Must be a UTC date and time (YYYY-MM-DDTHH:MM:00Z).';
-  }
-  return null;
-}
-
-/**
- * Checks a value against a primitive node's type and constraints, the way the SDK validates
- * form data (lengths count UTF-16 units); returns a message or null.
- */
-export function checkValue(node, value) {
-  if (node.kind === 'boolean') return typeof value === 'boolean' ? null : 'Must be on or off.';
-  if (node.kind === 'number' || node.kind === 'integer') {
-    if (!isNumber(value)) return 'Must be a number.';
-    if (node.kind === 'integer' && !Number.isInteger(value)) return 'Must be a whole number.';
-    if (isNumber(node.minimum) && value < node.minimum) return `Must be at least ${node.minimum}.`;
-    if (isNumber(node.maximum) && value > node.maximum) return `Must be at most ${node.maximum}.`;
-    return null;
-  }
-  if (node.kind !== 'string') return null;
-  if (typeof value !== 'string') return 'Must be text.';
-  if (node.variant === 'choice' && !(Array.isArray(node.enum) && node.enum.includes(value))) {
-    return 'Must be one of the choices.';
-  }
-  const formatProblem = checkFormat(node.variant, value);
-  if (formatProblem) return formatProblem;
-  const { length } = value;
-  if (isNonNegativeInt(node.minLength) && length < node.minLength) {
-    return `Must be at least ${node.minLength} characters.`;
-  }
-  if (isNonNegativeInt(node.maxLength) && length > node.maxLength) {
-    return `Must be at most ${node.maxLength} characters.`;
-  }
-  if (typeof node.pattern === 'string') {
-    const re = compilePattern(node.pattern);
-    if (re && !re.test(value)) return 'Must match the pattern.';
-  }
-  return null;
 }
 
 function lintExtras(node, report) {
@@ -176,12 +112,10 @@ function lintBounds(node, report) {
 }
 
 function lintString(node, report) {
-  if (node.pattern !== undefined) {
-    if (typeof node.pattern !== 'string' || !compilePattern(node.pattern)) {
-      report('invalid-pattern', 'error', 'The pattern is not a valid regular expression.', { field: 'pattern' });
-    } else if (/^\^?\((?:[^()|]+\|)+[^()|]+\)\$?$/.test(node.pattern) && node.variant !== 'choice') {
-      report('pattern-for-closed-set', 'info', 'This pattern lists fixed values — consider a Choice.', { field: 'pattern' });
-    }
+  // Whether the pattern compiles is the SDK's call.
+  if (typeof node.pattern === 'string' && node.variant !== 'choice'
+    && /^\^?\((?:[^()|]+\|)+[^()|]+\)\$?$/.test(node.pattern)) {
+    report('pattern-for-closed-set', 'info', 'This pattern lists fixed values — consider a Choice.', { field: 'pattern' });
   }
   if (node.variant !== 'choice') return;
   ['minLength', 'maxLength', 'pattern'].forEach((field) => {
@@ -210,38 +144,23 @@ function lintString(node, report) {
 
 function lintNode(entry, report) {
   const { node, parent } = entry;
+  if (parent?.kind === 'object') lintKey(node, parent, report);
 
   if (node.kind === 'unsupported') {
-    const [severity, message] = UNSUPPORTED_REASONS[node.reason] ?? ['error', 'Not supported.'];
-    report(node.reason ?? 'unsupported', severity, `${message} It is kept as-is.`, { field: 'advanced' });
+    const [severity, message] = UNSUPPORTED_REASONS[node.reason] ?? [];
+    if (severity) report(node.reason, severity, `${message} It is kept as-is.`, { field: 'advanced' });
+    return;
   }
-
-  if (parent?.kind === 'object') {
-    const others = siblingKeys(parent, node.id);
-    if (RESERVED_KEYS.includes(node.key)) {
-      report('R10-reserved-key', 'error', `"${node.key}" is reserved.`, { field: 'key' });
-    } else if (!KEY_PATTERN.test(node.key ?? '')) {
-      report('R9-invalid-key', 'error', 'Keys start with a letter and use letters, digits or "-".', { field: 'key' });
-    } else if (others.includes(node.key)) {
-      report('dup-key', 'error', `Duplicate key "${node.key}".`, { field: 'key' });
-    }
-  }
-
-  if (node.kind === 'unsupported') return;
   lintExtras(node, report);
   if (node.kind === 'ref') return;
 
   if (!String(node.title ?? '').trim()) {
     report('R4-missing-title', 'error', 'Label is required.', { field: 'title' });
   }
-  if (node.missingType) {
-    report('R1-missing-type', 'error', 'Type is missing.', {});
-  }
-
   lintBounds(node, report);
   if (node.kind === 'string') lintString(node, report);
 
-  if (node.default !== undefined && PRIMITIVE_KINDS.includes(node.kind)) {
+  if (node.default !== undefined && (PRIMITIVE_KINDS.includes(node.kind) || node.kind === 'shared')) {
     const problem = checkValue(node, node.default);
     if (problem) report('default-invalid', 'error', `Default: ${problem}`, { field: 'default' });
   }
@@ -257,9 +176,6 @@ function lintNode(entry, report) {
       report('required-unknown', 'warning', `Required lists unknown fields: ${node.requiredUnknown.join(', ')}. They will be dropped on save.`, {});
     }
   }
-  if (node.kind === 'array' && !node.item) {
-    report('R6-missing-items', 'error', 'Choose what each list entry is.', { field: 'item' });
-  }
 
   if (node.required && node.readOnly && node.default === undefined) {
     report('readonly-required-nodefault', 'warning', 'Required and read-only without a default — authors can never fill it.', { field: 'default' });
@@ -272,46 +188,50 @@ function lintNode(entry, report) {
   }
 }
 
-/** Lints the model; issues come errors first, then in document order. */
-export function lint(model) {
-  const issues = [];
-  [...walk(model)].forEach((entry) => {
-    const report = (code, severity, message, { field } = {}) => {
-      issues.push({
-        code, severity, message, nodeId: entry.node.id, schemaPath: entry.pointer, field,
-      });
-    };
-    lintNode(entry, report);
-  });
-
+function lintDefs(model, issues) {
+  const cyclic = new Set(cyclicDefs(model).map((def) => def.id));
   model.defs.forEach((def) => {
-    const pointer = `/$defs/${def.name}`;
-    const report = (code, severity, message) => issues.push({
-      code, severity, message, nodeId: def.node.id, defId: def.id, schemaPath: pointer, field: 'name',
+    const report = (code, severity, message, field) => issues.push({
+      code,
+      severity,
+      message,
+      nodeId: def.node.id,
+      defId: def.id,
+      schemaPath: `/$defs/${encodePointerToken(def.name)}`,
+      field,
     });
-    if (!DEF_NAME_PATTERN.test(def.name)) {
-      report('invalid-def-name', 'error', 'Component names start with a letter and use letters, digits, "-" or "_".');
+    if (!def.name) {
+      report('empty-def-name', 'error', 'Enter a component name.', 'name');
+    } else if (!DEF_NAME_PATTERN.test(def.name)) {
+      report('invalid-def-name', 'error', 'Component names start with a letter and use letters, digits, "-" or "_".', 'name');
+    } else if (model.defs.some((other) => other !== def && other.name === def.name)) {
+      report('dup-def-name', 'error', `Duplicate component name "${def.name}".`, 'name');
     }
-    if (!refUsages(model, def.id).length) {
+    if (cyclic.has(def.id)) {
+      report('ref-cycle', 'error', `Component "${def.name}" contains itself.`);
+    } else if (!refUsages(model, def.id).length) {
       report('unused-component', 'info', `Component "${def.name}" is not used.`);
     }
   });
-  cyclicDefs(model).forEach((def) => {
-    issues.push({
-      code: 'ref-cycle',
-      severity: 'error',
-      message: `Component "${def.name}" contains itself.`,
-      nodeId: def.node.id,
-      defId: def.id,
-      schemaPath: `/$defs/${def.name}`,
+}
+
+/** Errors first, then warnings and notes; stable, so each level keeps document order. */
+export function sortIssues(issues) {
+  return issues.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
+}
+
+/** The SDK's issues and the editor's own; errors first, then in document order. */
+export function lint(model) {
+  const issues = schemaIssues(model);
+  [...walk(model)].forEach((entry) => {
+    lintNode(entry, (code, severity, message, { field } = {}) => {
+      issues.push({
+        code, severity, message, nodeId: entry.node.id, schemaPath: entry.pointer, field,
+      });
     });
   });
-
-  const rank = ({ issue }) => SEVERITY_ORDER[issue.severity];
-  return issues
-    .map((issue, i) => ({ issue, i }))
-    .sort((a, b) => rank(a) - rank(b) || a.i - b.i)
-    .map(({ issue }) => issue);
+  lintDefs(model, issues);
+  return sortIssues(issues);
 }
 
 export function worstSeverity(issues) {

@@ -45,11 +45,11 @@ function lineMark(kind, { line, column = 1 }) {
 }
 
 /**
- * `<se-schema-json>`: the Schema page, the whole schema file as JSON text. Valid edits apply as
+ * `<se-schema-json>`: the Code page, the whole schema file as JSON text. Valid edits apply as
  * they are typed (one undo step per burst); while the text is not valid JSON the schema keeps
  * its last valid version, and the problem is reported to the store (an issue that blocks
  * saving). The store keeps the text, so leaving the page loses nothing; a change made elsewhere
- * (undo, the assistant) replaces it.
+ * (such as undo) replaces it.
  */
 class SeSchemaJson extends LitElement {
   static properties = {
@@ -64,7 +64,8 @@ class SeSchemaJson extends LitElement {
 
   constructor() {
     super();
-    this._subscriptions = new BusController(this, (bus) => [
+    // eslint-disable-next-line no-new -- the controller registers itself with the host.
+    new BusController(this, (bus) => [
       bus.revealRequest.subscribe(({ text }) => {
         if (text) this._revealAt(text, { focus: true });
       }),

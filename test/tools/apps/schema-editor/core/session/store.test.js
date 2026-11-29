@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
 import { expect } from '../../expect.js';
 import { SchemaStore } from '../../../../../../tools/apps/schema-editor/core/session/store.js';
 import { createSchemaBus } from '../../../../../../tools/apps/schema-editor/core/session/bus.js';
@@ -30,7 +31,7 @@ const SCHEMA = {
   properties: { a: { type: 'string', title: 'A' } },
 };
 
-function setup({ read, save, validateSchema } = {}) {
+function setup({ read, save } = {}) {
   const bus = createSchemaBus();
   const saves = [];
   const repository = {
@@ -41,7 +42,7 @@ function setup({ read, save, validateSchema } = {}) {
     }),
   };
   const store = new SchemaStore({
-    org: 'o', site: 's', name: 'page', bus, repository, validateSchema,
+    org: 'o', site: 's', name: 'page', bus, repository,
   });
   const seen = {
     model: [], selection: [], save: [], toast: [],
@@ -99,11 +100,13 @@ describe('SchemaStore', () => {
     expect(seen.toast.at(-1).variant).to.equal('negative');
   });
 
-  it('blocks saving with errors', async () => {
+  it('lists the SDK\'s issues live and blocks saving on them', async () => {
     const { store, saves } = setup();
     await store.load();
     const a = store.model.root.children[0];
-    store.dispatch(updateNode, { nodeId: a.id, patch: { title: '' } });
+    store.dispatch(updateNode, { nodeId: a.id, patch: { pattern: '(' } });
+    expect(store.issues.find((i) => i.code === 'sdk-invalid-pattern'))
+      .to.include({ nodeId: a.id, field: 'pattern' });
     const result = await store.save();
     expect(result.ok).to.equal(false);
     expect(result.error).to.contain('1 issue');
@@ -148,6 +151,23 @@ describe('SchemaStore', () => {
     expect(store.dirty).to.equal(false);
   });
 
+  it('can save again after a save throws', async () => {
+    let fail = true;
+    const { store, saves } = setup({
+      save: async (args) => {
+        if (fail) throw new Error('offline');
+        saves.push(args);
+        return { ok: true };
+      },
+    });
+    await store.load();
+    store.dispatch(updateNode, { nodeId: store.model.root.id, patch: { title: 'One' } });
+    await assert.rejects(store.save(), /offline/);
+    fail = false;
+    expect(await store.save()).to.deep.equal({ ok: true });
+    expect(saves).to.have.length(1);
+  });
+
   it('locks only the keys a save stored, not those of fields added meanwhile', async () => {
     let release;
     const { store } = setup({
@@ -168,20 +188,17 @@ describe('SchemaStore', () => {
     expect(byId(result.nodeId).key).to.equal('renamed');
   });
 
-  it('blocks saving on SDK issues and lists them', async () => {
-    const validateSchema = () => ({
-      valid: false,
-      schemaIssues: [{ reason: 'invalid-pattern', message: 'Bad pattern', schemaPath: '/properties/a' }],
-    });
-    const { store } = setup({ validateSchema });
+  it('warns about breaking changes against the last saved schema until saved', async () => {
+    const { store } = setup();
     await store.load();
-    expect(await store.save())
-      .to.deep.equal({ ok: false, error: 'The schema did not pass validation.' });
-    expect(store.issues.find((i) => i.source === 'sdk'))
-      .to.include({ code: 'sdk-invalid-pattern', nodeId: store.model.root.children[0].id });
+    const nodeId = store.model.root.children[0].id;
+    store.dispatch(updateNode, { nodeId, patch: { required: true } });
+    expect(store.breaking.map((i) => i.code)).to.deep.equal(['breaking-required']);
+    await store.save();
+    expect(store.breaking).to.deep.equal([]);
   });
 
-  it('switches between Build and Components only', async () => {
+  it('ignores unknown modes', async () => {
     const { store } = setup();
     await store.load();
     store.setMode('components');
@@ -283,58 +300,7 @@ describe('SchemaStore pages', () => {
   });
 });
 
-describe('SchemaStore.refresh', () => {
-  const CHANGED = { ...SCHEMA, properties: { ...SCHEMA.properties, b: { type: 'string', title: 'B' } } };
-
-  function remote(initial) {
-    let json = initial;
-    return {
-      read: async () => ({ json: structuredClone(json) }),
-      set: (next) => { json = next; },
-    };
-  }
-
-  it('reports an unchanged schema', async () => {
-    const { store } = setup();
-    await store.load();
-    expect(await store.refresh()).to.equal('unchanged');
-  });
-
-  it('applies a version saved elsewhere as an undoable change', async () => {
-    const source = remote(SCHEMA);
-    const { store } = setup({ read: source.read });
-    await store.load();
-    source.set(CHANGED);
-    expect(await store.refresh()).to.equal('updated');
-    expect(store.model.root.children.length).to.equal(2);
-    expect(store.dirty).to.equal(false);
-    expect(store.history.undoLabel).to.equal('assistant changes');
-    store.undo();
-    expect(store.model.root.children.length).to.equal(1);
-    expect(store.dirty).to.equal(true);
-  });
-
-  it('keeps unsaved edits unless the draft was handed over', async () => {
-    const source = remote(SCHEMA);
-    const { store } = setup({ read: source.read });
-    await store.load();
-    store.dispatch(insertNode, { parentId: store.model.root.id, node: createNode('text') });
-    source.set(CHANGED);
-    expect(await store.refresh()).to.equal('kept');
-    expect(await store.refresh({ replaceDraft: true })).to.equal('updated');
-    expect(store.dirty).to.equal(false);
-  });
-
-  it('reports a schema that cannot be read', async () => {
-    let fail = false;
-    const { store } = setup({ read: async () => (fail ? { error: 'x' } : { json: SCHEMA }) });
-    await store.load();
-    fail = true;
-    expect(await store.refresh()).to.equal('error');
-  });
-});
-
-describe('SchemaStore Schema page text', () => {
+describe('SchemaStore Code page text', () => {
   const PROBLEM = { error: 'Not valid JSON: Expected \',\'', line: 2, column: 5 };
 
   async function loaded() {
@@ -354,6 +320,15 @@ describe('SchemaStore Schema page text', () => {
     const result = await store.save();
     expect(result).to.deep.equal({ ok: false, error: 'Fix 1 issue to save.' });
     expect(saves).to.have.length(0);
+  });
+
+  it('clears a failed save once the schema changes', async () => {
+    const { store } = await loaded();
+    store.setJsonDraft({ text: '{', problem: PROBLEM });
+    await store.save();
+    expect(store.saveState.state).to.equal('error');
+    store.dispatch(updateNode, { nodeId: store.model.root.id, patch: { title: 'Edited' } });
+    expect(store.saveState).to.deep.equal({ state: 'idle' });
   });
 
   it('keeps the text while the schema is unchanged, and broadcasts only a new problem', async () => {
@@ -378,7 +353,7 @@ describe('SchemaStore Schema page text', () => {
     expect(store.issues.some((i) => i.text)).to.equal(false);
   });
 
-  it('reveals a place in the text on the Schema page', async () => {
+  it('reveals a place in the text on the Code page', async () => {
     const { store, bus } = await loaded();
     const reveals = [];
     bus.revealRequest.subscribe((r) => reveals.push(r));

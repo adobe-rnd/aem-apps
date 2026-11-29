@@ -20,7 +20,7 @@ import { serializeSchema, stringifySchema } from '../../../../../../tools/apps/s
 import { createNode } from '../../../../../../tools/apps/schema-editor/core/model/elements.js';
 import { COMPLETE_EXAMPLE } from './fixtures.js';
 
-const roundTrip = (json) => serializeSchema(parseSchema(json, { name: 'x' }).model);
+const roundTrip = (json) => serializeSchema(parseSchema(json, { name: 'x' }));
 
 function stripIds(value) {
   if (Array.isArray(value)) return value.map(stripIds);
@@ -38,7 +38,7 @@ describe('schema model parse/serialize', () => {
   });
 
   it('maps the complete example onto model fields', () => {
-    const { model } = parseSchema(COMPLETE_EXAMPLE, { name: 'project' });
+    const model = parseSchema(COMPLETE_EXAMPLE, { name: 'project' });
     expect(model.name).to.equal('project');
     expect(model.defs.map((d) => d.name)).to.deep.equal(['Address', 'Contact', 'Milestone']);
     const byKey = Object.fromEntries(model.root.children.map((c) => [c.key, c]));
@@ -70,7 +70,7 @@ describe('schema model parse/serialize', () => {
   });
 
   it('applies string precedence and keeps losing keywords as extras', () => {
-    const { model } = parseSchema({
+    const model = parseSchema({
       type: 'object',
       title: 'R',
       properties: {
@@ -102,7 +102,7 @@ describe('schema model parse/serialize', () => {
         note: { type: 'string', title: 'Note', 'x-semantic-type': 'markdown' },
       },
     };
-    const { model } = parseSchema(structuredClone(json));
+    const model = parseSchema(structuredClone(json));
     const [b, when, note] = model.root.children;
     expect(b).to.include({ variant: 'rich-text', maxLength: 2000 });
     expect(b.extras).to.equal(undefined);
@@ -136,7 +136,7 @@ describe('schema model parse/serialize', () => {
       },
       $defs: { D: { type: 'object', title: 'D', properties: {} } },
     };
-    const { model } = parseSchema(input);
+    const model = parseSchema(input);
     const reasons = Object.fromEntries(model.root.children.map((c) => [c.key, c.reason]));
     expect(reasons).to.include({
       any: 'unsupported-composition',
@@ -153,7 +153,7 @@ describe('schema model parse/serialize', () => {
   });
 
   it('records missing type, unknown required names and missing items', () => {
-    const { model } = parseSchema({
+    const model = parseSchema({
       type: 'object',
       title: 'R',
       required: ['ghost', 'list'],
@@ -172,10 +172,10 @@ describe('schema model parse/serialize', () => {
   });
 
   it('marks non-object/array roots as unsupported (R11)', () => {
-    expect(parseSchema({ type: 'string', title: 'S' }).model.root.reason).to.equal('R11-root-type');
-    expect(parseSchema('nope').model.root.reason).to.equal('R11-root-type');
+    expect(parseSchema({ type: 'string', title: 'S' }).root.reason).to.equal('R11-root-type');
+    expect(parseSchema('nope').root.reason).to.equal('R11-root-type');
     expect(parseSchema({ type: 'array', title: 'A', items: { type: 'string', title: 'I' } })
-      .model.root.kind).to.equal('array');
+      .root.kind).to.equal('array');
   });
 
   it('R-1: round-trips models built from elements', () => {
@@ -197,7 +197,7 @@ describe('schema model parse/serialize', () => {
     const model = {
       version: 1, name: 'x', root, defs: [], rootExtras: {},
     };
-    const reparsed = parseSchema(serializeSchema(model), { name: 'x' }).model;
+    const reparsed = parseSchema(serializeSchema(model), { name: 'x' });
     const normalize = (m) => stripIds(JSON.parse(JSON.stringify(m)));
     const lockKeys = (node) => {
       if (node.key) Object.assign(node, { keyLocked: true, keyManual: true });
@@ -221,7 +221,7 @@ describe('schema model parse/serialize', () => {
       version: 1, name: 'x', root, defs: [], rootExtras: {},
     });
     expect(json.required).to.deep.equal(['name', 'age']);
-    expect(JSON.stringify(serializeSchema(parseSchema(json, { name: 'x' }).model)))
+    expect(JSON.stringify(serializeSchema(parseSchema(json, { name: 'x' }))))
       .to.equal(JSON.stringify(json));
   });
 });

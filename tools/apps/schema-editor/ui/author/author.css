@@ -1,6 +1,7 @@
 :host {
   --schema-gutter: 32px;
   --schema-content-max: 1200px;
+  --schema-body-top: 20px;
 
   /* The header stays put; only the body scrolls, under it. */
   display: flex;
@@ -39,7 +40,7 @@ se-header {
   box-sizing: border-box;
   max-width: var(--schema-content-max);
   margin-inline: auto;
-  padding: 20px var(--schema-gutter) 64px;
+  padding: var(--schema-body-top) var(--schema-gutter) 64px;
 }
 
 .skeleton {

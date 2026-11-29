@@ -15,8 +15,8 @@
  */
 import { LitElement, html, nothing } from 'da-lit';
 import { buttons, shared, loadStyle } from '../shared/styles.js';
-import { deriveSchemaName, normalizeSchemaName } from '../../core/model/keys.js';
-import { checkNewName, parseImport } from '../../core/catalog.js';
+import { deriveSchemaName, normalizeSchemaName, validateSchemaName } from '../../core/model/keys.js';
+import { parseImport } from '../../core/catalog.js';
 import '../fields/input.js';
 import '../fields/textarea.js';
 import { getNx2 } from '../shared/nx.js';
@@ -37,10 +37,10 @@ class SeDialog extends LitElement {
   static properties = {
     heading: { type: String },
     confirmLabel: { type: String },
+    busyLabel: { type: String },
     withTitle: { type: Boolean },
     withJson: { type: Boolean },
     existingNames: { attribute: false },
-    initialTitle: { type: String },
     initialName: { type: String },
     _title: { state: true },
     _name: { state: true },
@@ -56,8 +56,8 @@ class SeDialog extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [buttons, shared, style];
-    this._title = this.initialTitle ?? '';
-    this._name = this.initialName ?? this._nameFor(this._title);
+    this._title = '';
+    this._name = this.initialName ?? '';
   }
 
   _nameFor(title) {
@@ -65,7 +65,7 @@ class SeDialog extends LitElement {
   }
 
   get _nameError() {
-    return checkNewName(this._name ?? '', this.existingNames ?? []);
+    return validateSchemaName(this._name ?? '', this.existingNames ?? []);
   }
 
   get _jsonResult() {
@@ -89,10 +89,9 @@ class SeDialog extends LitElement {
     if (json?.title && !this._title) this._setTitle(String(json.title));
   }
 
-  resolve(value) {
-    if (this._resolved) return;
-    this._resolved = true;
-    this.onResolve?.(value);
+  _close() {
+    if (this._closed) return;
+    this._closed = true;
     this.shadowRoot.querySelector('nx-dialog')?.close();
     this.remove();
   }
@@ -108,7 +107,7 @@ class SeDialog extends LitElement {
     this._error = '';
     const result = await this.onSubmit({ title: this._title?.trim(), name: this._name, json });
     this._busy = false;
-    if (result?.ok) this.resolve(true);
+    if (result?.ok) this._close();
     else this._error = result?.error ?? 'Something went wrong.';
   }
 
@@ -127,12 +126,12 @@ class SeDialog extends LitElement {
     const showNameError = this._submitted || this._nameTouched;
     const jsonError = this._submitted || this._jsonTouched ? this._jsonResult.error : '';
     return html`
-      <nx-dialog class=${this.withJson ? 'is-wide' : nothing} title=${this.heading}
-        ?busy=${this._busy} @close=${() => this.resolve(false)}>
+      <nx-dialog class=${this.withJson ? 'is-wide' : nothing} .title=${this.heading}
+        ?busy=${this._busy} @close=${this._close}>
         <form id="schema-form" @submit=${this._submit} @keydown=${this._onKeydown} novalidate>
           ${this.withJson ? html`
             <se-textarea class="json" label="JSON Schema" required
-              description="The schema definition (type, properties, …), not sample content."
+              description="Paste a valid JSON Schema definition. Sample content data is not supported."
               placeholder=${JSON_PLACEHOLDER}
               .value=${this._json ?? ''} .error=${jsonError || ''}
               @input=${(e) => this._onJson(e.target.value)}
@@ -146,7 +145,7 @@ class SeDialog extends LitElement {
               @input=${(e) => this._setTitle(e.target.value)}></se-input>
           ` : nothing}
           <se-input label="Name" required ?autofocus=${!this.withTitle}
-            description="The file name documents reference. Can't be changed later."
+            description="Unique ID used by content documents to reference this schema. It cannot be changed after creation."
             .normalize=${normalizeSchemaName}
             .value=${this._name ?? ''} .error=${showNameError ? this._nameError ?? '' : ''}
             @input=${(e) => { this._name = e.target.value; this._nameEdited = true; }}
@@ -154,10 +153,10 @@ class SeDialog extends LitElement {
           ${this._error ? html`<p class="error-text" role="alert">${this._error}</p>` : nothing}
         </form>
         <button type="button" slot="actions" class="nx-action-btn"
-          ?disabled=${this._busy} @click=${() => this.resolve(false)}>Cancel</button>
+          ?disabled=${this._busy} @click=${this._close}>Cancel</button>
         <button type="submit" slot="actions" form="schema-form" class="nx-btn-accent"
-          ?disabled=${this._busy || !this._valid} @click=${this._submit}>
-          ${this._busy ? 'Creating…' : this.confirmLabel}
+          ?disabled=${this._busy || !this._valid}>
+          ${this._busy ? this.busyLabel : this.confirmLabel}
         </button>
       </nx-dialog>
     `;
@@ -168,31 +167,28 @@ if (!customElements.get('se-dialog')) customElements.define('se-dialog', SeDialo
 
 /**
  * `onSubmit({ title?, name, json? })` performs the operation and resolves `{ ok, error? }`; on
- * failure the dialog stays open showing the error. Resolves whether the operation succeeded.
+ * failure the dialog stays open showing the error.
  */
 export function schemaDialog({
   title,
   confirmLabel,
+  busyLabel,
   existingNames,
   onSubmit,
   withTitle = true,
   withJson = false,
-  initialTitle = '',
   initialName,
 }) {
-  return new Promise((resolve) => {
-    const el = document.createElement('se-dialog');
-    Object.assign(el, {
-      heading: title,
-      confirmLabel,
-      existingNames,
-      onSubmit,
-      withTitle,
-      withJson,
-      initialTitle,
-      initialName,
-      onResolve: resolve,
-    });
-    document.body.append(el);
+  const el = document.createElement('se-dialog');
+  Object.assign(el, {
+    heading: title,
+    confirmLabel,
+    busyLabel,
+    existingNames,
+    onSubmit,
+    withTitle,
+    withJson,
+    initialName,
   });
+  document.body.append(el);
 }

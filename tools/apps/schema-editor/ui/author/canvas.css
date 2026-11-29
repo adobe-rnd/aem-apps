@@ -8,7 +8,18 @@
   gap: 12px;
 }
 
+/* The row geometry the tree lines and chevrons are placed from: the card
+   head's start padding, the type icon, the row's gap, the space from a guide
+   to its child rows and the chevron's box. --spine is a card icon's centre,
+   where its guide runs. */
 .tree {
+  --head-pad: 6px;
+  --icon: 20px;
+  --row-gap: 10px;
+  --indent: 14px;
+  --toggle: 28px;
+  --spine: calc(var(--head-pad) + var(--icon) / 2);
+
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   container-type: inline-size;
@@ -28,7 +39,7 @@
 .card-head {
   box-sizing: border-box;
   min-height: 40px;
-  padding: 4px 8px 4px 6px;
+  padding: 4px 8px 4px var(--head-pad);
   border-radius: 8px;
   cursor: pointer;
 }
@@ -37,12 +48,18 @@
 .card-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--row-gap);
   min-height: 32px;
 }
 
-/* Nested rows move by dragging their head. Once a native drag starts the
-   browser draws its own move cursor. */
+/* On hover a row shows the Elements panel's tile edge, drawn as a ring so
+   the tree's geometry doesn't move. Nested rows move by dragging their head;
+   once a native drag starts the browser draws its own move cursor. */
+.card-head:hover {
+  background: var(--s2-gray-25, #fff);
+  box-shadow: inset 0 0 0 1px var(--s2-gray-400);
+}
+
 .card-head[draggable="true"] {
   cursor: grab;
 }
@@ -51,29 +68,27 @@
   cursor: grabbing;
 }
 
-.card-head:hover {
-  background: var(--s2-gray-75);
-}
-
 .card.is-selected > .card-head {
   background: var(--s2-blue-100);
 }
 
-.card:focus-visible > .card-head {
+/* Arrow keys select the row they land on, so its fill marks focus; the ring
+   only shows where focus rests on a row that isn't selected. */
+.card:focus-visible:where(:not(.is-selected)) > .card-head {
   outline: 2px solid var(--s2-blue-800);
   outline-offset: -2px;
 }
 
 /* Groups, lists and components open and close from a chevron in front of
-   their label. Its 28px box is centred at 46px, over the child icons (30px
-   indent + 16px), which leaves equal space around the 13px glyph. */
+   their label. Its box is centred over the child icons (the children's
+   indent plus --spine), which leaves equal space around the 13px glyph. */
 .tree-toggle {
   display: grid;
   place-items: center;
   flex: none;
-  width: 28px;
+  width: var(--toggle);
   height: 32px;
-  margin-inline: -4px;
+  margin-inline: calc(var(--head-pad) + var(--indent) - var(--row-gap) - var(--toggle) / 2);
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -101,23 +116,20 @@
   color: var(--s2-blue-900);
 }
 
-/* A bare icon at the S2 icons' native 20px, as the form editor draws them. */
+/* A bare icon at the S2 icons' native 20px, as the form editor draws them.
+   Its state colours are set below (see Icon colours). */
 .card-icon {
   display: grid;
   place-items: center;
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: var(--icon);
+  height: var(--icon);
   color: var(--s2-gray-700);
 }
 
 .card-icon .icon {
-  width: 20px;
-  height: 20px;
-}
-
-.card.is-selected > .card-head .card-icon {
-  color: var(--s2-blue-900);
+  width: var(--icon);
+  height: var(--icon);
 }
 
 .card-names {
@@ -130,7 +142,7 @@
 
 .card-title {
   overflow: hidden;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--s2-gray-900);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -164,6 +176,15 @@
   display: none;
 }
 
+/* Safety net for long chip text; card chips hold text only. */
+.card-chips .chip {
+  display: block;
+  flex: none;
+  max-width: 40ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .card-issue {
   display: grid;
   place-items: center;
@@ -181,7 +202,6 @@
 .card-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
   flex: none;
 }
 
@@ -207,13 +227,10 @@
 
 /* Tree lines, like a file tree: an open group runs one 1px guide down the
    side of its rows, under its icon's centre, and the rows are listed along it
-   without branches. --spine is the parent icon's centre (head padding 6px +
-   half the 20px icon), --indent the space from the guide to the child rows,
-   --gap the space the .gap rows leave between children. The guides are
-   light, as the indent already carries the nesting. */
+   without branches (see .tree for --spine and --indent). --gap is the space
+   the .gap rows leave between children. The guides are light, as the indent
+   already carries the nesting. */
 .children {
-  --spine: 16px;
-  --indent: 14px;
   --gap: 4px;
   --line: var(--s2-gray-300);
 
@@ -251,13 +268,25 @@
   height: var(--gap);
 }
 
-.gap.is-target::after {
+/* A hovered zone is marked blue where the drop goes, red where it is
+   refused. */
+:is(.gap, .slot, .drop-zone).is-target {
+  --mark: var(--s2-blue-800);
+  --mark-bg: var(--s2-blue-100);
+}
+
+:is(.gap, .slot, .drop-zone).is-invalid {
+  --mark: var(--s2-red-900);
+  --mark-bg: var(--s2-red-100);
+}
+
+.gap:is(.is-target, .is-invalid)::after {
   content: "";
   position: absolute;
   inset: 1px 0 auto;
   height: 3px;
   border-radius: 2px;
-  background: var(--s2-blue-800);
+  background: var(--mark);
 }
 
 .drop-zone {
@@ -274,36 +303,17 @@
 }
 
 .tree.is-dragging .drop-zone {
-  border-color: var(--s2-blue-500, #8fbcff);
+  border-color: var(--s2-blue-500);
 }
 
-.tree.is-dragging .drop-zone.is-target {
-  border-color: var(--s2-blue-800);
-  background: var(--s2-blue-100);
+.tree.is-dragging .drop-zone:is(.is-target, .is-invalid) {
+  border-color: var(--mark);
+  background: var(--mark-bg);
 }
 
-.slot.is-target > .card {
-  background: var(--s2-blue-100);
-  box-shadow: 0 0 0 2px var(--s2-blue-800);
-}
-
-.gap.is-invalid::after {
-  content: "";
-  position: absolute;
-  inset: 1px 0 auto;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--s2-red-900, #d31510);
-}
-
-.tree.is-dragging .drop-zone.is-invalid {
-  border-color: var(--s2-red-900, #d31510);
-  background: var(--s2-red-100);
-}
-
-.slot.is-invalid > .card {
-  background: var(--s2-red-100);
-  box-shadow: 0 0 0 2px var(--s2-red-900, #d31510);
+.slot:is(.is-target, .is-invalid) > .card {
+  background: var(--mark-bg);
+  box-shadow: 0 0 0 2px var(--mark);
 }
 
 .slot {
@@ -319,11 +329,14 @@
   inset-inline-end: 8px;
   padding: 2px 8px;
   border-radius: 6px;
-  color: var(--s2-gray-25, #fff);
-  background: var(--s2-red-900, #d31510);
+  color: var(--s2-gray-25);
   font-size: var(--s2-component-s-regular-font-size);
   white-space: nowrap;
   pointer-events: none;
+}
+
+.drop-reason {
+  background: var(--s2-red-900);
 }
 
 .drop-hint {
@@ -349,26 +362,21 @@
    on its own page): a drag over them marks the whole preview with the S2
    notice colour (orange), a warning rather than an error. */
 .card.is-drop-blocked > .children {
-  --line: var(--s2-orange-700, #e86a00);
+  --line: var(--s2-orange-700);
 
   border-radius: 8px;
   background: var(--s2-orange-100);
-  box-shadow: 0 0 0 2px var(--s2-orange-700, #e86a00);
+  box-shadow: 0 0 0 2px var(--s2-orange-700);
 }
 
 /* The reason sits on the top edge, clear of the first row's content; it
    takes the darker orange so its white text keeps its contrast. */
 .card.is-drop-blocked > .children > .drop-reason {
   inset-block-start: -10px;
-  background: var(--s2-orange-900, #c24e00);
+  background: var(--s2-orange-900);
   max-inline-size: calc(100% - 16px);
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.children.is-slot {
-  margin-block-start: 0;
 }
 
 .zone-divider {
@@ -394,8 +402,9 @@
   text-overflow: ellipsis;
 }
 
-/* A component's fields preview read-only where it is used (it is edited on
-   the Components page): greyed, not draggable, without actions. */
+/* Locked rows: a component's fields where it is used (it is edited on the
+   Components page) and an asset's SDK fields. Greyed, not draggable, without
+   actions. */
 .card.is-locked > .card-head {
   cursor: default;
 }
@@ -410,11 +419,17 @@
   box-shadow: inset 0 0 0 1px var(--s2-gray-300);
 }
 
+/* Icon colours: equal specificity, so the later rule wins. A selected
+   card's icon is blue, a preview row's grey, and a use's keeps the
+   component colour, also when selected or inside a preview. */
+.card.is-selected > .card-head .card-icon {
+  color: var(--s2-blue-900);
+}
+
 .card.is-locked > .card-head .card-icon {
   color: var(--s2-gray-600);
 }
 
-/* Also inside a preview, a use's icon keeps the component colour. */
 .card.is-use > .card-head .card-icon {
   color: var(--s2-indigo-900);
 }
@@ -439,8 +454,9 @@
   );
 }
 
+/* In line with the card's label. */
 .unsupported-note {
-  margin: 0 12px 8px 36px;
+  margin: 0 12px 8px calc(var(--head-pad) + var(--icon) + var(--row-gap));
 }
 
 /* Tree tools ------------------------------------------------------------ */

@@ -39,11 +39,7 @@
   gap: 16px;
 }
 
-.settings[inert] {
-  opacity: 0.6;
-}
-
-/* JSON tab */
+/* Code view */
 
 .json-view {
   display: grid;
@@ -218,10 +214,6 @@
 
 .node-row-main .chevron {
   color: var(--s2-gray-600);
-}
-
-.required-toggle {
-  flex: none;
 }
 
 /* Component / root */

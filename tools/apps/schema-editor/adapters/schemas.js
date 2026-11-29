@@ -24,7 +24,7 @@ const NOT_FOUND = 404;
 export function createSchemaRepository(source) {
   // DA lists a missing site as empty (or 404), so a site with no content at all doesn't exist.
   async function siteMissing({ org, site }) {
-    const listed = await source.list({ path: `/${org}/${site}` });
+    const listed = await source.list({ path: `/${org}/${site}`, firstPage: true });
     return listed.status === NOT_FOUND || (!listed.error && !listed.items.length);
   }
 
@@ -38,8 +38,7 @@ export function createSchemaRepository(source) {
       .filter((item) => item?.name && item.ext === 'html')
       .map(({ name, lastModified }) => ({ name, lastModified }));
     if (!items.length && await siteMissing({ org, site })) return { items, siteMissing: true };
-    const { permissions } = listed;
-    return permissions ? { items, permissions } : { items };
+    return { items };
   }
 
   async function read({ org, site, name }) {

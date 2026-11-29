@@ -91,7 +91,7 @@
 .empty :is(h2, h3) {
   margin: 0;
   font-size: var(--s2-body-size-m);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--s2-gray-900);
 }
 

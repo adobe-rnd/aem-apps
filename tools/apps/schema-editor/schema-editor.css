@@ -33,7 +33,7 @@
   height: 100%;
 
   /* The panel gives up width before the canvas does, so the canvas keeps
-     its labels and actions beside the chat panel. The two are separate
+     its labels and actions beside the panel. The two are separate
      surfaces, as da.live's frame separates its main area and panels: a 12px
      gap of the frame's grey, a hairline edge and a 16px corner on each side.
      The app sits in the frame's own rounded main area, which draws the

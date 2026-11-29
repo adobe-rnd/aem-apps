@@ -1,4 +1,4 @@
-/* The Schema page: a JSON text editor laid out like the form controls (2px border, 8px radius,
+/* The Code page: a JSON text editor laid out like the form controls (2px border, 8px radius,
    static focus ring) with the tool panel's JSON colours. */
 
 :host {
@@ -18,9 +18,9 @@
   gap: 8px;
 
   /* Reaches over the page's top padding, and the editor's focus outline at the sides. */
-  margin: -20px -4px 8px;
-  padding: 20px 4px 8px;
-  background: var(--s2-gray-25, #fff);
+  margin: calc(-1 * var(--schema-body-top)) -4px 8px;
+  padding: var(--schema-body-top) 4px 8px;
+  background: var(--s2-gray-25);
 }
 
 .status {
@@ -46,7 +46,7 @@
   display: flex;
   overflow: hidden;
   border: 2px solid var(--s2-gray-300);
-  border-radius: var(--s2-corner-radius-500, 8px);
+  border-radius: var(--s2-corner-radius-500);
   background: var(--s2-gray-25);
   outline: 2px solid transparent;
   outline-offset: 2px;

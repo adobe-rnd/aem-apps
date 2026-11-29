@@ -16,60 +16,13 @@
 import { describe, it } from 'node:test';
 import { expect } from '../../expect.js';
 import {
-  deriveKey,
-  deriveSchemaName,
-  deriveDefName,
-  normalizeSchemaName,
-  validateSchemaName,
-  validateDefName,
-} from '../../../../../../tools/apps/schema-editor/core/model/keys.js';
-import {
   ELEMENTS,
   createNode,
+  switchableElements,
   createRefNode,
   elementOf,
   paletteBySection,
 } from '../../../../../../tools/apps/schema-editor/core/model/elements.js';
-
-describe('schema model keys', () => {
-  it('derives camelCase keys from titles', () => {
-    expect(deriveKey('Publish date')).to.equal('publishDate');
-    expect(deriveKey('URL')).to.equal('url');
-    expect(deriveKey('H1 title')).to.equal('h1Title');
-    expect(deriveKey('Café crème')).to.equal('cafeCreme');
-  });
-
-  it('handles leading digits, empty titles, reserved and duplicate keys', () => {
-    expect(deriveKey('2nd line')).to.equal('field2ndLine');
-    expect(deriveKey('  !! ')).to.equal('field');
-    expect(deriveKey('Metadata')).to.equal('metadataField');
-    expect(deriveKey('Title', ['title', 'title2'])).to.equal('title3');
-  });
-
-  it('derives schema and component names', () => {
-    expect(deriveSchemaName('Product Page')).to.equal('product-page');
-    expect(deriveSchemaName('Product Page', ['product-page'])).to.equal('product-page-2');
-    expect(deriveSchemaName('')).to.equal('schema');
-    expect(deriveDefName('contact person')).to.equal('ContactPerson');
-    expect(deriveDefName('Contact', ['Contact'])).to.equal('Contact2');
-  });
-
-  it('normalizes typed schema names into valid ones', () => {
-    expect(normalizeSchemaName('My Schema_v2')).to.equal('my-schema-v2');
-    expect(normalizeSchemaName('Été 2024!')).to.equal('ete-2024');
-    expect(normalizeSchemaName('2024 report')).to.equal('report');
-    expect(normalizeSchemaName('-draft-')).to.equal('draft-');
-    expect(normalizeSchemaName('!!')).to.equal('');
-  });
-
-  it('validates names', () => {
-    expect(validateSchemaName('product-page')).to.equal(null);
-    expect(validateSchemaName('Product')).to.be.a('string');
-    expect(validateSchemaName('page', ['page'])).to.contain('already');
-    expect(validateDefName('Contact_v2')).to.equal(null);
-    expect(validateDefName('a/b')).to.be.a('string');
-  });
-});
 
 describe('schema model elements', () => {
   it('creates nodes per element', () => {
@@ -94,9 +47,25 @@ describe('schema model elements', () => {
     expect(elementOf(ref)).to.equal(null);
   });
 
+  it('creates assets as shared schema fields', () => {
+    const image = createNode('image', { siblingKeys: [] });
+    expect(image).to.include({ kind: 'shared', variant: 'image', sharedVersion: '1.0.0' });
+  });
+
+  it('lets only the text elements switch, among themselves', () => {
+    const ids = (id) => switchableElements(createNode(id)).map((el) => el.id);
+    ['text', 'longText', 'richText'].forEach((id) => {
+      expect(ids(id), id).to.deep.equal(['text', 'longText', 'richText']);
+    });
+    ['choice', 'date', 'integer', 'boolean', 'image', 'group'].forEach((id) => {
+      expect(ids(id), id).to.deep.equal([]);
+    });
+    expect(switchableElements({ kind: 'ref', refDefId: 'x' })).to.deep.equal([]);
+  });
+
   it('groups the palette by section', () => {
     const sections = paletteBySection();
-    expect(sections.map((s) => s.id)).to.deep.equal(['basic', 'datetime', 'structure']);
+    expect(sections.map((s) => s.id)).to.deep.equal(['basic', 'datetime', 'assets', 'structure']);
     const count = sections.reduce((n, s) => n + s.elements.length, 0);
     expect(count).to.equal(Object.keys(ELEMENTS).length);
   });

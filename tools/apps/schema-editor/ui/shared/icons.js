@@ -15,23 +15,28 @@
  */
 import { nothing } from 'da-lit';
 
-// Semantic icon name → S2 icon file in ui/img/icons (the files nx2 components also reference by
-// name, see ./nx.js). Element descriptors use the semantic names only.
+// Semantic icon name → S2 icon file in ui/img/icons. nx2 components load icons from there by file
+// name too (see `codeBase` in schema-editor.js): nx-menu the `iconFile`s it is given, nx-search
+// its search and close icons. Element descriptors use the semantic names only.
 const FILES = {
   text: 'text',
   textArea: 'textparagraph',
   richText: 'textsize',
   choice: 'radiobutton',
-  number: 'ruler',
-  integer: 'listnumbered',
-  boolean: 'switch',
+  number: 'textdecimal',
+  integer: 'textnumbers',
+  boolean: 'toggle',
   calendar: 'calendar',
   clock: 'clock',
   dateTime: 'clockpending',
+  image: 'image',
+  file: 'file',
   group: 'group',
   list: 'listbulleted',
   component: 'layers',
   add: 'add',
+  moveUp: 'arrowup',
+  moveDown: 'arrowdown',
   alert: 'alerttriangle',
   info: 'infocircle',
   check: 'checkmarkcircle',
@@ -46,25 +51,20 @@ const FILES = {
   drag: 'draghandle',
   duplicate: 'duplicate',
   edit: 'edit',
-  key: 'key',
   lock: 'lock',
   more: 'more',
-  move: 'move',
-  chat: 'splitleft',
   panel: 'splitright',
   properties: 'properties',
   redo: 'redo',
-  save: 'savefloppy',
-  search: 'search',
   settings: 'settings',
   sort: 'sort',
   sortUp: 'sortup',
   sortDown: 'sortdown',
   undo: 'undo',
   code: 'code',
+  ai: 'aigenerate',
   schema: 'filetext',
   unlink: 'unlink',
-  ai: 'aigenerate',
 };
 
 const iconUrl = (file) => new URL(`../img/icons/s2-icon-${file}-20-n.svg`, import.meta.url).href;
@@ -94,6 +94,11 @@ export function icon(name, className) {
   node.setAttribute('class', `icon${className ? ` ${className}` : ''}`);
   return node;
 }
+
+const SEVERITY_ICON = { error: 'alert', warning: 'alert', info: 'info' };
+
+/** The icon of an issue's severity. */
+export const severityIcon = (severity) => icon(SEVERITY_ICON[severity] ?? 'info');
 
 /** The icon file of a semantic name, for components that take icon file names (nx-menu). */
 export const iconFile = (name) => FILES[name];

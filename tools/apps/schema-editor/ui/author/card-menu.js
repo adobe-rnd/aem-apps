@@ -20,31 +20,35 @@
 import { isContainer } from './card-info.js';
 
 /**
- * `nx-menu` items for a card, with semantic icon names (`ui/shared/icons.js`). Moving and
- * duplicating need a Group parent; a component's top (no parent) deletes the component.
+ * `nx-menu` items for a card, with semantic icon names (`ui/shared/icons.js`). Adding, moving
+ * and duplicating need a Group parent; a component's top (no parent) deletes the component.
  */
 // eslint-disable-next-line import/prefer-default-export
 export function cardMenuItems(node, parent) {
   const inGroup = parent?.kind === 'object';
   const siblings = inGroup ? parent.children : [];
   const index = siblings.indexOf(node);
-  const items = [{ id: 'properties', label: 'Properties', icon: 'properties' }];
+  // Grouped by intent: inspect, create, arrange, component, then the destructive one last.
+  const items = [
+    { id: 'properties', label: 'Properties', icon: 'properties' },
+    { id: 'json', label: 'View code', icon: 'code' },
+  ];
   if (inGroup) {
     items.push({ divider: true });
-    if (index > 0) items.push({ id: 'up', label: 'Move up' });
-    if (index < siblings.length - 1) items.push({ id: 'down', label: 'Move down' });
+    items.push({ id: 'addBelow', label: 'Add below', icon: 'add' });
     items.push({ id: 'duplicate', label: 'Duplicate', icon: 'duplicate' });
+    if (siblings.length > 1) items.push({ divider: true });
+    if (index > 0) items.push({ id: 'up', label: 'Move up', icon: 'moveUp' });
+    if (index < siblings.length - 1) items.push({ id: 'down', label: 'Move down', icon: 'moveDown' });
   }
   if (node.kind === 'ref') {
     items.push({ divider: true });
     items.push({ id: 'edit', label: 'Edit component', icon: 'component' });
-    items.push({ id: 'detach', label: 'Detach from component' });
   } else if (isContainer(node) && parent) {
     items.push({ divider: true });
     items.push({ id: 'component', label: 'Make reusable component', icon: 'component' });
   }
   items.push({ divider: true });
-  items.push({ id: 'json', label: 'View JSON', icon: 'code' });
   if (parent) items.push({ id: 'delete', label: 'Delete', icon: 'delete' });
   else items.push({ id: 'deleteDef', label: 'Delete component', icon: 'delete' });
   return items;

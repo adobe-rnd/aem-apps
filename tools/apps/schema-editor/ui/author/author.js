@@ -18,6 +18,7 @@ import { routeHash } from '../../core/routes.js';
 import { createModel } from '../../core/model/elements.js';
 import { buttons, shared, loadStyle } from '../shared/styles.js';
 import { BusController } from '../shared/bus-controller.js';
+import { saveSchema } from '../shared/actions.js';
 import './header.js';
 import './canvas.js';
 import './schema-json.js';
@@ -27,13 +28,13 @@ const style = await loadStyle(import.meta.url);
 const TEXT_ENTRY = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 
 /** True when a keyboard event comes from a field that handles its own undo. */
-export function isTextEntry(event) {
+function isTextEntry(event) {
   const [target] = event.composedPath?.() ?? [event.target];
   return !!target && (TEXT_ENTRY.has(target.tagName) || target.isContentEditable === true);
 }
 
 /** @returns {'undo'|'redo'|'save'|null} The editor-level shortcut of a keydown. */
-export function shortcutOf(event) {
+function shortcutOf(event) {
   if (!(event.metaKey || event.ctrlKey) || event.altKey) return null;
   const key = event.key.toLowerCase();
   if (key === 's') return 'save';
@@ -55,21 +56,16 @@ class SeAuthor extends LitElement {
     _selection: { state: true },
     _saveState: { state: true },
     _mode: { state: true },
-    _chatAvailable: { state: true },
-    _chatOpen: { state: true },
   };
 
   constructor() {
     super();
-    this._subscriptions = new BusController(this, (bus) => [
+    // eslint-disable-next-line no-new -- the controller registers itself with the host.
+    new BusController(this, (bus) => [
       bus.modelState.subscribe((state) => { this._state = state; }),
       bus.selectionState.subscribe((selection) => { this._selection = selection; }),
       bus.saveState.subscribe((saveState) => { this._saveState = saveState; }),
       bus.pageState.subscribe(({ mode }) => { this._mode = mode; }),
-      bus.chatState.subscribe(({ available, open }) => {
-        this._chatAvailable = available;
-        this._chatOpen = !!open;
-      }),
     ]);
   }
 
@@ -90,7 +86,7 @@ class SeAuthor extends LitElement {
     if (!shortcut) return;
     event.preventDefault();
     if (shortcut === 'save') {
-      if (this._state.dirty) this.store.save();
+      if (this._state.dirty) saveSchema(this.store);
       return;
     }
     this.store[shortcut]();
@@ -103,7 +99,8 @@ class SeAuthor extends LitElement {
 
   _renderLoading() {
     return html`
-      <div class="skeleton" aria-busy="true" aria-label="Loading schema">
+      <div class="skeleton" role="status">
+        <span class="sr-only">Loading schema…</span>
         <span class="bar title"></span>
         <span class="bar"></span><span class="bar"></span><span class="bar short"></span>
       </div>
@@ -130,6 +127,7 @@ class SeAuthor extends LitElement {
   _renderMode() {
     const { model, issues } = this._state;
     // Separate templates, so a page switch starts a fresh canvas instead of reusing its state.
+    // The Code page's mode is `schema`.
     if (this._mode === 'schema') {
       return html`<se-schema-json .store=${this.store} .model=${model}></se-schema-json>`;
     }
@@ -154,8 +152,7 @@ class SeAuthor extends LitElement {
     if (state.status === 'error') return html`<div class="scroller">${this._renderError(state)}</div>`;
     return html`
       <se-header .store=${this.store} .state=${state} .saveState=${this._saveState}
-        .mode=${this._mode} .chatAvailable=${!!this._chatAvailable}
-        .chatOpen=${!!this._chatOpen}
+        .mode=${this._mode}
         .panelOpen=${!!this.panelOpen}></se-header>
       <div class="scroller">
         <main class="body">${this._renderMode()}</main>

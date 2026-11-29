@@ -15,27 +15,32 @@
  */
 import { LitElement, html, nothing } from 'da-lit';
 import { icon, iconFile } from '../shared/icons.js';
-import { detachRef } from '../../core/model/commands.js';
 import { issuesByNode } from '../../core/model/lint.js';
 import { findNode, getDef, labelOf } from '../../core/model/query.js';
 import {
   moveBy, duplicate, remove, makeReusable, deleteComponent, newComponent, editComponent,
 } from '../shared/actions.js';
-import { paletteMenuItems, parseMenuId, insertPaletteItem } from '../shared/palette.js';
+import { insertPaletteItem } from '../shared/palette.js';
 import { buttons, shared, loadStyle } from '../shared/styles.js';
-import { kindLabel, constraintChips, cardIcon } from './card-info.js';
+import {
+  kindLabel, constraintChips, cardIcon, useCounts,
+} from './card-info.js';
 import { cardMenuItems } from './card-menu.js';
 import {
-  renderTitle, renderKind, renderChips, renderIssue, renderToggle, renderLock, renderBlockedNote,
-  headTitle,
+  renderTitle, renderKind, renderChips, issueSummary, renderIssue, renderToggle, renderLock,
+  renderBlockedNote, headTitle, partOfText,
 } from './card-parts.js';
 import {
-  visibleRows, treeKey, cardKeyCommand, opening, ancestorKeys, rowKey, inPreview, outerUse,
+  visibleRows, treeKey, cardKeyCommand, opening, ancestorKeys, rowKey, lockedScope, outerOwner,
+  innerOwner,
   NO_FOLDS, isFolded, withOpen, foldableKeys, allOpen,
 } from './navigation.js';
+import { targetKey } from '../../core/dnd/targets.js';
 import { CanvasDropController } from './canvas-drop.js';
 import { BusController } from '../shared/bus-controller.js';
 import { getNx2 } from '../shared/nx.js';
+import { fitMenuOnOpen } from '../shared/menu-fit.js';
+import '../shared/add-picker.js';
 
 const nx2 = getNx2();
 await Promise.all([
@@ -44,6 +49,9 @@ await Promise.all([
 ]);
 
 const style = await loadStyle(import.meta.url);
+
+// Keeps a click in a card's or zone's menu from reaching the card head (which selects the card).
+const stopClick = (e) => e.stopPropagation();
 
 /**
  * `<se-canvas>`: the card tree of the schema (Build) or of the page's component (Components).
@@ -59,6 +67,7 @@ class SeCanvas extends LitElement {
     view: { type: String },
     _componentId: { state: true },
     _folds: { state: true },
+    _adding: { state: true },
   };
 
   constructor() {
@@ -66,7 +75,8 @@ class SeCanvas extends LitElement {
     this.view = 'schema';
     this._folds = NO_FOLDS;
     this._dnd = new CanvasDropController(this);
-    this._subscriptions = new BusController(this, (bus) => [
+    // eslint-disable-next-line no-new -- the controller registers itself with the host.
+    new BusController(this, (bus) => [
       // Before revealRequest: a reveal after a page change needs the new `_componentId`.
       bus.pageState.subscribe(({ componentId }) => { this._componentId = componentId; }),
       bus.revealRequest.subscribe(({ nodeId, focus }) => nodeId && this.reveal(nodeId, { focus })),
@@ -80,12 +90,18 @@ class SeCanvas extends LitElement {
 
   willUpdate(changed) {
     if (changed.has('issues')) this._issues = issuesByNode(this.issues ?? []);
-    const rows = this._rows();
+    const tree = ['model', 'view', '_componentId'].some((name) => changed.has(name));
+    if (tree) {
+      this._uses = useCounts(this.model);
+      this._foldable = foldableKeys(this._rows({ all: true }));
+    }
+    if (tree || changed.has('_folds')) this._visible = this._rows();
+    const rows = this._visible;
     this._selKey = rows.some((row) => row.key === this.selection) ? this.selection : null;
-    // Arrow keys can rest on a preview row while its use is selected.
+    // A clicked locked row keeps the tab stop while its owner is selected.
     const focus = rows.find((row) => row.key === this._focusKey);
-    const onPreview = focus && inPreview(focus.scope) && outerUse(focus.scope) === this._selKey;
-    this._tabKey = onPreview ? focus.key : (this._selKey ?? rows[0]?.key);
+    const onLocked = focus && lockedScope(focus.scope) && outerOwner(focus.scope) === this._selKey;
+    this._tabKey = onLocked ? focus.key : (this._selKey ?? rows[0]?.key);
   }
 
   firstUpdated() {
@@ -152,9 +168,12 @@ class SeCanvas extends LitElement {
     if (region) region.textContent = message;
   }
 
-  /** Brings Properties to the front of the tool panel; `open` also reopens a closed panel. */
-  _showProperties({ tab, open = false } = {}) {
-    this.store.bus.panelRequest.emit({ view: 'properties', tab, open });
+  /**
+   * Brings Properties to the front of the tool panel; `open` also reopens a closed panel. It is
+   * left out otherwise: `open: false` would close the panel.
+   */
+  _showProperties({ tab, open } = {}) {
+    this.store.bus.panelRequest.emit({ view: 'properties', tab, ...(open && { open }) });
   }
 
   _select(nodeId) {
@@ -162,16 +181,19 @@ class SeCanvas extends LitElement {
     else this.requestUpdate();
   }
 
-  /** Clicking or focusing a row selects it; a preview row selects its component use. */
+  /** Clicking or focusing a row selects it; a locked row selects its outermost use or asset. */
   _activate({ key, id, scope }) {
     this._focusKey = key;
-    this._select(inPreview(scope) ? outerUse(scope) : id);
+    this._select(lockedScope(scope) ? outerOwner(scope) : id);
   }
 
-  /** A use opens its component's page; a preview row opens it with that field selected. */
+  /**
+   * Opens where a row is edited: a use, its component's page; a component's locked row, that
+   * page with the field selected; an asset's field (not in the model), its asset.
+   */
   _openComponent({ id, scope }) {
-    if (inPreview(scope)) this.store.select(id, { reveal: true });
-    else editComponent(this.store, { nodeId: id });
+    if (!lockedScope(scope)) editComponent(this.store, { nodeId: id });
+    else this.store.select(findNode(this.model, id) ? id : innerOwner(scope), { reveal: true });
     this._showProperties();
   }
 
@@ -181,12 +203,12 @@ class SeCanvas extends LitElement {
   }
 
   _onDoubleClick(node, row) {
-    if (inPreview(row.scope) || node.kind === 'ref') this._openComponent(row);
+    if (lockedScope(row.scope) || node.kind === 'ref') this._openComponent(row);
   }
 
   /** Opens every row, component uses included, or folds all but the top. */
   _setAllOpen(open) {
-    this._folds = withOpen(NO_FOLDS, foldableKeys(this._rows({ all: true })), open);
+    this._folds = withOpen(NO_FOLDS, this._foldable, open);
   }
 
   _openProperties(nodeId, tab) {
@@ -194,8 +216,17 @@ class SeCanvas extends LitElement {
     this._showProperties({ tab, open: true });
   }
 
-  _onAdd(parentId, index, menuId) {
-    return insertPaletteItem(this.store, parseMenuId(menuId), { parentId, index });
+  _onAdd(parentId, index, item) {
+    return insertPaletteItem(this.store, item, { parentId, index });
+  }
+
+  /** Opens the add picker under a row, to add after it in its Group. */
+  async _addBelow(node, row) {
+    const { parent, index } = findNode(this.model, node.id);
+    this._adding = { parentId: parent.id, index: index + 1 };
+    await this.updateComplete;
+    const card = this._card(row.key);
+    this.shadowRoot.querySelector('.row-add').open(card.querySelector(':scope > .card-head'), card);
   }
 
   _remove(node) {
@@ -210,12 +241,12 @@ class SeCanvas extends LitElement {
       deselect: () => this.store.select(null),
       properties: () => this._openProperties(node.id, 'settings'),
       json: () => this._openProperties(node.id, 'json'),
+      addBelow: () => this._addBelow(node, row),
       up: () => moveBy(this.store, node.id, -1),
       down: () => moveBy(this.store, node.id, 1),
       duplicate: () => duplicate(this.store, node.id),
       component: () => makeReusable(this.store, node.id),
       edit: () => this._openComponent(row),
-      detach: () => this.store.dispatch(detachRef, { nodeId: node.id }),
       delete: () => this._remove(node),
       deleteDef: () => deleteComponent(this.store, findNode(this.model, node.id)?.def?.id),
     };
@@ -223,24 +254,25 @@ class SeCanvas extends LitElement {
   }
 
   _onKeyDown(event) {
-    if (event.target.closest?.('input, textarea, nx-menu')) return;
+    if (event.target.closest?.('input, textarea, nx-menu, se-add-picker')) return;
     const card = event.target.closest?.('[role="treeitem"]');
     const { key, nodeId: id, scope = '' } = card?.dataset ?? {};
+    // An asset's field has no node; being locked, it only takes the keys that need none.
     const entry = findNode(this.model, id);
-    if (!entry) return;
+    const locked = lockedScope(scope);
+    if (!entry && !locked) return;
     const action = cardKeyCommand(event, {
-      locked: inPreview(scope), top: !entry.parent, selected: Boolean(this.selection),
+      locked, top: !entry?.parent, selected: Boolean(this.selection),
     });
     if (action) {
       event.preventDefault();
-      this._runAction(action, entry.node, { key, id, scope });
+      this._runAction(action, entry?.node, { key, id, scope });
       return;
     }
-    const rows = this._rows();
-    const move = treeKey(rows, key, event.key);
+    const move = treeKey(this._visible, key, event.key, { skip: (row) => lockedScope(row.scope) });
     if (!move) return;
     event.preventDefault();
-    this._navigate(rows, move);
+    this._navigate(this._visible, move);
   }
 
   _navigate(rows, move) {
@@ -262,27 +294,27 @@ class SeCanvas extends LitElement {
   _renderAdd(parentId, index, label) {
     return html`
       <span class="zone-divider" aria-hidden="true"></span>
-      <nx-menu placement="below-end" .items=${paletteMenuItems(this.model, parentId)}
-        @select=${(e) => this._onAdd(parentId, index, e.detail.id)}>
-        <button slot="trigger" type="button" class="nx-btn-accent nx-btn-sm zone-btn"
-          @click=${(e) => e.stopPropagation()}>${label}</button>
-      </nx-menu>
+      <se-add-picker placement="below-end" .model=${this.model} .parentId=${parentId}
+        @pick=${(e) => this._onAdd(parentId, index, e.detail)} @click=${stopClick}>
+        <button slot="trigger" type="button" class="nx-btn-accent nx-btn-sm zone-btn">${label}</button>
+      </se-add-picker>
     `;
   }
 
   _renderActions(node, parent, row, def, partOf) {
     // The schema has no actions; keep their column so its kind lines up.
     if (!parent && !def) return html`<span class="card-actions-space" aria-hidden="true"></span>`;
-    // In place of the actions, so preview rows read as locked, not just grey.
+    // In place of the actions, so locked rows read as locked, not just grey.
     if (partOf) {
       return renderLock(partOf);
     }
     return html`
-      <span class="card-actions" @click=${(e) => e.stopPropagation()}>
+      <span class="card-actions">
         <nx-menu placement="below-end" .items=${this._menuItems(node, parent)}
-          @select=${(e) => this._runAction(e.detail.id, node, row)}>
+          @select=${(e) => this._runAction(e.detail.id, node, row)} @click=${stopClick}>
           <button slot="trigger" type="button" class="nx-action-btn-quiet nx-action-btn-icon"
-            tabindex="-1" title="Item actions" aria-label="Item actions">${icon('more')}</button>
+            tabindex="-1" title="Item actions" aria-label="Item actions"
+            @click=${fitMenuOnOpen}>${icon('more')}</button>
         </nx-menu>
       </span>
     `;
@@ -290,45 +322,52 @@ class SeCanvas extends LitElement {
 
   /**
    * Classes and note (hint or refusal reason) of a drop zone while a drag hovers it. Zones
-   * match on `scope` too, as a component's zones repeat under each use.
+   * match on `scope` too, as a component's zones repeat under each use. The note is visual: the
+   * drop controller announces refusals.
    */
-  _zone(key, scope, classes) {
-    const mark = this._dnd.markFor(key, scope);
+  _zone(target, scope, classes) {
+    const mark = this._dnd.markFor(targetKey(target), scope);
     let note = nothing;
-    if (mark?.reason) note = html`<span class="drop-reason" role="status">${mark.reason}</span>`;
-    else if (mark?.hint) note = html`<span class="drop-hint">${mark.hint}</span>`;
+    if (mark?.reason) note = html`<span class="drop-reason" aria-hidden="true">${mark.reason}</span>`;
+    else if (mark?.hint) note = html`<span class="drop-hint" aria-hidden="true">${mark.hint}</span>`;
     return { className: [classes, mark?.className].filter(Boolean).join(' '), note };
   }
 
+  /** The drop line between two rows: visual only, so it stays out of the tree's semantics. */
   _renderGap(parentId, index, scope) {
-    const zone = this._zone(`${parentId}:${index}`, scope, 'gap');
-    return html`<div class=${zone.className} data-parent-id=${parentId} data-index=${index}
-      data-scope=${scope}>${zone.note}</div>`;
+    const zone = this._zone({ parentId, index }, scope, 'gap');
+    return html`<div class=${zone.className} data-parent-id=${parentId}
+      data-index=${index} data-scope=${scope}>${zone.note}</div>`;
   }
 
   /**
-   * The rows under a card. `open` (see `opening`) owns them: the card's Group or List, or a use's
-   * component node, previewed here. Preview rows take no drops, so spacers replace their gaps.
-   * `partOf` is the component the card previews; `note` (a drop refusal) shows over the rows.
+   * The rows under a card. `open` (see `opening`) owns them: the card's Group or List, a use's
+   * component node, previewed here, or the card's asset. Locked rows take no drops, so spacers
+   * replace their gaps. `partOf` is the component or asset a locked card is part of; `note` (a
+   * drop refusal) shows over the rows. The rows are a `group` of treeitems; without any, an
+   * empty zone (and its Add menu) is part of the card instead.
    */
   _renderBody(open, level, partOf, note = nothing) {
-    const { owner, scope, seen } = open;
+    const {
+      owner, fields, scope, seen,
+    } = open;
+    const asset = owner.kind === 'shared' ? owner : null;
     const ctx = {
-      scope, seen, locked: inPreview(scope), partOf: open.def ?? partOf, note,
+      scope, seen, locked: lockedScope(scope), partOf: open.def ?? asset ?? partOf, note,
     };
-    if (owner.kind === 'object') return this._renderGroupBody(owner, level, ctx);
+    if (owner.kind === 'object' || asset) return this._renderGroupBody(owner, fields, level, ctx);
     if (owner.kind === 'array') return this._renderListBody(owner, level, ctx);
     return nothing;
   }
 
-  _renderGroupBody(node, level, ctx) {
-    const children = node.children ?? [];
+  _renderGroupBody(node, children, level, ctx) {
     const gap = (index) => (ctx.locked
-      ? html`<div class="spacer"></div>`
+      ? html`<div class="spacer" aria-hidden="true"></div>`
       : this._renderGap(node.id, index, ctx.scope));
     return html`
-      <div role="group" class="children" data-locked=${ctx.locked ? '' : nothing}>
-        ${ctx.note ?? nothing}
+      <div role=${children.length ? 'group' : nothing} class="children"
+        data-locked=${ctx.locked ? '' : nothing}>
+        ${ctx.note}
         ${children.map((child, index) => html`
           ${gap(index)}
           ${this._renderCard(child, node, index, level + 1, ctx)}
@@ -341,7 +380,7 @@ class SeCanvas extends LitElement {
   /** An empty group's only drop target; filled groups take drops on gaps and heads. */
   _renderEmptyZone(node, { scope, locked }) {
     if (locked) return html`<div class="drop-zone is-static"><span class="muted">No fields yet</span></div>`;
-    const zone = this._zone(`${node.id}:0`, scope, 'drop-zone');
+    const zone = this._zone({ parentId: node.id, index: 0 }, scope, 'drop-zone');
     return html`
       <div class=${zone.className} data-parent-id=${node.id} data-index="0" data-scope=${scope}>
         <span class="muted">Drop elements here</span>
@@ -352,30 +391,29 @@ class SeCanvas extends LitElement {
   }
 
   _renderListBody(node, level, ctx) {
+    const { item } = node;
+    const card = item && this._renderCard(item, node, 0, level + 1, ctx);
+    const role = item ? 'group' : nothing;
     if (ctx.locked) {
       return html`
-        <div role="group" class="children is-slot" data-locked>
-          ${ctx.note ?? nothing}
-          ${node.item ? html`<div class="slot">${this._renderCard(node.item, node, 0, level + 1, ctx)}</div>`
+        <div role=${role} class="children" data-locked>
+          ${ctx.note}
+          ${item ? html`<div class="slot" role="none">${card}</div>`
     : html`<div class="drop-zone is-static"><span class="muted">No item type yet</span></div>`}
         </div>
       `;
     }
-    const slot = this._zone(`${node.id}:slot`, ctx.scope, node.item ? 'slot' : 'drop-zone');
+    const slot = this._zone({ parentId: node.id, slot: true }, ctx.scope, item ? 'slot' : 'drop-zone');
     return html`
-      <div role="group" class="children is-slot">
-        ${node.item ? html`
-          <div class=${slot.className} data-parent-id=${node.id} data-slot data-scope=${ctx.scope}>
-            ${this._renderCard(node.item, node, 0, level + 1, ctx)}
-            ${slot.note}
-          </div>
-        ` : html`
-          <div class=${slot.className} data-parent-id=${node.id} data-slot data-scope=${ctx.scope}>
+      <div role=${role} class="children">
+        <div class=${slot.className} role=${item ? 'none' : nothing} data-parent-id=${node.id}
+          data-slot data-scope=${ctx.scope}>
+          ${card || html`
             <span class="muted">Drop one element to use for every entry</span>
             ${this._renderAdd(node.id, undefined, 'Choose')}
-            ${slot.note}
-          </div>
-        `}
+          `}
+          ${slot.note}
+        </div>
       </div>
     `;
   }
@@ -390,24 +428,25 @@ class SeCanvas extends LitElement {
     const open = opening(this.model, node, scope, seen);
     const expanded = Boolean(open) && !isFolded(this._folds, key, open);
     const selected = key === this._selKey;
+    const title = labelOf(this.model, node) || 'Untitled';
+    const kind = kindLabel(this.model, node);
     const chips = constraintChips(node);
-    const partOf = inPreview(scope) ? ctx.partOf : null;
+    const issue = issueSummary(this._issues?.get(node.id));
+    const issueId = `issue-${key}`;
+    const partOf = lockedScope(scope) ? ctx.partOf : null;
     const movable = Boolean(parent) && !partOf;
     const blocked = Boolean(open?.def) && this._dnd.blockedFor(key);
     const row = { key, id: node.id, scope };
     const classes = [
       'card',
       parent ? '' : 'is-top',
-      def ? 'is-def' : '',
       selected ? 'is-selected' : '',
       node.kind === 'unsupported' ? 'is-unsupported' : '',
-      node.kind === 'ref' ? 'is-ref' : '',
       partOf ? 'is-locked' : '',
       open?.def ? 'is-use' : '',
       blocked ? 'is-drop-blocked' : '',
     ].filter(Boolean).join(' ');
-    const name = [labelOf(this.model, node) || 'Untitled', kindLabel(this.model, node), ...chips]
-      .join(', ');
+    const name = [title, kind, ...chips].join(', ');
 
     return html`
       <div class=${classes} role="treeitem" data-node-id=${node.id} data-key=${key}
@@ -415,7 +454,8 @@ class SeCanvas extends LitElement {
         data-locked=${partOf ? '' : nothing}
         aria-level=${level} aria-selected=${selected ? 'true' : 'false'}
         aria-expanded=${open ? String(expanded) : nothing}
-        aria-label=${partOf ? `${name}, part of ${partOf.name}, read-only` : name}
+        aria-label=${partOf ? `${name}, part of ${partOfText(partOf)}, read-only` : name}
+        aria-describedby=${issue ? issueId : nothing}
         tabindex=${key === this._tabKey ? '0' : '-1'}
         @focus=${(e) => { if (e.target === e.currentTarget) this._activate(row); }}>
         <div class="card-head" @click=${() => this._onCardClick(row)}
@@ -426,10 +466,10 @@ class SeCanvas extends LitElement {
           <div class="card-row">
             <span class="card-icon">${icon(cardIcon(node, { def }))}</span>
             ${open ? renderToggle(expanded, () => this._setOpen([key], !expanded)) : nothing}
-            <span class="card-names">${renderTitle(this.model, node, parent, def)}</span>
-            ${renderKind(this.model, node, { parent, def, use: open?.def })}
+            <span class="card-names">${renderTitle(title, node, parent, def)}</span>
+            ${renderKind(kind, { parent, def, use: open?.def }, this._uses)}
             ${chips.length ? renderChips(node, chips) : nothing}
-            ${renderIssue(this._issues?.get(node.id))}
+            ${issue ? renderIssue(issue, issueId) : nothing}
             ${this._renderActions(node, parent, row, def, partOf)}
           </div>
         </div>
@@ -449,10 +489,10 @@ class SeCanvas extends LitElement {
 
   /** Shown if anything below the top folds; on only while every row is open. */
   _renderFoldSwitch() {
-    if (!foldableKeys(this._rows({ all: true })).length) return nothing;
+    if (!this._foldable.length) return nothing;
     return html`
       <div class="tree-tools">
-        <nx-switch label="Expand all" .checked=${allOpen(this._rows())}
+        <nx-switch label="Expand all" .checked=${allOpen(this._visible)}
           @change=${(e) => this._setAllOpen(e.detail.checked)}></nx-switch>
       </div>
     `;
@@ -478,7 +518,8 @@ class SeCanvas extends LitElement {
     return html`
       <div class="canvas">
         ${this._renderFoldSwitch()}
-        <div role="tree" class="tree ${this._dnd.dragging ? 'is-dragging' : ''}"
+        <div role="tree"
+          class="tree ${this._dnd.dragging ? 'is-dragging' : ''}"
           aria-label=${components ? `Component ${shown?.name ?? ''}`.trim() : 'Schema structure'}
           @keydown=${this._onKeyDown}
           @dragstart=${this._dnd.handlers.dragstart} @dragover=${this._dnd.handlers.dragover}
@@ -486,6 +527,10 @@ class SeCanvas extends LitElement {
           @dragend=${this._dnd.handlers.dragend}>
           ${this._renderTrees()}
         </div>
+        <se-add-picker class="row-add" placement="below-end" .model=${this.model}
+          .parentId=${this._adding?.parentId}
+          @pick=${(e) => this._onAdd(this._adding.parentId, this._adding.index, e.detail)}>
+        </se-add-picker>
         <div class="live sr-only" aria-live="polite"></div>
       </div>
     `;

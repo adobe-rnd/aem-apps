@@ -15,7 +15,7 @@
  */
 // Read-only lookups over the authoring model.
 
-import { encodePointerToken } from './parse.js';
+import { encodePointerToken } from './pointer.js';
 
 function* walkNode(node, ctx) {
   if (!node) return;
@@ -120,15 +120,9 @@ export function wouldCreateCycle(model, parentId, node) {
   return reached.has(parent.def.id);
 }
 
-/**
- * The components a move of `nodeId` under `parentId` leaves (`from`) and joins (`to`);
- * null when it stays within one component, or outside all of them.
- */
-export function componentCrossing(model, nodeId, parentId) {
-  const from = findNode(model, nodeId)?.def ?? null;
-  const to = findNode(model, parentId)?.def ?? null;
-  if (from?.id === to?.id) return null;
-  return { from, to };
+/** Whether moving `nodeId` under `parentId` takes it into or out of a component. */
+export function crossesComponent(model, nodeId, parentId) {
+  return findNode(model, nodeId)?.def?.id !== findNode(model, parentId)?.def?.id;
 }
 
 /** Display label of a node (references fall back to the component title, the root to the name). */

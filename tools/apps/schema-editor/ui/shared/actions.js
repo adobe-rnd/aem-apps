@@ -16,6 +16,7 @@
 // User intents shared by the canvas, panel views and drag & drop: a store command plus the
 // follow-up UX (selection, confirmation, toast). Keeps the store UI-agnostic.
 
+import { html } from 'da-lit';
 import {
   insertNode, moveNode, removeNode, duplicateNode, makeComponent, addDef, deleteDef,
 } from '../../core/model/commands.js';
@@ -23,14 +24,50 @@ import { createNode, createRefNode } from '../../core/model/elements.js';
 import {
   findNode, getDef, getNode, labelOf, refUsages, siblingKeys,
 } from '../../core/model/query.js';
+import { isBreaking } from '../../core/model/compat.js';
 import { topNode } from '../../core/session/modes.js';
 import { insertionPoint, replacedItem } from '../../core/dnd/targets.js';
 import { confirmDialog } from './confirm.js';
-import { modKey, usedIn } from './format.js';
+import { modKey, plural, usedIn } from './format.js';
+import { severityIcon } from './icons.js';
 
-function clickTarget(store) {
-  const top = topNode(store.model, store.editingDefId, store.page);
-  return insertionPoint(store.model, store.selection, top);
+/**
+ * Where a click or Enter adds an element: the insertion point at the selection, on the page
+ * shown. Takes the store, or a view mirroring its `model`, `selection`, `editingDefId`, `page`.
+ */
+export function insertionTarget({
+  model, selection, editingDefId, page,
+}) {
+  return insertionPoint(model, selection, topNode(model, editingDefId, page));
+}
+
+/** Saves the schema, first confirming changes that content saved with it may not survive. */
+export async function saveSchema(store) {
+  const breaking = store.counts.error ? [] : store.issues.filter(isBreaking);
+  if (breaking.length) {
+    const confirmed = await confirmDialog({
+      title: `Save ${plural(breaking.length, 'breaking change')}?`,
+      message: html`These changes affect <strong>every document already created with this
+        schema</strong>. Their content isn't updated automatically, so authors may need to fix
+        it the next time they edit them:`,
+      details: breaking.map(({ where, message }) => html`
+        ${severityIcon('warning')}
+        <span class="detail-text">
+          <span class="detail-where">${where}</span>
+          <span class="detail-message">${message}</span>
+        </span>
+      `),
+      confirmLabel: 'Save anyway',
+      cancelLabel: 'Review changes',
+      onCancel: () => {
+        store.bus.panelRequest.emit({ view: 'issues', open: true });
+        store.select(breaking[0].nodeId, { reveal: true });
+      },
+      destructive: true,
+    });
+    if (!confirmed) return { ok: false };
+  }
+  return store.save();
 }
 
 async function confirmReplace(store, target, incomingLabel, movingId) {
@@ -66,14 +103,14 @@ async function place(store, target, make, label) {
 
 /** Inserts a new element at `target`, or at the click insertion point. */
 export function insertElement(store, element, target) {
-  const at = target ?? clickTarget(store);
+  const at = target ?? insertionTarget(store);
   return place(store, at, (keys) => createNode(element.id, { siblingKeys: keys }), element.label);
 }
 
 export function insertComponent(store, defId, target) {
   const def = getDef(store.model, defId);
   if (!def) return Promise.resolve({ ok: false });
-  const at = target ?? clickTarget(store);
+  const at = target ?? insertionTarget(store);
   return place(store, at, (keys) => createRefNode(def, { siblingKeys: keys }), def.name);
 }
 

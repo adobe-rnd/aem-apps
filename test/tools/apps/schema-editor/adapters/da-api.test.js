@@ -52,7 +52,7 @@ describe('createDaApi', () => {
     let pingStatus = 500;
     const fake = createFakeSdk({ ping: () => new Response(null, { status: pingStatus }) });
     const { locate } = createDaApi(fake.sdk);
-    await Promise.all([locate('/acme/web/a'), locate('/acme/web/b')]);
+    await assert.rejects(Promise.all([locate('/acme/web/a'), locate('/acme/web/b')]));
     assert.equal(fake.pings().length, 1);
     pingStatus = 200;
     await locate('/acme/web/a');
@@ -63,6 +63,22 @@ describe('createDaApi', () => {
       'https://admin.hlx.page/ping/acme/web',
       'https://admin.hlx.page/ping/acme/blog',
     ]);
+  });
+
+  it('fails to locate a site whose ping went unanswered, rather than guess its backend', async () => {
+    const failing = createFakeSdk({ ping: status(500) });
+    await assert.rejects(createDaApi(failing.sdk).locate(DOC));
+    await assert.rejects(createDaApi(failing.sdk).configUrls({ org: 'acme', site: 'web' }));
+    const broken = createFakeSdk({ ping: () => { throw new Error('IMS'); } });
+    await assert.rejects(createDaApi(broken.sdk).locate(DOC));
+  });
+
+  it('locates a site the AEM admin doesn\'t know on DA, and pings it again next time', async () => {
+    const fake = createFakeSdk({ ping: status(404) });
+    const { locate } = createDaApi(fake.sdk);
+    assert.equal((await locate(DOC)).source, `https://admin.da.live/source${DOC}`);
+    await locate(DOC);
+    assert.equal(fake.pings().length, 2);
   });
 
   it('sends the full referrer to the AEM admin APIs only', async () => {

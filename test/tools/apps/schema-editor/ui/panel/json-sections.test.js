@@ -17,6 +17,7 @@ import { describe, it } from 'node:test';
 import { expect } from '../../expect.js';
 import { PERSON, nodeByKey } from '../../fixtures.js';
 import { parseSchema } from '../../../../../../tools/apps/schema-editor/core/model/parse.js';
+import { sharedSchemaId } from '../../../../../../tools/apps/schema-editor/core/model/shared.js';
 import { jsonSections } from '../../../../../../tools/apps/schema-editor/ui/panel/json-sections.js';
 
 const ADDRESS = {
@@ -26,7 +27,7 @@ const ADDRESS = {
 };
 
 describe('JSON sections', () => {
-  const { model } = parseSchema(PERSON);
+  const model = parseSchema(PERSON);
   const parsed = (section) => JSON.parse(section.json);
 
   it('shows the whole file for the schema root', () => {
@@ -50,6 +51,21 @@ describe('JSON sections', () => {
     expect(parsed(sections[0])).to.deep.equal({ $ref: '#/$defs/Address' });
     expect(parsed(sections[1])).to.deep.equal(ADDRESS);
     expect(sections[1].what).to.equal('Address JSON');
+  });
+
+  it('shows an asset as its reference, then the SDK definition', () => {
+    const image = sharedSchemaId('image', '1.0.0');
+    const withImage = parseSchema({
+      type: 'object', properties: { hero: { $ref: image, title: 'Hero' } },
+    });
+    const sections = jsonSections(withImage, nodeByKey(withImage, 'hero'));
+    expect(sections.map((s) => s.title)).to.deep.equal([
+      'This field, saved as a reference',
+      'The Image definition, from the SC SDK',
+    ]);
+    expect(parsed(sections[0])).to.deep.equal({ $ref: image, title: 'Hero' });
+    expect(parsed(sections[1])).to.include({ $id: image });
+    expect(Object.keys(parsed(sections[1]).properties)).to.deep.equal(['src', 'alt']);
   });
 
   it('names the component at its own top', () => {

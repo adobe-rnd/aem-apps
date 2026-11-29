@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import {
-  findNode, getNode, isDescendant, wouldCreateCycle, componentCrossing,
+  findNode, getNode, isDescendant, wouldCreateCycle, crossesComponent,
 } from '../model/query.js';
 
 // Drop rules. A target is `{ parentId, index }` for a place among a Group's fields, or
@@ -68,7 +68,7 @@ function checkCard(model, nodeId, parent, target) {
     return { ok: false, reason: 'A component cannot contain itself' };
   }
   // Each page edits one tree; moving across a component would change all its uses.
-  if (componentCrossing(model, nodeId, parent.id)) {
+  if (crossesComponent(model, nodeId, parent.id)) {
     return { ok: false, reason: 'Fields move only within their own tree' };
   }
   const sameParent = entry.parent.id === parent.id;

@@ -16,7 +16,8 @@
 // Authoring model → JSON Schema. Deterministic, so the string form doubles as the dirty check.
 
 import { FORMAT_VARIANTS, SEMANTIC_VARIANTS } from './elements.js';
-import { encodePointerToken } from './parse.js';
+import { encodePointerToken } from './pointer.js';
+import { sharedSchemaId } from './shared.js';
 
 function defRef(name) {
   return `#/$defs/${encodePointerToken(name)}`;
@@ -56,6 +57,15 @@ export function serializeNode(node, defName) {
     out.$ref = defRef(defName(node.refDefId) ?? '');
     if (hasText(node.title)) out.title = node.title;
     if (hasText(node.description)) out.description = node.description;
+    return appendExtras(out, node.extras);
+  }
+  if (node.kind === 'shared') {
+    out.$ref = sharedSchemaId(node.variant, node.sharedVersion);
+    if (hasText(node.title)) out.title = node.title;
+    if (hasText(node.description)) out.description = node.description;
+    if (Array.isArray(node.requiredProperties)) out.required = [...node.requiredProperties];
+    put(out, 'default', node.default);
+    if (typeof node.readOnly === 'boolean') out.readOnly = node.readOnly;
     return appendExtras(out, node.extras);
   }
 

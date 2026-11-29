@@ -14,14 +14,11 @@
  * limitations under the License.
  */
 // What can be added where: elements plus the components that fit a parent. Shared by every add
-// menu (Elements view, canvas "+ Add", inspector "Change item") so they offer the same choices.
+// surface (Elements view, the add picker) so they offer the same choices.
 
 import { ELEMENTS, paletteBySection } from '../../core/model/elements.js';
 import { wouldCreateCycle } from '../../core/model/query.js';
-import { iconFile } from './icons.js';
 import { insertElement, insertComponent } from './actions.js';
-
-const SEPARATOR = ':';
 
 function matcher(query) {
   const q = query.trim().toLowerCase();
@@ -59,24 +56,6 @@ export function paletteSections(model, { parentId, query = '' } = {}) {
       })),
   });
   return sections.filter((section) => section.items.length);
-}
-
-/** `nx-menu` items for the palette (section headings + one item per entry). */
-export function paletteMenuItems(model, parentId) {
-  return paletteSections(model, { parentId }).flatMap(({ label, items }) => [
-    { section: label },
-    ...items.map((item) => ({
-      id: `${item.type}${SEPARATOR}${item.id}`,
-      label: item.label,
-      icon: iconFile(item.icon),
-    })),
-  ]);
-}
-
-/** Reverses a `paletteMenuItems` id into `{ type, id }`. */
-export function parseMenuId(menuId) {
-  const at = menuId.indexOf(SEPARATOR);
-  return { type: menuId.slice(0, at), id: menuId.slice(at + 1) };
 }
 
 export function insertPaletteItem(store, { type, id }, target) {

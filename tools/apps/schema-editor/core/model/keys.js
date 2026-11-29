@@ -14,7 +14,8 @@
  * limitations under the License.
  */
 // Naming rules for property keys, schema file names and component (`$defs`) names, and
-// helpers that derive valid, unique names from titles.
+// helpers that derive valid, unique names from titles. The key rules come from the SC schema
+// spec (R9, R10); the SDK doesn't enforce them, so the editor's lint does.
 
 export const KEY_PATTERN = /^[A-Za-z][A-Za-z0-9-]*$/;
 export const RESERVED_KEYS = Object.freeze(['metadata', 'section-metadata']);
@@ -22,28 +23,19 @@ const SCHEMA_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 // Names go into `#/$defs/<name>` pointers; excluding `~` and `/` avoids escaping.
 export const DEF_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/;
 
+const stripAccents = (text) => String(text ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+
 function words(text) {
-  return String(text ?? '')
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .split(/[^A-Za-z0-9]+/)
-    .filter(Boolean);
+  return stripAccents(text).split(/[^A-Za-z0-9]+/).filter(Boolean);
 }
 
-function uniquify(base, taken) {
+/** `base`, or `base` + `sep` + the first free number from 2 when `taken` has it. */
+function uniquify(base, taken, sep = '') {
   const used = new Set(taken);
   if (!used.has(base)) return base;
   let n = 2;
-  while (used.has(`${base}${n}`)) n += 1;
-  return `${base}${n}`;
-}
-
-function uniquifyDashed(base, taken) {
-  const used = new Set(taken);
-  if (!used.has(base)) return base;
-  let n = 2;
-  while (used.has(`${base}-${n}`)) n += 1;
-  return `${base}-${n}`;
+  while (used.has(`${base}${sep}${n}`)) n += 1;
+  return `${base}${sep}${n}`;
 }
 
 export function deriveKey(title, siblingKeys = []) {
@@ -61,7 +53,7 @@ export function deriveSchemaName(title, existingNames = []) {
   let name = words(title).map((w) => w.toLowerCase()).join('-');
   if (!name) name = 'schema';
   if (/^[0-9]/.test(name)) name = `schema-${name}`;
-  return uniquifyDashed(name, existingNames);
+  return uniquify(name, existingNames, '-');
 }
 
 /**
@@ -69,9 +61,7 @@ export function deriveSchemaName(title, existingNames = []) {
  * hyphens, anything else invalid (including a leading digit or hyphen) is dropped.
  */
 export function normalizeSchemaName(text) {
-  return String(text ?? '')
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
+  return stripAccents(text)
     .toLowerCase()
     .replace(/[\s_]+/g, '-')
     .replace(/[^a-z0-9-]/g, '')

@@ -29,7 +29,6 @@ export class PanelView extends LitElement {
     editingDefId: { state: true },
     /** The page shown: `{ mode, componentId }` (see core/session/modes.js). */
     page: { state: true },
-    chatAvailable: { state: true },
   };
 
   /** Extra style sheets of the subclass, adopted after the shared ones. */
@@ -49,7 +48,6 @@ export class PanelView extends LitElement {
           this.editingDefId = editingDefId;
         }),
         bus.pageState.subscribe((page) => { this.page = page; }),
-        bus.chatState.subscribe(({ available }) => { this.chatAvailable = available; }),
       ];
     });
     this._reset();
@@ -70,7 +68,6 @@ export class PanelView extends LitElement {
     this.selection = null;
     this.editingDefId = null;
     this.page = { mode: 'build', componentId: null };
-    this.chatAvailable = false;
   }
 
   get ready() {

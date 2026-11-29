@@ -33,8 +33,9 @@ module.exports = {
           zones: [{
             target: './tools/apps/schema-editor/core',
             from: './',
-            except: ['./tools/apps/schema-editor/core'],
-            message: 'Schema editor core is pure: it only imports other core modules.',
+            // The bundled SC SDK is pure too, and the single source of truth for validation.
+            except: ['./tools/apps/schema-editor/core', './tools/deps/da-sc-sdk/dist'],
+            message: 'Schema editor core is pure: it only imports other core modules and the SC SDK.',
           }],
         }],
         'no-restricted-imports': ['error', {

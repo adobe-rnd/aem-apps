@@ -18,7 +18,7 @@ import { updateNode } from '../../core/model/commands.js';
 import {
   findNode, labelOf, breadcrumb, refUsages,
 } from '../../core/model/query.js';
-import { icon, iconHref } from '../shared/icons.js';
+import { icon, iconHref, severityIcon } from '../shared/icons.js';
 import { usesPhrase } from '../shared/format.js';
 import { kindLabel, nodeIcon } from '../author/card-info.js';
 import { loadStyle } from '../shared/styles.js';
@@ -39,19 +39,16 @@ const VIEWS = [
     value: 'settings', label: 'Show settings', icon: iconHref('properties'), iconOnly: true,
   },
   {
-    value: 'json', label: 'Show JSON', icon: iconHref('code'), iconOnly: true,
+    value: 'json', label: 'Show code', icon: iconHref('code'), iconOnly: true,
   },
 ];
 
-const SEVERITY_ICON = { error: 'alert', warning: 'alert', info: 'info' };
-
 /**
- * The inspector: the selected node as Settings (laid out by `sectionsFor`) or JSON. Owns the
- * sections' context, per-node UI state and the issue callout; outside Build mode it is read-only.
+ * The inspector: the selected node as Settings (laid out by `sectionsFor`) or Code. Owns the
+ * sections' context, per-node UI state and the issue callout.
  */
 class SeProperties extends PanelView {
   static properties = {
-    ...PanelView.properties,
     _tab: { state: true },
   };
 
@@ -80,10 +77,6 @@ class SeProperties extends PanelView {
       set: (key, value, { silent = false } = {}) => {
         state[key] = value;
         if (!silent) this.requestUpdate();
-      },
-      bump: (id) => {
-        state[`picker:${id}`] = (state[`picker:${id}`] ?? 0) + 1;
-        this.requestUpdate();
       },
     };
   }
@@ -140,11 +133,11 @@ class SeProperties extends PanelView {
         <div class="inspector-title">
           <h2>${labelOf(this.model, node) || 'Untitled'}</h2>
           <p class="hint">${kindLabel(this.model, node)}</p>
+          ${trail.length ? html`<p class="hint trail" title=${trail.join(' › ')}>In ${trail.join(' › ')}</p>` : nothing}
         </div>
         <nx-segmented-btn class="view-switch" label="View as" .items=${VIEWS} .value=${this._tab}
           @change=${(e) => { this._tab = e.detail.value; }}></nx-segmented-btn>
       </header>
-      ${trail.length ? html`<p class="hint trail" title=${trail.join(' › ')}>In ${trail.join(' › ')}</p>` : nothing}
     `;
   }
 
@@ -166,7 +159,7 @@ class SeProperties extends PanelView {
       <ul class="list callout" aria-label="Issues">
         ${rest.map((issue) => html`
           <li class="notice is-${issue.severity}">
-            ${icon(SEVERITY_ICON[issue.severity] ?? 'info')}
+            ${severityIcon(issue.severity)}
             <span class="notice-text">${issue.message}</span>
           </li>
         `)}

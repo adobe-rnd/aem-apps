@@ -79,13 +79,11 @@ export function switchField(ctx, field, label, opts = {}) {
   `;
 }
 
-/** A select that always shows `value`; `ctx.view.bump(id)` re-syncs it after a cancelled change. */
-export function picker(ctx, {
-  id, label, options, value, onChange, description, error,
+export function picker({
+  label, options, value, onChange, description, error,
 }) {
-  const syncKey = ctx.view.get(`picker:${id}`) ?? 0;
   return html`
-    <se-picker label=${label} .value=${value} .options=${options} .syncKey=${syncKey}
+    <se-picker label=${label} .value=${value} .options=${options}
       description=${description ?? nothing} .error=${error ?? ''}
       @change=${(e) => onChange(e.detail.value)}></se-picker>
   `;

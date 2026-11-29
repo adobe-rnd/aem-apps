@@ -22,6 +22,7 @@ import {
 } from '../shared/styles.js';
 import { modKey, severityCount } from '../shared/format.js';
 import { getNx2 } from '../shared/nx.js';
+import { saveSchema } from '../shared/actions.js';
 
 await import(`${getNx2()}/blocks/shared/segmented-btn/segmented.js`);
 
@@ -30,7 +31,7 @@ const style = await loadStyle(import.meta.url);
 const MODE_ITEMS = [
   { value: 'build', label: 'Build' },
   { value: 'components', label: 'Components' },
-  { value: 'schema', label: 'Schema' },
+  { value: 'schema', label: 'Code' },
 ];
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -47,7 +48,8 @@ function saveStatus({ saveState = {}, dirty }) {
 
 /**
  * `<se-header>`: the authoring screen's bar, laid out like the da.live canvas header so nothing
- * moves when the chat or tool panel opens. Renders what `<se-author>` passes and calls the store.
+ * moves when the shell's chat or the tool panel opens. Renders what `<se-author>` passes and
+ * calls the store.
  */
 class SeHeader extends LitElement {
   static properties = {
@@ -55,8 +57,6 @@ class SeHeader extends LitElement {
     state: { attribute: false },
     saveState: { attribute: false },
     mode: { type: String },
-    chatAvailable: { type: Boolean },
-    chatOpen: { type: Boolean },
     panelOpen: { type: Boolean },
   };
 
@@ -80,30 +80,20 @@ class SeHeader extends LitElement {
     const total = counts.error + counts.warning;
     if (!total) return nothing;
     const tone = counts.error ? 'is-error' : 'is-warning';
+    const breaking = counts.breaking ? ` (${counts.breaking} breaking)` : '';
+    const title = `${severityCount('error', counts.error)}, ${severityCount('warning', counts.warning)}${breaking}`;
     return html`
-      <button type="button" class="nx-action-btn-quiet issues ${tone}"
-        title=${`${severityCount('error', counts.error)}, ${severityCount('warning', counts.warning)}`}
+      <button type="button" class="nx-action-btn-quiet issues ${tone}" title=${title}
         @click=${() => this.store.bus.panelRequest.emit({ view: 'issues', open: true })}>
         ${icon('alert')} ${total}<span class="sr-only">issues — show</span>
       </button>
     `;
   }
 
-  _renderChatToggle() {
-    if (!this.chatAvailable || this.chatOpen) return nothing;
-    return html`
-      <button type="button" class="nx-action-btn-icon" part="btn toggle-chat"
-        aria-label="Open chat" title="Ask the assistant about this schema"
-        @click=${() => this.store.bus.chatRequest.emit({ intent: 'ask' })}>${icon('chat')}</button>
-      <span class="divider" aria-hidden="true"></span>
-    `;
-  }
-
   _renderPanelToggle() {
     if (this.panelOpen) return nothing;
     return html`
-      <button type="button" class="nx-action-btn-icon" part="btn toggle-panel"
-        aria-label="Open panel" title="Open panel"
+      <button type="button" class="nx-action-btn-icon" aria-label="Open panel" title="Open panel"
         @click=${() => this.store.bus.panelRequest.emit({ open: true })}>${icon('panel')}</button>
     `;
   }
@@ -122,7 +112,6 @@ class SeHeader extends LitElement {
     return html`
       <header class="bar">
         <div class="group group-start">
-          ${this._renderChatToggle()}
           <a class="nx-action-btn-icon back" title="All schemas"
             aria-label="Back to all schemas" href=${routeHash({ org: store.org, site: store.site })}>
             ${icon('chevronLeft')}</a>
@@ -135,7 +124,7 @@ class SeHeader extends LitElement {
             <span class="status-text">${status.text}</span>
             ${saveState.state === 'error' ? html`
               <button type="button" class="nx-action-btn-quiet"
-                @click=${() => store.save()}>Retry</button>` : nothing}
+                @click=${() => saveSchema(store)}>Retry</button>` : nothing}
           </span>
         </div>
         <div class="group group-center">
@@ -152,7 +141,7 @@ class SeHeader extends LitElement {
             title=${state.redoLabel ? `Redo ${state.redoLabel} (⇧${modKey()}Z)` : 'Redo'}
             aria-label="Redo" @click=${() => store.redo()}>${icon('redo')}</button>
           <button type="button" class="nx-btn-accent save" title=${saveTitle}
-            ?disabled=${!dirty || blocked || saving} @click=${() => store.save()}>
+            ?disabled=${!dirty || blocked || saving} @click=${() => saveSchema(store)}>
             ${saving ? 'Saving…' : 'Save'}
           </button>
           ${this._renderPanelToggle()}

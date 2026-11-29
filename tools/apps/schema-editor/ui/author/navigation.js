@@ -15,21 +15,27 @@
  */
 // Keyboard model of the canvas tree, kept pure: visible rows in document order and what a key does
 // from a row. A component's fields show under every use, so one node can be on screen several
-// times: a row's key is its node id prefixed by the keys of the uses it shows under (its scope).
-// Rows in a scope are a read-only preview; a component is edited on its own Components page.
+// times: a row's key is its node id prefixed by the keys of the rows it shows under (its scope).
+// Those owners are component uses and assets; the rows in a scope are locked: a component is
+// edited on its own Components page, and an asset's fields are fixed by the SDK.
 
-import { isContainer, fieldsOf, componentOf } from './card-info.js';
+import {
+  isContainer, fieldsOf, componentOf, assetFields,
+} from './card-info.js';
 
 export const rowKey = (scope, id) => (scope ? `${scope}/${id}` : id);
 
-export const inPreview = (scope) => Boolean(scope);
+export const lockedScope = (scope) => Boolean(scope);
 
-/** The outermost use of a preview `scope`: a top-level row, so its key is its node id. */
-export const outerUse = (scope) => scope.split('/')[0];
+/** The outermost owner of a locked `scope`: a top-level row, so its key is its node id. */
+export const outerOwner = (scope) => scope.split('/')[0];
+
+/** The innermost owner of a locked `scope`: the use or asset whose fields its rows are. */
+export const innerOwner = (scope) => scope.split('/').at(-1);
 
 /**
- * Fold state: Groups and Lists start open, component uses folded, so it records the rows the
- * user closed (`collapsed`) and the uses they opened (`opened`).
+ * Fold state: Groups, Lists and assets start open, component uses folded, so it records the rows
+ * the user closed (`collapsed`) and the uses they opened (`opened`).
  */
 export const NO_FOLDS = Object.freeze({ collapsed: new Set(), opened: new Set() });
 
@@ -61,8 +67,9 @@ export const allOpen = (rows) => rows
   .every((row) => !row.container || !row.parentKey || row.expanded);
 
 /**
- * What a row opens to: a container's fields, or a use's component fields. A use of a component
- * in `seen` (those the row already shows under) does not open again, so cycles stay finite.
+ * What a row opens to: a container's fields, a use's component fields, or an asset's fields. A
+ * use of a component in `seen` (those the row already shows under) does not open again, so cycles
+ * stay finite.
  *
  * @returns {{ owner: object, fields: object[], scope: string, seen: Set<string>,
  *   def?: object }|null}
@@ -72,6 +79,12 @@ export function opening(model, node, scope, seen) {
     return {
       owner: node, fields: fieldsOf(node), scope, seen,
     };
+  }
+  if (node?.kind === 'shared') {
+    const fields = assetFields(node);
+    return fields.length ? {
+      owner: node, fields, scope: rowKey(scope, node.id), seen,
+    } : null;
   }
   const def = componentOf(model, node);
   if (!def || seen.has(def.id)) return null;
@@ -108,33 +121,40 @@ export function visibleRows(model, top, folded = () => false, def = null) {
 }
 
 /**
- * Resolves an arrow / Home / End key on the row `currentKey`.
+ * Resolves an arrow / Home / End key on the row `currentKey`. Focus never lands on a row `skip`
+ * names (locked rows, in the canvas), though one can be the current row.
  * @returns {{ focus?: string, expand?: string, collapse?: string }|null} Row keys, or null.
  */
-export function treeKey(rows, currentKey, key) {
+export function treeKey(rows, currentKey, key, { skip = () => false } = {}) {
   const index = rows.findIndex((row) => row.key === currentKey);
   const row = rows[index];
-  if (!row) return rows.length ? { focus: rows[0].key } : null;
+  const to = (target) => (target ? { focus: target.key } : null);
+  const stops = rows.filter((r) => !skip(r));
+  if (!row) return to(stops[0]);
   switch (key) {
-    case 'ArrowDown': return rows[index + 1] ? { focus: rows[index + 1].key } : null;
-    case 'ArrowUp': return rows[index - 1] ? { focus: rows[index - 1].key } : null;
-    case 'Home': return { focus: rows[0].key };
-    case 'End': return { focus: rows[rows.length - 1].key };
+    case 'ArrowDown': return to(rows.slice(index + 1).find((r) => !skip(r)));
+    case 'ArrowUp': return to(rows.slice(0, index).findLast((r) => !skip(r)));
+    case 'Home': return to(stops[0]);
+    case 'End': return to(stops.at(-1));
     case 'ArrowRight': {
       if (row.container && !row.expanded) return { expand: row.key };
       const next = rows[index + 1];
-      return row.container && next?.parentKey === row.key ? { focus: next.key } : null;
+      return row.container && next?.parentKey === row.key && !skip(next) ? to(next) : null;
     }
-    case 'ArrowLeft':
+    case 'ArrowLeft': {
       if (row.container && row.expanded && row.parentKey) return { collapse: row.key };
-      return row.parentKey ? { focus: row.parentKey } : null;
+      const byKey = new Map(rows.map((r) => [r.key, r]));
+      let parent = byKey.get(row.parentKey);
+      while (parent && skip(parent)) parent = byKey.get(parent.parentKey);
+      return to(parent);
+    }
     default: return null;
   }
 }
 
 /**
  * The card action a key press on a card asks for, named as in the card menu (see card-menu.js),
- * or null to leave the key to `treeKey`. A preview row (`locked`) only opens its component; the
+ * or null to leave the key to `treeKey`. A locked row only opens where it is edited; the
  * top card can't be deleted; Escape clears a selection.
  * @param {{ locked: boolean, top: boolean, selected: boolean }} card
  */

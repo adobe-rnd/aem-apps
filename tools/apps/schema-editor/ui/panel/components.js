@@ -15,7 +15,6 @@
  */
 import { html, nothing } from 'da-lit';
 import { renameDef } from '../../core/model/commands.js';
-import { validateDefName } from '../../core/model/keys.js';
 import { refUsages } from '../../core/model/query.js';
 import { icon, iconFile } from '../shared/icons.js';
 import { usageLabel } from '../shared/format.js';
@@ -23,7 +22,9 @@ import { newComponent, deleteComponent, editComponent } from '../shared/actions.
 import { loadStyle } from '../shared/styles.js';
 import { fieldStyles } from '../fields/field.js';
 import { PanelView } from './panel-view.js';
+import { defNameError } from './def-name.js';
 import { getNx2 } from '../shared/nx.js';
+import { fitMenuOnOpen } from '../shared/menu-fit.js';
 
 await import(`${getNx2()}/blocks/shared/menu/menu.js`);
 
@@ -41,7 +42,6 @@ class SeComponents extends PanelView {
   static sheets = [fieldStyles, style];
 
   static properties = {
-    ...PanelView.properties,
     _renaming: { state: true },
     _draft: { state: true },
   };
@@ -53,9 +53,7 @@ class SeComponents extends PanelView {
   }
 
   _renameError(def) {
-    if (this._draft === def.name) return null;
-    const others = this.model.defs.filter((d) => d.id !== def.id).map((d) => d.name);
-    return validateDefName(this._draft, others);
+    return defNameError(this.model, def, this._draft);
   }
 
   _commitRename(def) {
@@ -124,7 +122,7 @@ class SeComponents extends PanelView {
       <nx-menu placement="below-end" .items=${MENU}
         @select=${(e) => this._onAction(def, e.detail.id)}>
         <button slot="trigger" type="button" class="nx-action-btn-quiet nx-action-btn-icon"
-          aria-label="Actions for ${def.name}">${icon('more')}</button>
+          aria-label="Actions for ${def.name}" @click=${fitMenuOnOpen}>${icon('more')}</button>
       </nx-menu>
     `;
   }

@@ -8,27 +8,29 @@ How to extend the editor without breaking its layering (see the
 
 1. **Describe it** in `ELEMENTS` (`core/model/elements.js`):
    - `kind`, and for strings a `variant`.
-   - `class`: elements of one class hold compatible values. Switching to
-     another class asks the author to confirm first.
    - `palette` section, `icon`, `label`, `description`.
    - `sections`: the Properties sections it shows.
 
-   The palette, Change element and new nodes all read this table.
+   The palette and new nodes read this table.
 2. **Map a new variant or keyword** both ways:
    - JSON → model: `stringVariant` and `modelledKeywords` in `parse.js`.
    - Model → JSON: `serialize.js`.
    - Keyword missing from `modelledKeywords`? It survives as an extra but
      can't be edited.
-3. **Carry its fields across element changes:**
-   - Add them to `ELEMENT_FIELDS`.
-   - Handle them in `changeElement` (`commands.js`).
+3. **A text variant?** Add it to `TEXT_ELEMENTS` (`elements.js`) so Properties
+   can switch it with Text, Long text and Rich text (`changeElement`).
 4. **Map its icon** in `FILES` (`ui/shared/icons.js`). The S2 SVG goes in
    `ui/img/icons/`.
 5. **Test the round trip** in `core/model/parse-serialize.test.js`:
    JSON → model → JSON must give back the same JSON.
 6. **Check it against the SDK**: add its settings and sample values to the
-   value table in `core/model/sdk-conformance.test.js`. The random editing and
-   Change element tests there pick up new elements on their own.
+   value table in `core/model/sdk-conformance.test.js`. The random editing
+   test there picks up new elements on its own.
+
+An asset type the SDK adds as a shared schema only needs an element of kind
+`shared` with the SDK's `variant` (name) and `version`; `core/model/shared.js`
+reads the schema from the SDK's `getSharedSchema`, and parse, serialize and the
+Asset section pick it up from there.
 
 Check the [SC schema spec](https://github.com/adobe/da-sc-sdk/blob/main/docs/schema-spec.md)
 first: the editor must not write anything the SDK rejects.
@@ -39,24 +41,24 @@ first: the editor must not write anything the SDK rejects.
    `(ctx) => section(id, label, template)`.
    - Build it from the controls in `controls.js`.
    - `ctx.update(patch)` dispatches `updateNode` and gives you undo.
-   - `ctx.error(field)` shows that field's lint error inline.
+   - `ctx.error(field)` shows that field's error inline.
 2. **Register it** in `SECTIONS` (`sections/index.js`) and list its id in the
    elements that show it.
-3. **Validate the value in lint, not in the control.** Inconsistent values are
-   applied and flagged, never rejected.
+3. **Don't validate in the control.** Values are applied and the SDK flags
+   what it rejects; map its issue to your field in `ISSUE_FIELDS`
+   (`core/model/sdk.js`) to show it inline.
 
-## Add a lint rule
+## Add an editor check
 
-- **Add a check** in `lintNode` in `core/model/lint.js`: call
-  `report(code, severity, message, { field })`.
-  - `field` ties the issue to a control, so it shows inline.
-  - Rules about components go in the `defs` loop of `lint`.
-- **Severity:**
-  - `error`: the SDK would reject it, or content would break. Blocks saving.
-  - `warning`: it saves, but probably isn't what the author wants.
-  - `info`: a style hint.
-- **Test it** in `core/model/lint.test.js`. If it mirrors an SDK check, add a
-  case to `core/model/sdk-conformance.test.js` too, so the two can't drift.
+Prefer the SDK: if a schema or value should be rejected everywhere, change
+[da-sc-sdk](https://github.com/adobe/da-sc-sdk) and bump the pin. Add a rule to
+`core/model/lint.js` only for what the SDK accepts but authors shouldn't do,
+and never for something the SDK already reports.
+
+1. **Report it** from `lintNode` or `lintDefs` with a `code`, a `severity`
+   (errors block saving) and the `field` that shows it inline.
+2. **Test it** in `core/model/lint.test.js`; if the SDK starts reporting the
+   same thing, `sdk-conformance.test.js` should tell you to remove the rule.
 
 ## Add an edit (command)
 

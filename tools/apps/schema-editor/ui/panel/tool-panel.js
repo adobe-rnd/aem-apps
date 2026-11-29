@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { LitElement, html } from 'da-lit';
-import { icon } from '../shared/icons.js';
+import { LitElement, html, nothing } from 'da-lit';
+import { icon, severityIcon } from '../shared/icons.js';
 import { buttons, loadStyle } from '../shared/styles.js';
 import { toast } from '../shared/toast.js';
 import { BusController } from '../shared/bus-controller.js';
@@ -27,14 +27,15 @@ const style = await loadStyle(import.meta.url);
 /**
  * `<se-tool-panel>`: one view at a time behind tabs, each loaded on first use and kept (with its
  * scroll and state) across switches. Opens every schema on Elements, then follows
- * `panelRequest`s; offers only the mode's views.
- * Fires `panel-close`, not `close`, which its menus and popovers fire (composed) when they close.
+ * `panelRequest`s; offers only the mode's views. Its close button asks for `{ open: false }`.
+ * The Issues tab shows the worst problem's icon, so problems are seen with another tab open.
  */
 class SeToolPanel extends LitElement {
   static properties = {
     store: { attribute: false },
     _activeId: { state: true },
     _mode: { state: true },
+    _counts: { state: true },
   };
 
   _elements = new Map();
@@ -49,6 +50,7 @@ class SeToolPanel extends LitElement {
     this._subscriptions = new BusController(this, (bus) => [
       bus.panelRequest.subscribe((req) => this._onRequest(req)),
       bus.pageState.subscribe(({ mode }) => { this._mode = mode; }),
+      bus.modelState.subscribe(({ counts }) => { this._counts = counts; }),
     ]);
   }
 
@@ -127,6 +129,17 @@ class SeToolPanel extends LitElement {
     this.updateComplete.then(() => this.shadowRoot.querySelector(`#tab-${next.id}`)?.focus());
   }
 
+  /** Errors, else warnings (breaking changes among them): the worst, as on the Issues tab. */
+  _renderAlert(view) {
+    if (view.id !== 'issues' || !this._counts) return nothing;
+    const { error, warning } = this._counts;
+    if (!error && !warning) return nothing;
+    const severity = error ? 'error' : 'warning';
+    const label = error ? 'Has errors' : 'Has warnings';
+    return html`<span class="tab-alert is-${severity}" role="img" aria-label=${label}
+      title=${label}>${severityIcon(severity)}</span>`;
+  }
+
   render() {
     return html`
       <div class="header">
@@ -136,13 +149,13 @@ class SeToolPanel extends LitElement {
     return html`
             <button type="button" role="tab" id=${`tab-${view.id}`} class="tab"
               aria-selected=${active ? 'true' : 'false'} tabindex=${active ? '0' : '-1'}
-              aria-controls="panel-content" @click=${() => this.show(view.id)}>${view.label}</button>`;
+              aria-controls="panel-content" @click=${() => this.show(view.id)}
+              >${this._renderAlert(view)}${view.label}</button>`;
   })}
         </div>
-        <span class="divider" aria-hidden="true"></span>
         <button type="button" class="nx-action-btn-icon close" aria-label="Close panel"
           title="Close panel"
-          @click=${() => this.dispatchEvent(new Event('panel-close'))}>${icon('panel')}</button>
+          @click=${() => this.store.bus.panelRequest.emit({ open: false })}>${icon('panel')}</button>
       </div>
       <div class="content" id="panel-content" role="tabpanel"
         aria-labelledby=${`tab-${this._shownId}`}></div>

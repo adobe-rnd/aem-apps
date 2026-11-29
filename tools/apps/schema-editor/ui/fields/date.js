@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { html, nothing } from 'da-lit';
-import { SeField } from './field.js';
+import { SeField, describedBy, invalid } from './field.js';
 import { localToUtc, utcToLocal } from './datetime-zone.js';
 
 const NATIVE_TYPE = { date: 'date', time: 'time', datetime: 'datetime-local' };
@@ -66,6 +66,8 @@ class SeDate extends SeField {
         min=${RANGE[this.type]?.min ?? nothing}
         max=${RANGE[this.type]?.max ?? nothing}
         ?disabled=${this.disabled}
+        aria-describedby=${describedBy(this)}
+        aria-invalid=${invalid(this)}
         @input=${this._onInput}
       />
     `);

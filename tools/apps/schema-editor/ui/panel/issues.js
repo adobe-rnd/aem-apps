@@ -15,20 +15,18 @@
  */
 import { html, nothing } from 'da-lit';
 import { countIssues, issuePointer } from '../../core/model/lint.js';
+import { isBreaking } from '../../core/model/compat.js';
 import { findNode, breadcrumb } from '../../core/model/query.js';
-import { icon } from '../shared/icons.js';
+import { icon, severityIcon } from '../shared/icons.js';
 import { nodeIcon } from '../author/card-info.js';
-import { SEVERITY_NAME, severityCount } from '../shared/format.js';
-import { fixableIssues } from '../../core/prompts.js';
+import { SEVERITY_NAME, plural, severityCount } from '../shared/format.js';
 import { loadStyle } from '../shared/styles.js';
 import { BusController } from '../shared/bus-controller.js';
 import { PanelView } from './panel-view.js';
 
 const style = await loadStyle(import.meta.url);
 
-const SEVERITY_ICON = { error: 'alert', warning: 'alert', info: 'info' };
-
-// The key of the group of the Schema page's text; node ids are strings.
+// The key of the group of the Code page's text; node ids are strings.
 const TEXT = Symbol('text');
 
 function newGroup(model, issue) {
@@ -54,10 +52,10 @@ function newGroup(model, issue) {
 
 /**
  * Groups issues by node, keeping the linter's order; unknown nodes form one "Schema" group, and
- * the Schema page's text (issues with `text`) one "Schema JSON" group. A node's group has its
+ * the Code page's text (issues with `text`) one "Schema JSON" group. A node's group has its
  * `pointer` in the schema and its `trail` of labels instead of a `label`.
  */
-export function groupIssues(model, issues) {
+function groupIssues(model, issues) {
   const groups = new Map();
   issues.forEach((issue) => {
     const group = newGroup(model, issue);
@@ -68,14 +66,18 @@ export function groupIssues(model, issues) {
 }
 
 /**
- * Problems found by the linter, the SDK and in the Schema page's text, grouped by element. On
- * the Schema page they point to their line in the text, and clicking one goes there.
+ * Problems found by the linter, the SDK and in the Code page's text, grouped by element. On
+ * the Code page they point to their line in the text, and clicking one goes there. Breaking
+ * changes come first, in their own section: they aren't faults to fix, but what saving risks.
  */
 class SeIssues extends PanelView {
   static sheets = [style];
 
   static properties = {
-    /** The Schema page's text, when it differs from the schema's; its lines locate issues. */
+    /**
+     * The Code page's text, when it differs from the schema's. Only a re-render trigger: the
+     * lines `textAt` finds move with the text while the model and issues stay the same.
+     */
     jsonDraft: { state: true },
   };
 
@@ -91,7 +93,7 @@ class SeIssues extends PanelView {
     return this.page.mode === 'schema';
   }
 
-  /** Where `target` (an issue, or a group's `pointer`) is in the Schema page's text, or null. */
+  /** Where `target` (an issue, or a group's `pointer`) is in the Code page's text, or null. */
   _textAt({ text, pointer }) {
     if (text) return text;
     return this._onSchemaPage ? this.store.textAt(pointer) : null;
@@ -100,14 +102,14 @@ class SeIssues extends PanelView {
   _reveal(group) {
     const at = this._textAt(group);
     if (!group.nodeId && !at) return;
-    // On the Schema page Issues is only the fallback view; pick it so the list stays in front.
+    // On the Code page Issues is only the fallback view; pick it so the list stays in front.
     this.store.bus.panelRequest.emit({ view: 'issues' });
     if (at) this.store.revealText(at);
     // Revealing picks Build or Components, whichever shows the element.
     else this.store.select(group.nodeId, { reveal: true });
   }
 
-  /** An element by its place in the JSON on the Schema page, elsewhere by its labels. */
+  /** An element by its place in the JSON on the Code page, elsewhere by its labels. */
   _renderLabel(group) {
     if (!group.trail) return html`<span class="group-label">${group.label}</span>`;
     if (this._onSchemaPage) {
@@ -138,7 +140,7 @@ class SeIssues extends PanelView {
   _renderIssue(issue, group) {
     return html`
       <li class="issue is-${issue.severity}">
-        <span class="sev">${icon(SEVERITY_ICON[issue.severity] ?? 'info')}
+        <span class="sev">${severityIcon(issue.severity)}
           <span class="sr-only">${SEVERITY_NAME[issue.severity] ?? issue.severity}</span></span>
         <span class="issue-text">
           <span>${issue.message}</span>
@@ -148,9 +150,40 @@ class SeIssues extends PanelView {
     `;
   }
 
+  _renderGroups(issues) {
+    return groupIssues(this.model, issues).map((group) => html`
+      <section class="group">
+        <button type="button" class="group-head" ?disabled=${!group.nodeId && !group.text}
+          aria-current=${group.nodeId && group.nodeId === this.selection ? 'true' : nothing}
+          @click=${() => this._reveal(group)}>
+          <span class="node-icon ${group.node?.kind === 'ref' ? 'is-ref' : ''}">
+            ${icon(group.icon ?? (group.node ? nodeIcon(group.node) : 'schema'))}</span>
+          ${this._renderLabel(group)}
+        </button>
+        <ul class="list">${group.issues.map((issue) => this._renderIssue(issue, group))}</ul>
+      </section>
+    `);
+  }
+
+  _renderBreaking(breaking) {
+    if (!breaking.length) return nothing;
+    return html`
+      <section class="part is-breaking" aria-labelledby="breaking-title">
+        <header class="part-head">
+          <h3 id="breaking-title" class="part-title">Breaking changes since last save</h3>
+          <p class="part-note">These affect every document already saved with this schema.
+            Saving asks you to confirm.</p>
+        </header>
+        ${this._renderGroups(breaking)}
+      </section>
+    `;
+  }
+
   render() {
     if (!this.ready) return this.renderNotReady();
-    const counts = countIssues(this.issues);
+    const breaking = this.issues.filter(isBreaking);
+    const others = this.issues.filter((issue) => !isBreaking(issue));
+    const counts = countIssues(others);
     if (!this.issues.length) {
       return html`
         <div class="panel">
@@ -164,27 +197,20 @@ class SeIssues extends PanelView {
     return html`
       <div class="panel">
         <p class="summary" aria-live="polite">
+          ${breaking.length ? html`
+            <span class="chip is-warning">${plural(breaking.length, 'breaking change')}</span>` : nothing}
           ${['error', 'warning', 'info'].map((severity) => (counts[severity] ? html`
             <span class="chip is-${severity}">${severityCount(severity, counts[severity])}</span>` : nothing))}
-          ${this.chatAvailable && fixableIssues(this.issues).length ? html`
-            <button type="button" class="nx-action-btn fix-ai"
-              title="Hand the issues to the assistant and let it fix the schema"
-              @click=${() => this.bus.chatRequest.emit({ intent: 'fix' })}>
-              ${icon('ai')} Fix with AI
-            </button>` : nothing}
         </p>
-        ${groupIssues(this.model, this.issues).map((group) => html`
-          <section class="group">
-            <button type="button" class="group-head" ?disabled=${!group.nodeId && !group.text}
-              aria-current=${group.nodeId && group.nodeId === this.selection ? 'true' : nothing}
-              @click=${() => this._reveal(group)}>
-              <span class="node-icon ${group.node?.kind === 'ref' ? 'is-ref' : ''}">
-                ${icon(group.icon ?? (group.node ? nodeIcon(group.node) : 'schema'))}</span>
-              ${this._renderLabel(group)}
-            </button>
-            <ul class="list">${group.issues.map((issue) => this._renderIssue(issue, group))}</ul>
+        ${this._renderBreaking(breaking)}
+        ${others.length ? html`
+          <section class="part" aria-labelledby=${breaking.length ? 'other-title' : nothing}>
+            ${breaking.length ? html`
+              <header class="part-head"><h3 id="other-title" class="part-title">Issues</h3></header>
+            ` : nothing}
+            ${this._renderGroups(others)}
           </section>
-        `)}
+        ` : nothing}
       </div>
     `;
   }

@@ -42,19 +42,24 @@ describe('createSchemaRepository', () => {
           },
           { name: 'notes', ext: 'json', path: `${SCHEMAS}/notes.json` },
           { name: 'drafts', path: `${SCHEMAS}/drafts` },
-        ], { headers: { 'x-da-child-actions': `${SCHEMAS}=read,write` } }),
+        ]),
       },
     });
-    assert.deepEqual(await repository.list(SITE), {
-      items: [{ name: 'article', lastModified: 5 }], permissions: ['read', 'write'],
-    });
+    assert.deepEqual(await repository.list(SITE), { items: [{ name: 'article', lastModified: 5 }] });
   });
 
   it('lists a site without a schemas folder as empty, and fails on other errors', async () => {
     const withContent = setup({
-      routes: { [`GET ${DA}/list/acme/web`]: json([{ name: 'index', ext: 'html', path: '/acme/web/index.html' }]) },
+      routes: {
+        [`GET ${DA}/list/acme/web`]: json(
+          [{ name: 'index', ext: 'html', path: '/acme/web/index.html' }],
+          { headers: { 'da-continuation-token': 'next' } },
+        ),
+      },
     });
     assert.deepEqual(await withContent.repository.list(SITE), { items: [] });
+    // Its first page tells the site has content.
+    assert.equal(withContent.requests().filter(({ url }) => url.endsWith('/list/acme/web')).length, 1);
     const { repository } = setup({ routes: { [`GET ${DA}/list${SCHEMAS}`]: status(403) } });
     assert.deepEqual(await repository.list(SITE), { error: 'Request failed.', status: 403 });
   });

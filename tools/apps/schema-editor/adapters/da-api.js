@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { memoRetry } from './memo.js';
 
 const AEM_API = 'https://api.aem.live';
 const HLX_ADMIN = 'https://admin.hlx.page';
@@ -49,20 +50,26 @@ export function createDaApi(sdk) {
     }
   }
 
-  // The AEM admin's ping announces a Helix 6 site. A failed ping is retried by the next call.
-  const hlx6Sites = new Map();
-  function isHlx6({ org, site }) {
-    const key = `/${org}/${site}`;
-    if (!hlx6Sites.has(key)) {
-      hlx6Sites.set(key, request(`${HLX_ADMIN}/ping${key}`).then((resp) => {
-        if (!resp?.ok) hlx6Sites.delete(key);
-        return resp?.headers.has('x-api-upgrade-available') === true;
-      }));
+  // The AEM admin's ping announces a Helix 6 site. A failed ping is forgotten and sent again.
+  const ping = memoRetry(async ({ org, site }) => {
+    const resp = await request(`${HLX_ADMIN}/ping/${org}/${site}`);
+    if (!resp?.ok) throw Object.assign(new Error('The AEM admin ping failed.'), { status: resp?.status });
+    return resp.headers.has('x-api-upgrade-available');
+  }, ({ org, site }) => `/${org}/${site}`);
+
+  // A site the AEM admin doesn't know (404) is a DA one. Any other failure leaves the backend
+  // unknown, so this rejects rather than guess where to read and write.
+  async function isHlx6(site) {
+    try {
+      return await ping(site);
+    } catch (error) {
+      if (error.status === 404) return false;
+      throw error;
     }
-    return hlx6Sites.get(key);
   }
 
-  // The URLs that read, write and list an absolute DA path, `/{org}/{site}/...`.
+  // The URLs that read, write and list an absolute DA path, `/{org}/{site}/...`. Rejects when the
+  // site's backend is unknown (see `isHlx6`).
   async function locate(path) {
     const [, org, site, ...parts] = path.split('/');
     const sitePath = parts.length ? `/${parts.join('/')}` : '';
@@ -74,5 +81,13 @@ export function createDaApi(sdk) {
     return { hlx6, source: `${daAdmin}/source${path}`, list: `${daAdmin}/list${path}` };
   }
 
-  return { request, locate };
+  // The DA config docs of a site, org first. Helix 6 sites keep theirs in the editor config.
+  // Rejects when the site's backend is unknown.
+  async function configUrls({ org, site }) {
+    const [{ daAdmin }, hlx6] = await Promise.all([connection, isHlx6({ org, site })]);
+    if (hlx6) return [`${AEM_API}/${org}/sites/${site}/config/editor/da.json`];
+    return [`${daAdmin}/config/${org}/`, `${daAdmin}/config/${org}/${site}/`];
+  }
+
+  return { request, locate, configUrls };
 }

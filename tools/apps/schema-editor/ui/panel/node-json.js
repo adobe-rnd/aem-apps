@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// Properties' JSON tab: the selected element's JSON as saved, with a copy button per section.
+// Properties' Code view: the selected element's JSON as saved, with a copy button per section.
 
 import { html } from 'da-lit';
 import { icon } from '../shared/icons.js';

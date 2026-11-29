@@ -31,27 +31,20 @@ function setup(options) {
 }
 
 describe('createDaSource list', () => {
-  it('lists every page of a DA folder, with the folder\'s permissions', async () => {
+  it('lists every page of a DA folder, or only the first', async () => {
     const first = [{ name: 'a', ext: 'html', path: `${SCHEMAS}/a.html` }];
     const second = [{ name: 'old', path: `${SCHEMAS}/old` }];
     const { store, requests } = setup({
       routes: {
         [`GET ${DA}/list${SCHEMAS}`]: ({ headers }) => (headers['da-continuation-token'] === 'next'
-          ? Response.json(second, { headers: { 'x-da-child-actions': `${SCHEMAS}=read,write` } })
+          ? Response.json(second)
           : Response.json(first, { headers: { 'da-continuation-token': 'next' } })),
       },
     });
-    assert.deepEqual(await store.list({ path: SCHEMAS }), {
-      items: [...first, ...second], permissions: ['read', 'write'],
-    });
+    assert.deepEqual(await store.list({ path: SCHEMAS }), { items: [...first, ...second] });
     assert.equal(requests().length, 2);
-  });
-
-  it('reads permissions from x-da-actions without x-da-child-actions', async () => {
-    const { store } = setup({
-      routes: { [`GET ${DA}/list/acme/web`]: json([], { headers: { 'x-da-actions': '/acme/web=read' } }) },
-    });
-    assert.deepEqual(await store.list({ path: '/acme/web' }), { items: [], permissions: ['read'] });
+    assert.deepEqual(await store.list({ path: SCHEMAS, firstPage: true }), { items: first });
+    assert.equal(requests().length, 3);
   });
 
   it('lists a Helix 6 folder as DA items, without hidden entries', async () => {
@@ -59,7 +52,7 @@ describe('createDaSource list', () => {
       hlx6: true,
       routes: {
         [`GET ${BUS}/source/.da/forms/schemas/`]: json([
-          { name: 'product.html', 'content-type': 'text/html' },
+          { name: 'product.html', 'content-type': 'text/html', 'last-modified': 'Tue, 03 Nov 2026 10:00:00 GMT' },
           { name: 'v1.2.html', 'content-type': 'text/html' },
           { name: 'drafts/', 'content-type': 'application/folder' },
           { name: '.hidden', 'content-type': 'text/plain' },
@@ -69,11 +62,12 @@ describe('createDaSource list', () => {
     });
     assert.deepEqual(await store.list({ path: SCHEMAS }), {
       items: [
-        { name: 'product', ext: 'html', path: `${SCHEMAS}/product.html` },
+        {
+          name: 'product', ext: 'html', path: `${SCHEMAS}/product.html`, lastModified: Date.UTC(2026, 10, 3, 10),
+        },
         { name: 'v1.2', ext: 'html', path: `${SCHEMAS}/v1.2.html` },
         { name: 'drafts', path: `${SCHEMAS}/drafts` },
       ],
-      permissions: undefined,
     });
   });
 
@@ -137,5 +131,15 @@ describe('createDaSource read, write and remove', () => {
   it('removes a document', async () => {
     const { store } = setup({ routes: { [`DELETE ${DA}/source${DOC}`]: status(204) } });
     assert.deepEqual(await store.remove({ path: DOC }), { ok: true });
+  });
+
+  it('fails without a request when the site\'s backend is unknown', async () => {
+    const { store, requests } = setup({ ping: status(503) });
+    const unlocated = { error: 'Couldn\'t locate the site\'s content. Try again.' };
+    assert.deepEqual(await store.list({ path: SCHEMAS }), unlocated);
+    assert.deepEqual(await store.read({ path: DOC }), unlocated);
+    assert.deepEqual(await store.write({ path: DOC, text: '' }), unlocated);
+    assert.deepEqual(await store.remove({ path: DOC }), unlocated);
+    assert.equal(requests().length, 0);
   });
 });

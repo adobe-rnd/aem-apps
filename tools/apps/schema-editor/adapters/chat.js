@@ -13,46 +13,53 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { memoRetry } from './memo.js';
+
+// DA configs list sheets as `{ data: rows }`; a Helix 6 editor config lists the rows directly.
+const flagRows = (config) => {
+  const { flags } = config ?? {};
+  const rows = Array.isArray(flags) ? flags : flags?.data;
+  return Array.isArray(rows) ? rows : [];
+};
+
 /**
- * The DA chat assistant over the da.live app SDK. The shell owns the chat panel; the app only
- * prefills a prompt and learns when a turn ends. Chat is offered only when the shell advertises
- * turn notifications, which it does only while chat is enabled for the site.
+ * The shell's AI chat. As in da.live, a site has it when the `flags` sheet of its DA config sets
+ * `ew.enabled` to `true` and not `ew.disableChat`; site rows override org rows. The app only
+ * opens the chat.
  */
 // eslint-disable-next-line import/prefer-default-export
-export function createChat(sdk) {
-  const actions = sdk?.actions;
-  const available = sdk?.capabilities?.chatTurnCompleted === 1
-    && typeof actions?.setPrompt === 'function';
+export function createChat(sdk, api) {
+  // A site without a config answers 404; any other failure rejects, so it's read again next time.
+  async function readFlags({ org, site }) {
+    const urls = await api.configUrls({ org, site });
+    const responses = await Promise.all(urls.map((url) => api.request(url, { cache: 'no-store' })));
+    if (responses.some((resp) => !resp?.ok && resp?.status !== 404)) {
+      throw new Error('A DA config could not be read.');
+    }
+    const configs = await Promise.all(responses
+      .map((resp) => (resp?.ok ? resp.json().catch(() => undefined) : undefined)));
+    const flags = {};
+    configs.flatMap(flagRows).forEach(({ key, value } = {}) => {
+      if (typeof key === 'string' && key.startsWith('ew.')) flags[key] = String(value);
+    });
+    return flags;
+  }
 
-  return Object.freeze({
-    available,
+  const enabledFor = memoRetry(async (site) => {
+    const flags = await readFlags(site);
+    return flags['ew.enabled'] === 'true' && flags['ew.disableChat'] !== 'true';
+  }, ({ org, site }) => `/${org}/${site}`);
 
-    /** Opens the chat with `text`, sent right away when `autoSend` is set. */
-    ask(text, { autoSend = false } = {}) {
-      if (!available) return false;
-      actions.setPrompt(text, { autoSend });
-      return true;
-    },
+  async function isEnabled({ org, site }) {
+    const { actions } = await sdk;
+    if (!org || !site || typeof actions?.showPanel !== 'function') return false;
+    return enabledFor({ org, site }).catch(() => false);
+  }
 
-    /** Calls back with `{ status: 'completed'|'aborted'|'error' }` after each turn. */
-    onTurnCompleted(callback) {
-      if (!available) return () => {};
-      try {
-        return actions.subscribeChatTurnCompleted(callback);
-      } catch {
-        return () => {};
-      }
-    },
+  // Only offered where `isEnabled`, which requires the shell's `showPanel`.
+  async function open() {
+    (await sdk).actions.showPanel('chat');
+  }
 
-    /** Calls back with whether the chat panel is open; a no-op on hosts that don't report it. */
-    onVisibilityChange(callback) {
-      if (!available || sdk.capabilities.panelVisibility !== 1
-        || typeof actions.subscribePanelVisibility !== 'function') return () => {};
-      try {
-        return actions.subscribePanelVisibility(({ sections }) => callback(sections.includes('chat')));
-      } catch {
-        return () => {};
-      }
-    },
-  });
+  return Object.freeze({ isEnabled, open });
 }

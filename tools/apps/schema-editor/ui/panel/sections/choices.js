@@ -108,6 +108,7 @@ function applyPaste(ctx, text, replace) {
   if (!pasted.length) return;
   const current = replace ? [] : ctx.node.enum ?? [];
   ctx.update({ enum: [...new Set([...current, ...pasted])] });
+  ctx.view.set('pasteDraft', undefined, { silent: true });
   ctx.view.set('pasting', false);
 }
 

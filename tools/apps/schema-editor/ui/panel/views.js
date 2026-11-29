@@ -15,7 +15,7 @@
  */
 // The tool panel views in tab order, each loaded when its tab first opens and given `.store`.
 // A view may implement `applyRequest(request)` for the rest of a `panelRequest` that shows it.
-// `hiddenIn` lists the modes whose panel leaves the view out: the Schema page edits JSON text,
+// `hiddenIn` lists the modes whose panel leaves the view out: the Code page edits JSON text,
 // so it has no elements to add, pick or inspect, only Issues.
 
 const view = (id, label, tag, load, { hiddenIn = [] } = {}) => Object.freeze({

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 960 336" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="round-trip-title round-trip-desc" id="round-trip-root">
         <title id="round-trip-title">Schema round trip</title>
-        <desc id="round-trip-desc">Data flow showing a DA document unwrapped to JSON Schema, parsed into the authoring model that the UI edits, then serialized and wrapped back for saving, with lint checking the model on every edit and the SC SDK checking the JSON on save.</desc>
+        <desc id="round-trip-desc">Data flow showing a DA document unwrapped to JSON Schema, parsed into the authoring model that the UI edits, then serialized and wrapped back for saving, with the SC SDK checking the JSON and the editor's own checks on every edit.</desc>
         <defs>
       <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
       #round-trip-root { --color-paper:   #f5f5f5;
@@ -36,8 +36,8 @@
         <text x="640" y="105" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SERIALIZE</text>
         <rect x="288" y="96" width="64" height="12" rx="2" fill="#f5f5f5"/>
         <text x="320" y="105" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">WRAP · SAVE</text>
-        <rect x="488" y="138" width="48" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="512" y="147" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ON SAVE</text>
+        <rect x="476" y="138" width="72" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="512" y="147" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">EVERY EDIT</text>
         <rect x="808" y="138" width="72" height="12" rx="2" fill="#f5f5f5"/>
         <text x="844" y="147" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">EVERY EDIT</text>
         <rect x="56" y="48" width="208" height="56" rx="6" fill="#f5f5f5"/>
@@ -68,7 +68,7 @@
         <rect x="712" y="184" width="176" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
         <rect x="720" y="192" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.40"/>
         <text x="734" y="201" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">LINT</text>
-        <text x="800" y="216" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Lint rules</text>
+        <text x="800" y="216" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Editor checks</text>
         <text x="800" y="231" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">core/model/lint.js</text>
         <line x1="40" y1="272" x2="920" y2="272" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10"/>
         <text x="40" y="288" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>

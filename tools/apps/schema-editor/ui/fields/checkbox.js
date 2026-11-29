@@ -15,7 +15,9 @@
  */
 import { LitElement, html } from 'da-lit';
 import { loadStyle } from '../shared/styles.js';
-import { fieldMessages, fieldStyles } from './field.js';
+import {
+  fieldMessages, fieldStyles, describedBy, invalid,
+} from './field.js';
 
 const style = await loadStyle(import.meta.url);
 
@@ -45,8 +47,10 @@ class SeCheckbox extends LitElement {
           class="form-switch-input"
           type="checkbox"
           role="switch"
-          ?checked=${this.checked}
+          .checked=${!!this.checked}
           ?disabled=${this.disabled}
+          aria-describedby=${describedBy(this)}
+          aria-invalid=${invalid(this)}
           @change=${this.handleChange}
         />
         <span class="form-switch-track" aria-hidden="true">

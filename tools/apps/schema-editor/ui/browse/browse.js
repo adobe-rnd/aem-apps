@@ -23,12 +23,13 @@ import {
   buttons, shared, bar, loadStyle,
 } from '../shared/styles.js';
 import { relativeTime, plural, severityCount } from '../shared/format.js';
-import { createPrompt, sitePrompt } from '../../core/prompts.js';
+import { toast } from '../shared/toast.js';
 import {
   newSchemaItems, ROW_ITEMS, createSchema, duplicateSchema, copySchemaJson,
   deleteSchema,
 } from './schema-actions.js';
 import { getNx2 } from '../shared/nx.js';
+import { fitMenuOnOpen } from '../shared/menu-fit.js';
 
 const nx2 = getNx2();
 await Promise.all([
@@ -46,20 +47,20 @@ const SORT_COLUMNS = {
   modified: { label: 'Modified', ascending: 'oldest first', descending: 'newest first' },
 };
 
-const SORT_OPTIONS = [
-  ['title', 'ascending', 'Title (A-Z)'],
-  ['title', 'descending', 'Title (Z-A)'],
-  ['name', 'ascending', 'Name (A-Z)'],
-  ['name', 'descending', 'Name (Z-A)'],
-  ['modified', 'descending', 'Modified at (Newest)'],
-  ['modified', 'ascending', 'Modified at (Oldest)'],
-].map(([property, direction, label]) => ({ property, direction, label }));
-
-/** "Title (A-Z)", "Modified (newest first)": the order a sort announces. */
+/** "Title (A-Z)", "Modified (newest first)": a sort's name, in the popover and announced. */
 const sortedBy = ({ property, direction }) => {
   const column = SORT_COLUMNS[property];
   return `${column.label} (${column[direction]})`;
 };
+
+const SORT_OPTIONS = [
+  ['title', 'ascending'],
+  ['title', 'descending'],
+  ['name', 'ascending'],
+  ['name', 'descending'],
+  ['modified', 'descending'],
+  ['modified', 'ascending'],
+].map(([property, direction]) => ({ property, direction }));
 
 const sameSort = (a, b) => a?.property === b?.property && a?.direction === b?.direction;
 
@@ -69,8 +70,7 @@ const SUMMARY_CONCURRENCY = 6;
 
 /**
  * `<se-browse>`: lists one site's schemas and creates, duplicates and deletes them through the
- * catalog. With chat available, it offers a chat toggle and reloads the list after each
- * completed assistant turn.
+ * catalog. Where the site has the AI chat, it also offers creating one with AI.
  */
 class SeBrowse extends LitElement {
   static properties = {
@@ -86,7 +86,7 @@ class SeBrowse extends LitElement {
     _sort: { state: true },
     _sortOpen: { state: true },
     _sortStatus: { state: true },
-    _chatOpen: { state: true },
+    _chatEnabled: { state: true },
   };
 
   constructor() {
@@ -107,43 +107,31 @@ class SeBrowse extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._loadId += 1;
-    this._unsubscribeChat?.();
-    this._unsubscribeChat = undefined;
   }
 
   willUpdate(changed) {
     if (changed.has('org') || changed.has('site') || changed.has('repository')) this._load();
-    if (changed.has('chat')) this._subscribeChat();
+    if (changed.has('org') || changed.has('site') || changed.has('chat')) this._checkChat();
   }
 
-  _subscribeChat() {
-    this._unsubscribeChat?.();
-    this._unsubscribeChat = undefined;
-    this._chatOpen = false;
-    if (!this.chat?.available) return;
-    const unsubscribers = [
-      this.chat.onTurnCompleted(({ status } = {}) => {
-        if (status === 'completed' && this._status !== 'loading') this._load({ quiet: true });
-      }),
-      this.chat.onVisibilityChange((open) => { this._chatOpen = open; }),
-    ];
-    this._unsubscribeChat = () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+  async _checkChat() {
+    const { org, site, chat } = this;
+    this._chatEnabled = false;
+    const enabled = await chat?.isEnabled({ org, site });
+    if (org === this.org && site === this.site && chat === this.chat) this._chatEnabled = !!enabled;
   }
 
   get _names() {
     return this._items.map((item) => item.name);
   }
 
-  /** `quiet` refreshes in place (no loading state; errors keep the list). */
-  async _load({ quiet = false } = {}) {
+  async _load() {
     this._loadId += 1;
     const loadId = this._loadId;
     const { org, site, repository } = this;
     this._catalog = new SchemaCatalog({ org, site, repository });
-    if (!quiet) {
-      this._status = 'loading';
-      this._summaries = new Map();
-    }
+    this._status = 'loading';
+    this._summaries = new Map();
 
     const {
       items, error, status, siteMissing,
@@ -154,7 +142,6 @@ class SeBrowse extends LitElement {
       this._status = 'missing';
       return;
     }
-    if (error && quiet) return;
     if (error) {
       this._status = 'error';
       this._error = { message: error, status };
@@ -184,7 +171,7 @@ class SeBrowse extends LitElement {
 
   _create(kind) {
     if (kind === 'ai') {
-      this.chat.ask(createPrompt({ org: this.org, site: this.site }));
+      this.chat.open().catch(() => toast({ message: 'Couldn\'t open the AI chat.', variant: 'negative' }));
       return;
     }
     createSchema(this._catalog, {
@@ -245,7 +232,7 @@ class SeBrowse extends LitElement {
         <nx-menu class="row-menu" placement="below-end" .items=${ROW_ITEMS}
           @select=${(e) => this._onRowAction(item, e.detail.id)}>
           <button slot="trigger" type="button" class="nx-action-btn-quiet nx-action-btn-icon"
-            aria-label=${`Actions for ${item.name}`}>${icon('more')}</button>
+            aria-label=${`Actions for ${item.name}`} @click=${fitMenuOnOpen}>${icon('more')}</button>
         </nx-menu>
       </li>
     `;
@@ -318,16 +305,9 @@ class SeBrowse extends LitElement {
         <h2>No schemas yet</h2>
         <p>Schemas define the fields authors fill in for structured content.</p>
         <div class="empty-actions">
-          <button type="button" class="nx-btn-accent" @click=${() => this._create('blank')}>
-            New schema
-          </button>
-          <button type="button" class="nx-action-btn" @click=${() => this._create('json')}>
-            From JSON…
-          </button>
-          ${this.chat?.available ? html`
-            <button type="button" class="nx-action-btn" @click=${() => this._create('ai')}>
-              ${icon('ai')} With AI…
-            </button>` : nothing}
+          ${newSchemaItems(this._chatEnabled).map((item, index) => html`
+            <button type="button" class=${index ? 'nx-action-btn' : 'nx-btn-accent'}
+              @click=${() => this._create(item.id)}>${icon(item.iconName)} ${item.label}</button>`)}
         </div>
       </div>
     `;
@@ -396,7 +376,7 @@ class SeBrowse extends LitElement {
     return html`
       <button type="button" class="nx-action-btn-quiet sort-option"
         aria-pressed=${selected ? 'true' : 'false'} @click=${() => this._pickSort(option)}>
-        ${icon('checkmark', selected ? '' : 'unchecked')}<span>${option.label}</span>
+        ${icon('checkmark', selected ? '' : 'unchecked')}<span>${sortedBy(option)}</span>
       </button>
     `;
   }
@@ -435,7 +415,7 @@ class SeBrowse extends LitElement {
   _renderNew() {
     if (this._status === 'missing') return nothing;
     return html`
-      <nx-menu placement="below-end" .items=${newSchemaItems(this.chat?.available)}
+      <nx-menu placement="below-end" .items=${newSchemaItems(this._chatEnabled)}
         @select=${(e) => this._create(e.detail.id)}>
         <button slot="trigger" type="button" class="nx-btn-accent new-btn" aria-label="New schema">
           New ${icon('chevronDown')}
@@ -444,23 +424,11 @@ class SeBrowse extends LitElement {
     `;
   }
 
-  /** Same toggle as the editor bar; hidden while the chat is open (on hosts that report it). */
-  _renderChatToggle() {
-    if (!this.chat?.available || this._chatOpen) return nothing;
-    return html`
-      <button type="button" class="nx-action-btn-icon" part="btn toggle-chat"
-        aria-label="Open chat" title="Ask the assistant about these schemas"
-        @click=${() => this.chat.ask(sitePrompt({ org: this.org, site: this.site }))}>${icon('chat')}</button>
-      <span class="divider" aria-hidden="true"></span>
-    `;
-  }
-
   render() {
     const key = `${this.org}/${this.site}`;
     return html`
       <header class="bar">
         <div class="group group-start">
-          ${this._renderChatToggle()}
           <h1 class="title"><span class="wide">Structured Content </span>Schemas</h1>
         </div>
         <div class="group group-end">

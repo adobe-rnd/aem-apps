@@ -15,7 +15,7 @@
  */
 import { html, nothing } from 'da-lit';
 import { loadStyle } from '../shared/styles.js';
-import { SeField } from './field.js';
+import { SeField, describedBy, invalid } from './field.js';
 
 const style = await loadStyle(import.meta.url);
 
@@ -37,6 +37,8 @@ class SeInput extends SeField {
           .value=${this.value ?? ''}
           placeholder=${this.placeholder ?? nothing}
           ?disabled=${this.disabled}
+          aria-describedby=${describedBy(this)}
+          aria-invalid=${invalid(this)}
           @input=${this.relay}
           @change=${this.relay}
         />

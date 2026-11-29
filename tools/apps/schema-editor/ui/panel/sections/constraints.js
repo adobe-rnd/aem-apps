@@ -16,10 +16,11 @@
 // Length, Pattern and Range sections. Inconsistent values are applied and flagged, never rejected.
 
 import { html, nothing } from 'da-lit';
-import { testPattern } from '../../../core/model/lint.js';
+import { testPattern } from '../../../core/model/sdk.js';
 import { icon } from '../../shared/icons.js';
 import { section, numberField, textField } from './controls.js';
 import { getNx2 } from '../../shared/nx.js';
+import { fitMenuOnOpen } from '../../shared/menu-fit.js';
 
 await import(`${getNx2()}/blocks/shared/menu/menu.js`);
 
@@ -69,7 +70,7 @@ export function pattern(ctx) {
   })}
     <div class="row-actions">
       <nx-menu placement="below-start" .items=${presets} @select=${(e) => applyPreset(e.detail.id)}>
-        <button slot="trigger" type="button" class="nx-action-btn">
+        <button slot="trigger" type="button" class="nx-action-btn" @click=${fitMenuOnOpen}>
           Presets ${icon('chevronDown')}</button>
       </nx-menu>
     </div>

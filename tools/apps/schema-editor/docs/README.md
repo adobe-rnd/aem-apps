@@ -6,7 +6,7 @@ describes what authors can do. These pages explain how the editor works.
 | Page | Read it when you |
 |---|---|
 | [spec.md](spec.md) | change what gets saved: the model, the JSON mapping, validation or storage |
-| [recipes.md](recipes.md) | add an element, a setting, a lint rule, a panel view or an event |
+| [recipes.md](recipes.md) | add an element, a setting, a panel view or an event |
 
 ## Mental model
 
@@ -38,38 +38,43 @@ Each open schema has one `SchemaStore` (`core/session/store.js`).
    - Throw `CommandError` to refuse an edit. The store shows its message as a
      toast.
 4. **State goes out on the bus** (`core/session/bus.js`).
-   - `*State` channels broadcast, and replay the last value to late
-     subscribers such as lazily loaded panel views.
+   - `*State` channels broadcast. All but `dragState` replay the last value
+     to late subscribers such as lazily loaded panel views.
    - `*Request` channels carry one-off commands.
    - Lit views subscribe through `BusController`.
-5. **I/O is injected.** The store receives `repository`, `validateSchema` and
-   `bus`, and tests pass fakes. Only `adapters/` talk to DA, the SC SDK and the
-   shell.
+5. **I/O is injected.** The store receives `repository` and `bus`, and tests
+   pass fakes. Only `adapters/` talk to DA and the shell. The bundled SC SDK is
+   pure, so `core/` imports it directly.
 6. **The saved format is a contract.** The da.live form editor and content
    delivery read the same document. Saved keys are locked because renaming one
    would orphan existing content. See [spec.md](spec.md#storage).
-7. **Issues have one source.**
+7. **The SC SDK decides what is valid.**
    - `parseSchema` never throws and never reports problems. It records what it
      found.
-   - `lint` turns those findings into issues.
-   - The SC SDK is the final check on save.
+   - `core/model/sdk.js` runs the SDK on every edit: `validateSchema` on the
+     serialized schema, `validateData` on defaults and pattern samples. Its
+     issues are mapped back onto nodes.
+   - `lint` adds authoring rules the SDK doesn't have (keys, labels, choices,
+     ranges, components) and never repeats one it does. Never copy an SDK
+     rule into the app.
+   - `breakingChanges` warns about changes that content saved with the last
+     saved schema may not survive. Save asks to confirm them. See
+     [spec.md](spec.md#breaking-changes).
 
 ## One edit, one save
 
-![Edit and save sequence: dispatch, command, history and lint, then the SDK check and the DA write](diagrams/edit-flow.svg)
+![Edit and save sequence: dispatch, command, history and the SDK and editor checks, then the DA write](diagrams/edit-flow.svg)
 
 **Edit.** When a command returns a new model:
 
 1. The result goes into history. Typing in one field is merged into one undo
    step through `coalesceKey`.
 2. The result becomes the current model.
-3. The model is linted again and broadcast as `modelState`.
+3. The SDK and `lint` check the model again, and it is broadcast as
+   `modelState`.
 
-**Save.** Saving runs these checks in order:
-
-1. Save is refused while lint reports errors.
-2. The SC SDK checks the serialized JSON.
-3. The schema is written only if that check passes.
+**Save.** Save is refused while there are errors; otherwise the schema is
+written.
 
 Saves never overlap. A save requested during another one waits for it, then
 runs if there are still unsaved changes.
@@ -86,9 +91,9 @@ npx stylelint "tools/apps/schema-editor/**/*.css"
   `test/tools/apps/schema-editor/{core,adapters,ui}`. New logic goes in `core/`
   with a test next to its peers.
 - **SDK conformance**: `core/model/sdk-conformance.test.js` checks the editor
-  against the real SC SDK (the pinned `@adobe/da-sc-sdk` devDependency) and the
-  schema spec: exact output, value checks, imports, and seeded random editing.
-  The app ships the SDK's validator as a bundle in `tools/deps/da-sc-sdk`.
+  against the real SC SDK (the pinned `@adobe/da-sc-sdk` devDependency): exact
+  output, value checks, imports, and seeded random editing.
+  The app ships the SDK as a bundle in `tools/deps/da-sc-sdk`.
   To move to a new SDK, bump the pin, run `npm run build:da-sc-sdk`, commit
   the bundle and run the tests. `adapters/sc-sdk.test.js` fails on a stale
   bundle.

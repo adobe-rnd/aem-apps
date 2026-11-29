@@ -13,10 +13,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// What the Properties JSON view shows for a node, as saved. Pure, so it is unit-tested.
+// What the Properties Code view shows for a node, as saved. Pure, so it is unit-tested.
 
 import { serializeNode, defNameResolver, stringifySchema } from '../../core/model/serialize.js';
 import { getDef } from '../../core/model/query.js';
+import { elementFor } from '../../core/model/elements.js';
+import { sharedSchemaOf } from '../../core/model/shared.js';
 
 const pretty = (value) => JSON.stringify(value ?? null, null, 2);
 
@@ -28,9 +30,15 @@ function componentSection(model, def) {
   };
 }
 
+/** An asset's definition, which the SC SDK bundles: its `$id` is a name, not fetched. */
+function assetSection(node, schema) {
+  const label = elementFor(node)?.label ?? 'asset';
+  return { title: `The ${label} definition, from the SC SDK`, what: `${label} JSON`, json: pretty(schema) };
+}
+
 /**
  * A node's JSON sections `{ title, what, json }`; `what` names the copied text. A component use
- * shows its reference, then the component whose fields the canvas shows under the use.
+ * or an asset shows its reference, then the definition whose fields the canvas shows under it.
  */
 export function jsonSections(model, node) {
   if (!node) return [];
@@ -42,9 +50,10 @@ export function jsonSections(model, node) {
 
   const json = pretty(serializeNode(node, defNameResolver(model)));
   const def = node.kind === 'ref' ? getDef(model, node.refDefId) : null;
-  if (!def) return [{ title: 'JSON of this element', what: 'JSON', json }];
+  const asset = sharedSchemaOf(node);
+  if (!def && !asset) return [{ title: 'JSON of this element', what: 'JSON', json }];
   return [
     { title: 'This field, saved as a reference', what: 'Reference JSON', json },
-    componentSection(model, def),
+    def ? componentSection(model, def) : assetSection(node, asset),
   ];
 }

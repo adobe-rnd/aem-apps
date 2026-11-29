@@ -62,17 +62,36 @@
   }
 }
 
-.divider {
-  flex-shrink: 0;
-  width: 1px;
-  height: 20px;
-  margin: 0 var(--s2-spacing-100, 8px) 0 auto;
-  background: var(--s2-gray-300);
+.tab-alert {
+  display: inline-flex;
+  margin-inline-end: 4px;
+  vertical-align: middle;
+
+  .icon {
+    display: block;
+    width: 14px;
+    height: 14px;
+    margin-block-start: -2px;
+  }
+
+  &.is-error {
+    color: var(--s2-red-900);
+  }
+
+  &.is-warning {
+    color: var(--s2-orange-900);
+  }
+}
+
+/* On the selected tab's dark background, the tab's own color: red or orange clash there. */
+.tab[aria-selected="true"] .tab-alert {
+  color: inherit;
 }
 
 /* Same button and spot as the header's open toggle (se-header). */
 .close {
   flex-shrink: 0;
+  margin-inline-start: auto;
 
   .icon {
     display: block;
@@ -105,9 +124,5 @@
 
   .tab {
     padding-inline: 6px;
-  }
-
-  .divider {
-    margin-inline: auto 4px;
   }
 }

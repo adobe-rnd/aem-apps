@@ -14,16 +14,15 @@
  * limitations under the License.
  */
 // End to end: schemas built with the editor's commands must be exactly the JSON Schema we
-// expect, follow schema-spec.md, and behave in the real SC SDK the way the editor says they do.
+// expect, pass the real SC SDK, and behave in it the way the editor says they do. The SDK is
+// the only judge of what is valid; these tests never re-check its rules.
 
 import { describe, it } from 'node:test';
 import {
-  validateSchema, validateData, createEngine, convertJsonToHtml, convertHtmlToJson,
+  validateSchema, validateData, createEngine, convertJsonToHtml, convertHtmlToJson, getSharedSchema,
 } from '@adobe/da-sc-sdk';
 import { expect } from '../../expect.js';
-import {
-  editor, specProblems, sdkView, newDocumentErrors,
-} from './conformance.js';
+import { editor, sdkView, newDocumentErrors } from './conformance.js';
 import { COMPLETE_EXAMPLE } from './fixtures.js';
 import { ELEMENTS, createModel, createNode } from '../../../../../../tools/apps/schema-editor/core/model/elements.js';
 import {
@@ -35,10 +34,10 @@ import {
 } from '../../../../../../tools/apps/schema-editor/core/model/query.js';
 import { parseSchema } from '../../../../../../tools/apps/schema-editor/core/model/parse.js';
 import { serializeSchema } from '../../../../../../tools/apps/schema-editor/core/model/serialize.js';
-import { checkValue, lint } from '../../../../../../tools/apps/schema-editor/core/model/lint.js';
-import { checkWithSdk } from '../../../../../../tools/apps/schema-editor/core/model/sdk.js';
+import { lint } from '../../../../../../tools/apps/schema-editor/core/model/lint.js';
+import { checkValue } from '../../../../../../tools/apps/schema-editor/core/model/sdk.js';
+import { sharedSchemaId } from '../../../../../../tools/apps/schema-editor/core/model/shared.js';
 import { SchemaStore } from '../../../../../../tools/apps/schema-editor/core/session/store.js';
-import { createSchemaBus } from '../../../../../../tools/apps/schema-editor/core/session/bus.js';
 
 const PATTERNS = {
   slug: '^[a-z0-9]+(-[a-z0-9]+)*$',
@@ -49,15 +48,17 @@ const PATTERNS = {
 // A new document may only miss what the author has to fill in.
 const NEW_DOCUMENT_KEYWORDS = ['required', 'minItems'];
 
+const IMAGE = sharedSchemaId('image', '1.0.0');
+const FILE = sharedSchemaId('file', '1.0.0');
+const SHARED_BASE = 'https://headless.adobe.net/schemas/shared';
+
 const errorsOf = (model) => lint(model).filter((i) => i.severity === 'error');
 
-/** Asserts the model saves (no lint errors) and its JSON passes every check; returns it. */
+/** Asserts the model saves (no errors) and the SDK accepts its JSON; returns it. */
 function expectConformant(model, label = 'schema') {
   expect(errorsOf(model).map((i) => `${i.schemaPath} ${i.code}`), `${label}: lint`).to.deep.equal([]);
   const schema = serializeSchema(model);
   expect(validateSchema({ schema }), `${label}: SDK`).to.deep.equal({ valid: true, schemaIssues: [] });
-  expect(specProblems(schema), `${label}: spec`).to.deep.equal([]);
-  expect(checkWithSdk(model, validateSchema).valid, `${label}: save check`).to.equal(true);
   const keywords = Object.values(newDocumentErrors(schema));
   expect(keywords.filter((k) => !NEW_DOCUMENT_KEYWORDS.includes(k)), `${label}: new document`)
     .to.deep.equal([]);
@@ -202,7 +203,7 @@ describe('SC SDK conformance', () => {
       expect(JSON.stringify(schema)).to.equal(JSON.stringify(EVENT_SCHEMA));
     });
 
-    it('passes the SDK, the spec and the editor', () => {
+    it('passes the SDK and the editor', () => {
       expectConformant(e.model);
     });
 
@@ -441,61 +442,127 @@ describe('SC SDK conformance', () => {
     });
   });
 
-  it('changes any element into any other without producing an invalid schema', () => {
-    const SETTINGS = {
-      text: { maxLength: 10, pattern: PATTERNS.slug, default: 'abc' },
-      longText: { minLength: 1, default: 'Long' },
-      richText: { maxLength: 200, default: '<p>Rich</p>' },
-      choice: { enum: ['Beginner', 'Expert'], default: 'Expert' },
-      number: { minimum: 1.5, maximum: 9, default: 2.5 },
-      integer: { minimum: 1, maximum: 9, default: 3 },
-      boolean: { default: true, readOnly: true },
-      date: { default: '2026-03-01' },
-      time: { default: '09:30' },
-      dateTime: { default: '2026-03-01T09:00:00Z' },
-      group: {},
-      list: { minItems: 1, maxItems: 4 },
-    };
-    const EXPECTED_VIEW = {
-      text: { kind: 'string' },
-      longText: { kind: 'string', semanticType: 'long-text' },
-      richText: { kind: 'string', semanticType: 'rich-text' },
-      choice: { kind: 'string' },
-      number: { kind: 'number' },
-      integer: { kind: 'integer' },
-      boolean: { kind: 'boolean' },
-      date: { kind: 'string', format: 'date' },
-      time: { kind: 'string', format: 'time' },
-      dateTime: { kind: 'string', format: 'date-time' },
-      group: { kind: 'object' },
-      list: { kind: 'array' },
-    };
-    const elements = Object.keys(ELEMENTS);
-    expect(elements).to.have.members(Object.keys(SETTINGS));
-    let conformant = 0;
-    elements.forEach((from) => elements.forEach((to) => {
-      const label = `${from} → ${to}`;
-      const e = editor();
-      const id = e.add(e.root, from, {
-        title: 'Field', description: 'Help.', required: true, ...SETTINGS[from],
+  describe('assets (shared schemas)', () => {
+    it('are the SDK\'s shared schemas', () => {
+      Object.values(ELEMENTS).filter((el) => el.kind === 'shared').forEach(({ variant, version }) => {
+        const { schema } = getSharedSchema({ name: variant, version });
+        expect(schema?.$id, variant).to.equal(sharedSchemaId(variant, version));
       });
-      if (from === 'group') e.add(id, 'text', { title: 'Inner', required: true });
-      if (from === 'list') e.add(id, 'group', { title: 'Entry' });
-      if (from === 'list') e.add(getNode(e.model, id).item.id, 'date', { title: 'When' });
-      expectConformant(e.model, `${label} (before)`);
-      e.run(changeElement, { nodeId: id, element: to });
-      const codes = errorsOf(e.model).map((i) => i.code);
-      // A Group needs a field and a List an entry type: the editor asks for them before Save.
-      const expected = { group: from === 'list' ? [] : ['empty-group'], list: ['group', 'list'].includes(from) ? [] : ['R6-missing-items'] };
-      expect(codes, label).to.deep.equal(from === to ? [] : expected[to] ?? []);
-      if (codes.length) return;
-      const schema = expectConformant(e.model, label);
-      expect(sdkView(schema).view['/data/field'], label).to.deep.include({
-        ...EXPECTED_VIEW[to], label: 'Field', description: 'Help.', required: true,
+    });
+
+    it('are written as a $ref with the field\'s settings next to it', () => {
+      const e = editor({ name: 'product', title: 'Product' });
+      e.add(e.root, 'image', {
+        title: 'Hero image', description: 'Shown on top.', required: true, requiredProperties: ['alt'],
       });
-      conformant += 1;
-    }));
-    expect(conformant).to.be.greaterThan(100);
+      e.add(e.root, 'file', { title: 'Datasheet', readOnly: true, default: { src: './sheet.pdf' } });
+      const schema = expectConformant(e.model, 'assets');
+      expect(schema.properties).to.deep.equal({
+        heroImage: {
+          $ref: IMAGE, title: 'Hero image', description: 'Shown on top.', required: ['alt'],
+        },
+        datasheet: {
+          $ref: FILE, title: 'Datasheet', default: { src: './sheet.pdf' }, readOnly: true,
+        },
+      });
+      expect(schema.required).to.deep.equal(['heroImage']);
+      const { view } = sdkView(schema);
+      expect(view['/data/heroImage']).to.deep.include({
+        kind: 'object', sharedSchemaName: 'image', label: 'Hero image', required: true,
+      });
+      expect(view['/data/datasheet']).to.deep.include({
+        sharedSchemaName: 'file', readonly: true, defaultValue: { src: './sheet.pdf' },
+      });
+      const reopened = parseSchema(structuredClone(schema), { name: 'product' });
+      expect(serializeSchema(reopened)).to.deep.equal(schema);
+      expect(lint(reopened)).to.deep.equal([]);
+    });
+
+    it('keep keywords the SDK ignores', () => {
+      const json = {
+        type: 'object',
+        title: 'Root',
+        properties: {
+          p: {
+            $ref: IMAGE, title: 'X', examples: [{ src: './a.png' }], 'x-ui': 'big', $comment: 'c',
+          },
+        },
+      };
+      const model = parseSchema(structuredClone(json), { name: 'r' });
+      expect(lint(model).map((i) => [i.code, i.severity])).to.deep.equal([
+        ['unsupported-keyword', 'warning'], ['ignored-keyword', 'info'], ['ignored-keyword', 'info'],
+      ]);
+      expect(serializeSchema(model)).to.deep.equal(json);
+      expect(validateSchema({ schema: json }).valid).to.equal(true);
+    });
+
+    const values = [
+      ['image', {}, {
+        ok: [{ src: './a.png' }, { src: 'https://x/a.png', alt: 'A' }, { src: ' ./a.png ' }, {}, { src: '', alt: '' }],
+        bad: [{ src: 'a.png' }, { alt: 'A' }, { src: './a.png', caption: 'C' }, { src: './a.png', alt: 5 }, { src: 'ftp://x' }, 'text', ['./a.png']],
+      }],
+      ['image', { requiredProperties: ['alt'] }, {
+        ok: [{ src: './a.png', alt: 'A' }, {}],
+        bad: [{ src: './a.png' }, { src: './a.png', alt: '' }],
+      }],
+      ['file', {}, {
+        ok: [{ src: './a.pdf' }, {}],
+        bad: [{ src: 'a.pdf' }, { src: './a.pdf', alt: 'A' }],
+      }],
+    ];
+    values.forEach(([element, settings, { ok, bad }]) => {
+      it(`${element} ${JSON.stringify(settings)} accepts exactly the values the SDK accepts`, () => {
+        const e = editor();
+        const id = e.add(e.root, element, { title: 'Value', ...settings });
+        const node = getNode(e.model, id);
+        const schema = serializeSchema(e.model);
+        expect(validateSchema({ schema }).valid).to.equal(true);
+        const cases = [...ok.map((v) => [v, true]), ...bad.map((v) => [v, false])];
+        cases.forEach(([value, accepted]) => {
+          const label = JSON.stringify(value);
+          const { errors } = validateData({ schema, data: { value } });
+          const sdkAccepts = !Object.keys(errors).some((p) => p === '/data/value' || p.startsWith('/data/value/'));
+          expect(sdkAccepts, `SDK ${label}`).to.equal(accepted);
+          expect(checkValue(node, value) === null, `editor ${label}`).to.equal(accepted);
+        });
+      });
+    });
+
+    it('keep documents intact through DA storage (HTML) and the form engine', () => {
+      const e = editor({ name: 'product', title: 'Product' });
+      e.add(e.root, 'image', { title: 'Hero', required: true });
+      e.add(e.root, 'file', { title: 'Datasheet' });
+      const schema = expectConformant(e.model);
+      const data = { hero: { src: './media_1.png', alt: 'A product' }, datasheet: { src: 'https://example.com/a.pdf' } };
+      const stored = createEngine({ schema, document: { metadata: { schemaName: 'product' }, data } }).getState();
+      const { html } = convertJsonToHtml({ json: stored.document, model: stored.model });
+      const { json } = convertHtmlToJson({ html });
+      const { document, validation } = createEngine({ schema, document: json }).getState();
+      expect(document.data).to.deep.equal(data);
+      expect(validation.errors).to.deep.equal({});
+    });
+  });
+
+  it('switches between the text elements without producing an invalid schema', () => {
+    const TEXT = {
+      text: [{ maxLength: 10, pattern: PATTERNS.slug, default: 'abc' }, {}],
+      longText: [{ minLength: 1, default: 'Long' }, { semanticType: 'long-text' }],
+      richText: [{ maxLength: 200, default: '<p>Rich</p>' }, { semanticType: 'rich-text' }],
+    };
+    Object.entries(TEXT).forEach(([from, [settings]]) => {
+      Object.entries(TEXT).forEach(([to, [, view]]) => {
+        const label = `${from} → ${to}`;
+        const e = editor();
+        const id = e.add(e.root, from, {
+          title: 'Field', description: 'Help.', required: true, ...settings,
+        });
+        e.run(changeElement, { nodeId: id, element: to });
+        const schema = expectConformant(e.model, label);
+        expect(sdkView(schema).view['/data/field'], label).to.deep.include({
+          kind: 'string', ...view, label: 'Field', description: 'Help.', required: true,
+        });
+      });
+    });
   });
 
   describe('imported schemas', () => {
@@ -505,50 +572,55 @@ describe('SC SDK conformance', () => {
       properties: { p: fragment, b: { type: 'string', title: 'B' }, c: { $ref: '#/$defs/Card' } },
       $defs: { Card: { type: 'object', title: 'Card', properties: { a: { type: 'string', title: 'A' } } } },
     });
-    // [fragment, editor error, SDK reason (null: the SDK compiles it), breaks schema-spec.md]
+    // [fragment, the SDK's reason (null: the SDK accepts it), the editor's own error]
     const cases = [
-      [{ title: 'X' }, 'R1-missing-type', 'missing-type', true],
-      [{ type: ['string', 'null'], title: 'X' }, 'R3-type-array', 'type-as-array', true],
-      [{ type: 'null', title: 'X' }, 'R2-unsupported-type', 'unsupported-type', true],
-      [{ title: 'X', oneOf: [{ type: 'string' }, { type: 'number' }] }, 'unsupported-composition', 'unsupported-composition', true],
+      [{ title: 'X' }, 'missing-type'],
+      [{ type: ['string', 'null'], title: 'X' }, 'type-as-array'],
+      [{ type: 'null', title: 'X' }, 'unsupported-type'],
+      [{ title: 'X', oneOf: [{ type: 'string' }, { type: 'number' }] }, 'unsupported-composition'],
       [{
         type: 'object', title: 'X', allOf: [{ properties: {} }], properties: { a: { type: 'string', title: 'A' } },
-      }, 'unsupported-composition', 'unsupported-composition', true],
-      [{ $ref: 'https://example.com/x.json' }, 'R8-external-ref', 'external-ref', true],
-      [{ $ref: '#/$defs/Missing' }, 'R8-unresolved-ref', 'unresolved-ref', true],
-      [{ type: 'array', title: 'X', items: [{ type: 'string', title: 'A' }] }, 'R6-tuple-items', 'missing-type', true],
-      [{ type: 'array', title: 'X' }, 'R6-missing-items', 'missing-type', true],
-      [{ type: 'string', title: 'X', pattern: '(' }, 'invalid-pattern', 'invalid-pattern', true],
-      [{ type: 'string', title: 'X', pattern: '[\\u{1F600}-\\u{1F64F}]' }, 'invalid-pattern', 'invalid-pattern', true],
-      [{ type: 'string' }, 'R4-missing-title', null, true],
-      // Not schema errors, but documents could never be valid / authored.
-      [{ type: 'object', title: 'X', properties: {} }, 'empty-group', null, false],
+      }, 'unsupported-composition'],
+      [{ $ref: 'https://example.com/x.json' }, 'external-ref'],
+      [{ $ref: '#/$defs/Missing' }, 'unresolved-ref'],
+      [{ type: 'array', title: 'X', items: [{ type: 'string', title: 'A' }] }, 'missing-type'],
+      [{ type: 'array', title: 'X' }, 'missing-type'],
+      [{ type: 'string', title: 'X', pattern: '(' }, 'invalid-pattern'],
+      [{ type: 'string', title: 'X', pattern: '[\\u{1F600}-\\u{1F64F}]' }, 'invalid-pattern'],
+      [{ $ref: `${SHARED_BASE}/image/versions/9.0.0`, title: 'X' }, 'external-ref'],
+      [{ $ref: `${SHARED_BASE}/video/versions/1.0.0`, title: 'X' }, 'external-ref'],
+      [{ $ref: IMAGE, title: 'X', type: 'object' }, 'unsupported-adjacent-keywords'],
+      [{ $ref: IMAGE, title: 'X', required: ['caption'] }, 'unsupported-adjacent-keywords'],
+      [{ $ref: FILE, title: 'X', required: ['alt'] }, 'unsupported-adjacent-keywords'],
+      // The SDK accepts these schemas; the editor's rules don't, and a default must be valid.
+      [{ type: 'string' }, null, 'R4-missing-title'],
+      [{ $ref: IMAGE }, null, 'R4-missing-title'],
+      [{ type: 'object', title: 'X', properties: {} }, null, 'empty-group'],
       [{
         type: 'string', title: 'X', format: 'date', default: '2026-02-30',
-      }, 'default-invalid', null, false],
+      }, null, 'default-invalid'],
+      [{ $ref: IMAGE, title: 'X', default: { src: 'hero.png' } }, null, 'default-invalid'],
     ];
 
-    cases.forEach(([fragment, code, reason, breaksSpec]) => {
-      it(`${JSON.stringify(fragment)} blocks Save and is kept as-is`, () => {
+    cases.forEach(([fragment, reason, own]) => {
+      it(`${JSON.stringify(fragment)} is kept as-is, with the SDK's verdict`, () => {
         const json = wrap(fragment);
-        const { model } = parseSchema(structuredClone(json), { name: 'imported' });
-        const errors = errorsOf(model).filter((i) => i.schemaPath === '/properties/p').map((i) => i.code);
-        expect(errors).to.deep.equal([code]);
+        const model = parseSchema(structuredClone(json), { name: 'imported' });
         expect(serializeSchema(model)).to.deep.equal(json);
-        const issues = validateSchema({ schema: json }).schemaIssues;
-        if (reason) expect(issues.map((i) => i.reason)).to.include(reason);
-        else expect(issues).to.deep.equal([]);
-        expect(specProblems(json).length > 0).to.equal(breaksSpec);
+        const reasons = validateSchema({ schema: json }).schemaIssues.map((i) => i.reason);
+        expect(reasons).to.deep.equal(reason ? [reason] : []);
+        const expected = [reason && `sdk-${reason}`, own].filter(Boolean);
+        expect(errorsOf(model).map((i) => i.code)).to.deep.equal(expected);
       });
     });
 
     it('the spec example round-trips unchanged', () => {
-      const { model } = parseSchema(structuredClone(COMPLETE_EXAMPLE), { name: 'example' });
+      const model = parseSchema(structuredClone(COMPLETE_EXAMPLE), { name: 'example' });
       expect(expectConformant(model, 'complete example')).to.deep.equal(COMPLETE_EXAMPLE);
     });
   });
 
-  it('never saves a schema the SDK or the spec rejects (randomized editing)', () => {
+  it('never saves a schema the SDK rejects (randomized editing)', () => {
     const SEQUENCES = 200;
     const STEPS = 30;
     const VALID = {
@@ -563,6 +635,8 @@ describe('SC SDK conformance', () => {
       enum: [['Option 1', 'Option 2'], ['Beginner', 'Expert'], ['a', 'long-value']],
       number: [undefined, 0, 1, 5, 2.5, -10, 1000],
       boolean: [undefined, true, false],
+      asset: [undefined, {}, { src: './a.png' }, { src: 'https://example.com/a.png', alt: 'A' }],
+      assetRequired: [undefined, [], ['alt'], ['src', 'alt']],
     };
     const INVALID = {
       title: ['', '  ', '1st place', 'metadata', 'Section metadata', 'Name'],
@@ -571,6 +645,8 @@ describe('SC SDK conformance', () => {
       pattern: ['(', '[\\u{1F600}-\\u{1F64F}]'],
       text: ['', '2023-02-29', '24:00', '2026-03-01T09:00:30Z'],
       enum: [['A', 'A'], [], ['A', ' ']],
+      asset: ['./a.png', { src: 'a.png' }, { src: './a.png', caption: 'C' }],
+      assetRequired: [['alt', 'alt'], ['caption']],
     };
     const FIELDS = {
       string: [['minLength', 'count'], ['maxLength', 'count'], ['pattern', 'pattern'], ['default', 'text']],
@@ -579,6 +655,7 @@ describe('SC SDK conformance', () => {
       array: [['minItems', 'count'], ['maxItems', 'count']],
       object: [],
       ref: [],
+      shared: [['default', 'asset'], ['requiredProperties', 'assetRequired']],
     };
     FIELDS.integer = FIELDS.number;
     const DEF_NAMES = ['Card', 'Address', 'card_2', '1bad', 'Card'];
@@ -660,12 +737,6 @@ describe('SC SDK conformance', () => {
           e.run(duplicateNode, { nodeId: node.id });
           return `duplicate ${node.title}`;
         },
-        change() {
-          const node = pick(nodes((n) => n.kind !== 'ref'));
-          const element = pick(Object.keys(ELEMENTS));
-          e.run(changeElement, { nodeId: node.id, element });
-          return `change ${node.title} to ${element}`;
-        },
         component() {
           let node = pick(nodes((n) => n.id !== e.root && ['object', 'array'].includes(n.kind)));
           if (!node) {
@@ -699,7 +770,7 @@ describe('SC SDK conformance', () => {
       };
       const WEIGHTS = [
         ['add', 6], ['edit', 6], ['move', 2], ['remove', 2], ['duplicate', 1],
-        ['change', 2], ['component', 2], ['use', 2], ['detach', 1], ['deleteDef', 1], ['renameDef', 1],
+        ['component', 2], ['use', 2], ['detach', 1], ['deleteDef', 1], ['renameDef', 1],
       ];
       const OP_NAMES = WEIGHTS.flatMap(([name, weight]) => Array(weight).fill(name));
 
@@ -716,7 +787,7 @@ describe('SC SDK conformance', () => {
           log.push(`${op}: ${err.message}`);
         }
         const schema = serializeSchema(e.model);
-        const reopened = serializeSchema(parseSchema(structuredClone(schema), { name: 'event' }).model);
+        const reopened = serializeSchema(parseSchema(structuredClone(schema), { name: 'event' }));
         if (JSON.stringify(reopened) !== JSON.stringify(schema)) fail('reopening changes the schema', reopened);
 
         if (errorsOf(e.model).length) {
@@ -726,8 +797,6 @@ describe('SC SDK conformance', () => {
           if (e.model.defs.length) withDefs += 1;
           const sdk = validateSchema({ schema });
           if (!sdk.valid) fail('SDK rejects a schema the editor would save', sdk.schemaIssues);
-          const problems = specProblems(schema);
-          if (problems.length) fail('spec violations in a schema the editor would save', problems);
           const missing = newDocumentErrors(schema);
           if (Object.values(missing).some((k) => !NEW_DOCUMENT_KEYWORDS.includes(k))) {
             fail('a new document starts with invalid defaults', missing);
@@ -751,7 +820,7 @@ describe('SC SDK conformance', () => {
       },
     };
     const store = new SchemaStore({
-      org: 'o', site: 's', name: 'event', repository, validateSchema, bus: createSchemaBus(),
+      org: 'o', site: 's', name: 'event', repository,
     });
     store.open(createModel({ name: 'event', title: 'Event' }), { saved: false });
     const add = (parentId, element, patch) => {
@@ -796,7 +865,6 @@ describe('SC SDK conformance', () => {
       },
     });
     expect(validateSchema({ schema: v1 }).valid).to.equal(true);
-    expect(specProblems(v1)).to.deep.equal([]);
     const document = { headline: 'Hello', code: 'ABC', cards: [{ heading: 'One' }] };
     expect(validateData({ schema: v1, data: document }).valid).to.equal(true);
 

@@ -34,13 +34,10 @@ import {
   lockKeys,
   replaceSchema,
 } from '../../../../../../tools/apps/schema-editor/core/model/commands.js';
-import {
-  findNode, breadcrumb, cyclicDefs, wouldCreateCycle, refUsages, labelOf,
-} from '../../../../../../tools/apps/schema-editor/core/model/query.js';
-import { createHistory } from '../../../../../../tools/apps/schema-editor/core/model/history.js';
+import { findNode } from '../../../../../../tools/apps/schema-editor/core/model/query.js';
 import { COMPLETE_EXAMPLE } from './fixtures.js';
 
-const load = (json) => parseSchema(json, { name: 'test' }).model;
+const load = (json) => parseSchema(json, { name: 'test' });
 const child = (model, key, parent = model.root) => parent.children.find((c) => c.key === key);
 
 const BASE = {
@@ -56,33 +53,6 @@ const BASE = {
     l: { type: 'array', title: 'L', items: { type: 'string', title: 'Item' } },
   },
 };
-
-describe('schema model query', () => {
-  it('finds nodes with pointers and breadcrumbs', () => {
-    const model = load(COMPLETE_EXAMPLE);
-    const links = child(model, 'links');
-    const url = child(model, 'url', links.item);
-    const entry = findNode(model, url.id);
-    expect(entry.pointer).to.equal('/properties/links/items/properties/url');
-    expect(entry.parent.id).to.equal(links.item.id);
-    expect(breadcrumb(model, url.id)).to.deep.equal(['Project', 'Links', 'Link', 'URL']);
-    const street = model.defs[0].node.children[0];
-    expect(findNode(model, street.id).pointer).to.equal('/$defs/Address/properties/street');
-    expect(breadcrumb(model, street.id)).to.deep.equal(['Address', 'Street']);
-    expect(labelOf(model, child(model, 'owner'))).to.equal('Contact');
-    const untitled = { name: 'article', root: { id: 'r', kind: 'object', title: '' } };
-    expect(labelOf(untitled, untitled.root)).to.equal('article');
-  });
-
-  it('detects component cycles', () => {
-    const model = load(COMPLETE_EXAMPLE);
-    const [address, contact] = model.defs;
-    expect(cyclicDefs(model)).to.have.length(0);
-    expect(wouldCreateCycle(model, address.node.id, createRefNode(contact))).to.equal(true);
-    expect(wouldCreateCycle(model, model.root.id, createRefNode(contact))).to.equal(false);
-    expect(refUsages(model, contact.id)).to.have.length(3);
-  });
-});
 
 describe('schema model commands', () => {
   it('inserts with unique keys and never mutates the input', () => {
@@ -133,6 +103,19 @@ describe('schema model commands', () => {
     expect(model.root.children[0].key).to.equal('a2');
   });
 
+  it('never moves fields into or out of a component', () => {
+    const model = load(COMPLETE_EXAMPLE);
+    const [address] = model.defs;
+    const street = address.node.children[0];
+    expect(() => moveNode(model, { nodeId: street.id, parentId: model.root.id, index: 0 }))
+      .to.throw(CommandError);
+    const title = model.root.children[0];
+    expect(() => moveNode(model, { nodeId: title.id, parentId: address.node.id, index: 0 }))
+      .to.throw(CommandError);
+    const moved = moveNode(model, { nodeId: street.id, parentId: address.node.id, index: 9 }).model;
+    expect(moved.defs[0].node.children.at(-1).id).to.equal(street.id);
+  });
+
   it('duplicates with new ids and keys', () => {
     const model = load(BASE);
     const g = child(model, 'g');
@@ -180,32 +163,21 @@ describe('schema model commands', () => {
     expect(child(model, 's')).to.not.have.property('default');
   });
 
-  it('changes elements within and across classes', () => {
+  it('switches between the text elements only', () => {
     let model = load(BASE);
     const a = child(model, 'a');
-    let result = changeElement(model, { nodeId: a.id, element: 'longText' });
-    expect(child(result.model, 'a')).to.include({
+    model = changeElement(model, { nodeId: a.id, element: 'longText' }).model;
+    expect(child(model, 'a')).to.include({
       variant: 'long-text', maxLength: 5, default: 'hi', required: true,
     });
-    result = changeElement(result.model, { nodeId: a.id, element: 'richText' });
-    expect(result.dropped).to.deep.equal([]);
-    expect(child(result.model, 'a')).to.include({
+    model = changeElement(model, { nodeId: a.id, element: 'richText' }).model;
+    expect(child(model, 'a')).to.include({
       variant: 'rich-text', maxLength: 5, default: 'hi', required: true,
     });
-    result = changeElement(result.model, { nodeId: a.id, element: 'date' });
-    expect(result.dropped).to.have.members(['maxLength', 'default']);
-    model = changeElement(model, { nodeId: a.id, element: 'choice' }).model;
-    expect(child(model, 'a').enum).to.deep.equal(['Option 1', 'Option 2', 'hi']);
-
-    const g = child(model, 'g');
-    model = changeElement(model, { nodeId: g.id, element: 'list' }).model;
-    expect(child(model, 'g').item.children[0].key).to.equal('x');
-    model = changeElement(model, { nodeId: g.id, element: 'group' }).model;
-    expect(child(model, 'g').children[0].key).to.equal('x');
-
+    expect(() => changeElement(model, { nodeId: a.id, element: 'date' })).to.throw(CommandError);
+    expect(() => changeElement(model, { nodeId: a.id, element: 'choice' })).to.throw(CommandError);
     const b = child(model, 'b');
-    model = changeElement(model, { nodeId: b.id, element: 'number' }).model;
-    expect(child(model, 'b')).to.include({ kind: 'number', minimum: 1 });
+    expect(() => changeElement(model, { nodeId: b.id, element: 'text' })).to.throw(CommandError);
     expect(() => changeElement(model, { nodeId: model.root.id, element: 'text' }))
       .to.throw(CommandError);
   });
@@ -221,7 +193,7 @@ describe('schema model commands', () => {
 
     model = renameDef(model, { defId: made.defId, name: 'Thing' }).model;
     expect(serializeSchema(model).properties.g.$ref).to.equal('#/$defs/Thing');
-    expect(() => renameDef(model, { defId: made.defId, name: 'bad/name' })).to.throw(CommandError);
+    expect(() => renameDef(model, { defId: made.defId, name: '' })).to.throw(CommandError);
 
     model = updateNode(model, { nodeId: g.id, patch: { title: 'Override' } }).model;
     const detached = detachRef(model, { nodeId: g.id }).model;
@@ -243,34 +215,9 @@ describe('schema model commands', () => {
   });
 });
 
-describe('schema model history', () => {
-  it('undoes, redoes and coalesces', () => {
-    let time = 0;
-    const history = createHistory({ limit: 3, now: () => time });
-    const m = [0, 1, 2, 3, 4, 5].map((i) => ({ i }));
-    history.push(m[0], m[1], { label: 'one' });
-    history.push(m[1], m[2], { label: 'type', coalesceKey: 'n:title' });
-    time = 500;
-    history.push(m[2], m[3], { label: 'type', coalesceKey: 'n:title' });
-    expect(history.undo().model).to.equal(m[1]);
-    expect(history.redo().model).to.equal(m[3]);
-    time = 5000;
-    history.push(m[3], m[4], { label: 'a' });
-    history.push(m[4], m[5], { label: 'b' });
-    expect(history.undoLabel).to.equal('b');
-    expect(history.undo().model).to.equal(m[4]);
-    expect(history.undo().model).to.equal(m[3]);
-    expect(history.undo().model).to.equal(m[1]);
-    expect(history.undo()).to.equal(null);
-    expect(history.canRedo).to.equal(true);
-    history.push(m[1], m[2]);
-    expect(history.canRedo).to.equal(false);
-  });
-});
-
 describe('lockKeys', () => {
   it('locks every key and shares untouched nodes', () => {
-    const { model } = parseSchema({ type: 'object', title: 'R', properties: {} });
+    const model = parseSchema({ type: 'object', title: 'R', properties: {} });
     const node = createNode('text', { title: 'A', siblingKeys: [] });
     const { model: m1 } = insertNode(model, { parentId: model.root.id, node });
     expect(m1.root.children[0].keyLocked).to.not.equal(true);
@@ -299,7 +246,7 @@ describe('replaceSchema', () => {
     return json;
   };
   const open = () => {
-    const { model } = parseSchema(SOURCE);
+    const model = parseSchema(SOURCE);
     const node = createNode('text', { title: 'Draft', siblingKeys: ['name', 'home', 'tags'] });
     return insertNode(model, { parentId: model.root.id, node }).model;
   };
@@ -359,7 +306,7 @@ describe('replaceSchema', () => {
   });
 
   it('is no edit when the JSON says the same', () => {
-    const { model } = parseSchema(SOURCE);
+    const model = parseSchema(SOURCE);
     expect(replaceSchema(model, { json: structuredClone(SOURCE) }).model).to.equal(model);
   });
 });

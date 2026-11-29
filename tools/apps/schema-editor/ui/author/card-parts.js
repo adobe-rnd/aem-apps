@@ -18,33 +18,40 @@
 
 import { html, nothing } from 'da-lit';
 import { worstSeverity } from '../../core/model/lint.js';
-import { labelOf, refUsages } from '../../core/model/query.js';
+import { elementFor } from '../../core/model/elements.js';
 import { icon } from '../shared/icons.js';
 import { SEVERITY_NAME, usageLabel, usedIn } from '../shared/format.js';
-import { kindLabel, compactChips } from './card-info.js';
+import { compactChips, blockedReason } from './card-info.js';
 
-/** The card's label, then the component name, field key or "(item)" it goes by. */
-export function renderTitle(model, node, parent, def) {
-  const title = labelOf(model, node) || 'Untitled';
+/**
+ * What a locked row is part of, `partOf` being a component or an asset node: "the Contact
+ * component", "every Image".
+ */
+export const partOfText = (partOf) => (partOf.kind === 'shared'
+  ? `every ${elementFor(partOf)?.label ?? 'asset'}` : `the ${partOf.name} component`);
+
+/** The card's `title` (its label), then the component name, field key or "(item)" it goes by. */
+export function renderTitle(title, node, parent, def) {
+  const keyed = parent?.kind === 'object' || parent?.kind === 'shared';
   return html`
     <span class="card-title">${title}</span>
     ${def && def.name !== title ? html`<span class="card-key muted">${def.name}</span>` : nothing}
-    ${parent?.kind === 'object' ? html`<span class="card-key muted">${node.key}</span>` : nothing}
+    ${keyed ? html`<span class="card-key muted">${node.key}</span>` : nothing}
     ${parent?.kind === 'array' ? html`<span class="card-key muted">(item)</span>` : nothing}
   `;
 }
 
 /**
- * The kind column. A component use names its component (a narrow canvas hides the usage count,
- * `.card-kind-more`); a component's top counts its uses.
+ * The kind column, `kind` being the node's `kindLabel`. A component use adds its usage count (a
+ * narrow canvas hides it, `.card-kind-more`); a component's top counts its uses. `uses` maps a
+ * component id to its use count (see `useCounts`).
  */
-export function renderKind(model, node, { parent, def, use }) {
+export function renderKind(kind, { parent, def, use }, uses) {
   if (use) {
-    const used = refUsages(model, use.id).length;
-    return html`<span class="card-kind is-use-kind muted">Component: ${use.name}<span class="card-kind-more"> · used ${usedIn(used)}</span></span>`;
+    return html`<span class="card-kind is-use-kind muted">${kind}<span class="card-kind-more"> · used ${usedIn(uses.get(use.id) ?? 0)}</span></span>`;
   }
-  const usage = !parent && def ? ` · ${usageLabel(refUsages(model, def.id).length)}` : '';
-  return html`<span class="card-kind muted">${kindLabel(model, node)}${usage}</span>`;
+  const usage = !parent && def ? ` · ${usageLabel(uses.get(def.id) ?? 0)}` : '';
+  return html`<span class="card-kind muted">${kind}${usage}</span>`;
 }
 
 /** All the chips, and the compact set a narrow canvas shows instead. */
@@ -53,17 +60,22 @@ export function renderChips(node, chips) {
   return html`
     <span class="card-chips">${chips.map(chip)}</span>
     <span class="card-chips is-compact" title=${chips.join(' · ')}>
-      ${compactChips(node).map(chip)}</span>
+      ${compactChips(node, chips).map(chip)}</span>
   `;
 }
 
-/** The node's worst issues, as an icon with their messages; info issues show nothing. */
-export function renderIssue(issues) {
+/** The worst of a node's issues and their messages, or null if only info issues (or none). */
+export function issueSummary(issues) {
   const severity = worstSeverity(issues);
-  if (!severity || severity === 'info') return nothing;
+  if (!severity || severity === 'info') return null;
   const text = issues.filter((i) => i.severity === severity).map((i) => i.message).join('\n');
+  return { severity, text };
+}
+
+/** An `issueSummary` as an icon; its text, `id`, describes the card to assistive tech. */
+export function renderIssue({ severity, text }, id) {
   return html`<span class="card-issue is-${severity}" title=${text}>
-    ${icon('alert')}<span class="sr-only">${SEVERITY_NAME[severity]}: ${text}</span></span>`;
+    ${icon('alert')}<span class="sr-only" id=${id}>${SEVERITY_NAME[severity]}: ${text}</span></span>`;
 }
 
 export function renderToggle(expanded, onToggle) {
@@ -76,21 +88,26 @@ export function renderToggle(expanded, onToggle) {
   `;
 }
 
-/** In place of a preview row's actions, so it reads as locked, not just grey. */
+/** In place of a locked row's actions, so it reads as locked, not just grey. */
 export function renderLock(partOf) {
+  const text = partOfText(partOf);
   return html`<span class="card-lock" aria-hidden="true"
-    title=${`Part of the ${partOf.name} component`}>${icon('lock')}</span>`;
+    title=${`Part of ${text}`}>${icon('lock')}</span>`;
 }
 
-/** Why a component use refuses a drop. The title repeats the text, as the pill truncates it. */
+/**
+ * Why a component use refuses a drop. The title repeats the text, as the pill truncates it; the
+ * canvas announces it (see canvas-drop.js), so the pill is hidden from assistive tech.
+ */
 export function renderBlockedNote(def) {
-  const text = `${def.name} is a component. Edit it on the Components page.`;
-  return html`<span class="drop-reason" role="status" title=${text}>${text}</span>`;
+  const text = blockedReason(def);
+  return html`<span class="drop-reason" aria-hidden="true" title=${text}>${text}</span>`;
 }
 
-/** The head's tooltip on a component use or preview row: where to edit it. */
+/** The head's tooltip on a component use or locked row: where to edit it, if anywhere. */
 export function headTitle(open, partOf) {
-  if (partOf) return `Part of the ${partOf.name} component. Double-click to edit it on the Components page.`;
+  if (partOf?.kind === 'shared') return `Part of ${partOfText(partOf)}, so it can't be changed here.`;
+  if (partOf) return `Part of ${partOfText(partOf)}. Double-click to edit it on the Components page.`;
   if (open?.def) return `Uses the ${open.def.name} component. Double-click to edit it on the Components page.`;
   return nothing;
 }

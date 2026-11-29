@@ -19,15 +19,28 @@ import { icon } from '../shared/icons.js';
 
 export const fieldStyles = await loadStyle(import.meta.url);
 
+// The id of a field's message, unique within its shadow root.
+const MESSAGE_ID = 'message';
+
 /** A field's help text or, while it is invalid, its error in its place (Spectrum). */
 export function fieldMessages({ error, description }) {
-  if (error) return html`<p class="form-field-error">${error}</p>`;
-  return description ? html`<p class="form-field-description">${description}</p>` : nothing;
+  if (error) return html`<p class="form-field-error" id=${MESSAGE_ID}>${error}</p>`;
+  return description
+    ? html`<p class="form-field-description" id=${MESSAGE_ID}>${description}</p>`
+    : nothing;
 }
+
+/** The control's `aria-describedby`: the message `fieldMessages` renders, if any. */
+export const describedBy = ({ error, description }) => (
+  error || description ? MESSAGE_ID : nothing);
+
+/** The control's `aria-invalid`. */
+export const invalid = ({ error }) => (error ? 'true' : nothing);
 
 /**
  * Base of the labelled fields. A field may set `static stylesheet` (adopted after the shared
- * one) and renders its control through `renderField`, with `id="control"` so the label names it.
+ * one) and renders its control through `renderField`, with `id="control"` so the label names it
+ * and `aria-describedby=${describedBy(this)} aria-invalid=${invalid(this)}` for its message.
  */
 export class SeField extends LitElement {
   static properties = {

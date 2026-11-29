@@ -102,7 +102,7 @@ class SeSitePicker extends LitElement {
 
   renderDialog() {
     return html`
-      <nx-dialog title=${this.complete ? 'Change site' : 'Choose a site'}
+      <nx-dialog .title=${this.complete ? 'Change site' : 'Choose a site'}
         @close=${this.handleClose}>
         <form class="site-form" @submit=${this.handleSubmit}>
           ${this.renderField({ name: 'org', label: 'Organization', value: this.org })}

@@ -33,7 +33,7 @@ describe('dnd targets', () => {
   let tags;
 
   beforeEach(() => {
-    ({ model } = parseSchema(ARTICLE, { name: 'article' }));
+    model = parseSchema(ARTICLE, { name: 'article' });
     root = model.root;
     author = nodeByKey(model, 'author');
     tags = nodeByKey(model, 'tags');
@@ -130,7 +130,7 @@ describe('dnd targets', () => {
     expect(insertionPoint(model, null, root)).to.deep.equal({ parentId: root.id, index: 4 });
     expect(insertionPoint(model, null, null)).to.equal(null);
 
-    const { model: rows } = parseSchema({
+    const rows = parseSchema({
       type: 'array',
       title: 'Rows',
       items: { type: 'object', title: 'Row', properties: { cells: { type: 'array', title: 'Cells' } } },

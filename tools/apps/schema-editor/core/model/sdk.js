@@ -13,31 +13,31 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// Second validation layer: runs the da-sc-sdk compiler on the serialized schema and maps
-// its issues back onto model nodes. `validateSchema` is injected (`loadScSdk`).
+// The SC SDK is the single source of truth for what a schema and its data may be. This module is
+// the editor's way to it: it runs the SDK bundled with the app (`tools/deps/da-sc-sdk`, built from
+// the pinned `@adobe/da-sc-sdk`) and maps its answers onto the authoring model.
 
-import { serializeSchema } from './serialize.js';
+import { validateSchema, validateData } from '../../../../deps/da-sc-sdk/dist/index.js';
+import { serializeNode, serializeSchema } from './serialize.js';
+import { sharedProperties } from './shared.js';
 import { walk } from './query.js';
 
-// eslint-disable-next-line import/prefer-default-export
-export function checkWithSdk(model, validateSchema) {
-  if (!validateSchema) return { valid: true, issues: [] };
-  const schema = serializeSchema(model);
+// Inspector fields that show an SDK issue next to the keyword it is about.
+const ISSUE_FIELDS = Object.freeze({ 'invalid-pattern': 'pattern' });
+
+/** The SDK's issues with the model's schema, in the editor's issue shape. */
+export function schemaIssues(model) {
   let result;
   try {
-    result = validateSchema({ schema });
+    result = validateSchema({ schema: serializeSchema(model) });
   } catch (e) {
-    return {
-      valid: false,
-      issues: [{
-        code: 'sdk-crash',
-        severity: 'error',
-        message: `The schema could not be compiled: ${e.message}`,
-        nodeId: model.root.id,
-        schemaPath: '',
-        source: 'sdk',
-      }],
-    };
+    return [{
+      code: 'sdk-crash',
+      severity: 'error',
+      message: `The schema could not be checked: ${e.message}`,
+      nodeId: model.root.id,
+      schemaPath: '',
+    }];
   }
   const byPointer = new Map([...walk(model)].map(({ node, pointer }) => [pointer, node.id]));
   const nodeFor = (path = '') => {
@@ -45,13 +45,54 @@ export function checkWithSdk(model, validateSchema) {
     while (pointer && !byPointer.has(pointer)) pointer = pointer.slice(0, pointer.lastIndexOf('/'));
     return byPointer.get(pointer) ?? model.root.id;
   };
-  const issues = (result.schemaIssues ?? []).map((issue) => ({
+  return (result.schemaIssues ?? []).map((issue) => ({
     code: `sdk-${issue.reason}`,
     severity: 'error',
     message: issue.message,
     nodeId: nodeFor(issue.schemaPath),
     schemaPath: issue.schemaPath ?? '',
-    source: 'sdk',
+    field: ISSUE_FIELDS[issue.reason],
   }));
-  return { valid: result.valid && !issues.length, issues };
+}
+
+const VALUE = '/data/value';
+
+/** The SDK's verdict on `value` as data for a field: `{ errors, schemaIssues }`. */
+function validateValue(node, value) {
+  const schema = { type: 'object', properties: { value: serializeNode(node, () => undefined) } };
+  return validateData({ schema, data: { value } });
+}
+
+/** Why the SDK rejects `value` for a field, or null. */
+export function checkValue(node, value) {
+  let result;
+  try {
+    result = validateValue(node, value);
+  } catch {
+    return null;
+  }
+  const [error] = Object.values(result.errors ?? {});
+  if (!error) return null;
+  const path = error.instancePath ?? '';
+  const key = path.startsWith(`${VALUE}/`) ? path.slice(VALUE.length + 1) : '';
+  if (!key) return error.message;
+  const title = sharedProperties(node).find((p) => p.key === key)?.title ?? key;
+  return `${title}: ${error.message}`;
+}
+
+/** Tries a sample against a pattern with the SDK, for the live tester. */
+export function testPattern(pattern, sample) {
+  if (!pattern) return { state: 'empty', message: 'Any text is accepted.' };
+  let result;
+  try {
+    result = validateValue({ kind: 'string', variant: 'text', pattern }, sample ?? '');
+  } catch (e) {
+    return { state: 'invalid', message: e.message };
+  }
+  const [issue] = result.schemaIssues ?? [];
+  if (issue) return { state: 'invalid', message: issue.message };
+  if (!sample) return { state: 'empty', message: 'Type a sample to try the pattern.' };
+  return Object.keys(result.errors ?? {}).length
+    ? { state: 'nomatch', message: 'Doesn\'t match.' }
+    : { state: 'match', message: 'Matches.' };
 }

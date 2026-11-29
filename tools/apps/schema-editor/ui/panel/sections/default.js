@@ -15,7 +15,7 @@
  */
 // Default value section: a control matching the element.
 
-import { html } from 'da-lit';
+import { html, nothing } from 'da-lit';
 import {
   section, picker, dateField, toNumber,
 } from './controls.js';
@@ -30,8 +30,7 @@ function control(ctx) {
   const set = (next) => ctx.update({ default: next });
 
   if (node.kind === 'boolean') {
-    return picker(ctx, {
-      id: 'default',
+    return picker({
       label: 'Default value',
       value: value === undefined ? '' : String(value),
       options: [
@@ -53,8 +52,7 @@ function control(ctx) {
     `;
   }
   if (node.variant === 'choice') {
-    return picker(ctx, {
-      id: 'default',
+    return picker({
       label: 'Default value',
       value: value ?? '',
       options: [
@@ -75,16 +73,14 @@ function control(ctx) {
     });
   }
   const onInput = (e) => set(e.target.value === '' ? undefined : e.target.value);
-  if (node.variant === 'rich-text') {
+  if (node.variant === 'rich-text' || node.variant === 'long-text') {
+    const description = node.variant === 'rich-text'
+      ? 'HTML or plain text. Plain text becomes paragraphs.' : nothing;
     return html`<se-textarea label="Default value" .value=${value ?? ''} .error=${error}
-      description="HTML or plain text. Plain text becomes paragraphs."
-      @input=${onInput}></se-textarea>`;
+      description=${description} @input=${onInput}></se-textarea>`;
   }
-  return node.variant === 'long-text'
-    ? html`<se-textarea label="Default value" .value=${value ?? ''} .error=${error}
-        @input=${onInput}></se-textarea>`
-    : html`<se-input label="Default value" .value=${value ?? ''} placeholder="No default"
-        .error=${error} @input=${onInput}></se-input>`;
+  return html`<se-input label="Default value" .value=${value ?? ''} placeholder="No default"
+    .error=${error} @input=${onInput}></se-input>`;
 }
 
 export function defaultValue(ctx) {

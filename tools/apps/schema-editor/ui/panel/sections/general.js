@@ -16,9 +16,9 @@
 // General and Behavior sections: the settings every element shares.
 
 import { html, nothing } from 'da-lit';
-import { ELEMENTS, elementOf } from '../../../core/model/elements.js';
-import { changeElement } from '../../../core/model/commands.js';
 import { keyClash } from '../../../core/model/keys.js';
+import { elementOf, switchableElements } from '../../../core/model/elements.js';
+import { changeElement } from '../../../core/model/commands.js';
 import { labelOf, siblingKeys } from '../../../core/model/query.js';
 import { icon } from '../../shared/icons.js';
 import { confirmDialog } from '../../shared/confirm.js';
@@ -26,35 +26,6 @@ import { isGroupField } from '../inspector.js';
 import {
   section, textField, textareaField, switchField, picker,
 } from './controls.js';
-
-const CONTAINER_ELEMENTS = ['group', 'list'];
-
-/** Elements the node may switch to: Group/List for the root, anything otherwise. */
-function elementChoices(entry) {
-  const top = !entry.parent && !entry.def;
-  return Object.values(ELEMENTS)
-    .filter((el) => !top || CONTAINER_ELEMENTS.includes(el.id))
-    .map((el) => ({ value: el.id, label: el.label }));
-}
-
-async function onElementChange(ctx, element) {
-  const current = ELEMENTS[elementOf(ctx.node)];
-  const next = ELEMENTS[element];
-  if (!next || next.id === current?.id) return;
-  if (next.class !== current?.class) {
-    const confirmed = await confirmDialog({
-      title: `Change to ${next.label}?`,
-      message: `"${labelOf(ctx.model, ctx.node)}" becomes a ${next.label}. `
-        + 'Settings that don\'t apply to it are removed.',
-      confirmLabel: 'Change',
-    });
-    if (!confirmed) {
-      ctx.view.bump('element');
-      return;
-    }
-  }
-  ctx.dispatch(changeElement, { nodeId: ctx.node.id, element });
-}
 
 async function unlockKey(ctx) {
   const confirmed = await confirmDialog({
@@ -117,15 +88,18 @@ function keyField(ctx) {
   `;
 }
 
+/** Text, Long text and Rich text only: other changes would break existing content. */
 function elementPicker(ctx) {
-  const value = elementOf(ctx.node);
-  if (!value) return nothing;
-  return picker(ctx, {
-    id: 'element',
+  const options = switchableElements(ctx.node);
+  if (!options.length) return nothing;
+  return picker({
     label: 'Element',
-    options: elementChoices(ctx.entry),
-    value,
-    onChange: (element) => onElementChange(ctx, element),
+    options: options.map((el) => ({ value: el.id, label: el.label })),
+    value: elementOf(ctx.node),
+    onChange: (element) => {
+      if (element === elementOf(ctx.node)) return;
+      ctx.dispatch(changeElement, { nodeId: ctx.node.id, element });
+    },
   });
 }
 
@@ -140,16 +114,15 @@ export function general(ctx) {
   })}
     ${isGroupField(entry) ? keyField(ctx) : nothing}
     ${textareaField(ctx, 'description', 'Help text', { description: 'Shown below the field in the form.' })}
-    ${isRef ? nothing : elementPicker(ctx)}
+    ${elementPicker(ctx)}
   `);
 }
 
 export function behavior(ctx) {
-  const inGroup = isGroupField(ctx.entry);
   return section('behavior', 'Behavior', html`
-    ${inGroup
+    ${isGroupField(ctx.entry)
     ? switchField(ctx, 'required', 'Required', { description: 'Authors must fill it in.' })
-    : html`<p class="hint">List items are required by the list itself.</p>`}
+    : nothing}
     ${switchField(ctx, 'readOnly', 'Read-only', { description: 'Shown, but authors can\'t change it.' })}
   `);
 }

@@ -36,7 +36,7 @@ const DEFS = {
 };
 
 function setup() {
-  const { model } = parseSchema({ ...PERSON, $defs: { ...PERSON.$defs, ...DEFS } });
+  const model = parseSchema({ ...PERSON, $defs: { ...PERSON.$defs, ...DEFS } });
   const def = (name) => model.defs.find((d) => d.name === name);
   const defIds = { address: def('Address').id, unused: def('Unused').id, geo: def('Geo').id };
   const ids = {
@@ -124,7 +124,7 @@ describe('pages', () => {
     expect(componentFor(model, ids.name, defIds.unused)).to.equal(defIds.unused);
     expect(componentFor(model, ids.name, 'gone')).to.equal(defIds.address);
     expect(componentFor(model, null, null)).to.equal(defIds.address);
-    expect(componentFor(parseSchema({ type: 'object' }).model, null, null)).to.equal(null);
+    expect(componentFor(parseSchema({ type: 'object' }), null, null)).to.equal(null);
   });
 
   it('keeps the selection where the new page shows it', () => {

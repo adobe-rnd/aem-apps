@@ -17,7 +17,7 @@ import { describe, it } from 'node:test';
 import { expect } from '../expect.js';
 import { memoryRepository } from '../fixtures.js';
 import {
-  SchemaCatalog, summarize, filterItems, sortItems, toggleSort, parseImport, checkNewName,
+  SchemaCatalog, summarize, filterItems, sortItems, toggleSort, parseImport,
 } from '../../../../../tools/apps/schema-editor/core/catalog.js';
 
 const PERSON = {
@@ -107,12 +107,6 @@ describe('schema catalog', () => {
     expect(schema({ title: 'Event', date: '2026-01-01' }).error).to.match(/looks like content/);
     expect(schema({ type: 'event', name: 'Launch' }).error).to.match(/looks like content/);
     expect(schema({ properties: { size: 3 } }).error).to.match(/looks like content/);
-  });
-
-  it('validates new names against existing ones', () => {
-    expect(checkNewName('person', ['person'])).to.match(/already exists/);
-    expect(checkNewName('Person', [])).to.match(/lowercase/);
-    expect(checkNewName('event', ['person'])).to.equal(null);
   });
 
   it('creates a blank schema with the given title', async () => {

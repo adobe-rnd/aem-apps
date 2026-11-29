@@ -18,8 +18,9 @@
 import { general, behavior } from './general.js';
 import { length, range, pattern } from './constraints.js';
 import { choices } from './choices.js';
+import { asset } from './asset.js';
 import { defaultValue } from './default.js';
-import { fields, items } from './structure.js';
+import { fields, items, reuse } from './structure.js';
 import { reference, component, root } from './component.js';
 import { advanced, unsupported } from './advanced.js';
 
@@ -33,9 +34,11 @@ export const SECTIONS = Object.freeze({
   pattern,
   range,
   choices,
+  asset,
   default: defaultValue,
   fields,
   items,
+  reuse,
   unsupported,
   advanced,
 });

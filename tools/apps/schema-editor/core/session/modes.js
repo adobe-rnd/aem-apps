@@ -14,15 +14,16 @@
  * limitations under the License.
  */
 // The authoring pages and which nodes each shows. A page is `{ mode, componentId }`: Build
-// shows the schema, Components one component (`$defs`), Schema the whole file as JSON text
+// shows the schema, Components one component (`$defs`), Code the whole file as JSON text
 // (no element tree). A page edits only its own tree; a used component's fields only preview
 // there and are revealed on that component's page.
 
 import { findNode, getDef } from '../model/query.js';
 
+// The Code page's mode is `'schema'`.
 export const MODES = Object.freeze(['build', 'components', 'schema']);
 
-/** The tree a page shows: the schema root, or the chosen component (null if none or on Schema). */
+/** The tree a page shows: the schema root, or the chosen component (null if none or on Code). */
 export function pageTop(model, { mode, componentId } = {}) {
   if (!model || mode === 'schema') return null;
   if (mode !== 'components') return { node: model.root, def: null };

@@ -16,7 +16,7 @@
 import { describe, it } from 'node:test';
 import { expect } from '../../expect.js';
 import {
-  cardIcon, compactChips, constraintChips,
+  assetFields, cardIcon, compactChips, constraintChips,
 } from '../../../../../../tools/apps/schema-editor/ui/author/card-info.js';
 
 describe('card icon', () => {
@@ -36,6 +36,12 @@ describe('card icon', () => {
 });
 
 describe('constraint chips', () => {
+  it('shortens long defaults to one line', () => {
+    const long = 'A very long default value\nthat goes on and on';
+    expect(constraintChips({ kind: 'string', default: long })).to.deep.equal(['Default: A very long default val…']);
+    expect(constraintChips({ kind: 'string', default: 'Short' })).to.deep.equal(['Default: Short']);
+  });
+
   it('uses the singular for one', () => {
     expect(constraintChips({ kind: 'array', minItems: 1 })).to.deep.equal(['≥ 1 item']);
     expect(constraintChips({ kind: 'array', minItems: 1, maxItems: 1 })).to.deep.equal(['1 item']);
@@ -60,5 +66,18 @@ describe('compact chips', () => {
   it('is empty without chips', () => {
     expect(compactChips({ kind: 'boolean' })).to.deep.equal([]);
     expect(compactChips({ kind: 'string', required: true })).to.deep.equal(['Required']);
+  });
+});
+
+describe('asset fields', () => {
+  it('lists the SDK fields, required by the SDK or by the schema', () => {
+    const image = {
+      id: 'h', kind: 'shared', variant: 'image', sharedVersion: '1.0.0', requiredProperties: ['alt'],
+    };
+    const summary = (node) => assetFields(node)
+      .map(({ id, title, required }) => [id, title, required]);
+    expect(summary(image)).to.deep.equal([['h:src', 'Source', true], ['h:alt', 'Alt text', true]]);
+    expect(summary({ ...image, requiredProperties: [] })[1])
+      .to.deep.equal(['h:alt', 'Alt text', false]);
   });
 });

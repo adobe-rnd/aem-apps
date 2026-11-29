@@ -16,7 +16,8 @@
 // Pure helpers for what a canvas card shows about its node: kind label, constraint chips, icon.
 
 import { elementFor } from '../../core/model/elements.js';
-import { getDef } from '../../core/model/query.js';
+import { optionalProperties, sharedProperties } from '../../core/model/shared.js';
+import { getDef, walk } from '../../core/model/query.js';
 
 // "1 item" and "≥ 1 item", but "1–3 items".
 const per = (count, unit) => (count === 1 ? unit.replace(/s$/, '') : unit);
@@ -30,9 +31,30 @@ const range = (min, max, unit = '') => {
   return null;
 };
 
+// Longest default a card shows, in characters; longer ones end in "…".
+const PREVIEW_LENGTH = 24;
+
+/** A default as one short line: whitespace collapsed, cut to `PREVIEW_LENGTH`. */
+function previewValue(value) {
+  const text = String(value).replace(/\s+/g, ' ').trim();
+  return text.length > PREVIEW_LENGTH ? `${text.slice(0, PREVIEW_LENGTH - 1).trimEnd()}…` : text;
+}
+
 export function componentOf(model, node) {
   return node?.kind === 'ref' ? getDef(model, node.refDefId) : null;
 }
+
+/** How often each component is used, by its id: one walk for all the cards of a render. */
+export function useCounts(model) {
+  const counts = new Map();
+  [...walk(model)].forEach(({ node }) => {
+    if (node.kind === 'ref') counts.set(node.refDefId, (counts.get(node.refDefId) ?? 0) + 1);
+  });
+  return counts;
+}
+
+/** Why a component use refuses a drop on its previewed fields. */
+export const blockedReason = (def) => `${def.name} is a component. Edit it on the Components page.`;
 
 export function nodeIcon(node) {
   if (node?.kind === 'ref') return 'component';
@@ -77,16 +99,23 @@ export function constraintChips(node) {
     const items = range(node.minItems, node.maxItems, ' items');
     if (items) chips.push(items);
   }
-  if (node.default !== undefined && node.kind !== 'object' && node.kind !== 'array') {
-    chips.push(`Default: ${String(node.default)}`);
+  if (node.kind === 'shared') {
+    optionalProperties(node).filter((p) => node.requiredProperties?.includes(p.key))
+      .forEach((p) => chips.push(`${p.title} required`));
+    if (node.default !== undefined) chips.push('Default');
+  } else if (node.default !== undefined && node.kind !== 'object' && node.kind !== 'array') {
+    chips.push(`Default: ${previewValue(node.default)}`);
   }
   return chips;
 }
 
-/** A narrow card's chips: Required and Read-only (they change what authors do), then "+N". */
-export function compactChips(node) {
+/**
+ * A narrow card's chips: Required and Read-only (they change what authors do), then "+N".
+ * `chips` are the node's `constraintChips`, when already at hand.
+ */
+export function compactChips(node, chips = constraintChips(node)) {
   const flags = [node?.required && 'Required', node?.readOnly && 'Read-only'].filter(Boolean);
-  const rest = constraintChips(node).length - flags.length;
+  const rest = chips.length - flags.length;
   return rest ? [...flags, `+${rest}`] : flags;
 }
 
@@ -95,6 +124,22 @@ export const isContainer = (node) => node?.kind === 'object' || node?.kind === '
 /** The component icon tops a component's own tree (`def`); other cards show their type. */
 export function cardIcon(node, { def = null } = {}) {
   return def ? 'component' : nodeIcon(node);
+}
+
+/**
+ * An asset's fields (an image's source and alt text) as nodes for its locked rows: the SDK fixes
+ * them, so they are not in the model. Each id is the asset's plus the field's key.
+ */
+export function assetFields(node) {
+  return sharedProperties(node).map(({
+    key, title, type, required,
+  }) => ({
+    id: `${node.id}:${key}`,
+    kind: type ?? 'string',
+    key,
+    title,
+    required: required || Boolean(node.requiredProperties?.includes(key)),
+  }));
 }
 
 export function fieldsOf(node) {

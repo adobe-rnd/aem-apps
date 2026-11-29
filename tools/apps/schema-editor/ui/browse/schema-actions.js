@@ -23,23 +23,19 @@ import { iconFile } from '../shared/icons.js';
 import { toast } from '../shared/toast.js';
 import { schemaDialog } from './schema-dialog.js';
 
+// nx-menu takes the `icon` file; a button offering the item (the empty list's) its `iconName`.
+const newItem = (id, label, iconName, description) => ({
+  id, label, iconName, icon: iconFile(iconName), description,
+});
+
 const NEW_ITEMS = [
-  {
-    id: 'blank', label: 'Blank', icon: iconFile('add'), description: 'Start from an empty schema.',
-  },
-  {
-    id: 'json',
-    label: 'From JSON Schema…',
-    icon: iconFile('code'),
-    description: 'Paste an existing schema definition.',
-  },
+  newItem('blank', 'Blank schema', 'add', 'Start from an empty schema.'),
+  newItem('json', 'From JSON Schema…', 'code', 'Paste an existing schema definition.'),
 ];
 
-const AI_ITEM = {
-  id: 'ai', label: 'With AI…', icon: iconFile('ai'), description: 'Describe it to the assistant.',
-};
+const AI_ITEM = newItem('ai', 'Use AI chat', 'ai', 'Describe the schema to the AI.');
 
-/** The New menu; "With AI…" only when the assistant is available. */
+/** The New menu; "Use AI chat" only where the site has the AI chat. */
 export const newSchemaItems = (withAi) => (withAi ? [...NEW_ITEMS, AI_ITEM] : NEW_ITEMS);
 
 /** Each row's menu; ids name the row actions `<se-browse>` runs. */
@@ -56,6 +52,7 @@ export function createSchema(catalog, { names, fromJson, onCreated }) {
   schemaDialog({
     title: fromJson ? 'New schema from JSON Schema' : 'New schema',
     confirmLabel: 'Create',
+    busyLabel: 'Creating…',
     existingNames: names,
     withJson: fromJson,
     onSubmit: async ({ title, name, json }) => {
@@ -70,6 +67,7 @@ export function duplicateSchema(catalog, item, { title, names, onCreated }) {
   schemaDialog({
     title: `Duplicate "${title}"`,
     confirmLabel: 'Duplicate',
+    busyLabel: 'Duplicating…',
     existingNames: names,
     withTitle: false,
     initialName: deriveSchemaName(`${item.name} copy`, names),

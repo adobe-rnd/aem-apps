@@ -16,28 +16,15 @@
 // Group fields and List item sections. Rows select the child so the inspector drills down.
 
 import { html, nothing } from 'da-lit';
-import { updateNode } from '../../../core/model/commands.js';
 import { labelOf } from '../../../core/model/query.js';
 import { icon } from '../../shared/icons.js';
 import { kindLabel, nodeIcon } from '../../author/card-info.js';
 import { makeReusable } from '../../shared/actions.js';
-import { paletteMenuItems, parseMenuId, insertPaletteItem } from '../../shared/palette.js';
+import { insertPaletteItem } from '../../shared/palette.js';
+import '../../shared/add-picker.js';
 import { section, numberField } from './controls.js';
-import { getNx2 } from '../../shared/nx.js';
 
-await import(`${getNx2()}/blocks/shared/menu/menu.js`);
-
-function addMenu(ctx, label, target) {
-  return html`
-    <nx-menu placement="below-start" .items=${paletteMenuItems(ctx.model, ctx.node.id)}
-      @select=${(e) => insertPaletteItem(ctx.store, parseMenuId(e.detail.id), target)}>
-      <button slot="trigger" type="button" class="nx-action-btn">
-        ${icon('add')} ${label}</button>
-    </nx-menu>
-  `;
-}
-
-function nodeRow(ctx, child, extra = nothing) {
+function nodeRow(ctx, child) {
   const label = labelOf(ctx.model, child) || 'Untitled';
   return html`
     <li class="node-row">
@@ -52,56 +39,45 @@ function nodeRow(ctx, child, extra = nothing) {
         </span>
         ${icon('chevronRight', 'icon chevron')}
       </button>
-      ${extra}
     </li>
   `;
 }
 
-function requiredToggle(ctx, child) {
-  const label = labelOf(ctx.model, child) || 'field';
-  return html`
-    <se-checkbox class="required-toggle" title="Required" .checked=${!!child.required}
-      @change=${(e) => ctx.dispatch(updateNode, {
-    nodeId: child.id,
-    patch: { required: e.target.checked || undefined },
-  })}><span class="sr-only">${label} is required</span><span aria-hidden="true">Req.</span></se-checkbox>
-  `;
-}
-
 export function fields(ctx) {
-  const { node, entry } = ctx;
-  const children = node.children ?? [];
-  const canReuse = !!entry.parent;
+  const children = ctx.node.children ?? [];
   return section('fields', `Fields (${children.length})`, html`
     ${children.length ? html`
-      <ul class="list">${children.map((child) => nodeRow(ctx, child, requiredToggle(ctx, child)))}</ul>
-    ` : html`<p class="hint">No fields yet. Add one here, or drag one in from Elements.</p>`}
-    ${ctx.error('required') ? html`<p class="error-text">${ctx.error('required')}</p>` : nothing}
+      <ul class="list">${children.map((child) => nodeRow(ctx, child))}</ul>
+    ` : html`<p class="hint">No fields yet. Drag one in from Elements.</p>`}
+  `);
+}
+
+export function reuse(ctx) {
+  const what = ctx.node.kind === 'array' ? 'list' : 'group';
+  return section('reuse', 'Reuse', html`
+    <p class="hint">Turn this ${what} into a component to use it in other places and edit it once.</p>
     <div class="row-actions">
-      ${addMenu(ctx, 'Add field', { parentId: node.id, index: children.length })}
-      ${canReuse ? html`
-        <button type="button" class="nx-action-btn-quiet"
-          @click=${() => makeReusable(ctx.store, node.id)}>
-          ${icon('component')} Make reusable</button>` : nothing}
+      <button type="button" class="nx-action-btn"
+        @click=${() => makeReusable(ctx.store, ctx.node.id)}>
+        ${icon('component')} Make reusable</button>
     </div>
   `);
 }
 
 export function items(ctx) {
-  const { node, entry } = ctx;
-  const target = { parentId: node.id };
+  const { node } = ctx;
   return section('items', 'List item', html`
     ${node.item
     ? html`<ul class="list">${nodeRow(ctx, node.item)}</ul>`
-    : html`<p class="hint">Choose what each entry of the list is.</p>`}
-    ${ctx.error('item') ? html`<p class="error-text">${ctx.error('item')}</p>` : nothing}
-    <div class="row-actions">
-      ${addMenu(ctx, node.item ? 'Change item' : 'Choose item', target)}
-      ${entry.parent ? html`
-        <button type="button" class="nx-action-btn-quiet"
-          @click=${() => makeReusable(ctx.store, node.id)}>
-          ${icon('component')} Make reusable</button>` : nothing}
-    </div>
+    : html`
+      <p class="hint">Choose what each entry of the list is.</p>
+      <div class="row-actions">
+        <se-add-picker .model=${ctx.model} .parentId=${node.id}
+          @pick=${(e) => insertPaletteItem(ctx.store, e.detail, { parentId: node.id })}>
+          <button slot="trigger" type="button" class="nx-action-btn">${icon('add')} Choose item</button>
+        </se-add-picker>
+      </div>
+    `}
     <div class="pair">
       ${numberField(ctx, 'minItems', 'Min entries', { min: 0, step: 1 })}
       ${numberField(ctx, 'maxItems', 'Max entries', { min: 0, step: 1 })}

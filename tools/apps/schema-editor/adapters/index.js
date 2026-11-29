@@ -19,22 +19,10 @@ import { createChat } from './chat.js';
 import { createDaApi } from './da-api.js';
 import { createDaSource } from './da-source.js';
 import { createSchemaRepository } from './schemas.js';
-
-let scSdk;
-
-/**
- * The Structured Content SDK's `validateSchema`, which checks the supported JSON Schema subset.
- * It ships with the app, bundled from the pinned `@adobe/da-sc-sdk` (`npm run build:da-sc-sdk`).
- */
-export function loadScSdk() {
-  scSdk ??= import('../../../deps/da-sc-sdk/dist/index.js').catch((error) => {
-    scSdk = undefined;
-    throw error;
-  });
-  return scSdk;
-}
-
-export const loadChat = () => DA_SDK.then(createChat, () => createChat());
+import { createShellUrl } from './shell-url.js';
 
 // Requests wait for the shell's DA SDK handshake and go through its token-aware fetch.
-export const repository = createSchemaRepository(createDaSource(createDaApi(DA_SDK)));
+const daApi = createDaApi(DA_SDK);
+export const repository = createSchemaRepository(createDaSource(daApi));
+export const chat = createChat(DA_SDK, daApi);
+export const shellUrl = createShellUrl(DA_SDK);

@@ -15,7 +15,7 @@
 /* The title selects the schema root. */
 .title {
   border: 0;
-  border-radius: var(--s2-corner-radius-400, 8px);
+  border-radius: var(--s2-corner-radius-400);
   background: none;
   cursor: pointer;
 }
@@ -55,7 +55,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--s2-orange-700, var(--s2-orange-800));
+  background: var(--s2-orange-700);
 }
 
 .issues {

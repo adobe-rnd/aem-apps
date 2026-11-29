@@ -15,9 +15,8 @@
  */
 // JSON typed as text: where it breaks, where its values are, and what Enter inserts. Pure, so
 // it is unit-tested.
-import { encodePointerToken } from './model/parse.js';
-
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+import { encodePointerToken } from './model/pointer.js';
+import { isPlainObject } from './model/json.js';
 
 function lineColumnAt(text, offset) {
   const lines = text.slice(0, offset).split('\n');
@@ -76,7 +75,7 @@ export function offsetAt(text, { line, column } = {}) {
 const SPACE = /[ \t\n\r]*/y;
 const STRING = /"(?:[^"\\]|\\.)*"/y;
 const SCALAR = /[^\s,\]}]+/y;
-const CLOSE = { '{': '}', '[': ']' };
+const PAIRS = { '{': '}', '[': ']' };
 
 /** The offset of each value in valid JSON `text`, by JSON Pointer; a member's is its key's. */
 function valueOffsets(text) {
@@ -93,14 +92,14 @@ function valueOffsets(text) {
     read(SPACE);
     if (!offsets.has(pointer)) offsets.set(pointer, at);
     const open = text.charAt(at);
-    if (!CLOSE[open]) {
+    if (!PAIRS[open]) {
       read(open === '"' ? STRING : SCALAR);
       return;
     }
     at += 1;
     for (let index = 0; ; index += 1) {
       read(SPACE);
-      if (text.charAt(at) === CLOSE[open]) break;
+      if (text.charAt(at) === PAIRS[open]) break;
       let child = `${pointer}/${index}`;
       if (open === '{') {
         const keyAt = at;
@@ -154,7 +153,7 @@ export function pointerLocator(text) {
 }
 
 /**
- * The error issue for Schema page text that is not a valid schema; `text` is where in the text
+ * The error issue for Code page text that is not a valid schema; `text` is where in the text
  * (`line` / `column` may be missing), and marks the issue as one of the text, not the model.
  */
 export function textIssue({ error, line, column }) {
@@ -163,7 +162,7 @@ export function textIssue({ error, line, column }) {
   };
 }
 
-const PAIRS = { '{': '}', '[': ']' };
+const INDENT = '  ';
 
 /**
  * What Enter does to the selection `start`..`end`: a line break keeping the line's indent, one
@@ -171,7 +170,7 @@ const PAIRS = { '{': '}', '[': ']' };
  * @returns {{ from: number, to: number, text: string, caret: number }} `text` replaces
  *   `from`..`to`; `caret` is the new caret offset in the whole text.
  */
-export function lineBreakAt(text, start, end = start, indentUnit = '  ') {
+export function lineBreakAt(text, start, end = start) {
   const lineStart = start ? text.lastIndexOf('\n', start - 1) + 1 : 0;
   const head = text.slice(lineStart, start);
   const indent = head.match(/^[ \t]*/)[0];
@@ -181,7 +180,7 @@ export function lineBreakAt(text, start, end = start, indentUnit = '  ') {
   });
   if (!PAIRS[opener]) return edit(`\n${indent}`, 1 + indent.length);
 
-  const inner = `\n${indent}${indentUnit}`;
+  const inner = `\n${indent}${INDENT}`;
   const spaces = text.slice(end).match(/^[ \t]*/)[0];
   if (text.charAt(end + spaces.length) !== PAIRS[opener]) return edit(inner, inner.length);
   return edit(`${inner}\n${indent}`, inner.length, end + spaces.length);

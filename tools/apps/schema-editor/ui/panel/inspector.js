@@ -31,10 +31,11 @@ export function sectionsFor(entry) {
   const head = headOf(entry);
   const top = head ? [head] : [];
   const behavior = parent ? ['behavior'] : [];
-  if (node.kind === 'ref') return [...top, 'reference', 'general', ...behavior, 'advanced'];
+  if (node.kind === 'ref') return [...top, 'general', ...behavior, 'reference', 'advanced'];
 
   const [general, ...rest] = elementFor(node)?.sections ?? ['general'];
-  return [...top, general, ...behavior, ...rest, 'advanced'];
+  const reuse = parent && (node.kind === 'object' || node.kind === 'array') ? ['reuse'] : [];
+  return [...top, general, ...behavior, ...rest, ...reuse, 'advanced'];
 }
 
 /** Whether the node sits directly in a Group, i.e. has a key and can be required. */

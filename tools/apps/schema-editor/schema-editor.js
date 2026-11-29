@@ -14,9 +14,8 @@
  * limitations under the License.
  */
 import { LitElement, html, nothing } from 'da-lit';
-import { repository, loadScSdk, loadChat } from './adapters/index.js';
+import { repository, chat, shellUrl } from './adapters/index.js';
 import { SchemaStore } from './core/session/store.js';
-import { connectChat } from './core/session/chat.js';
 import {
   SCREENS, parseRoute, routeHash, sameRoute,
 } from './core/routes.js';
@@ -36,22 +35,13 @@ const EL_NAME = 'se-app';
 const style = await loadStyle(import.meta.url);
 
 const SCREEN_MODULES = {
+  [SCREENS.NONE]: () => import(`${nx2}/public/sl/components.js`),
   [SCREENS.BROWSE]: () => import('./ui/browse/browse.js'),
   [SCREENS.AUTHOR]: () => Promise.all([
     import('./ui/author/author.js'),
     import('./ui/panel/tool-panel.js'),
   ]),
 };
-
-async function loadValidator() {
-  try {
-    const { validateSchema } = await loadScSdk();
-    return validateSchema;
-  } catch {
-    toast({ message: 'Schema validation is unavailable: the Structured Content SDK could not be loaded.', variant: 'warning' });
-    return undefined;
-  }
-}
 
 /**
  * `<se-app>`: routes the hash to a screen and owns the SchemaStore lifecycle, the unsaved-changes
@@ -62,7 +52,6 @@ class SeApp extends LitElement {
     _route: { state: true },
     _store: { state: true },
     _panelOpen: { state: true },
-    _chat: { state: true },
     _changingSite: { state: true },
   };
 
@@ -76,7 +65,6 @@ class SeApp extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [buttons, shared, style];
-    this._chatReady = loadChat().then((chat) => { this._chat = chat; return chat; });
     this._unsubscribeHash = hashChange.subscribe((state) => this._onRoute(parseRoute(state)));
     window.addEventListener('beforeunload', this._onBeforeUnload);
   }
@@ -92,20 +80,28 @@ class SeApp extends LitElement {
     if (this._store?.dirty) event.preventDefault();
   };
 
-  async _onRoute(route) {
-    if (sameRoute(route, this._route)) return;
+  async _onRoute(latest) {
+    // One "Discard unsaved changes?" prompt at a time: navigating while it is open retargets it.
+    if (this._leaveTarget) {
+      this._leaveTarget = latest;
+      return;
+    }
+    if (sameRoute(latest, this._route)) return;
     this._navigation += 1;
     const navigation = this._navigation;
+    let route = latest;
 
     if (this._store?.dirty) {
+      this._leaveTarget = route;
       const leave = await confirmDialog({
         title: 'Discard unsaved changes?',
         message: `Your changes to "${this._store.name}" haven't been saved.`,
         confirmLabel: 'Discard',
         destructive: true,
       });
-      if (navigation !== this._navigation) return;
-      if (!leave) {
+      route = this._leaveTarget;
+      this._leaveTarget = undefined;
+      if (!leave || sameRoute(route, this._route)) {
         window.history.replaceState(null, '', routeHash(this._route));
         return;
       }
@@ -117,15 +113,14 @@ class SeApp extends LitElement {
       toast({ message: 'Part of the app could not be loaded. Reload the page to try again.', variant: 'negative' });
       return;
     }
-    const validateSchema = route.screen === SCREENS.AUTHOR ? await loadValidator() : undefined;
-    const chat = await this._chatReady;
     if (navigation !== this._navigation) return;
-    this._enter(route, { validateSchema, chat });
+    this._enter(route);
   }
 
-  _enter(route, { validateSchema, chat }) {
+  _enter(route) {
     this._closeSession();
     this._route = route;
+    shellUrl.mirror(routeHash(route));
 
     if (route.invalidName) {
       toast({ message: `"${route.invalidName}" is not a valid schema name.`, variant: 'negative' });
@@ -135,12 +130,13 @@ class SeApp extends LitElement {
 
     const { org, site, name } = route;
     const store = new SchemaStore({
-      org, site, name, repository, validateSchema,
+      org, site, name, repository,
     });
     this._sessionSubs = [
       store.bus.toastRequest.subscribe(toast),
-      store.bus.panelRequest.subscribe(({ open }) => { if (open) this._panelOpen = true; }),
-      connectChat({ store, chat }),
+      store.bus.panelRequest.subscribe(({ open }) => {
+        if (typeof open === 'boolean') this._panelOpen = open;
+      }),
     ];
     this._store = store;
     store.load();
@@ -177,7 +173,6 @@ class SeApp extends LitElement {
   }
 
   _renderNoSite() {
-    import(`${nx2}/public/sl/components.js`);
     return html`
       <section class="message">
         <h2>No site selected</h2>
@@ -191,8 +186,7 @@ class SeApp extends LitElement {
     return html`
       <div class="author-layout ${this._panelOpen ? 'panel-open' : ''}">
         <se-author .store=${this._store} .panelOpen=${this._panelOpen}></se-author>
-        <se-tool-panel .store=${this._store} ?hidden=${!this._panelOpen}
-          @panel-close=${() => { this._panelOpen = false; }}></se-tool-panel>
+        <se-tool-panel .store=${this._store} ?hidden=${!this._panelOpen}></se-tool-panel>
       </div>
     `;
   }
@@ -202,7 +196,7 @@ class SeApp extends LitElement {
     if (screen === SCREENS.NONE) return this._renderNoSite();
     if (screen === SCREENS.BROWSE) {
       return html`
-        <se-browse .org=${org} .site=${site} .repository=${repository} .chat=${this._chat}
+        <se-browse .org=${org} .site=${site} .repository=${repository} .chat=${chat}
           @change-site=${this._changeSite}></se-browse>
       `;
     }

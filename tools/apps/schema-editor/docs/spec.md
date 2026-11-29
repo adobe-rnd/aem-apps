@@ -9,7 +9,7 @@ maps that subset onto its own model.
 
 ## The round trip
 
-![Round trip: DA document to JSON Schema to authoring model and back, checked by lint on every edit and by the SC SDK on save](diagrams/round-trip.svg)
+![Round trip: DA document to JSON Schema to authoring model and back, checked by the SC SDK and the editor's own checks on every edit](diagrams/round-trip.svg)
 
 | Step | Module | Guarantee |
 |---|---|---|
@@ -38,12 +38,14 @@ it can't model, flags them, and saves them back untouched.
 - **Every node:**
   - `id` exists only for the session.
   - `kind` is one of `string`, `number`, `integer`, `boolean`, `object`,
-    `array`, `ref` or `unsupported`.
+    `array`, `ref`, `shared` or `unsupported`.
   - Also: `title`, `description`, `default`, `readOnly`, `extras`.
 - **Fields of a Group** also carry:
   - `key`, the property name.
   - `required`.
   - `keyLocked`, set once the key has been saved.
+  - `keyManual`, set once the key no longer follows the title (typed by the
+    author, or loaded from a file).
 - **Kind-specific fields:**
 
   | Kind | Fields |
@@ -52,6 +54,7 @@ it can't model, flags them, and saves them back untouched.
   | `object` | `children` |
   | `array` | `item` |
   | `ref` | `refDefId` |
+  | `shared` | `variant` (the shared schema's name), `sharedVersion`, `requiredProperties` |
   | `unsupported` | `raw`, `reason` |
 
 Elements are what authors pick. They are views over `kind` + `variant`, all
@@ -69,13 +72,39 @@ in one table, `ELEMENTS` in `core/model/elements.js`:
 | Group | `object` with `children` | `properties`. `required[]` is built from the children's flags. |
 | List | `array` with `item` | `items`, `minItems`, `maxItems` |
 | Component use | `ref` with `refDefId` | `$ref: '#/$defs/<name>'`. Only `title` and `description` sit next to it. |
+| Image, File | `shared`, `image` / `file` | `$ref` to the SDK's shared schema (below) |
 
 Text, Long text and Rich text also take `minLength`, `maxLength` and `pattern`.
 For Rich text they count the stored HTML, tags included, as the SDK does.
 `enum` and `format` win over `x-semantic-type`; an unknown semantic type is
 kept as an extra and the field stays Text.
-Changing an element keeps every setting that still applies. The store reports
-the dropped settings in a toast.
+Properties only switches between Text, Long text and Rich text
+(`switchableElements`): they store the same string, so content, default, length
+and pattern carry over. Other elements store different values, so existing
+content and the default may no longer fit; to change those, delete the field
+and add a new one.
+
+### Assets (shared schemas)
+
+Image and File reference schemas the SC SDK owns, by their `$id`
+(`core/model/shared.js` reads them with the SDK's `getSharedSchema`; the
+palette element names the version):
+
+```
+https://headless.adobe.net/schemas/shared/{image|file}/versions/1.0.0
+```
+
+- The value is an object: `src` (an http(s) URL or a path starting with `./`) and, for
+  Image, `alt`. The SDK fixes this shape; the editor never writes `type` or
+  `properties` next to the `$ref`.
+- Only `title`, `description`, `readOnly`, `default` and `required` sit next to
+  it. `required` may list the optional properties of the shared schema
+  (Image: `alt`) to make them required; Properties shows it as "Require alt text".
+- Other keywords are kept as extras; the SDK decides which it ignores and
+  which it rejects.
+- An unknown shared schema or version stays unsupported and is kept as-is;
+  the SDK reports it.
+- A default is kept and checked, but not edited in Properties.
 
 ### Components
 
@@ -90,8 +119,10 @@ the model and by name only in JSON, so renaming a component is a single edit.
 
 ### Keys
 
-- A key starts with a letter and uses letters, digits or `-` (R9).
-- `metadata` and `section-metadata` are reserved (R10).
+- A key must be non-empty, unique among its siblings, start with a letter and
+  use only letters, digits and hyphens (R9).
+- `metadata` and `section-metadata` are reserved (R10); a derived key becomes
+  `metadataField`.
 - A new field derives its key from its label.
 - Once saved, the key is locked (`lockKeys`) and no longer follows the label.
   Renaming a saved key would orphan the content already stored under it, so
@@ -101,8 +132,12 @@ the model and by name only in JSON, so renaming a component is a single edit.
 
 | Layer | When | Covers |
 |---|---|---|
-| `lint` (`core/model/lint.js`) | Every edit | SC rules, keys, defaults, choices, ranges, unsupported keywords, unused components, cycles, style hints |
-| SC SDK `validateSchema` (`core/model/sdk.js`) | On save | The SDK's own verdict on the serialized JSON, mapped back onto nodes |
+| SC SDK (`core/model/sdk.js`) | Every edit | `validateSchema` on the serialized JSON, mapped back onto nodes; `validateData` on defaults |
+| `lint` (`core/model/lint.js`) | Every edit | Authoring rules the SDK doesn't have: keys and component names, labels, empty groups, choices, ranges, component cycles, a non-Group root, references outside `$defs`, and hints about keywords with no effect |
+| `breakingChanges` (`core/model/compat.js`) | Every edit, once saved | Changes that content saved with the last saved schema may not survive (see below) |
+
+The SDK is the single source of truth for what is valid: the editor never
+re-implements its rules, and its own rules never repeat an SDK check.
 
 Every issue has the same shape:
 
@@ -112,7 +147,29 @@ Every issue has the same shape:
 
 - `severity` is `error`, `warning` or `info`. Errors block saving.
 - `field` points at the Properties control that shows the issue inline.
-- SDK issues are cleared on the next edit and come back on the next save.
+- Breaking changes add `where`, the field's labels ("Author › Name"), for the save confirmation.
+
+### Breaking changes
+
+Content is stored by key path, so `breakingChanges` compares the model with the
+last saved one path by path, through component references. A field deleted and
+re-added under the same key counts as changed. It reports `breaking-*`
+warnings, listed first in Issues in their own "Breaking changes since last
+save" section, and Save asks the author to confirm them (`saveSchema` in
+`ui/shared/actions.js`). Saving makes the new schema the baseline. It compares
+schemas only, not stored documents.
+
+| Code | When |
+|---|---|
+| `breaking-removed` | A field is deleted, renamed, or moved into or out of a group |
+| `breaking-type` | A field's element changes, or a Number becomes a Whole number |
+| `breaking-choice` | Text becomes a Choice, or a choice is removed |
+| `breaking-format` | Text becomes a date or time, the date or time format changes, or rich text becomes plain text |
+| `breaking-limit` | A length, number or item limit tightens, or a pattern is added or changed |
+| `breaking-required` | A field becomes required, a required field is added to an existing group, or an image or file requires a new property |
+
+Safe changes aren't reported: new optional fields, labels, descriptions and
+order, looser limits, new choices, Whole number to Number, and Choice or date to Text.
 
 ## Storage
 
@@ -135,9 +192,12 @@ Every issue has the same shape:
 
 The Author screen has three pages (`core/session/modes.js`):
 
-- **Build** shows the schema's tree. Component uses appear as locked previews.
+- **Build** shows the schema's tree. Component uses appear as locked previews, and an asset
+  (Image, File) lists its SDK fields as locked rows, marked Required when it requires them.
+  A row's ⋯ menu offers Add below, which adds after it in its Group. Every add menu (Add below,
+  empty zones' Add/Choose, the inspector's Choose item) is the same searchable picker.
 - **Components** shows one component at a time as an editable tree.
-- **Schema** shows the whole schema as JSON text (`ui/author/schema-json.js`).
+- **Code** (mode id `schema`) shows the whole schema as JSON text (`ui/author/schema-json.js`).
   Text that parses to a JSON object replaces the model through `replaceSchema`
   (`core/model/commands.js`), coalesced into one undo step per burst of typing.
   `reconcile` (`core/model/reconcile.js`) keeps the old node ids, matching
@@ -146,8 +206,7 @@ The Author screen has three pages (`core/session/modes.js`):
   is reported, with its line, after a pause or on blur. The store keeps that
   text (`jsonDraft`, dropped once the model changes) and its problem as an
   `invalid-json` error issue with a `text` location, so it is listed in Issues,
-  blocks saving, and `revealText` brings the caret back to it. Fix with AI
-  leaves it out: the assistant only gets the last valid schema. On this page,
+  blocks saving, and `revealText` brings the caret back to it. On this page,
   while the text is valid, Issues locates each issue in it (`store.textAt`
   with `issuePointer`, via `pointerLocator` in `core/json-text.js`): the
   keyword it is about, else its element's key. The line and column link
@@ -156,13 +215,4 @@ The Author screen has three pages (`core/session/modes.js`):
 
 The page decides which nodes are shown and what can be selected. When a
 selection is not shown on the current page, it moves to the nearest node that
-is. The Schema page shows no nodes, so it keeps the selection for the other pages.
-
-## Assistant
-
-When the shell offers the DA chat:
-
-- `core/session/chat.js` sends the schema, and any unsaved draft, as context.
-- After each assistant turn it calls `store.refresh()`. That picks up the
-  saved change as one undoable "assistant changes" step.
-- An unsaved draft is replaced only if the assistant was given it.
+is. The Code page shows no nodes, so it keeps the selection for the other pages.
