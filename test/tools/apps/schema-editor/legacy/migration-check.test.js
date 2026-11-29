@@ -31,6 +31,7 @@ const SCHEMAS = 'https://api.aem.live/acme/sites/web/source/.da/forms/schemas';
 const SITE = { org: 'acme', site: 'web' };
 const ARTICLE = { type: 'object', title: 'Article', properties: {} };
 const NOTES_PATH = '/acme/web/.da/forms/schemas/notes.html';
+const ARTICLE_HTML_PATH = '/acme/web/.da/forms/schemas/article.html';
 const LISTING = [
   { name: 'article.json', 'content-type': 'application/json' },
   { name: 'article.html', 'content-type': 'text/html' },
@@ -73,7 +74,15 @@ describe('migration check (Helix 6)', () => {
       ],
     });
     assert.equal(MUST_MIGRATE, 'Must be migrated');
-    assert.deepEqual(events, [['sc-legacy-html', NOTES_PATH]]);
+    assert.deepEqual(events, [['sc-legacy-html', ARTICLE_HTML_PATH], ['sc-legacy-html', NOTES_PATH]]);
+  });
+
+  it('sends sc-legacy-html for an .html file that a .json schema hides, and does not block it', async () => {
+    const { repository, events } = setup();
+    const { items } = await repository.list(SITE);
+    assert.deepEqual(items.map(({ name }) => name), ['article', 'notes']);
+    assert.deepEqual(events[0], ['sc-legacy-html', ARTICLE_HTML_PATH]);
+    assert.equal((await repository.read({ ...SITE, name: 'article' })).json.title, 'Article');
   });
 
   it('blocks every action on a marked schema, also delete, without a request', async () => {

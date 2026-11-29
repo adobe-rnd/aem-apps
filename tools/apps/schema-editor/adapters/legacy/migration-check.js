@@ -38,14 +38,17 @@ export function createMigrationCheck({ source, rum }) {
     return marked.get(key(args));
   };
 
+  const seen = ({ org, site, name }) => rum('sc-legacy-html', schemaPath(org, site, name, HTML));
+
   const mark = ({ org, site, name }) => {
     namesOf({ org, site }).add(name);
-    rum('sc-legacy-html', schemaPath(org, site, name, HTML));
+    seen({ org, site, name });
   };
 
   /**
    * The marked items of a listed schemas folder: each `.html` file without a schema of the
-   * same name (`names`), as `{ name, lastModified, mark, blocked }`.
+   * same name (`names`), as `{ name, lastModified, mark, blocked }`. An `.html` file with a
+   * schema of the same name is not listed, but it still sends its RUM event (L5).
    */
   function list({
     org, site, files, names,
@@ -53,12 +56,16 @@ export function createMigrationCheck({ source, rum }) {
     marked.set(key({ org, site }), new Set());
     const taken = new Set(names);
     return files
-      .filter((file) => file.ext === HTML && !taken.has(file.name))
-      .map(({ name, lastModified }) => {
+      .filter((file) => file.ext === HTML)
+      .flatMap(({ name, lastModified }) => {
+        if (taken.has(name)) {
+          seen({ org, site, name });
+          return [];
+        }
         mark({ org, site, name });
-        return {
+        return [{
           name, lastModified, mark: MUST_MIGRATE, blocked: BLOCKED,
-        };
+        }];
       });
   }
 

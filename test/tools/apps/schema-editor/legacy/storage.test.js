@@ -120,6 +120,26 @@ describe('createStorage', () => {
     ]);
   });
 
+  it('sends sc-legacy-html one time for an .html schema that a .json schema hides', async () => {
+    const sent = stubSampleRum();
+    const { storage } = setup({
+      hlx6: true,
+      routes: {
+        [`GET ${BUS}/source/.da/forms/schemas/`]: json([
+          { name: 'article.json', 'content-type': 'application/json' },
+          { name: 'article.html', 'content-type': 'text/html' },
+        ]),
+      },
+    });
+    assert.deepEqual((await storage.list(SITE)).items.map(({ name, mark }) => [name, mark]), [
+      ['article', undefined],
+    ]);
+    await storage.list(SITE);
+    assert.deepEqual(sent, [[
+      'sc-legacy-html', { source: 'schema-editor', target: `/acme/web${DOC}` },
+    ]]);
+  });
+
   it('marks and blocks the .html schemas of a Helix 6 site, with one RUM event each', async () => {
     const sent = stubSampleRum();
     const { storage, requests } = setup({
