@@ -30,7 +30,7 @@ import { lint, countIssues } from './model/lint.js';
 import { walk } from './model/query.js';
 import { isPlainObject } from './model/json.js';
 import {
-  createSchemaModel, dataSchemaOf, documentRoles, repairDocument, toDocument,
+  createSchemaModel, dataSchemaOf, documentRoles, isBrokenDocument, repairDocument, toDocument,
 } from './model/document.js';
 import { parseSchemaText } from './json-text.js';
 
@@ -88,6 +88,7 @@ const SCHEMA_TYPES = new Set(['object', 'array', 'string', 'number', 'integer', 
 
 /** Content can have a `type` or `properties` key too, but not with schema values. */
 function looksLikeSchema(json) {
+  if (!isPlainObject(json)) return false;
   if (['$schema', '$defs', '$ref'].some((keyword) => keyword in json)) return true;
   if (isPlainObject(json.properties) && Object.values(json.properties).every(isPlainObject)) {
     return true;
@@ -98,12 +99,19 @@ function looksLikeSchema(json) {
 
 /**
  * Parses a pasted / uploaded JSON Schema for "New schema › From JSON Schema": a data schema or
- * a document schema (a stored Helix 6 file). `create` fits it to the site's layout.
+ * a document schema (a stored Helix 6 file, even one with a broken root, from its `data`).
+ * `create` fits it to the site's layout.
  */
 export function parseImport(text) {
   const parsed = parseSchemaText(text);
   if (parsed.error) return { error: parsed.error };
   const { json } = parsed;
+  if (isBrokenDocument(json) && !looksLikeSchema(dataSchemaOf(json))) {
+    return {
+      error: 'This file has "metadata" or "data" at its top, but its "data" is not the schema '
+        + 'of the fields. Paste a schema file, or the schema of the fields alone.',
+    };
+  }
   if (!looksLikeSchema(dataSchemaOf(json))) {
     return {
       error: 'This looks like content, not a JSON Schema. Paste the schema that describes '

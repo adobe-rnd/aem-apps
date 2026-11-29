@@ -32,9 +32,35 @@ export const DATA_KEY = 'data';
 const METADATA_POINTER = `/properties/${METADATA_KEY}`;
 const DATA_POINTER = `/properties/${DATA_KEY}`;
 
-/** The data schema of `json`: a document schema unwrapped, anything else as is. */
+/**
+ * Whether `json` has the root of a document schema but isn't one (e.g. `metadata` not required,
+ * or no `data`): `metadata` at the root, which no data schema has (it is reserved), or only a
+ * required `data`.
+ */
+export function isBrokenDocument(json) {
+  if (!isPlainObject(json?.properties) || isDocumentSchema(json)) return false;
+  const keys = Object.keys(json.properties);
+  if (keys.includes(METADATA_KEY)) return true;
+  return keys.length === 1 && keys[0] === DATA_KEY
+    && Array.isArray(json.required) && json.required.includes(DATA_KEY);
+}
+
+/**
+ * The data schema of `json`: a document schema unwrapped (the SDK's `fromDocumentSchema`), a
+ * broken one (`isBrokenDocument`) the same way when its `data` is an object, else null; anything
+ * else as is.
+ */
 export function dataSchemaOf(json) {
-  return (isDocumentSchema(json) && fromDocumentSchema(json)?.schema) || json;
+  if (isDocumentSchema(json)) return fromDocumentSchema(json)?.schema ?? json;
+  if (!isBrokenDocument(json)) return json;
+  const data = json.properties[DATA_KEY];
+  if (!isPlainObject(data)) return null;
+  return fromDocumentSchema({
+    ...json,
+    type: 'object',
+    required: [METADATA_KEY, DATA_KEY],
+    properties: { [METADATA_KEY]: {}, [DATA_KEY]: data },
+  })?.schema ?? null;
 }
 
 /** The SDK's metadata definition of the documents of schema `name`. */
@@ -73,10 +99,10 @@ export function repairDocument(json, name) {
 
 /**
  * `json` as the document schema of `name`: a document schema gets its fixed parts
- * (`repairDocument`); a data schema is wrapped by the SDK.
+ * (`repairDocument`); a data schema (`dataSchemaOf`) is wrapped by the SDK.
  */
 export function toDocument(json, name) {
-  if (!isDocumentSchema(json)) return toDocumentSchema({ name, schema: json });
+  if (!isDocumentSchema(json)) return toDocumentSchema({ name, schema: dataSchemaOf(json) });
   return repairDocument(json, name);
 }
 

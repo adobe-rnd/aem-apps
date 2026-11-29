@@ -142,6 +142,33 @@ describe('schema catalog', () => {
     expect(parseImport(JSON.stringify(document)).json).to.deep.equal(document);
   });
 
+  it('imports a file with a broken document root from its data, and rejects it without one', async () => {
+    const data = { title: 'Book', type: 'object', properties: { a: { type: 'string', title: 'A' } } };
+    const broken = {
+      type: 'object',
+      required: ['data'],
+      properties: { metadata: { type: 'object' }, data },
+      $defs: { Tag: { type: 'string', title: 'Tag' } },
+    };
+    const { json } = parseImport(JSON.stringify(broken));
+    const repository = { ...memoryRepository(), layout: async () => ({ document: true }) };
+    const catalog = new SchemaCatalog({ org: 'o', site: 's', repository });
+    expect(await catalog.create({ name: 'book', json })).to.deep.equal({ ok: true });
+    expect(repository.store.book).to.deep.equal(toDocumentSchema({
+      name: 'book', schema: { ...data, $defs: broken.$defs },
+    }));
+    const legacy = memoryRepository();
+    await new SchemaCatalog({ org: 'o', site: 's', repository: legacy }).create({ name: 'book', json });
+    expect(legacy.store.book).to.deep.equal({ ...data, $defs: broken.$defs });
+
+    const message = /"data" is not the schema of the fields/;
+    expect(parseImport(JSON.stringify({ properties: { metadata: {} } })).error).to.match(message);
+    expect(parseImport(JSON.stringify({ properties: { metadata: {}, data: 'x' } })).error)
+      .to.match(message);
+    expect(parseImport(JSON.stringify({ properties: { data: { name: 'x' } }, required: ['data'] }))
+      .error).to.match(message);
+  });
+
   it('parseImport tells a JSON Schema from content', () => {
     const schema = (value) => parseImport(JSON.stringify(value));
     expect(schema({ properties: { a: { type: 'string' } } }).error).to.equal(undefined);

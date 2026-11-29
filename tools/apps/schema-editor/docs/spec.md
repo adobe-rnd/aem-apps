@@ -50,6 +50,10 @@ root Group holds two fixed fields, `metadata` and `data`, and nothing else.
   makes it: editing either title sets both, in one undo step.
 - A new schema starts with the metadata and an empty `data`. Create,
   duplicate and import set `schemaName` to the file name in the model.
+  Import takes a schema file or a data schema. A file with `metadata` (or
+  only a required `data`) at its top that isn't a document schema
+  (`isBrokenDocument`) is imported from its `data`, or refused when `data`
+  isn't a schema.
 - A stored file whose metadata or title isn't what the SDK gives it (copied
   or renamed outside the app, or made by another tool) opens repaired
   (`repairDocument`), with unsaved changes and a notice, so a save keeps the
