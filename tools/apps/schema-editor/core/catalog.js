@@ -30,7 +30,7 @@ import { lint, countIssues } from './model/lint.js';
 import { walk } from './model/query.js';
 import { isPlainObject } from './model/json.js';
 import {
-  createSchemaModel, dataSchemaOf, documentRoles, toDocument,
+  createSchemaModel, dataSchemaOf, documentRoles, repairDocument, toDocument,
 } from './model/document.js';
 import { parseSchemaText } from './json-text.js';
 
@@ -41,7 +41,7 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 
 /** Summarises a schema for its browse row; `document` as in `read`. Fixed parts aren't fields. */
 export function summarize(json, name, { document = false } = {}) {
-  const model = parseSchema(json, { name, document });
+  const model = parseSchema(document ? repairDocument(json, name) : json, { name, document });
   const roles = documentRoles(model);
   const fields = [...walk(model)]
     .filter(({ node, def }) => !def && node.key !== undefined && !roles.has(node.id)).length;

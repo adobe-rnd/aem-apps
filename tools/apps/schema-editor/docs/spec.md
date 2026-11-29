@@ -46,12 +46,18 @@ root Group holds two fixed fields, `metadata` and `data`, and nothing else.
   renamed or moved, but it can switch between a Group and a List
   (`changeDataKind`), and its fields are fully editable.
 - No field can be added at the top. Components stay in the root `$defs`.
+- The schema's title is a copy of the data title, as `toDocumentSchema`
+  makes it: editing either title sets both, in one undo step.
 - A new schema starts with the metadata and an empty `data`. Create,
   duplicate and import set `schemaName` to the file name in the model.
+- A stored file whose metadata or title isn't what the SDK gives it (copied
+  or renamed outside the app, or made by another tool) opens repaired
+  (`repairDocument`), with unsaved changes and a notice, so a save keeps the
+  fix. `data`, `$defs` and the other root keys don't change.
 - `core/model/commands.js` refuses every edit that breaks these rules; the
   canvas, card menus, keys, drag and drop and Properties don't offer them.
   A Code page edit that breaks them is an error (`document-shape`,
-  `document-metadata`), which blocks saving.
+  `document-metadata`, `document-title`), which blocks saving.
 
 ### Nodes
 

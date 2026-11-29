@@ -27,9 +27,13 @@ import { createHistory } from '../model/history.js';
 import { CommandError, lockKeys } from '../model/commands.js';
 import { pointerLocator, textIssue } from '../json-text.js';
 import { findNode, getDef } from '../model/query.js';
+import { repairDocument } from '../model/document.js';
 import {
   MODES, pageFor, componentFor, selectionAfter,
 } from './modes.js';
+
+const REPAIRED = 'The metadata and title of this schema file were updated to match its name '
+  + 'and data. Save to keep the change.';
 
 const sameProblem = (a, b) => (a && b
   ? a.error === b.error && a.line === b.line && a.column === b.column
@@ -111,14 +115,28 @@ export class SchemaStore {
       this.#emitModel();
       return false;
     }
-    this.open(parseSchema(result.json, { name: this.name, document: this.document }));
+    const options = { name: this.name, document: this.document };
+    // A file copied or renamed outside the app, or made by other tools, can have other fixed
+    // parts than the editor gives it: it opens repaired and unsaved, so a save keeps the fix.
+    const json = this.document ? repairDocument(result.json, this.name) : result.json;
+    if (json === result.json) {
+      this.open(parseSchema(json, options));
+      return true;
+    }
+    this.open(parseSchema(json, options), {
+      savedJson: stringifySchema(parseSchema(result.json, options)),
+    });
+    this.bus.toastRequest.emit({ message: REPAIRED });
     return true;
   }
 
-  /** Starts editing a model (loaded or new) as the saved baseline. */
-  open(model, { saved = true } = {}) {
+  /**
+   * Starts editing a model (loaded or new) as the saved baseline; `savedJson` is the stored
+   * schema when it differs from the model.
+   */
+  open(model, { saved = true, savedJson } = {}) {
     this.model = model;
-    this.#lastSavedJson = saved ? stringifySchema(model) : null;
+    this.#lastSavedJson = saved ? (savedJson ?? stringifySchema(model)) : null;
     this.#savedModel = saved ? model : null;
     this.status = 'ready';
     this.error = null;

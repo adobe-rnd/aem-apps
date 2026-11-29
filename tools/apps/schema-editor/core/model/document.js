@@ -42,13 +42,42 @@ export function metadataSchemaOf(name) {
   return toDocumentSchema({ name, schema: {} })?.properties[METADATA_KEY] ?? null;
 }
 
+function sameJson(a, b) {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+      && a.every((item, i) => sameJson(item, b[i]));
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length
+      && keys.every((key) => key in b && sameJson(a[key], b[key]));
+  }
+  return a === b;
+}
+
 /**
- * `json` as the document schema of `name`: a document schema keeps its data and gets the SDK's
- * metadata naming `name`; a data schema is wrapped by the SDK.
+ * A document schema with the fixed parts the SDK gives it (`toDocumentSchema`): the metadata
+ * naming `name`, and the data title as its title. `data`, `$defs` and the other root keys stay.
+ * Returns `json` itself when nothing changes, and anything but a document schema as is.
+ */
+export function repairDocument(json, name) {
+  if (!isDocumentSchema(json)) return json;
+  const { title } = isPlainObject(json.properties[DATA_KEY]) ? json.properties[DATA_KEY] : {};
+  const { title: previous, ...rest } = json;
+  let repaired = { ...json, title };
+  if (title === undefined) repaired = rest;
+  else if (previous === undefined) repaired = { title, ...rest };
+  repaired.properties = { ...json.properties, [METADATA_KEY]: metadataSchemaOf(name) };
+  return sameJson(repaired, json) ? json : repaired;
+}
+
+/**
+ * `json` as the document schema of `name`: a document schema gets its fixed parts
+ * (`repairDocument`); a data schema is wrapped by the SDK.
  */
 export function toDocument(json, name) {
   if (!isDocumentSchema(json)) return toDocumentSchema({ name, schema: json });
-  return { ...json, properties: { ...json.properties, [METADATA_KEY]: metadataSchemaOf(name) } };
+  return repairDocument(json, name);
 }
 
 /** The model of a new schema: on Helix 6 (`document`) the whole file, with an empty `data`. */
@@ -89,19 +118,6 @@ export const takesFields = (role) => role === null || role === 'data';
 export function dataNode(model) {
   if (!model?.document) return null;
   return model.root.children?.find((child) => child.key === DATA_KEY) ?? null;
-}
-
-function sameJson(a, b) {
-  if (Array.isArray(a) || Array.isArray(b)) {
-    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
-      && a.every((item, i) => sameJson(item, b[i]));
-  }
-  if (isPlainObject(a) && isPlainObject(b)) {
-    const keys = Object.keys(a);
-    return keys.length === Object.keys(b).length
-      && keys.every((key) => key in b && sameJson(a[key], b[key]));
-  }
-  return a === b;
 }
 
 /**

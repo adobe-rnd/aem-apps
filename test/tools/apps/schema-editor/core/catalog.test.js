@@ -54,6 +54,11 @@ describe('schema catalog', () => {
     });
   });
 
+  it('summarizes a copied document schema without the errors of its old metadata', () => {
+    const document = toDocumentSchema({ name: 'person', schema: PERSON });
+    expect(summarize(document, 'people', { document: true })).to.include({ errors: 0 });
+  });
+
   it('imports a document schema into a legacy site as its data schema', async () => {
     const repository = memoryRepository();
     const catalog = new SchemaCatalog({ org: 'o', site: 's', repository });

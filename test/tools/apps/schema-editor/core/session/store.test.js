@@ -24,6 +24,7 @@ import {
 } from '../../../../../../tools/apps/schema-editor/core/model/commands.js';
 import { stringifySchema } from '../../../../../../tools/apps/schema-editor/core/model/serialize.js';
 import { PERSON } from '../../fixtures.js';
+import { toDocumentSchema } from '../../../../../../tools/deps/da-sc-sdk/dist/index.js';
 
 const SCHEMA = {
   type: 'object',
@@ -84,6 +85,32 @@ describe('SchemaStore', () => {
     expect(store.error).to.equal(error);
     expect(await store.save()).to.deep.equal({ ok: false });
     expect(saves).to.have.length(0);
+  });
+
+  it('opens a document schema with other metadata repaired, unsaved, and saves the fix', async () => {
+    const copied = toDocumentSchema({ name: 'other', schema: { ...SCHEMA, title: 'Data' } });
+    copied.title = 'Old';
+    const { store, saves, seen } = setup({ read: async () => ({ json: copied, document: true }) });
+    expect(await store.load()).to.equal(true);
+    expect(store.status).to.equal('ready');
+    expect(store.counts.error).to.equal(0);
+    expect(store.dirty).to.equal(true);
+    expect(seen.toast.map(({ message }) => message)).to.deep.equal([
+      'The metadata and title of this schema file were updated to match its name and data. '
+        + 'Save to keep the change.',
+    ]);
+    expect(await store.save()).to.deep.equal({ ok: true });
+    const [{ json }] = saves;
+    expect(json).to.deep.equal(toDocumentSchema({ name: 'page', schema: { ...SCHEMA, title: 'Data' } }));
+    expect(store.dirty).to.equal(false);
+  });
+
+  it('opens a document schema with the SDK\'s fixed parts as is', async () => {
+    const stored = toDocumentSchema({ name: 'page', schema: SCHEMA });
+    const { store, seen } = setup({ read: async () => ({ json: stored, document: true }) });
+    await store.load();
+    expect(store.dirty).to.equal(false);
+    expect(seen.toast).to.have.length(0);
   });
 
   it('dispatches commands with undo/redo and dirty tracking', async () => {

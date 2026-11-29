@@ -145,7 +145,9 @@ On a Helix 6 site, the editor shows the stored file as it is: the canvas has
 the two fixed top fields `metadata` and `data` (`core/model/document.js`).
 `metadata` is defined by Adobe and read-only; it names the schema after its
 file. The author designs the content inside `data`, which can be a Group or a
-List. A new schema starts with the metadata and an empty `data`.
+List. A new schema starts with the metadata and an empty `data`. The schema's
+title follows the data title. A file with other metadata (for example copied or
+renamed outside the app) opens with its metadata fixed and unsaved changes.
 
 On a Helix 6 site, the app doesn't read or write an `.html` schema. The list
 shows it with the mark "Must be migrated", and opening, saving, duplicating,
