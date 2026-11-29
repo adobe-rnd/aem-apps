@@ -19,8 +19,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
-import { createDaSource } from '../../../../../tools/apps/schema-editor/adapters/da-source.js';
-import { createSchemaRepository } from '../../../../../tools/apps/schema-editor/adapters/schemas.js';
+import { createStorage } from '../../../../../tools/apps/schema-editor/adapters/storage.js';
 import { createFakeSdk, status } from '../adapters/helpers/fake-sdk.js';
 
 const fixture = (file) => readFile(new URL(`./fixtures/${file}`, import.meta.url), 'utf8');
@@ -35,7 +34,7 @@ async function setup() {
       [`GET ${recorded.url}`]: async () => new Response(await fixture('product.html')),
     },
   });
-  const repository = createSchemaRepository(createDaSource(createDaApi(fake.sdk)));
+  const repository = createStorage(fake.sdk, createDaApi(fake.sdk));
   return { ...fake, recorded, repository };
 }
 

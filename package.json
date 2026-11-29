@@ -5,6 +5,7 @@
   "description": "Starter project for Adobe Helix",
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
+    "test:no-legacy": "node test/no-legacy.js",
     "test:watch": "node --test --watch \"test/**/*.test.js\"",
     "lint:js": "eslint .",
     "lint:css": "stylelint \"blocks/**/*.css\" \"styles/*.css\"",

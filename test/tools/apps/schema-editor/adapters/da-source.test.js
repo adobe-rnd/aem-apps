@@ -17,43 +17,59 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
 import { createDaSource } from '../../../../../tools/apps/schema-editor/adapters/da-source.js';
+import { createSourceBus } from '../../../../../tools/apps/schema-editor/adapters/source-bus.js';
 import { createFakeSdk, json, status } from './helpers/fake-sdk.js';
 
-const DA = 'https://admin.da.live';
 const BUS = 'https://api.aem.live/acme/sites/web';
 const SCHEMAS = '/acme/web/.da/forms/schemas';
-const DOC = '/acme/web/.da/forms/schemas/article.html';
-const AEM_DOC = '/.da/forms/schemas/article';
+const DOC = '/acme/web/.da/forms/schemas/article.json';
+const BUS_DOC = `${BUS}/source/.da/forms/schemas/article.json`;
 
 function setup(options) {
-  const fake = createFakeSdk(options);
-  return { ...fake, store: createDaSource(createDaApi(fake.sdk)) };
+  const fake = createFakeSdk({ hlx6: true, ...options });
+  return { ...fake, store: createDaSource(createDaApi(fake.sdk).request, createSourceBus()) };
 }
 
+describe('createSourceBus', () => {
+  it('locates a path of a site on the source bus', () => {
+    assert.deepEqual(createSourceBus().locate(DOC), {
+      source: BUS_DOC,
+      list: `${BUS_DOC}/`,
+    });
+    assert.equal(createSourceBus().locate('/acme/web').list, `${BUS}/source/`);
+  });
+
+  it('reads the DA config of a site from its editor config', () => {
+    assert.deepEqual(createSourceBus().configUrls({ org: 'acme', site: 'web' }), [
+      `${BUS}/config/editor/da.json`,
+    ]);
+  });
+});
+
 describe('createDaSource list', () => {
-  it('lists every page of a DA folder, or only the first', async () => {
-    const first = [{ name: 'a', ext: 'html', path: `${SCHEMAS}/a.html` }];
-    const second = [{ name: 'old', path: `${SCHEMAS}/old` }];
+  it('lists every page of a folder, or only the first', async () => {
+    const first = [{ name: 'a.json', 'content-type': 'application/json' }];
+    const second = [{ name: 'old/', 'content-type': 'application/folder' }];
     const { store, requests } = setup({
       routes: {
-        [`GET ${DA}/list${SCHEMAS}`]: ({ headers }) => (headers['da-continuation-token'] === 'next'
+        [`GET ${BUS}/source/.da/forms/schemas/`]: ({ headers }) => (headers['da-continuation-token'] === 'next'
           ? Response.json(second)
           : Response.json(first, { headers: { 'da-continuation-token': 'next' } })),
       },
     });
-    assert.deepEqual(await store.list({ path: SCHEMAS }), { items: [...first, ...second] });
+    const a = { name: 'a', ext: 'json', path: `${SCHEMAS}/a.json` };
+    assert.deepEqual(await store.list({ path: SCHEMAS }), { items: [a, { name: 'old', path: `${SCHEMAS}/old` }] });
     assert.equal(requests().length, 2);
-    assert.deepEqual(await store.list({ path: SCHEMAS, firstPage: true }), { items: first });
+    assert.deepEqual(await store.list({ path: SCHEMAS, firstPage: true }), { items: [a] });
     assert.equal(requests().length, 3);
   });
 
-  it('lists a Helix 6 folder as DA items, without hidden entries', async () => {
+  it('lists a folder as DA items, without hidden entries', async () => {
     const { store } = setup({
-      hlx6: true,
       routes: {
         [`GET ${BUS}/source/.da/forms/schemas/`]: json([
           { name: 'product.html', 'content-type': 'text/html', 'last-modified': 'Tue, 03 Nov 2026 10:00:00 GMT' },
-          { name: 'v1.2.html', 'content-type': 'text/html' },
+          { name: 'v1.2.json', 'content-type': 'application/json' },
           { name: 'drafts/', 'content-type': 'application/folder' },
           { name: '.hidden', 'content-type': 'text/plain' },
           { 'content-type': 'text/plain' },
@@ -65,7 +81,7 @@ describe('createDaSource list', () => {
         {
           name: 'product', ext: 'html', path: `${SCHEMAS}/product.html`, lastModified: Date.UTC(2026, 10, 3, 10),
         },
-        { name: 'v1.2', ext: 'html', path: `${SCHEMAS}/v1.2.html` },
+        { name: 'v1.2', ext: 'json', path: `${SCHEMAS}/v1.2.json` },
         { name: 'drafts', path: `${SCHEMAS}/drafts` },
       ],
     });
@@ -74,9 +90,9 @@ describe('createDaSource list', () => {
   it('fails with the listing\'s status, or none when there was no response', async () => {
     const { store } = setup({
       routes: {
-        [`GET ${DA}/list/acme/web/forbidden`]: status(403),
-        [`GET ${DA}/list/acme/web/broken`]: () => { throw new Error('IMS'); },
-        [`GET ${DA}/list/acme/web/odd`]: json({ not: 'a list' }),
+        [`GET ${BUS}/source/forbidden/`]: status(403),
+        [`GET ${BUS}/source/broken/`]: () => { throw new Error('IMS'); },
+        [`GET ${BUS}/source/odd/`]: json({ not: 'a list' }),
       },
     });
     assert.deepEqual(await store.list({ path: '/acme/web/missing' }), { error: 'Request failed.', status: 404 });
@@ -88,58 +104,27 @@ describe('createDaSource list', () => {
 
 describe('createDaSource read, write and remove', () => {
   it('reads a document, or fails with its status', async () => {
-    const { store } = setup({
-      routes: { [`GET ${DA}/source${DOC}`]: () => new Response('<main></main>') },
-    });
-    assert.deepEqual(await store.read({ path: DOC }), { text: '<main></main>' });
-    assert.deepEqual(await store.read({ path: `${SCHEMAS}/gone.html` }), { error: 'Request failed.', status: 404 });
+    const { store } = setup({ routes: { [`GET ${BUS_DOC}`]: () => new Response('{}') } });
+    assert.deepEqual(await store.read({ path: DOC }), { text: '{}' });
+    assert.deepEqual(await store.read({ path: `${SCHEMAS}/gone.json` }), { error: 'Request failed.', status: 404 });
   });
 
-  it('reads a Helix 6 document from the source bus', async () => {
-    const { store } = setup({
-      hlx6: true,
-      routes: { [`GET ${BUS}/source${AEM_DOC}.html`]: () => new Response('<main></main>') },
-    });
-    assert.deepEqual(await store.read({ path: DOC }), { text: '<main></main>' });
-  });
-
-  it('writes a DA document as a form upload', async () => {
-    const { store, requests } = setup({ routes: { [`POST ${DA}/source${DOC}`]: status(201) } });
-    assert.deepEqual(await store.write({ path: DOC, text: '<main>x</main>' }), { ok: true });
-    const { body } = requests()[0].opts;
-    const data = body.get('data');
-    assert.equal(data.type, 'text/html');
-    assert.equal(await data.text(), '<main>x</main>');
-  });
-
-  it('writes a Helix 6 document as is', async () => {
-    const { store, requests } = setup({
-      hlx6: true, routes: { [`POST ${BUS}/source${AEM_DOC}.html`]: status(201) },
-    });
-    assert.deepEqual(await store.write({ path: DOC, text: '<main>x</main>' }), { ok: true });
+  it('writes a document as is, with its media type', async () => {
+    const { store, requests } = setup({ routes: { [`POST ${BUS_DOC}`]: status(201) } });
+    assert.deepEqual(await store.write({ path: DOC, text: '{"a":1}', type: 'application/json' }), { ok: true });
     const { opts } = requests()[0];
-    assert.equal(opts.body, '<main>x</main>');
-    assert.equal(opts.headers['Content-Type'], 'text/html');
+    assert.equal(opts.body, '{"a":1}');
+    assert.equal(opts.headers['Content-Type'], 'application/json');
   });
 
   it('fails a write or remove with its status', async () => {
-    const { store } = setup({ routes: { [`POST ${DA}/source${DOC}`]: status(403) } });
-    assert.deepEqual(await store.write({ path: DOC, text: '' }), { error: 'Request failed.', status: 403 });
+    const { store } = setup({ routes: { [`POST ${BUS_DOC}`]: status(403) } });
+    assert.deepEqual(await store.write({ path: DOC, text: '', type: 'application/json' }), { error: 'Request failed.', status: 403 });
     assert.deepEqual(await store.remove({ path: DOC }), { error: 'Request failed.', status: 404 });
   });
 
   it('removes a document', async () => {
-    const { store } = setup({ routes: { [`DELETE ${DA}/source${DOC}`]: status(204) } });
+    const { store } = setup({ routes: { [`DELETE ${BUS_DOC}`]: status(204) } });
     assert.deepEqual(await store.remove({ path: DOC }), { ok: true });
-  });
-
-  it('fails without a request when the site\'s backend is unknown', async () => {
-    const { store, requests } = setup({ ping: status(503) });
-    const unlocated = { error: 'Couldn\'t locate the site\'s content. Try again.' };
-    assert.deepEqual(await store.list({ path: SCHEMAS }), unlocated);
-    assert.deepEqual(await store.read({ path: DOC }), unlocated);
-    assert.deepEqual(await store.write({ path: DOC, text: '' }), unlocated);
-    assert.deepEqual(await store.remove({ path: DOC }), unlocated);
-    assert.equal(requests().length, 0);
   });
 });

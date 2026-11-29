@@ -13,75 +13,51 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 const failure = (resp) => ({ error: 'Request failed.', status: resp?.status });
 const done = (resp) => (resp?.ok ? { ok: true } : failure(resp));
-const UNLOCATED = { error: 'Couldn\'t locate the site\'s content. Try again.' };
 
-// The source bus lists `{ name, content-type, last-modified }`, with folders as `name/`; DA lists
-// `{ name, ext?, path, lastModified }` already.
-function fromSourceBus({ name: fileName, 'content-type': type, 'last-modified': modified }, folder) {
-  const isFolder = fileName.endsWith('/') || type === 'application/folder';
-  const name = fileName.replace(/\/$/, '');
-  const path = `${folder}/${name}`;
-  const dot = name.lastIndexOf('.');
-  const item = isFolder || dot <= 0
-    ? { name, path }
-    : { name: name.slice(0, dot), ext: name.slice(dot + 1), path };
-  const lastModified = Date.parse(modified);
-  return Number.isNaN(lastModified) ? item : { ...item, lastModified };
-}
-
-/** Document storage over DA (legacy) and the AEM source bus (Helix 6). */
+/**
+ * Lists, reads, writes and removes the documents of absolute paths, `/{org}/{site}/...`, on one
+ * backend. The backend gives the URLs of a path (`locate`), the folder items of a listed page
+ * (`items`, DA's `{ name, ext?, path, lastModified? }`) and the request that uploads a document
+ * (`upload`).
+ */
 // eslint-disable-next-line import/prefer-default-export
-export function createDaSource(api) {
-  // Runs `operation(location, args)` once `args.path` is located; nothing runs where it can't be.
-  const located = (operation) => async (args) => {
-    let location;
-    try {
-      location = await api.locate(args.path);
-    } catch {
-      return UNLOCATED;
-    }
-    return operation(location, args);
-  };
-
+export function createDaSource(request, backend) {
   // Every page of the folder, or only the first with `firstPage`.
-  async function listFrom({ hlx6, list: url }, { path, firstPage }, continuationToken) {
+  async function listFrom(url, { path, firstPage }, continuationToken) {
     const headers = continuationToken ? { 'da-continuation-token': continuationToken } : {};
-    const resp = await api.request(url, { headers });
+    const resp = await request(url, { headers });
     const page = resp?.ok ? await resp.json().catch(() => undefined) : undefined;
     if (!Array.isArray(page)) return failure(resp);
-    const items = hlx6
-      ? page.filter(({ name }) => name && !name.startsWith('.'))
-        .map((item) => fromSourceBus(item, path))
-      : page;
+    const items = backend.items(page, path);
     const next = resp.headers.get('da-continuation-token');
     if (!next || firstPage) return { items };
-    const rest = await listFrom({ hlx6, list: url }, { path, firstPage }, next);
+    const rest = await listFrom(url, { path, firstPage }, next);
     return rest.error ? rest : { items: [...items, ...rest.items] };
   }
 
-  const read = located(async ({ source }) => {
-    const resp = await api.request(source);
+  async function list(args) {
+    return listFrom((await backend.locate(args.path)).list, args);
+  }
+
+  async function read({ path }) {
+    const resp = await request((await backend.locate(path)).source);
     const text = resp?.ok ? await resp.text().catch(() => undefined) : undefined;
     return text === undefined ? failure(resp) : { text };
-  });
+  }
 
-  // DA takes a form upload; the source bus takes the document itself.
-  const write = located(async ({ hlx6, source }, { text }) => {
-    if (hlx6) {
-      const headers = { 'Content-Type': 'text/html' };
-      return done(await api.request(source, { method: 'POST', headers, body: text }));
-    }
-    const body = new FormData();
-    body.append('data', new Blob([text], { type: 'text/html' }));
-    return done(await api.request(source, { method: 'POST', body }));
-  });
+  // `type` is the document's media type.
+  async function write({ path, text, type }) {
+    const { source } = await backend.locate(path);
+    return done(await request(source, backend.upload(text, type)));
+  }
 
-  const remove = located(async ({ source }) => done(await api.request(source, { method: 'DELETE' })));
+  async function remove({ path }) {
+    return done(await request((await backend.locate(path)).source, { method: 'DELETE' }));
+  }
 
   return {
-    list: located(listFrom), read, write, remove,
+    list, read, write, remove,
   };
 }

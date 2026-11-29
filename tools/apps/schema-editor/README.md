@@ -128,7 +128,21 @@ previous schema editor:
 /{org}/{site}/.da/forms/schemas/{name}.html
 ```
 
-The JSON Schema sits in a code block of the document (`core/codeblock.js`).
+The JSON Schema sits in a code block of the document
+(`adapters/legacy/schema-html.js`).
+
+The storage switch, `adapters/storage.js`, is the only module that knows the
+backend of a site. It pings the AEM admin (`isHlx6` in `adapters/da-api.js`):
+a Helix 6 site uses the source bus of api.aem.live (`adapters/source-bus.js`);
+a site the AEM admin doesn't know (`404`) is a legacy site on the DA admin
+(`adapters/legacy/da-admin.js`). Any other ping failure leaves the backend
+unknown, and nothing is read or written.
+
+Legacy code lives in `legacy/` folders, and its tests in
+`test/tools/apps/schema-editor/legacy/`. Only `storage.js` and other legacy
+modules may import it (lint enforces this), so that retiring the legacy
+backend only deletes those folders. `npm run test:no-legacy` runs the tests
+without them.
 
 ## Architecture
 

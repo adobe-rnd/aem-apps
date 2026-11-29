@@ -18,25 +18,9 @@ import { memoRetry } from './memo.js';
 const AEM_API = 'https://api.aem.live';
 const HLX_ADMIN = 'https://admin.hlx.page';
 
-// The SDK's fetch adds the user's token to any URL, so only known DA admins are used.
-const DA_ADMINS = [
-  'https://admin.da.live',
-  'https://stage-admin.da.live',
-  'https://admin.da.page',
-  'https://stage-admin.da.page',
-  'http://localhost:8787',
-];
-
-/**
- * Requests and URLs for DA content over the shell's DA SDK. Legacy DA sites use DA's admin API
- * and admin.hlx.page; Helix 6 sites use the AEM source bus (api.aem.live) for both.
- */
 // eslint-disable-next-line import/prefer-default-export
 export function createDaApi(sdk) {
-  const connection = Promise.resolve(sdk).then(({ context, actions }) => ({
-    daFetch: actions.daFetch,
-    daAdmin: DA_ADMINS.includes(context?.daOrigin) ? context.daOrigin : DA_ADMINS[0],
-  }));
+  const connection = Promise.resolve(sdk).then(({ actions }) => ({ daFetch: actions.daFetch }));
 
   // Resolves to the response, or undefined when the request fails before one.
   async function request(url, opts = {}) {
@@ -57,8 +41,9 @@ export function createDaApi(sdk) {
     return resp.headers.has('x-api-upgrade-available');
   }, ({ org, site }) => `/${org}/${site}`);
 
-  // A site the AEM admin doesn't know (404) is a DA one. Any other failure leaves the backend
-  // unknown, so this rejects rather than guess where to read and write.
+  // A site the AEM admin doesn't know (404) is a legacy (DA) one. Any other failure leaves the
+  // backend unknown, so this rejects rather than guess where to read and write. Only the storage
+  // switch (storage.js) calls it.
   async function isHlx6(site) {
     try {
       return await ping(site);
@@ -68,26 +53,5 @@ export function createDaApi(sdk) {
     }
   }
 
-  // The URLs that read, write and list an absolute DA path, `/{org}/{site}/...`. Rejects when the
-  // site's backend is unknown (see `isHlx6`).
-  async function locate(path) {
-    const [, org, site, ...parts] = path.split('/');
-    const sitePath = parts.length ? `/${parts.join('/')}` : '';
-    const [{ daAdmin }, hlx6] = await Promise.all([connection, isHlx6({ org, site })]);
-    if (hlx6) {
-      const base = `${AEM_API}/${org}/sites/${site}`;
-      return { hlx6, source: `${base}/source${sitePath}`, list: `${base}/source${sitePath}/` };
-    }
-    return { hlx6, source: `${daAdmin}/source${path}`, list: `${daAdmin}/list${path}` };
-  }
-
-  // The DA config docs of a site, org first. Helix 6 sites keep theirs in the editor config.
-  // Rejects when the site's backend is unknown.
-  async function configUrls({ org, site }) {
-    const [{ daAdmin }, hlx6] = await Promise.all([connection, isHlx6({ org, site })]);
-    if (hlx6) return [`${AEM_API}/${org}/sites/${site}/config/editor/da.json`];
-    return [`${daAdmin}/config/${org}/`, `${daAdmin}/config/${org}/${site}/`];
-  }
-
-  return { request, locate, configUrls };
+  return { request, isHlx6 };
 }

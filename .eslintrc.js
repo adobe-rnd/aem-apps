@@ -1,6 +1,13 @@
 // eslint-disable-next-line import/extensions -- the package exports this subpath without one
 const { rules: airbnbStyle } = require('eslint-config-airbnb-base/rules/style');
 
+// Only the storage switch (storage.js) and other legacy modules import legacy code, so that
+// retiring a legacy step only deletes `legacy/` folders (Helix 6 compatibility rules L1–L4).
+const LEGACY_IMPORTS = {
+  group: ['**/legacy/**'],
+  message: 'Only storage.js and legacy/ modules import legacy/ code.',
+};
+
 module.exports = {
   root: true,
   extends: 'airbnb-base',
@@ -18,8 +25,13 @@ module.exports = {
     'linebreak-style': ['error', 'unix'], // enforce unix linebreaks
     'no-param-reassign': [2, { props: false }], // allow modifying properties of param
     'import/no-cycle': 0, // Allow modules to use each other
+    'no-restricted-imports': ['error', { patterns: [LEGACY_IMPORTS] }],
   },
   overrides: [
+    {
+      files: ['tools/apps/**/storage.js', 'tools/apps/**/legacy/**/*.js', 'test/**/legacy/**/*.js'],
+      rules: { 'no-restricted-imports': 'off' },
+    },
     {
       files: ['test/**/*.js'],
       env: { node: true },
@@ -39,7 +51,7 @@ module.exports = {
           }],
         }],
         'no-restricted-imports': ['error', {
-          patterns: [{
+          patterns: [LEGACY_IMPORTS, {
             group: ['*:*'],
             message: 'Schema editor core is pure: it does not load modules from the network.',
           }],

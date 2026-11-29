@@ -13,15 +13,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import {
-  schemaPath, schemasFolder, unwrapSchemaHtml, wrapSchemaHtml,
-} from '../core/codeblock.js';
+import { schemaPath, schemasFolder } from '../core/codeblock.js';
 
 const NOT_FOUND = 404;
 
-/** The core's schema repository: one document per schema in the site's `.da/forms/schemas`. */
+/**
+ * The core's schema repository: one document per schema in the site's `.da/forms/schemas`, on
+ * one source (adapters/da-source.js), stored in one `format`:
+ * `{ ext, type, serialize(json) => text, parse(text) => { json, raw } | { raw?, error } }`.
+ */
 // eslint-disable-next-line import/prefer-default-export
-export function createSchemaRepository(source) {
+export function createSchemaRepository(source, format) {
+  const pathOf = ({ org, site, name }) => schemaPath(org, site, name, format.ext);
+
   // DA lists a missing site as empty (or 404), so a site with no content at all doesn't exist.
   async function siteMissing({ org, site }) {
     const listed = await source.list({ path: `/${org}/${site}`, firstPage: true });
@@ -35,26 +39,26 @@ export function createSchemaRepository(source) {
       return { error: listed.error, status: listed.status };
     }
     const items = (listed.items ?? [])
-      .filter((item) => item?.name && item.ext === 'html')
+      .filter((item) => item?.name && item.ext === format.ext)
       .map(({ name, lastModified }) => ({ name, lastModified }));
     if (!items.length && await siteMissing({ org, site })) return { items, siteMissing: true };
     return { items };
   }
 
-  async function read({ org, site, name }) {
-    const result = await source.read({ path: schemaPath(org, site, name) });
+  async function read(args) {
+    const result = await source.read({ path: pathOf(args) });
     if (result.error) {
       const error = result.status === NOT_FOUND ? 'Not found' : result.error;
       return { error, status: result.status };
     }
-    return unwrapSchemaHtml(result.text);
+    return format.parse(result.text);
   }
 
-  const save = ({
-    org, site, name, json,
-  }) => source.write({ path: schemaPath(org, site, name), text: wrapSchemaHtml(json) });
+  const save = ({ json, ...args }) => source.write({
+    path: pathOf(args), text: format.serialize(json), type: format.type,
+  });
 
-  const remove = ({ org, site, name }) => source.remove({ path: schemaPath(org, site, name) });
+  const remove = (args) => source.remove({ path: pathOf(args) });
 
   return {
     list, read, save, remove,

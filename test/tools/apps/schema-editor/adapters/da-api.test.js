@@ -18,46 +18,24 @@ import assert from 'node:assert/strict';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
 import { createFakeSdk, status } from './helpers/fake-sdk.js';
 
-const DOC = '/acme/web/.da/forms/schemas/article.html';
+describe('createDaApi isHlx6', () => {
+  const SITE = { org: 'acme', site: 'web' };
 
-describe('createDaApi', () => {
-  it('locates a DA site on the shell\'s DA admin and admin.hlx.page', async () => {
-    const { sdk } = createFakeSdk({ daOrigin: 'https://stage-admin.da.live' });
-    assert.deepEqual(await createDaApi(sdk).locate(DOC), {
-      hlx6: false,
-      source: `https://stage-admin.da.live/source${DOC}`,
-      list: `https://stage-admin.da.live/list${DOC}`,
-    });
-  });
-
-  it('locates a Helix 6 site on the source bus', async () => {
-    const { sdk } = createFakeSdk({ hlx6: true });
-    const base = 'https://api.aem.live/acme/sites/web';
-    assert.deepEqual(await createDaApi(sdk).locate(DOC), {
-      hlx6: true,
-      source: `${base}/source/.da/forms/schemas/article.html`,
-      list: `${base}/source/.da/forms/schemas/article.html/`,
-    });
-    assert.equal((await createDaApi(sdk).locate('/acme/web')).list, `${base}/source/`);
-  });
-
-  it('uses admin.da.live when the shell names no known DA admin', async () => {
-    const unknown = createFakeSdk({ daOrigin: 'https://example.com' });
-    assert.equal((await createDaApi(unknown.sdk).locate('/acme/web')).list, 'https://admin.da.live/list/acme/web');
-    const missing = createFakeSdk({ daOrigin: undefined });
-    assert.equal((await createDaApi(missing.sdk).locate('/acme/web')).list, 'https://admin.da.live/list/acme/web');
+  it('is true for a site whose ping announces Helix 6, and false otherwise', async () => {
+    assert.equal(await createDaApi(createFakeSdk({ hlx6: true }).sdk).isHlx6(SITE), true);
+    assert.equal(await createDaApi(createFakeSdk().sdk).isHlx6(SITE), false);
   });
 
   it('pings each site once, and again after a failed ping', async () => {
     let pingStatus = 500;
     const fake = createFakeSdk({ ping: () => new Response(null, { status: pingStatus }) });
-    const { locate } = createDaApi(fake.sdk);
-    await assert.rejects(Promise.all([locate('/acme/web/a'), locate('/acme/web/b')]));
+    const { isHlx6 } = createDaApi(fake.sdk);
+    await assert.rejects(Promise.all([isHlx6(SITE), isHlx6(SITE)]));
     assert.equal(fake.pings().length, 1);
     pingStatus = 200;
-    await locate('/acme/web/a');
-    await locate('/acme/web/b');
-    await locate('/acme/blog');
+    await isHlx6(SITE);
+    await isHlx6(SITE);
+    await isHlx6({ org: 'acme', site: 'blog' });
     assert.deepEqual(fake.pings().map(({ url }) => url), [
       'https://admin.hlx.page/ping/acme/web',
       'https://admin.hlx.page/ping/acme/web',
@@ -65,22 +43,23 @@ describe('createDaApi', () => {
     ]);
   });
 
-  it('fails to locate a site whose ping went unanswered, rather than guess its backend', async () => {
+  it('rejects when the ping went unanswered, rather than guess the backend', async () => {
     const failing = createFakeSdk({ ping: status(500) });
-    await assert.rejects(createDaApi(failing.sdk).locate(DOC));
-    await assert.rejects(createDaApi(failing.sdk).configUrls({ org: 'acme', site: 'web' }));
+    await assert.rejects(createDaApi(failing.sdk).isHlx6(SITE), { status: 500 });
     const broken = createFakeSdk({ ping: () => { throw new Error('IMS'); } });
-    await assert.rejects(createDaApi(broken.sdk).locate(DOC));
+    await assert.rejects(createDaApi(broken.sdk).isHlx6(SITE));
   });
 
-  it('locates a site the AEM admin doesn\'t know on DA, and pings it again next time', async () => {
+  it('is false for a site the AEM admin doesn\'t know, and pings it again next time', async () => {
     const fake = createFakeSdk({ ping: status(404) });
-    const { locate } = createDaApi(fake.sdk);
-    assert.equal((await locate(DOC)).source, `https://admin.da.live/source${DOC}`);
-    await locate(DOC);
+    const { isHlx6 } = createDaApi(fake.sdk);
+    assert.equal(await isHlx6(SITE), false);
+    assert.equal(await isHlx6(SITE), false);
     assert.equal(fake.pings().length, 2);
   });
+});
 
+describe('createDaApi request', () => {
   it('sends the full referrer to the AEM admin APIs only', async () => {
     const fake = createFakeSdk();
     const { request } = createDaApi(fake.sdk);

@@ -59,7 +59,7 @@ export function nodeByKey(model, key) {
   return [...walk(model)].find(({ node }) => node.key === key)?.node ?? null;
 }
 
-/** An in-memory schema repository (the port adapters/schemas.js implements). */
+/** An in-memory schema repository (the port adapters/storage.js implements). */
 export function memoryRepository(files = {}, { listError } = {}) {
   const store = { ...files };
   return {

@@ -17,12 +17,12 @@
 import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { createChat } from './chat.js';
 import { createDaApi } from './da-api.js';
-import { createDaSource } from './da-source.js';
-import { createSchemaRepository } from './schemas.js';
 import { createShellUrl } from './shell-url.js';
+import { createStorage } from './storage.js';
 
 // Requests wait for the shell's DA SDK handshake and go through its token-aware fetch.
 const daApi = createDaApi(DA_SDK);
-export const repository = createSchemaRepository(createDaSource(daApi));
-export const chat = createChat(DA_SDK, daApi);
+const storage = createStorage(DA_SDK, daApi);
+export const repository = storage;
+export const chat = createChat(DA_SDK, { request: daApi.request, configUrls: storage.configUrls });
 export const shellUrl = createShellUrl(DA_SDK);

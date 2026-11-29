@@ -17,17 +17,25 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createChat } from '../../../../../tools/apps/schema-editor/adapters/chat.js';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
+import { createSourceBus } from '../../../../../tools/apps/schema-editor/adapters/source-bus.js';
 import { createFakeSdk, json, status } from './helpers/fake-sdk.js';
 
-const ORG = 'GET https://admin.da.live/config/acme/';
-const SITE = 'GET https://admin.da.live/config/acme/web/';
+// The storage switch gives the config docs of the site's backend, the org's first.
+const ORG_URL = 'https://config.example/acme/';
+const SITE_URL = 'https://config.example/acme/web/';
+const ORG = `GET ${ORG_URL}`;
+const SITE = `GET ${SITE_URL}`;
 const flags = (rows) => json({ ':type': 'multi-sheet', flags: { data: rows } });
 
-function setup(options) {
+function chatOf(sdk, configUrls = async () => [ORG_URL, SITE_URL]) {
+  return createChat(sdk, { request: createDaApi(sdk).request, configUrls });
+}
+
+function setup({ configUrls, ...options } = {}) {
   const fake = createFakeSdk(options);
   const panels = [];
   fake.sdk.actions.showPanel = (name) => panels.push(name);
-  return { ...fake, panels, chat: createChat(fake.sdk, createDaApi(fake.sdk)) };
+  return { ...fake, panels, chat: chatOf(fake.sdk, configUrls) };
 }
 
 const site = { org: 'acme', site: 'web' };
@@ -61,7 +69,7 @@ describe('createChat', () => {
 
   it('reads a Helix 6 site\'s editor config', async () => {
     const { chat } = setup({
-      hlx6: true,
+      configUrls: createSourceBus().configUrls,
       routes: {
         'GET https://api.aem.live/acme/sites/web/config/editor/da.json': json({ flags: [{ key: 'ew.enabled', value: 'true' }] }),
       },
@@ -71,7 +79,7 @@ describe('createChat', () => {
 
   it('is unavailable without the shell\'s showPanel', async () => {
     const fake = createFakeSdk({ routes: { [SITE]: flags([{ key: 'ew.enabled', value: 'true' }]) } });
-    const chat = createChat(fake.sdk, createDaApi(fake.sdk));
+    const chat = chatOf(fake.sdk);
     assert.equal(await chat.isEnabled(site), false);
   });
 
@@ -83,6 +91,12 @@ describe('createChat', () => {
     assert.equal(await fake.chat.isEnabled(site), true);
     assert.equal(await fake.chat.isEnabled(site), true);
     assert.equal(fake.requests().filter(({ url }) => url.endsWith('/web/')).length, 2);
+  });
+
+  it('is disabled when the site\'s config docs are unknown', async () => {
+    const { chat, requests } = setup({ configUrls: async () => { throw new Error('ping'); } });
+    assert.equal(await chat.isEnabled(site), false);
+    assert.equal(requests().length, 0);
   });
 
   it('opens the chat panel', async () => {

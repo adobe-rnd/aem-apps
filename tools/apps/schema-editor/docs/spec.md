@@ -13,10 +13,10 @@ maps that subset onto its own model.
 
 | Step | Module | Guarantee |
 |---|---|---|
-| Read · unwrap | `adapters/schemas.js`, `core/codeblock.js` | Takes the JSON out of the document's single `<pre><code>`. Returns an error for anything that is not a JSON object. |
+| Read · unwrap | `adapters/schemas.js`, `adapters/legacy/schema-html.js` | Takes the JSON out of the document's single `<pre><code>`. Returns an error for anything that is not a JSON object. |
 | Parse | `core/model/parse.js` | Never throws. Unknown keywords go to `extras` on their node. Nodes it can't model become `unsupported` and keep their `raw` JSON and a `reason`. |
 | Serialize | `core/model/serialize.js` | Writes `extras` and `raw` back unchanged. Ids are dropped. Key order is stable, so `stringifySchema` can detect unsaved changes. |
-| Wrap · save | `adapters/schemas.js` | Writes the same document shape it reads. |
+| Wrap · save | `adapters/schemas.js`, `adapters/legacy/schema-html.js` | Writes the same document shape it reads. |
 
 A schema the editor does not fully understand still opens. It keeps the parts
 it can't model, flags them, and saves them back untouched.
