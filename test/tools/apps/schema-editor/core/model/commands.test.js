@@ -368,6 +368,20 @@ describe('document schema commands (Helix 6)', () => {
       .to.deep.equal(['metadata', 'data']);
   });
 
+  it('keeps the schema title and the data title the same, in one undo step', () => {
+    const titles = (model) => [model.root.title, child(model, 'data').title];
+    const model = blank();
+    const renamed = updateNode(model, { nodeId: model.root.id, patch: { title: 'Renamed' } });
+    expect(titles(renamed.model)).to.deep.equal(['Renamed', 'Renamed']);
+    const data = child(model, 'data');
+    const products = updateNode(model, { nodeId: data.id, patch: { title: 'Products' } }).model;
+    expect(titles(products)).to.deep.equal(['Products', 'Products']);
+    expect(child(products, 'data').key).to.equal('data');
+    const untitled = updateNode(products, { nodeId: data.id, patch: { title: undefined } }).model;
+    expect(serializeSchema(untitled)).to.not.have.property('title');
+    expect(serializeSchema(untitled).properties.data).to.not.have.property('title');
+  });
+
   it('switches data between a Group and a List of entries, keeping its fields', () => {
     const model = blank();
     const lead = createNode('text', { title: 'Lead', siblingKeys: [] });

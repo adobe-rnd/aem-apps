@@ -220,4 +220,12 @@ describe('document schema lint (Helix 6)', () => {
     const shape = doc((json) => { delete json.properties.metadata; json.required = ['data']; });
     expect(codes(lint(shape))).to.include('document-shape');
   });
+
+  it('flags a schema title that is not the data title', () => {
+    const renamed = lint(doc((json) => { json.title = 'Renamed'; }));
+    expect(renamed.map(({ code, severity, schemaPath }) => ({ code, severity, schemaPath })))
+      .to.deep.equal([{ code: 'document-title', severity: 'error', schemaPath: '' }]);
+    expect(renamed[0].message).to.match(/must be the same as the title of "data"/);
+    expect(codes(lint(doc((json) => { delete json.title; })))).to.include('document-title');
+  });
 });

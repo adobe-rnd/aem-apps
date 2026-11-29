@@ -202,7 +202,8 @@ export function duplicateNode(model, { nodeId }) {
 export function updateNode(model, { nodeId, patch }) {
   const entry = requireEntry(model, nodeId);
   assertEditable(model, nodeId);
-  if (documentRole(model, nodeId) === 'data' && FIELD_ONLY.some((field) => field in patch)) {
+  const role = documentRole(model, nodeId);
+  if (role === 'data' && FIELD_ONLY.some((field) => field in patch)) {
     throw new CommandError('The "data" key is fixed; every document stores its content there.');
   }
   const parentIsGroup = entry.parent?.kind === 'object';
@@ -215,7 +216,7 @@ export function updateNode(model, { nodeId, patch }) {
     else next[field] = value;
   });
   if ('key' in patch) next.keyManual = true;
-  if ('title' in patch && parentIsGroup && !next.keyManual && !next.keyLocked) {
+  if ('title' in patch && parentIsGroup && role !== 'data' && !next.keyManual && !next.keyLocked) {
     next.key = deriveKey(next.title, siblingKeys(entry.parent, nodeId));
   }
   if ('enum' in patch && Array.isArray(next.enum) && next.default !== undefined
@@ -223,9 +224,17 @@ export function updateNode(model, { nodeId, patch }) {
     delete next.default;
   }
   if (!parentIsGroup) next = omit(next, FIELD_ONLY);
+  let updated = replaceNode(model, nodeId, () => next);
+  // The document's title is a copy of the data title (SDK `toDocumentSchema`): one edit sets both.
+  const twin = { document: dataNode(model), data: model.root }[role];
+  if (twin && 'title' in patch) {
+    updated = replaceNode(updated, twin.id, (node) => (
+      next.title === undefined ? omit(node, ['title']) : { ...node, title: next.title }
+    ));
+  }
   const fields = Object.keys(patch).sort().join(',');
   return {
-    model: replaceNode(model, nodeId, () => next),
+    model: updated,
     label: `Edit ${next.title || 'field'}`,
     coalesceKey: `${nodeId}:${fields}`,
   };

@@ -106,8 +106,9 @@ function sameJson(a, b) {
 
 /**
  * The editor's own checks of a document model's fixed parts (the SDK checks the document
- * shape): the metadata must be the SDK's, naming this schema. Edits on the Code page can
- * change it; the error blocks saving.
+ * shape): the metadata must be the SDK's, naming this schema, and the document's title must be
+ * the data title. The editor keeps both so (`repairDocument` on read, `updateNode` on edits);
+ * only edits on the Code page can change them. The errors block saving.
  */
 export function documentIssues(model) {
   if (!model?.document) return [];
@@ -123,13 +124,28 @@ export function documentIssues(model) {
       schemaPath: '',
     }];
   }
-  if (sameJson(serializeNode(metadata, () => undefined), metadataSchemaOf(model.name))) return [];
-  return [{
-    code: 'document-metadata',
-    severity: 'error',
-    message: `The metadata is defined by Adobe and names this schema "${model.name}". `
-      + 'Undo the changes to it on the Code page.',
-    nodeId: metadata.id,
-    schemaPath: METADATA_POINTER,
-  }];
+  const issues = [];
+  if (!sameJson(serializeNode(metadata, () => undefined), metadataSchemaOf(model.name))) {
+    issues.push({
+      code: 'document-metadata',
+      severity: 'error',
+      message: `The metadata is defined by Adobe and must name this schema "${model.name}". `
+        + 'Restore it on the Code page.',
+      nodeId: metadata.id,
+      schemaPath: METADATA_POINTER,
+    });
+  }
+  const data = dataNode(model);
+  if (data && model.root.title !== data.title) {
+    issues.push({
+      code: 'document-title',
+      severity: 'error',
+      message: 'The schema title must be the same as the title of "data". '
+        + 'Edit either title to set both.',
+      nodeId: model.root.id,
+      schemaPath: '',
+      field: 'title',
+    });
+  }
+  return issues;
 }
