@@ -13,13 +13,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { describe, it } from 'node:test';
+/* global globalThis */
+import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
 import { createStorage } from '../../../../../tools/apps/schema-editor/adapters/storage.js';
 import { wrapSchemaHtml } from '../../../../../tools/apps/schema-editor/adapters/legacy/schema-html.js';
 import { toDocumentSchema } from '../../../../../tools/deps/da-sc-sdk/dist/index.js';
-import { createFakeSdk, status } from '../adapters/helpers/fake-sdk.js';
+import { createFakeSdk, json, status } from '../adapters/helpers/fake-sdk.js';
+import { stubSampleRum } from '../adapters/helpers/fake-rum.js';
 
 const DA = 'https://admin.da.live';
 const BUS = 'https://api.aem.live/acme/sites/web';
@@ -38,6 +40,8 @@ function setup(options) {
 }
 
 describe('createStorage', () => {
+  afterEach(() => { delete globalThis.window; });
+
   it('reads and saves the .json schemas of a Helix 6 site on the source bus', async () => {
     const file = JSON.stringify(toDocumentSchema({ name: 'article', schema: ARTICLE }), null, 2);
     const { storage, requests } = setup({
@@ -103,5 +107,37 @@ describe('createStorage', () => {
     assert.deepEqual(await setup({ ping: status(404) }).storage.configUrls(SITE), [
       `${DA}/config/acme/`, `${DA}/config/acme/web/`,
     ]);
+  });
+  it('sends sc-legacy-backend one time for each legacy site and page load', async () => {
+    const sent = stubSampleRum();
+    const { storage } = setup({ ping: status(404) });
+    await storage.list(SITE);
+    await storage.read({ ...SITE, name: 'article' });
+    await storage.list({ org: 'acme', site: 'blog' });
+    assert.deepEqual(sent, [
+      ['sc-legacy-backend', { source: 'schema-editor', target: '/acme/web' }],
+      ['sc-legacy-backend', { source: 'schema-editor', target: '/acme/blog' }],
+    ]);
+  });
+
+  it('marks and blocks the .html schemas of a Helix 6 site, with one RUM event each', async () => {
+    const sent = stubSampleRum();
+    const { storage, requests } = setup({
+      hlx6: true,
+      routes: {
+        [`GET ${BUS}/source/.da/forms/schemas/`]: json([{ name: 'article.html', 'content-type': 'text/html' }]),
+        [`GET ${BUS}/source${DOC}`]: () => new Response(wrapSchemaHtml(ARTICLE)),
+      },
+    });
+    const { items } = await storage.list(SITE);
+    assert.equal(items[0].mark, 'Must be migrated');
+    await storage.list(SITE);
+    const blocked = await storage.read({ ...SITE, name: 'article' });
+    assert.match(blocked.error, /old HTML format/);
+    assert.equal((await storage.remove({ ...SITE, name: 'article' })).ok, false);
+    assert.deepEqual(sent, [[
+      'sc-legacy-html', { source: 'schema-editor', target: `/acme/web${DOC}` },
+    ]]);
+    assert.ok(requests().every(({ method, url }) => method === 'GET' && url.endsWith('/')));
   });
 });

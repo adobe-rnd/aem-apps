@@ -139,7 +139,7 @@ class SeBrowse extends LitElement {
     this._items = items;
     this._error = null;
     this._status = 'ready';
-    this._loadSummaries(items, loadId);
+    this._loadSummaries(items.filter((item) => !item.blocked), loadId);
   }
 
   async _loadSummaries(items, loadId) {
@@ -175,7 +175,18 @@ class SeBrowse extends LitElement {
     }
   }
 
+  // A schema the app must not touch (e.g. an `.html` schema on Helix 6) only tells why.
+  _blocked(item) {
+    if (item.blocked) toast({ message: item.blocked, variant: 'warning' });
+    return !!item.blocked;
+  }
+
+  _onRowLink(event, item) {
+    if (this._blocked(item)) event.preventDefault();
+  }
+
   _onRowAction(item, id) {
+    if (this._blocked(item)) return;
     const actions = {
       duplicate: () => duplicateSchema(this._catalog, item, {
         title: this._titleOf(item), names: this._names, onCreated: (name) => this._open(name),
@@ -191,6 +202,7 @@ class SeBrowse extends LitElement {
 
   /** What is wrong with an item, `{ severity, label }`, or null when nothing is. */
   _alertOf(item) {
+    if (item.mark) return { severity: 'warning', label: item.mark };
     const summary = this._summaries.get(item.name);
     if (summary?.error) return { severity: 'error', label: "Can't read this schema" };
     if (summary?.errors) return { severity: 'error', label: plural(summary.errors, 'error') };
@@ -222,7 +234,7 @@ class SeBrowse extends LitElement {
     popover.show({ anchor, placement: 'below-end' });
   }
 
-  /** The alert's popover: what is wrong, and the one way to the schema's Issues tab. */
+  /** The alert's popover: what is wrong and, unless blocked, the way to the Issues tab. */
   _renderAlertPopover() {
     const item = this._alertItem;
     const alert = item && this._alertOf(item);
@@ -234,8 +246,9 @@ class SeBrowse extends LitElement {
       <nx-popover class="alert-popover" @close=${() => { this._alertItem = null; }}>
         ${alert ? html`
           <p class="alert-summary is-${alert.severity}">
-            ${icon('alert')}<span>${alert.label}</span><span aria-hidden="true">·</span>
-            <button type="button" class="alert-open" @click=${open}>Open issues</button>
+            ${icon('alert')}<span>${alert.label}</span>
+            ${item.blocked ? nothing : html`<span aria-hidden="true">·</span>
+              <button type="button" class="alert-open" @click=${open}>Open issues</button>`}
           </p>` : nothing}
       </nx-popover>
     `;
@@ -245,7 +258,7 @@ class SeBrowse extends LitElement {
     const href = routeHash({ org: this.org, site: this.site, name: item.name });
     return html`
       <li class="row">
-        <a class="row-link" href=${href}>
+        <a class="row-link" href=${href} @click=${(e) => this._onRowLink(e, item)}>
           <span class="row-title">${icon('schema')}<span class="row-text">${this._titleOf(item)}</span></span>
           <span class="row-name">${item.name}</span>
           <span class="row-modified">${formatDate(item.lastModified) || '—'}</span>

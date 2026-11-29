@@ -16,11 +16,15 @@
 // The storage switch: the only module that knows the backend of a site (`isHlx6`). It gives the
 // core the schema repository of that backend.
 import { createDaSource } from './da-source.js';
+import { createRum } from './rum.js';
 import { jsonFormat } from './schema-json.js';
 import { createSchemaRepository } from './schemas.js';
 import { createSourceBus } from './source-bus.js';
 import { createDaAdmin } from './legacy/da-admin.js';
+import { createMigrationCheck } from './legacy/migration-check.js';
 import { htmlFormat } from './legacy/schema-html.js';
+
+const RUM_SOURCE = 'schema-editor';
 
 // When the AEM admin ping fails (other than 404), nothing is read or written for the site.
 export const STORAGE_UNKNOWN = Object.freeze({
@@ -28,15 +32,26 @@ export const STORAGE_UNKNOWN = Object.freeze({
   storageUnknown: true,
 });
 
-export function createStorage(sdk, api) {
-  const backend = (location, format) => ({
-    location, schemas: createSchemaRepository(createDaSource(api.request, location), format),
-  });
-  const helix6 = backend(createSourceBus(), jsonFormat);
+/**
+ * `rum` is `send(checkpoint, target)` (adapters/rum.js); one per page load. It tells when a
+ * site uses the legacy backend, and when a Helix 6 site still has `.html` schemas.
+ */
+export function createStorage(sdk, api, { rum = createRum(RUM_SOURCE) } = {}) {
+  const backend = (location, format, check) => {
+    const source = createDaSource(api.request, location);
+    return { location, schemas: createSchemaRepository(source, format, check?.(source)) };
+  };
+  const helix6 = backend(createSourceBus(), jsonFormat, (source) => createMigrationCheck({
+    source, rum,
+  }));
   const legacy = backend(createDaAdmin(sdk), htmlFormat);
 
   // Rejects when the site's backend is unknown (see `isHlx6`).
-  const backendOf = async ({ org, site }) => (await api.isHlx6({ org, site }) ? helix6 : legacy);
+  const backendOf = async ({ org, site }) => {
+    if (await api.isHlx6({ org, site })) return helix6;
+    rum('sc-legacy-backend', `/${org}/${site}`);
+    return legacy;
+  };
 
   // Runs `operation` of the site's repository; nothing runs where the backend is unknown.
   const routed = (operation, failed = {}) => async (args) => {

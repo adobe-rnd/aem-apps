@@ -17,15 +17,29 @@ import { schemaPath, schemasFolder } from '../core/codeblock.js';
 
 const NOT_FOUND = 404;
 
+// No schema is blocked.
+const NO_CHECK = {
+  list: () => [],
+  blocked: () => undefined,
+  missing: async () => undefined,
+};
+
 /**
  * The core's schema repository: one document per schema in the site's `.da/forms/schemas`, on
  * one source (adapters/da-source.js), stored in one `format`:
  * `{ ext, serialize(json, name) => text, parse(text) => { json, raw, file? } | { raw?, error } }`.
  * `file` is the stored file, where it is more than the schema.
+ *
+ * `check` blocks schemas the app must not touch (adapters/legacy/migration-check.js):
+ * `list({ org, site, files, names })` gives marked items for the listed `files` in other
+ * formats, `blocked({ org, site, name })` the message of a marked schema, and
+ * `missing({ org, site, name })` the message of a schema that wasn't found but is blocked.
+ * A blocked schema is never read, written or deleted: its result is `{ error, blocked: true }`.
  */
 // eslint-disable-next-line import/prefer-default-export
-export function createSchemaRepository(source, format) {
+export function createSchemaRepository(source, format, check = NO_CHECK) {
   const pathOf = ({ org, site, name }) => schemaPath(org, site, name, format.ext);
+  const blockedResult = (error, failed = {}) => ({ ...failed, error, blocked: true });
 
   // DA lists a missing site as empty (or 404), so a site with no content at all doesn't exist.
   async function siteMissing({ org, site }) {
@@ -39,15 +53,27 @@ export function createSchemaRepository(source, format) {
     if (listed.error && listed.status !== NOT_FOUND) {
       return { error: listed.error, status: listed.status };
     }
-    const items = (listed.items ?? [])
-      .filter((item) => item?.name && item.ext === format.ext)
+    const files = (listed.items ?? []).filter((item) => item?.name);
+    const schemas = files
+      .filter((item) => item.ext === format.ext)
       .map(({ name, lastModified }) => ({ name, lastModified }));
+    const others = files.filter((item) => item.ext && item.ext !== format.ext);
+    const names = schemas.map(({ name }) => name);
+    const items = [...schemas, ...check.list({
+      org, site, files: others, names,
+    })];
     if (!items.length && await siteMissing({ org, site })) return { items, siteMissing: true };
     return { items };
   }
 
   async function read(args) {
+    const blocked = check.blocked(args);
+    if (blocked) return blockedResult(blocked);
     const result = await source.read({ path: pathOf(args) });
+    if (result.status === NOT_FOUND) {
+      const missing = await check.missing(args);
+      if (missing) return blockedResult(missing);
+    }
     if (result.error) {
       const error = result.status === NOT_FOUND ? 'Not found' : result.error;
       return { error, status: result.status };
@@ -55,11 +81,17 @@ export function createSchemaRepository(source, format) {
     return format.parse(result.text);
   }
 
-  const save = ({ json, ...args }) => source.write({
-    path: pathOf(args), text: format.serialize(json, args.name),
-  });
+  function save({ json, ...args }) {
+    const blocked = check.blocked(args);
+    if (blocked) return Promise.resolve(blockedResult(blocked, { ok: false }));
+    return source.write({ path: pathOf(args), text: format.serialize(json, args.name) });
+  }
 
-  const remove = (args) => source.remove({ path: pathOf(args) });
+  function remove(args) {
+    const blocked = check.blocked(args);
+    if (blocked) return Promise.resolve(blockedResult(blocked, { ok: false }));
+    return source.remove({ path: pathOf(args) });
+  }
 
   return {
     list, read, save, remove,

@@ -141,6 +141,19 @@ unknown: nothing is read or written, the app shows "The storage of this site is
 not known. Try again later. Your changes are not saved." and disables New
 until a retry succeeds; the editor doesn't open the schema, so it can't save.
 
+On a Helix 6 site, the app doesn't read or write an `.html` schema. The list
+shows it with the mark "Must be migrated", and opening, saving, duplicating,
+copying or deleting it shows "This content uses the old HTML format. The SC
+team must migrate it to JSON before you can open it." instead
+(`adapters/legacy/migration-check.js`). The app never converts it; the SC team
+migrates the files.
+
+The app sends RUM events (`adapters/rum.js`, with `/tools/deps/rum.js`) that
+tell when the legacy code is still used: `sc-legacy-backend` when the switch
+selects the legacy backend (target `/{org}/{site}`), and `sc-legacy-html` when
+the migration check finds an `.html` schema (target: its path). Each is sent
+one time for each target and page load.
+
 Legacy code lives in `legacy/` folders, and its tests in
 `test/tools/apps/schema-editor/legacy/`. Only `storage.js` and other legacy
 modules may import it (lint enforces this), so that retiring the legacy
