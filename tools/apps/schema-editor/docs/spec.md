@@ -9,7 +9,7 @@ maps that subset onto its own model.
 
 ## The round trip
 
-![Round trip: DA document to JSON Schema to authoring model and back, checked by the SC SDK and the editor's own checks on every edit](diagrams/round-trip.svg)
+![Round trip on two paths. Helix 6: the .json file, checked with isDocumentSchema, becomes the authoring model as a whole and is saved as is. Legacy: the JSON Schema in the .html document's code block becomes the model and is wrapped back on save. The SC SDK and the editor's own checks run on every edit](diagrams/round-trip.svg)
 
 | Step | Module | Guarantee |
 |---|---|---|
