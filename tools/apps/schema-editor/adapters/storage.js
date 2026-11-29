@@ -30,49 +30,70 @@ export const STORAGE_UNKNOWN = Object.freeze({
   storageUnknown: true,
 });
 
-// The legacy adapter and the Helix 6 migration check. A dynamic import, so that the switch still
-// loads when the legacy folders are deleted (`npm run test:no-legacy`). Until the retirement, a
-// failed load means the storage is not known: without the check, an `.html` schema isn't blocked.
+// Dynamic imports, so that the switch still loads when the legacy code of a retirement step is
+// deleted (`npm run test:no-legacy`, `npm run test:no-legacy-step1`).
+// LEGACY(step 1): the adapter of the legacy backend. Until step 1, a failed load means the
+// storage of a legacy site is not known — see compatibility-and-retirement.md
 async function importLegacy() {
-  const [{ createDaAdmin }, { htmlFormat }, { createMigrationCheck }] = await Promise.all([
+  const [{ createDaAdmin }, { htmlFormat }] = await Promise.all([
     import('./legacy/da-admin.js'),
     import('./legacy/schema-html.js'),
-    import('./legacy/migration-check.js'),
   ]);
-  return { createDaAdmin, htmlFormat, createMigrationCheck };
+  return { createDaAdmin, htmlFormat };
+}
+
+// LEGACY(step 2): the migration check of the Helix 6 backend. A deleted module means no check;
+// any other failed load means the storage is not known, because without the check an `.html`
+// schema isn't blocked — see compatibility-and-retirement.md
+async function importMigrationCheck() {
+  try {
+    return await import('./legacy/migration-check.js');
+  } catch (error) {
+    if (error?.code === 'ERR_MODULE_NOT_FOUND') return {};
+    throw error;
+  }
 }
 
 /**
  * `rum` is `send(checkpoint, target)` (adapters/rum.js); one per page load. It tells when a
  * site uses the legacy backend, and when a Helix 6 site still has `.html` schemas.
- * `loadLegacy` gives the legacy modules (tests only).
+ * `loadLegacy` gives the legacy backend modules and `loadMigrationCheck` the migration check
+ * module (tests only).
  */
 export function createStorage(sdk, api, {
-  rum = createRum(RUM_SOURCE), loadLegacy = importLegacy,
+  rum = createRum(RUM_SOURCE),
+  loadLegacy = importLegacy, // LEGACY(step 1): see compatibility-and-retirement.md
+  loadMigrationCheck = importMigrationCheck, // LEGACY(step 2): see compatibility-and-retirement.md
 } = {}) {
   const backend = (location, format, check) => {
     const source = createDaSource(api.request, location);
     return { location, schemas: createSchemaRepository(source, format, check?.(source)) };
   };
 
-  // Both backends, made one time, so that the migration check keeps its marks.
-  const backends = memoRetry(async () => {
-    const { createDaAdmin, htmlFormat, createMigrationCheck } = await loadLegacy();
-    return {
-      helix6: backend(createSourceBus(), jsonFormat, createMigrationCheck && ((source) => (
-        createMigrationCheck({ source, rum })
-      ))),
-      legacy: createDaAdmin && backend(createDaAdmin(sdk), htmlFormat),
-    };
-  }, () => 'backends');
+  // Each backend is made one time, so that the migration check keeps its marks.
+  const helix6 = memoRetry(async () => {
+    const { createMigrationCheck } = await loadMigrationCheck();
+    return backend(createSourceBus(), jsonFormat, createMigrationCheck && ((source) => (
+      createMigrationCheck({ source, rum })
+    )));
+  }, () => 'helix6');
 
-  // Rejects when the site's backend is unknown (see `isHlx6`) or the legacy modules don't load.
+  // LEGACY(step 1): the legacy backend — see compatibility-and-retirement.md
+  const legacy = memoRetry(async () => {
+    const { createDaAdmin, htmlFormat } = await loadLegacy();
+    return backend(createDaAdmin(sdk), htmlFormat);
+  }, () => 'legacy');
+
+  // Rejects when the site's backend is unknown (see `isHlx6`) or its modules don't load.
   const backendOf = async ({ org, site }) => {
+    // LEGACY(step 1): the ping; after step 1 every site is Helix 6 — see
+    // compatibility-and-retirement.md
     const hlx6 = await api.isHlx6({ org, site });
-    const { helix6, legacy } = await backends();
-    if (hlx6) return helix6;
+    if (hlx6) return helix6();
+    // LEGACY(step 1): the legacy branch and its RUM event — see compatibility-and-retirement.md
+    const repository = await legacy();
     rum('sc-legacy-backend', `/${org}/${site}`);
-    return legacy;
+    return repository;
   };
 
   // Runs `operation` of the site's repository; nothing runs where the backend is unknown.

@@ -20,8 +20,9 @@ import { STORAGE_UNKNOWN, createStorage } from '../../../../../tools/apps/schema
 import { toDocumentSchema } from '../../../../../tools/deps/da-sc-sdk/dist/index.js';
 import { createFakeSdk, status } from './helpers/fake-sdk.js';
 
-// The storage switch on Helix 6 and with an unknown backend. These tests don't load the legacy
-// modules, so that they also run without the legacy/ folders (`npm run test:no-legacy`).
+// The storage switch on Helix 6 and with an unknown backend. These tests use the switch's own
+// loaders and don't need the legacy modules, so that they also run without the legacy code
+// (`npm run test:no-legacy`, `npm run test:no-legacy-step1`).
 const BUS = 'https://api.aem.live/acme/sites/web';
 const JSON_DOC = '/.da/forms/schemas/article.json';
 const SITE = { org: 'acme', site: 'web' };
@@ -33,9 +34,9 @@ const UNKNOWN = {
   storageUnknown: true,
 };
 const announce = () => new Response(null, { headers: { 'x-api-upgrade-available': 'true' } });
-const noLegacy = async () => ({});
+const failedImport = async () => { throw new TypeError('Failed to fetch dynamically imported module'); };
 
-function setup({ loadLegacy = noLegacy, ...options } = {}) {
+function setup({ loaders = {}, ...options } = {}) {
   const fake = createFakeSdk({
     hlx6: true,
     routes: {
@@ -44,7 +45,7 @@ function setup({ loadLegacy = noLegacy, ...options } = {}) {
     },
     ...options,
   });
-  const storage = createStorage(fake.sdk, createDaApi(fake.sdk), { rum: () => {}, loadLegacy });
+  const storage = createStorage(fake.sdk, createDaApi(fake.sdk), { rum: () => {}, ...loaders });
   return { ...fake, storage };
 }
 
@@ -102,13 +103,30 @@ describe('createStorage (Helix 6)', () => {
     assert.deepEqual(sent(requests), [`POST ${BUS}/source${JSON_DOC}`]);
   });
 
-  it('gives the ping message while the legacy modules don\'t load, and loads them again', async () => {
-    let loadLegacy = async () => { throw new TypeError('Failed to fetch dynamically imported module'); };
-    const { storage, requests } = setup({ loadLegacy: () => loadLegacy() });
+  it('gives the ping message while the migration check doesn\'t load, and loads it again', async () => {
+    let loadMigrationCheck = failedImport;
+    const loaders = { loadMigrationCheck: () => loadMigrationCheck() };
+    const { storage, requests } = setup({ loaders });
     assert.deepEqual(await storage.read({ ...SITE, name: 'article' }), UNKNOWN);
     assert.equal(requests().length, 0);
-    loadLegacy = noLegacy;
+    loadMigrationCheck = async () => ({});
     assert.deepEqual((await storage.read({ ...SITE, name: 'article' })).json, DOC);
+  });
+
+  it('keeps a Helix 6 site working when the legacy backend doesn\'t load', async () => {
+    const { storage } = setup({ loaders: { loadLegacy: failedImport } });
+    assert.deepEqual((await storage.read({ ...SITE, name: 'article' })).json, DOC);
+  });
+
+  it('gives the ping message for a legacy site while the legacy backend doesn\'t load', async () => {
+    const { storage, requests } = setup({
+      ping: status(404), loaders: { loadLegacy: failedImport },
+    });
+    assert.deepEqual(await storage.read({ ...SITE, name: 'article' }), UNKNOWN);
+    assert.deepEqual(await storage.save({ ...SITE, name: 'article', json: ARTICLE }), {
+      ok: false, ...UNKNOWN,
+    });
+    assert.equal(requests().length, 0);
   });
 
   it('gives the DA config doc of a Helix 6 site', async () => {
