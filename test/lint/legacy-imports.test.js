@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 // Only the storage switch (storage.js) and legacy modules import legacy/ code (Helix 6
-// compatibility rule L3). See LEGACY_IMPORTS in .eslintrc.js.
+// compatibility rule L3). See .eslintrc.js.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ESLint } from 'eslint';
@@ -31,6 +31,8 @@ describe('legacy imports', () => {
   it('fail the lint check outside storage.js and legacy/', async () => {
     assert.equal(await legacyImportErrors('tools/apps/any/adapters/schemas.js', './legacy/a.js'), 1);
     assert.equal(await legacyImportErrors('tools/apps/any/ui/view.js', '../adapters/legacy/a.js'), 1);
+    assert.equal(await legacyImportErrors('tools/apps/graphql/core/a.js', './legacy/a.js'), 1);
+    assert.equal(await legacyImportErrors('tools/apps/schema-editor/core/a.js', './legacy/a.js'), 1);
     assert.equal(
       await legacyImportErrors('test/tools/apps/any/adapters/a.test.js', '../../../../../tools/apps/any/adapters/legacy/a.js'),
       1,
