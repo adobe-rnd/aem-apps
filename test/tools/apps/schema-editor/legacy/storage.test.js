@@ -25,7 +25,10 @@ const BUS = 'https://api.aem.live/acme/sites/web';
 const DOC = '/.da/forms/schemas/article.html';
 const SITE = { org: 'acme', site: 'web' };
 const ARTICLE = { type: 'object', title: 'Article', properties: {} };
-const UNLOCATED = { error: 'Couldn\'t locate the site\'s content. Try again.' };
+const UNKNOWN = {
+  error: 'The storage of this site is not known. Try again later. Your changes are not saved.',
+  storageUnknown: true,
+};
 
 function setup(options) {
   const fake = createFakeSdk(options);
@@ -62,14 +65,34 @@ describe('createStorage', () => {
     assert.equal(pings().length, 2);
   });
 
-  it('fails without a request when the site\'s backend is unknown', async () => {
-    const { storage, requests } = setup({ ping: status(503) });
-    assert.deepEqual(await storage.list(SITE), UNLOCATED);
-    assert.deepEqual(await storage.read({ ...SITE, name: 'article' }), UNLOCATED);
-    assert.deepEqual(await storage.save({ ...SITE, name: 'article', json: ARTICLE }), UNLOCATED);
-    assert.deepEqual(await storage.remove({ ...SITE, name: 'article' }), UNLOCATED);
-    await assert.rejects(storage.configUrls(SITE));
-    assert.equal(requests().length, 0);
+  [500, 503].forEach((code) => {
+    it(`gives the ping message and writes nothing when the ping fails with ${code}`, async () => {
+      const { storage, requests, pings } = setup({ ping: status(code) });
+      assert.deepEqual(await storage.list(SITE), UNKNOWN);
+      assert.deepEqual(await storage.read({ ...SITE, name: 'article' }), UNKNOWN);
+      assert.deepEqual(
+        await storage.save({ ...SITE, name: 'article', json: ARTICLE }),
+        { ok: false, ...UNKNOWN },
+      );
+      assert.deepEqual(await storage.remove({ ...SITE, name: 'article' }), { ok: false, ...UNKNOWN });
+      await assert.rejects(storage.configUrls(SITE));
+      assert.equal(requests().length, 0);
+      assert.equal(pings().length, 5);
+    });
+  });
+
+  it('uses the storage of the site once a failed ping succeeds', async () => {
+    let ping = status(500);
+    const { storage, requests } = setup({
+      ping: (...args) => ping(...args),
+      routes: { [`POST ${DA}/source/acme/web${DOC}`]: status(201) },
+    });
+    assert.equal((await storage.save({ ...SITE, name: 'article', json: ARTICLE })).ok, false);
+    ping = status(404);
+    assert.deepEqual(await storage.save({ ...SITE, name: 'article', json: ARTICLE }), { ok: true });
+    assert.deepEqual(requests().map(({ method, url }) => `${method} ${url}`), [
+      `POST ${DA}/source/acme/web${DOC}`,
+    ]);
   });
 
   it('gives the DA config docs of the site\'s backend', async () => {

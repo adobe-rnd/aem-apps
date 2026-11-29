@@ -122,20 +122,22 @@ class SeBrowse extends LitElement {
     this._summaries = new Map();
 
     const {
-      items, error, status, siteMissing,
+      items, error, status, siteMissing, storageUnknown,
     } = await this._catalog.list();
     if (loadId !== this._loadId) return;
     if (siteMissing) {
       this._items = [];
+      this._error = null;
       this._status = 'missing';
       return;
     }
     if (error) {
       this._status = 'error';
-      this._error = { message: error, status };
+      this._error = { message: error, status, storageUnknown: !!storageUnknown };
       return;
     }
     this._items = items;
+    this._error = null;
     this._status = 'ready';
     this._loadSummaries(items, loadId);
   }
@@ -387,7 +389,19 @@ class SeBrowse extends LitElement {
     `;
   }
 
+  /**
+   * No New on a site that doesn't exist: there is nowhere to create it. Nor, until a retry
+   * succeeds, where the site's storage is not known (the ping failed): nothing can be saved.
+   */
   _renderNew() {
+    if (this._status === 'missing') return nothing;
+    if (this._error?.storageUnknown) {
+      return html`
+        <button type="button" class="nx-btn-accent new-btn" aria-label="New schema" disabled>
+          New ${icon('chevronDown')}
+        </button>
+      `;
+    }
     return html`
       <nx-menu size="m" placement="below-end" .items=${newSchemaItems(this._chatEnabled)}
         @select=${(e) => this._create(e.detail.id)}>

@@ -138,4 +138,26 @@ describe('schema catalog', () => {
     expect(repository.store.person).to.equal(undefined);
     expect((await catalog.summary({ name: 'person' })).error).to.equal('Not found');
   });
+
+  it('gives the ping message and writes nothing where the site\'s storage is unknown', async () => {
+    const unknown = {
+      error: 'The storage of this site is not known. Try again later. Your changes are not saved.',
+      storageUnknown: true,
+    };
+    const calls = [];
+    const failed = (name, result) => async () => { calls.push(name); return { ...result }; };
+    const repository = {
+      list: failed('list', unknown),
+      read: failed('read', unknown),
+      save: failed('save', { ok: false, ...unknown }),
+      remove: failed('remove', { ok: false, ...unknown }),
+    };
+    const catalog = new SchemaCatalog({ org: 'o', site: 's', repository });
+    expect(await catalog.list()).to.deep.equal(unknown);
+    const notSaved = { ok: false, error: unknown.error };
+    expect(await catalog.create({ name: 'a', title: 'A' })).to.deep.equal(notSaved);
+    expect(await catalog.duplicate({ from: 'person', name: 'b' })).to.deep.equal(notSaved);
+    expect(await catalog.remove({ name: 'person' })).to.deep.equal(notSaved);
+    expect(calls).to.deep.equal(['list', 'save', 'read', 'remove']);
+  });
 });

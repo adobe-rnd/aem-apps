@@ -75,6 +75,17 @@ describe('SchemaStore', () => {
     expect(store.error).to.contain('not found');
   });
 
+  it('shows the ping message and does not save where the site\'s storage is unknown', async () => {
+    const error = 'The storage of this site is not known. Try again later. Your changes are not saved.';
+    const { store, saves } = setup({ read: async () => ({ error, storageUnknown: true }) });
+    expect(await store.load()).to.equal(false);
+    expect(store.status).to.equal('error');
+    expect(store.missing).to.equal(false);
+    expect(store.error).to.equal(error);
+    expect(await store.save()).to.deep.equal({ ok: false });
+    expect(saves).to.have.length(0);
+  });
+
   it('dispatches commands with undo/redo and dirty tracking', async () => {
     const { store, seen } = setup();
     await store.load();

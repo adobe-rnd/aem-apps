@@ -21,9 +21,12 @@ import { createSourceBus } from './source-bus.js';
 import { createDaAdmin } from './legacy/da-admin.js';
 import { htmlFormat } from './legacy/schema-html.js';
 
-const UNLOCATED = { error: 'Couldn\'t locate the site\'s content. Try again.' };
+// When the AEM admin ping fails (other than 404), nothing is read or written for the site.
+export const STORAGE_UNKNOWN = Object.freeze({
+  error: 'The storage of this site is not known. Try again later. Your changes are not saved.',
+  storageUnknown: true,
+});
 
-// eslint-disable-next-line import/prefer-default-export
 export function createStorage(sdk, api) {
   const backend = (location, format) => ({
     location, schemas: createSchemaRepository(createDaSource(api.request, location), format),
@@ -36,12 +39,12 @@ export function createStorage(sdk, api) {
   const backendOf = async ({ org, site }) => (await api.isHlx6({ org, site }) ? helix6 : legacy);
 
   // Runs `operation` of the site's repository; nothing runs where the backend is unknown.
-  const routed = (operation) => async (args) => {
+  const routed = (operation, failed = {}) => async (args) => {
     let site;
     try {
       site = await backendOf(args);
     } catch {
-      return { ...UNLOCATED };
+      return { ...failed, ...STORAGE_UNKNOWN };
     }
     return site.schemas[operation](args);
   };
@@ -52,8 +55,8 @@ export function createStorage(sdk, api) {
   return {
     list: routed('list'),
     read: routed('read'),
-    save: routed('save'),
-    remove: routed('remove'),
+    save: routed('save', { ok: false }),
+    remove: routed('remove', { ok: false }),
     configUrls,
   };
 }

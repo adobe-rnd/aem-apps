@@ -136,7 +136,9 @@ backend of a site. It pings the AEM admin (`isHlx6` in `adapters/da-api.js`):
 a Helix 6 site uses the source bus of api.aem.live (`adapters/source-bus.js`);
 a site the AEM admin doesn't know (`404`) is a legacy site on the DA admin
 (`adapters/legacy/da-admin.js`). Any other ping failure leaves the backend
-unknown, and nothing is read or written.
+unknown: nothing is read or written, the app shows "The storage of this site is
+not known. Try again later. Your changes are not saved." and disables New
+until a retry succeeds; the editor doesn't open the schema, so it can't save.
 
 Legacy code lives in `legacy/` folders, and its tests in
 `test/tools/apps/schema-editor/legacy/`. Only `storage.js` and other legacy
