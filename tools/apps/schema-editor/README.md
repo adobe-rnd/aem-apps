@@ -153,8 +153,10 @@ On a Helix 6 site, the app doesn't read or write an `.html` schema. The list
 shows it with the mark "Must be migrated", and opening, saving, duplicating,
 copying or deleting it shows "This content uses the old HTML format. The SC
 team must migrate it to JSON before you can open it." instead
-(`adapters/legacy/migration-check.js`). The app never converts it; the SC team
-migrates the files.
+(`adapters/legacy/migration-check.js`). A schema opened by its link is missing
+only if neither file is there (`404`); when the `.html` file can't be checked,
+the app says so and doesn't offer to create it. The app never converts it; the
+SC team migrates the files.
 
 The app sends RUM events (`adapters/rum.js`, with `/tools/deps/rum.js`) that
 tell when the legacy code is still used: `sc-legacy-backend` when the switch

@@ -23,6 +23,8 @@ import { schemaPath } from '../../core/codeblock.js';
 export const MUST_MIGRATE = 'Must be migrated';
 export const BLOCKED = 'This content uses the old HTML format. The SC team must migrate it to '
   + 'JSON before you can open it.';
+export const UNCHECKED = 'This schema could not be checked for the old HTML format. Try again '
+  + 'later.';
 
 const HTML = 'html';
 
@@ -72,10 +74,14 @@ export function createMigrationCheck({ source, rum }) {
   /** The message of a marked schema, else undefined. */
   const blocked = (args) => (namesOf(args).has(args.name) ? BLOCKED : undefined);
 
-  /** After a schema was not found: marks it if its `.html` file is there. */
+  /**
+   * After a schema was not found: marks it if its `.html` file is there. Only a 404 means there
+   * is none; any other failure leaves it unknown, so the app doesn't offer to create it.
+   */
   async function missing({ org, site, name }) {
     const html = await source.read({ path: schemaPath(org, site, name, HTML) });
-    if (html.error) return undefined;
+    if (html.status === 404) return undefined;
+    if (html.error) return UNCHECKED;
     mark({ org, site, name });
     return BLOCKED;
   }

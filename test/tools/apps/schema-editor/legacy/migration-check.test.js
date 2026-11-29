@@ -21,7 +21,7 @@ import { jsonFormat } from '../../../../../tools/apps/schema-editor/adapters/sch
 import { createSchemaRepository } from '../../../../../tools/apps/schema-editor/adapters/schemas.js';
 import { createSourceBus } from '../../../../../tools/apps/schema-editor/adapters/source-bus.js';
 import {
-  BLOCKED, MUST_MIGRATE, createMigrationCheck,
+  BLOCKED, MUST_MIGRATE, UNCHECKED, createMigrationCheck,
 } from '../../../../../tools/apps/schema-editor/adapters/legacy/migration-check.js';
 import { SchemaCatalog } from '../../../../../tools/apps/schema-editor/core/catalog.js';
 import { toDocumentSchema } from '../../../../../tools/deps/da-sc-sdk/dist/index.js';
@@ -120,5 +120,16 @@ describe('migration check (Helix 6)', () => {
     assert.deepEqual(await repository.read({ ...SITE, name: 'gone' }), {
       error: 'Not found', status: 404, document: true,
     });
+  });
+
+  it('does not take a schema for missing when its .html file can\'t be read', async () => {
+    await Promise.all([403, 500].map(async (status) => {
+      const { repository, events } = setup({
+        [`GET ${SCHEMAS}/notes.html`]: () => new Response('', { status }),
+      });
+      const notes = { ...SITE, name: 'notes' };
+      assert.deepEqual(await repository.read(notes), { error: UNCHECKED, blocked: true });
+      assert.deepEqual(events, []);
+    }));
   });
 });
