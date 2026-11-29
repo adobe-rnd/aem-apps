@@ -1,0 +1,112 @@
+/*
+ * Copyright 2026 Adobe Systems Incorporated
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
+import { STORAGE_UNKNOWN, createStorage } from '../../../../../tools/apps/schema-editor/adapters/storage.js';
+import { toDocumentSchema } from '../../../../../tools/deps/da-sc-sdk/dist/index.js';
+import { createFakeSdk, status } from './helpers/fake-sdk.js';
+
+// The storage switch on Helix 6 and with an unknown backend. These tests don't load the legacy
+// modules, so that they also run without the legacy/ folders (`npm run test:no-legacy`).
+const BUS = 'https://api.aem.live/acme/sites/web';
+const JSON_DOC = '/.da/forms/schemas/article.json';
+const SITE = { org: 'acme', site: 'web' };
+const ARTICLE = { type: 'object', title: 'Article', properties: {} };
+const FILE = JSON.stringify(toDocumentSchema({ name: 'article', schema: ARTICLE }), null, 2);
+const UNKNOWN = {
+  error: 'The storage of this site is not known. Try again later. Your changes are not saved.',
+  storageUnknown: true,
+};
+const announce = () => new Response(null, { headers: { 'x-api-upgrade-available': 'true' } });
+const noLegacy = async () => ({});
+
+function setup({ loadLegacy = noLegacy, ...options } = {}) {
+  const fake = createFakeSdk({
+    hlx6: true,
+    routes: {
+      [`GET ${BUS}/source${JSON_DOC}`]: () => new Response(FILE),
+      [`POST ${BUS}/source${JSON_DOC}`]: status(201),
+    },
+    ...options,
+  });
+  const storage = createStorage(fake.sdk, createDaApi(fake.sdk), { rum: () => {}, loadLegacy });
+  return { ...fake, storage };
+}
+
+const sent = (requests) => requests().map(({ method, url }) => `${method} ${url}`);
+
+describe('createStorage (Helix 6)', () => {
+  it('reads and saves the .json schemas of a Helix 6 site on the source bus', async () => {
+    const { storage, requests } = setup();
+    assert.deepEqual((await storage.read({ ...SITE, name: 'article' })).json, ARTICLE);
+    assert.deepEqual(await storage.save({ ...SITE, name: 'article', json: ARTICLE }), { ok: true });
+    const { opts } = requests()[1];
+    assert.equal(opts.body, FILE);
+    assert.equal(opts.headers['Content-Type'], 'application/json');
+  });
+
+  it('pings a Helix 6 site one time for all its actions', async () => {
+    const { storage, pings } = setup();
+    await storage.list(SITE);
+    await storage.read({ ...SITE, name: 'article' });
+    await storage.save({ ...SITE, name: 'article', json: ARTICLE });
+    await storage.configUrls(SITE);
+    assert.equal(pings().length, 1);
+  });
+
+  [500, 503].forEach((code) => {
+    it(`gives the ping message and writes nothing when the ping fails with ${code}`, async () => {
+      const { storage, requests, pings } = setup({ ping: status(code) });
+      assert.equal(STORAGE_UNKNOWN.error, UNKNOWN.error);
+      assert.deepEqual(await storage.list(SITE), UNKNOWN);
+      assert.deepEqual(await storage.read({ ...SITE, name: 'article' }), UNKNOWN);
+      assert.deepEqual(
+        await storage.save({ ...SITE, name: 'article', json: ARTICLE }),
+        { ok: false, ...UNKNOWN },
+      );
+      assert.deepEqual(await storage.remove({ ...SITE, name: 'article' }), { ok: false, ...UNKNOWN });
+      await assert.rejects(storage.configUrls(SITE));
+      assert.equal(requests().length, 0);
+      assert.equal(pings().length, 5);
+    });
+  });
+
+  it('uses the Helix 6 storage once a failed ping succeeds', async () => {
+    let ping = status(500);
+    const { storage, requests } = setup({ ping: (...args) => ping(...args) });
+    assert.deepEqual(
+      await storage.save({ ...SITE, name: 'article', json: ARTICLE }),
+      { ok: false, ...UNKNOWN },
+    );
+    ping = announce;
+    assert.deepEqual(await storage.save({ ...SITE, name: 'article', json: ARTICLE }), { ok: true });
+    assert.deepEqual(sent(requests), [`POST ${BUS}/source${JSON_DOC}`]);
+  });
+
+  it('gives the ping message while the legacy modules don\'t load, and loads them again', async () => {
+    let loadLegacy = async () => { throw new TypeError('Failed to fetch dynamically imported module'); };
+    const { storage, requests } = setup({ loadLegacy: () => loadLegacy() });
+    assert.deepEqual(await storage.read({ ...SITE, name: 'article' }), UNKNOWN);
+    assert.equal(requests().length, 0);
+    loadLegacy = noLegacy;
+    assert.deepEqual((await storage.read({ ...SITE, name: 'article' })).json, ARTICLE);
+  });
+
+  it('gives the DA config doc of a Helix 6 site', async () => {
+    assert.deepEqual(await setup().storage.configUrls(SITE), [`${BUS}/config/editor/da.json`]);
+  });
+});

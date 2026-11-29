@@ -16,13 +16,11 @@
 // The storage switch: the only module that knows the backend of a site (`isHlx6`). It gives the
 // core the schema repository of that backend.
 import { createDaSource } from './da-source.js';
+import { memoRetry } from './memo.js';
 import { createRum } from './rum.js';
 import { jsonFormat } from './schema-json.js';
 import { createSchemaRepository } from './schemas.js';
 import { createSourceBus } from './source-bus.js';
-import { createDaAdmin } from './legacy/da-admin.js';
-import { createMigrationCheck } from './legacy/migration-check.js';
-import { htmlFormat } from './legacy/schema-html.js';
 
 const RUM_SOURCE = 'schema-editor';
 
@@ -32,23 +30,47 @@ export const STORAGE_UNKNOWN = Object.freeze({
   storageUnknown: true,
 });
 
+// The legacy adapter and the Helix 6 migration check. A dynamic import, so that the switch still
+// loads when the legacy folders are deleted (`npm run test:no-legacy`). Until the retirement, a
+// failed load means the storage is not known: without the check, an `.html` schema isn't blocked.
+async function importLegacy() {
+  const [{ createDaAdmin }, { htmlFormat }, { createMigrationCheck }] = await Promise.all([
+    import('./legacy/da-admin.js'),
+    import('./legacy/schema-html.js'),
+    import('./legacy/migration-check.js'),
+  ]);
+  return { createDaAdmin, htmlFormat, createMigrationCheck };
+}
+
 /**
  * `rum` is `send(checkpoint, target)` (adapters/rum.js); one per page load. It tells when a
  * site uses the legacy backend, and when a Helix 6 site still has `.html` schemas.
+ * `loadLegacy` gives the legacy modules (tests only).
  */
-export function createStorage(sdk, api, { rum = createRum(RUM_SOURCE) } = {}) {
+export function createStorage(sdk, api, {
+  rum = createRum(RUM_SOURCE), loadLegacy = importLegacy,
+} = {}) {
   const backend = (location, format, check) => {
     const source = createDaSource(api.request, location);
     return { location, schemas: createSchemaRepository(source, format, check?.(source)) };
   };
-  const helix6 = backend(createSourceBus(), jsonFormat, (source) => createMigrationCheck({
-    source, rum,
-  }));
-  const legacy = backend(createDaAdmin(sdk), htmlFormat);
 
-  // Rejects when the site's backend is unknown (see `isHlx6`).
+  // Both backends, made one time, so that the migration check keeps its marks.
+  const backends = memoRetry(async () => {
+    const { createDaAdmin, htmlFormat, createMigrationCheck } = await loadLegacy();
+    return {
+      helix6: backend(createSourceBus(), jsonFormat, createMigrationCheck && ((source) => (
+        createMigrationCheck({ source, rum })
+      ))),
+      legacy: createDaAdmin && backend(createDaAdmin(sdk), htmlFormat),
+    };
+  }, () => 'backends');
+
+  // Rejects when the site's backend is unknown (see `isHlx6`) or the legacy modules don't load.
   const backendOf = async ({ org, site }) => {
-    if (await api.isHlx6({ org, site })) return helix6;
+    const hlx6 = await api.isHlx6({ org, site });
+    const { helix6, legacy } = await backends();
+    if (hlx6) return helix6;
     rum('sc-legacy-backend', `/${org}/${site}`);
     return legacy;
   };
