@@ -15,6 +15,7 @@
  */
 import { html, nothing } from 'da-lit';
 import { updateNode } from '../../core/model/commands.js';
+import { documentRole } from '../../core/model/document.js';
 import {
   findNode, labelOf, breadcrumb, refUsages,
 } from '../../core/model/query.js';
@@ -91,6 +92,7 @@ class SeProperties extends PanelView {
       model: this.model,
       entry,
       node,
+      role: documentRole(this.model, node.id),
       issues,
       consumed,
       view: this._viewFor(node.id),
@@ -170,7 +172,7 @@ class SeProperties extends PanelView {
   _renderSettings(entry) {
     const ctx = this._context(entry);
     // Sections first: they mark the issues they show inline as consumed.
-    const sections = sectionsFor(entry).map((id) => SECTIONS[id]?.(ctx) ?? nothing);
+    const sections = sectionsFor(entry, ctx.role).map((id) => SECTIONS[id]?.(ctx) ?? nothing);
     return html`
       <div class="settings">
         ${this._renderComponentNote(entry)}

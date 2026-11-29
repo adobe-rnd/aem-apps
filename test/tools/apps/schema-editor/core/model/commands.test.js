@@ -33,7 +33,9 @@ import {
   makeComponent,
   lockKeys,
   replaceSchema,
+  changeDataKind,
 } from '../../../../../../tools/apps/schema-editor/core/model/commands.js';
+import { createSchemaModel } from '../../../../../../tools/apps/schema-editor/core/model/document.js';
 import { findNode } from '../../../../../../tools/apps/schema-editor/core/model/query.js';
 import { COMPLETE_EXAMPLE } from './fixtures.js';
 
@@ -308,5 +310,86 @@ describe('replaceSchema', () => {
   it('is no edit when the JSON says the same', () => {
     const model = parseSchema(SOURCE);
     expect(replaceSchema(model, { json: structuredClone(SOURCE) }).model).to.equal(model);
+  });
+});
+
+describe('document schema commands (Helix 6)', () => {
+  const blank = () => createSchemaModel({ name: 'article', title: 'Article', document: true });
+  const parts = (model) => ({
+    metadata: child(model, 'metadata'),
+    data: child(model, 'data'),
+  });
+  const refuses = (fn, message) => expect(fn).to.throw(CommandError, message);
+
+  it('starts a new schema with the metadata and an empty data', () => {
+    const model = blank();
+    expect(model.document).to.equal(true);
+    expect(model.root.children.map((c) => c.key)).to.deep.equal(['metadata', 'data']);
+    const { metadata, data } = parts(model);
+    expect(metadata.children.map((c) => c.key)).to.deep.equal(['schemaName', 'title']);
+    expect(serializeSchema(model).properties.metadata.properties.schemaName.enum)
+      .to.deep.equal(['article']);
+    expect(data).to.include({ kind: 'object', title: 'Article' });
+    expect(data.children).to.deep.equal([]);
+  });
+
+  it('keeps the metadata as Adobe defines it', () => {
+    const model = blank();
+    const { metadata, data } = parts(model);
+    const [schemaName] = metadata.children;
+    const text = () => createNode('text', { title: 'X', siblingKeys: [] });
+    refuses(() => removeNode(model, { nodeId: metadata.id }), /can't be removed/);
+    refuses(() => removeNode(model, { nodeId: schemaName.id }), /defined by Adobe/);
+    refuses(() => updateNode(model, { nodeId: metadata.id, patch: { title: 'Meta' } }), /defined by Adobe/);
+    refuses(() => updateNode(model, { nodeId: schemaName.id, patch: { key: 'name' } }), /defined by Adobe/);
+    refuses(() => changeElement(model, { nodeId: metadata.children[1].id, element: 'longtext' }), /defined by Adobe/);
+    refuses(() => insertNode(model, { parentId: metadata.id, node: text() }), /defined by Adobe/);
+    refuses(() => moveNode(model, { nodeId: schemaName.id, parentId: data.id, index: 0 }), /defined by Adobe/);
+    refuses(() => moveNode(model, { nodeId: metadata.id, parentId: model.root.id, index: 2 }), /can't be moved/);
+    refuses(() => duplicateNode(model, { nodeId: schemaName.id }), /defined by Adobe/);
+  });
+
+  it('keeps data and the top fixed, but its fields editable', () => {
+    const model = blank();
+    const { data } = parts(model);
+    const text = () => createNode('text', { title: 'Lead', siblingKeys: [] });
+    refuses(() => insertNode(model, { parentId: model.root.id, node: text() }), /inside "data"/);
+    refuses(() => removeNode(model, { nodeId: data.id }), /can't be removed/);
+    refuses(() => moveNode(model, { nodeId: data.id, parentId: model.root.id, index: 0 }), /can't be moved/);
+    refuses(() => duplicateNode(model, { nodeId: data.id }), /can't be duplicated/);
+    refuses(() => makeComponent(model, { nodeId: data.id, name: 'Data' }), /can't be made reusable/);
+    refuses(() => updateNode(model, { nodeId: data.id, patch: { key: 'content' } }), /key is fixed/);
+
+    const titled = updateNode(model, { nodeId: data.id, patch: { title: 'Story' } }).model;
+    expect(child(titled, 'data').title).to.equal('Story');
+    const { model: next, nodeId } = insertNode(model, { parentId: data.id, node: text() });
+    expect(child(next, 'lead', child(next, 'data')).id).to.equal(nodeId);
+    expect(removeNode(next, { nodeId }).model.root.children.map((c) => c.key))
+      .to.deep.equal(['metadata', 'data']);
+  });
+
+  it('switches data between a Group and a List of entries, keeping its fields', () => {
+    const model = blank();
+    const lead = createNode('text', { title: 'Lead', siblingKeys: [] });
+    const filled = insertNode(model, { parentId: child(model, 'data').id, node: lead }).model;
+    const list = changeDataKind(filled, { kind: 'array' }).model;
+    const data = child(list, 'data');
+    expect(data).to.include({ kind: 'array', key: 'data', id: child(filled, 'data').id });
+    expect(data.item.children.map((c) => c.key)).to.deep.equal(['lead']);
+    expect(serializeSchema(list).properties.data.items.properties.lead).to.deep.include({ type: 'string' });
+
+    const group = changeDataKind(list, { kind: 'object' }).model;
+    expect(child(group, 'data').children.map((c) => c.key)).to.deep.equal(['lead']);
+    expect(serializeSchema(group)).to.deep.equal(serializeSchema(filled));
+    expect(() => changeDataKind(load(BASE), { kind: 'array' })).to.throw(CommandError);
+  });
+
+  it('keeps the document flag through a Code page edit', () => {
+    const model = blank();
+    const json = serializeSchema(model);
+    json.properties.data.properties.lead = { type: 'string', title: 'Lead' };
+    const { model: next } = replaceSchema(model, { json });
+    expect(next.document).to.equal(true);
+    expect(() => removeNode(next, { nodeId: child(next, 'data').id })).to.throw(CommandError);
   });
 });

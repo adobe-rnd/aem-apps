@@ -16,6 +16,7 @@
 // The DOM half of canvas drag & drop; the rules live in core/dnd/targets.js.
 
 import { findNode } from '../../core/model/query.js';
+import { dataNode, documentRole } from '../../core/model/document.js';
 
 const ZONES = '.gap, .drop-zone, .slot';
 
@@ -38,7 +39,10 @@ function fromCardHead(model, head, clientY) {
   const card = head.closest('[data-node-id]');
   const entry = findNode(model, card?.dataset.nodeId);
   if (!entry || 'locked' in card.dataset) return null;
-  if (!entry.parent) return endOf(entry.node);
+  // A document schema takes fields in its `data` only: its head and the top's mean its end.
+  const role = documentRole(model, entry.node.id);
+  if (role === 'document') return dataNode(model) && endOf(dataNode(model));
+  if (role === 'data' || !entry.parent) return endOf(entry.node);
   const scope = card.dataset.scope ?? '';
   if (entry.parent.kind === 'array') return { parentId: entry.parent.id, slot: true, scope };
   const { top, height } = head.getBoundingClientRect();

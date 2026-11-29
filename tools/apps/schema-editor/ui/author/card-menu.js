@@ -24,7 +24,8 @@ import { isContainer } from './card-info.js';
  * and duplicating need a Group parent; a component's top (no parent) deletes the component.
  */
 // eslint-disable-next-line import/prefer-default-export
-export function cardMenuItems(node, parent) {
+/** `fixed`: the node is a fixed part of a document schema (`data`), only inspected. */
+export function cardMenuItems(node, parent, { fixed = false } = {}) {
   const inGroup = parent?.kind === 'object';
   const siblings = inGroup ? parent.children : [];
   const index = siblings.indexOf(node);
@@ -33,6 +34,7 @@ export function cardMenuItems(node, parent) {
     { id: 'properties', label: 'Properties', icon: 'properties' },
     { id: 'json', label: 'View code', icon: 'code' },
   ];
+  if (fixed) return items;
   if (inGroup) {
     items.push({ divider: true });
     items.push({ id: 'addBelow', label: 'Add below', icon: 'add' });

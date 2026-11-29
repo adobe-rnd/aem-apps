@@ -27,6 +27,9 @@ import {
 import { parseSchema } from './parse.js';
 import { stringifySchema } from './serialize.js';
 import { reconcile } from './reconcile.js';
+import {
+  dataNode, documentRole, isReadOnlyRole, takesFields,
+} from './document.js';
 
 export class CommandError extends Error {}
 
@@ -77,6 +80,28 @@ function requireEntry(model, id) {
   return entry;
 }
 
+const READ_ONLY = 'The metadata is defined by Adobe and can\'t be changed.';
+
+/** Refuses edits to the read-only parts of a document schema (its metadata). */
+function assertEditable(model, nodeId) {
+  if (isReadOnlyRole(documentRole(model, nodeId))) throw new CommandError(READ_ONLY);
+}
+
+/** Refuses removing, moving or copying a fixed part of a document schema. */
+function assertLoose(model, entry, verb) {
+  const role = documentRole(model, entry.node.id);
+  if (!role) return;
+  if (role === 'metadata-field') throw new CommandError(READ_ONLY);
+  throw new CommandError(`"${entry.node.key}" is part of every document; it can't be ${verb}.`);
+}
+
+function assertTakesFields(model, parentId) {
+  const role = documentRole(model, parentId);
+  if (takesFields(role)) return;
+  if (isReadOnlyRole(role)) throw new CommandError(READ_ONLY);
+  throw new CommandError('Add fields inside "data". The schema file has only "metadata" and "data" at the top.');
+}
+
 function cloneWithNewIds(node) {
   if (!node) return node;
   const copy = { ...node, id: createId() };
@@ -96,6 +121,7 @@ function fitToParent(node, parent) {
 
 function insertInto(model, parentId, index, node, { replace = false } = {}) {
   const parent = requireEntry(model, parentId).node;
+  assertTakesFields(model, parentId);
   if (parent.kind !== 'object' && parent.kind !== 'array') {
     throw new CommandError('Only Groups and Lists can contain fields');
   }
@@ -137,6 +163,7 @@ export function moveNode(model, {
 }) {
   const entry = requireEntry(model, nodeId);
   if (!entry.parent) throw new CommandError('This node cannot be moved');
+  assertLoose(model, entry, 'moved');
   if (isDescendant(entry.node, parentId)) {
     throw new CommandError('A field cannot be moved into itself');
   }
@@ -154,12 +181,14 @@ export function moveNode(model, {
 export function removeNode(model, { nodeId }) {
   const entry = requireEntry(model, nodeId);
   if (!entry.parent) throw new CommandError('This node cannot be removed');
+  assertLoose(model, entry, 'removed');
   return { model: detach(model, entry), label: `Remove ${entry.node.title || 'field'}` };
 }
 
 export function duplicateNode(model, { nodeId }) {
   const entry = requireEntry(model, nodeId);
   if (entry.parent?.kind !== 'object') throw new CommandError('Only Group fields can be duplicated');
+  assertLoose(model, entry, 'duplicated');
   const copy = { ...cloneWithNewIds(entry.node), keyLocked: false, keyManual: false };
   copy.key = deriveKey(copy.title || copy.key, siblingKeys(entry.parent));
   const { model: next } = insertInto(model, entry.parent.id, entry.index + 1, copy);
@@ -172,6 +201,10 @@ export function duplicateNode(model, { nodeId }) {
  */
 export function updateNode(model, { nodeId, patch }) {
   const entry = requireEntry(model, nodeId);
+  assertEditable(model, nodeId);
+  if (documentRole(model, nodeId) === 'data' && FIELD_ONLY.some((field) => field in patch)) {
+    throw new CommandError('The "data" key is fixed; every document stores its content there.');
+  }
   const parentIsGroup = entry.parent?.kind === 'object';
   const clash = 'key' in patch && parentIsGroup
     && keyClash(patch.key, siblingKeys(entry.parent, nodeId));
@@ -201,6 +234,7 @@ export function updateNode(model, { nodeId, patch }) {
 /** Switches between the text elements (`switchableElements`); others would lose content. */
 export function changeElement(model, { nodeId, element }) {
   const { node } = requireEntry(model, nodeId);
+  assertEditable(model, nodeId);
   const el = switchableElements(node).find(({ id }) => id === element);
   if (!el) throw new CommandError(`Cannot change this field to "${element}"`);
   return {
@@ -247,6 +281,7 @@ function detachedCopy(model, refNode) {
 /** Replaces a component usage with an editable copy of the component. */
 export function detachRef(model, { nodeId }) {
   const { node } = requireEntry(model, nodeId);
+  assertEditable(model, nodeId);
   if (node.kind !== 'ref') throw new CommandError('Only component usages can be detached');
   return {
     model: replaceNode(model, nodeId, () => detachedCopy(model, node)),
@@ -274,6 +309,7 @@ export function deleteDef(model, { defId }) {
 export function makeComponent(model, { nodeId, name }) {
   const entry = requireEntry(model, nodeId);
   if (!entry.parent) throw new CommandError('This node cannot become a component');
+  assertLoose(model, entry, 'made reusable');
   if (!['object', 'array'].includes(entry.node.kind)) {
     throw new CommandError('Only Groups and Lists can become components');
   }
@@ -300,9 +336,46 @@ export function makeComponent(model, { nodeId, name }) {
  * identity (see reconcile.js). Typing merges into one step; an edit that changes nothing is none.
  */
 export function replaceSchema(model, { json }) {
-  const next = reconcile(model, parseSchema(json, { name: model.name }));
+  const next = reconcile(model, parseSchema(json, { name: model.name, document: model.document }));
   if (stringifySchema(next) === stringifySchema(model)) return { model, label: 'Edit JSON' };
   return { model: next, label: 'Edit JSON', coalesceKey: 'schema-json' };
+}
+
+const DATA_FIELDS = [...FIELD_ONLY, 'title', 'description', 'readOnly', 'extras'];
+
+function pick(obj, keys) {
+  const kept = keys.filter((key) => obj[key] !== undefined);
+  return Object.fromEntries(kept.map((key) => [key, obj[key]]));
+}
+
+/**
+ * Switches the `data` of a document schema between a Group (one entry) and a List (entries):
+ * a Group's fields become the fields of the List's item, and back.
+ */
+export function changeDataKind(model, { kind }) {
+  const data = dataNode(model);
+  if (!data || !['object', 'array'].includes(data.kind) || !['object', 'array'].includes(kind)) {
+    throw new CommandError('Only "data" switches between a Group and a List');
+  }
+  if (data.kind === kind) return { model, label: 'Change data' };
+  const kept = { id: data.id, ...pick(data, DATA_FIELDS) };
+  let next;
+  if (kind === 'array') {
+    const item = data.children?.length ? {
+      id: createId(), kind: 'object', title: data.title || 'Entry', children: data.children,
+    } : null;
+    next = { ...kept, kind: 'array', item };
+  } else {
+    const { item } = data;
+    let children = [];
+    if (item?.kind === 'object') children = item.children ?? [];
+    else if (item) children = [fitToParent(item, { kind: 'object', children: [] })];
+    next = { ...kept, kind: 'object', children };
+  }
+  return {
+    model: replaceNode(model, data.id, () => next),
+    label: kind === 'array' ? 'Make data a List' : 'Make data a Group',
+  };
 }
 
 function keyedIds(node, ids) {

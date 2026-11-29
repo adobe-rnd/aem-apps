@@ -22,6 +22,7 @@ import { parseSchema } from '../../../../../../tools/apps/schema-editor/core/mod
 import { makeComponent, insertNode } from '../../../../../../tools/apps/schema-editor/core/model/commands.js';
 import { createRefNode } from '../../../../../../tools/apps/schema-editor/core/model/elements.js';
 import { ARTICLE, nodeByKey } from '../../fixtures.js';
+import { toDocumentSchema } from '../../../../../../tools/deps/da-sc-sdk/dist/index.js';
 
 const palette = (id, type = 'element') => ({ source: 'palette', item: { type, id, label: id } });
 const card = (nodeId) => ({ source: 'card', nodeId });
@@ -144,5 +145,46 @@ describe('dnd targets', () => {
     expect(replacedItem(model, { parentId: tags.id })).to.equal(tags.item);
     expect(replacedItem(model, { parentId: tags.id }, tags.item.id)).to.equal(null);
     expect(replacedItem(model, { parentId: root.id, index: 0 })).to.equal(null);
+  });
+
+  describe('in a document schema (Helix 6)', () => {
+    let doc;
+    let metadata;
+    let data;
+
+    beforeEach(() => {
+      doc = parseSchema(toDocumentSchema({ name: 'article', schema: ARTICLE }), {
+        name: 'article', document: true,
+      });
+      metadata = nodeByKey(doc, 'metadata');
+      data = nodeByKey(doc, 'data');
+    });
+
+    it('drops fields only inside data', () => {
+      const at = (parentId) => canDrop(doc, palette('text'), { parentId, index: 0 });
+      expect(at(doc.root.id)).to.include({ ok: false });
+      expect(at(doc.root.id).reason).to.contain('inside "data"');
+      expect(at(metadata.id).ok).to.equal(false);
+      expect(at(data.id).ok).to.equal(true);
+      const headline = data.children.find((c) => c.key === 'headline');
+      expect(canDrop(doc, card(headline.id), { parentId: metadata.id, index: 0 }).ok)
+        .to.equal(false);
+    });
+
+    it('never moves metadata, data or the metadata fields', () => {
+      const into = { parentId: data.id, index: 0 };
+      expect(canDrop(doc, card(metadata.id), into).ok).to.equal(false);
+      expect(canDrop(doc, card(metadata.children[0].id), into).ok).to.equal(false);
+      expect(canDrop(doc, card(data.id), { parentId: doc.root.id, index: 0 }).ok).to.equal(false);
+    });
+
+    it('inserts a click at the end of data when nothing in data is selected', () => {
+      const end = { parentId: data.id, index: data.children.length };
+      expect(insertionPoint(doc, null, doc.root)).to.deep.equal(end);
+      expect(insertionPoint(doc, metadata.children[0].id, doc.root)).to.deep.equal(end);
+      expect(insertionPoint(doc, doc.root.id, doc.root)).to.deep.equal(end);
+      expect(insertionPoint(doc, data.children[0].id, doc.root))
+        .to.deep.equal({ parentId: data.id, index: 1 });
+    });
   });
 });

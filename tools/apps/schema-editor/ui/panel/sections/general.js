@@ -112,7 +112,7 @@ export function general(ctx) {
     placeholder,
     description: isRef ? 'Leave empty to use the component\'s label.' : undefined,
   })}
-    ${isGroupField(entry) ? keyField(ctx) : nothing}
+    ${isGroupField(entry) && !ctx.role ? keyField(ctx) : nothing}
     ${textareaField(ctx, 'description', 'Help text', { description: 'Shown below the field in the form.' })}
     ${elementPicker(ctx)}
   `);

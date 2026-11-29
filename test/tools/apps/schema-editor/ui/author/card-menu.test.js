@@ -53,6 +53,12 @@ describe('card menu', () => {
       .to.deep.equal(['properties', 'json', '-', 'deleteDef']);
   });
 
+  it('only shows the fixed parts of a document schema', () => {
+    const data = group(text('a'));
+    expect(ids(cardMenuItems(data, group(group(), data), { fixed: true })))
+      .to.deep.equal(['properties', 'json']);
+  });
+
   it('names icons semantically, for the canvas to resolve', () => {
     const items = cardMenuItems(text('a'), group(text('a')));
     expect(items.find((item) => item.id === 'json').icon).to.equal('code');

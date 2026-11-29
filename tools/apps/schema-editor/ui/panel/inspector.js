@@ -16,17 +16,26 @@
 // Which inspector sections a node gets. Pure, so the layout is unit-tested without rendering.
 
 import { elementFor } from '../../core/model/elements.js';
+import { isReadOnlyRole } from '../../core/model/document.js';
 
 function headOf(entry) {
   if (!entry || entry.parent) return null;
   return entry.def ? 'component' : 'root';
 }
 
-/** Ordered section ids for a `findNode` entry. */
-export function sectionsFor(entry) {
+/**
+ * Ordered section ids for a `findNode` entry; `role` is its fixed part of a document schema
+ * (core/model/document.js), if any: the metadata is read-only, `data` has a fixed key.
+ */
+export function sectionsFor(entry, role = null) {
   if (!entry) return [];
   const { node, parent } = entry;
+  if (isReadOnlyRole(role)) return ['metadata'];
   if (node.kind === 'unsupported') return ['unsupported', 'advanced'];
+  if (role === 'data') {
+    const [general, ...rest] = elementFor(node)?.sections ?? ['general'];
+    return [general, 'data', ...rest, 'advanced'];
+  }
 
   const head = headOf(entry);
   const top = head ? [head] : [];

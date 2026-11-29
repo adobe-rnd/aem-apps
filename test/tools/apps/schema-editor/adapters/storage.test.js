@@ -26,7 +26,8 @@ const BUS = 'https://api.aem.live/acme/sites/web';
 const JSON_DOC = '/.da/forms/schemas/article.json';
 const SITE = { org: 'acme', site: 'web' };
 const ARTICLE = { type: 'object', title: 'Article', properties: {} };
-const FILE = JSON.stringify(toDocumentSchema({ name: 'article', schema: ARTICLE }), null, 2);
+const DOC = toDocumentSchema({ name: 'article', schema: ARTICLE });
+const FILE = JSON.stringify(DOC, null, 2);
 const UNKNOWN = {
   error: 'The storage of this site is not known. Try again later. Your changes are not saved.',
   storageUnknown: true,
@@ -50,10 +51,13 @@ function setup({ loadLegacy = noLegacy, ...options } = {}) {
 const sent = (requests) => requests().map(({ method, url }) => `${method} ${url}`);
 
 describe('createStorage (Helix 6)', () => {
-  it('reads and saves the .json schemas of a Helix 6 site on the source bus', async () => {
+  it('reads and saves the .json document schemas of a Helix 6 site on the source bus', async () => {
     const { storage, requests } = setup();
-    assert.deepEqual((await storage.read({ ...SITE, name: 'article' })).json, ARTICLE);
-    assert.deepEqual(await storage.save({ ...SITE, name: 'article', json: ARTICLE }), { ok: true });
+    const read = await storage.read({ ...SITE, name: 'article' });
+    assert.deepEqual(read.json, DOC);
+    assert.equal(read.document, true);
+    assert.deepEqual(await storage.layout(SITE), { document: true });
+    assert.deepEqual(await storage.save({ ...SITE, name: 'article', json: DOC }), { ok: true });
     const { opts } = requests()[1];
     assert.equal(opts.body, FILE);
     assert.equal(opts.headers['Content-Type'], 'application/json');
@@ -79,9 +83,10 @@ describe('createStorage (Helix 6)', () => {
         { ok: false, ...UNKNOWN },
       );
       assert.deepEqual(await storage.remove({ ...SITE, name: 'article' }), { ok: false, ...UNKNOWN });
+      assert.deepEqual(await storage.layout(SITE), UNKNOWN);
       await assert.rejects(storage.configUrls(SITE));
       assert.equal(requests().length, 0);
-      assert.equal(pings().length, 5);
+      assert.equal(pings().length, 6);
     });
   });
 
@@ -103,7 +108,7 @@ describe('createStorage (Helix 6)', () => {
     assert.deepEqual(await storage.read({ ...SITE, name: 'article' }), UNKNOWN);
     assert.equal(requests().length, 0);
     loadLegacy = noLegacy;
-    assert.deepEqual((await storage.read({ ...SITE, name: 'article' })).json, ARTICLE);
+    assert.deepEqual((await storage.read({ ...SITE, name: 'article' })).json, DOC);
   });
 
   it('gives the DA config doc of a Helix 6 site', async () => {

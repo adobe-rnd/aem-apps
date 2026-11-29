@@ -206,6 +206,15 @@ describe('card key commands', () => {
     expect(press('ArrowDown', { altKey: true }, { top: true })).to.equal('down');
   });
 
+  it('only selects a fixed part of a document schema', () => {
+    const fixed = { fixed: true };
+    expect(press('Enter', {}, fixed)).to.equal('select');
+    expect(press('Escape', {}, { ...fixed, selected: true })).to.equal('deselect');
+    expect(press('Delete', {}, fixed)).to.equal(null);
+    expect(press('d', { metaKey: true }, fixed)).to.equal(null);
+    expect(press('ArrowUp', { altKey: true }, fixed)).to.equal(null);
+  });
+
   it('only opens the component from a preview row', () => {
     const locked = { locked: true };
     expect(press('Enter', {}, locked)).to.equal('edit');

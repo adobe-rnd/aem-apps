@@ -118,7 +118,7 @@ describe('migration check (Helix 6)', () => {
       `GET ${SCHEMAS}/notes.html`,
     ]);
     assert.deepEqual(await repository.read({ ...SITE, name: 'gone' }), {
-      error: 'Not found', status: 404,
+      error: 'Not found', status: 404, document: true,
     });
   });
 });

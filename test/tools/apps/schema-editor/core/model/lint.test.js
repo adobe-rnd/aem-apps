@@ -22,6 +22,7 @@ import {
 import { createNode } from '../../../../../../tools/apps/schema-editor/core/model/elements.js';
 import { insertNode } from '../../../../../../tools/apps/schema-editor/core/model/commands.js';
 import { COMPLETE_EXAMPLE } from './fixtures.js';
+import { toDocumentSchema } from '../../../../../../tools/deps/da-sc-sdk/dist/index.js';
 
 const load = (json) => parseSchema(json, { name: 't' });
 const wrap = (props, extra = {}) => ({
@@ -184,5 +185,39 @@ describe('issue helpers', () => {
     expect(issuePointer({ schemaPath: '/properties/a', field: 'pattern' })).to.equal('/properties/a/pattern');
     expect(issuePointer({ schemaPath: '/properties/a', field: 'key' })).to.equal('/properties/a');
     expect(issuePointer({ schemaPath: '/properties/a/items' })).to.equal('/properties/a/items');
+  });
+});
+
+describe('document schema lint (Helix 6)', () => {
+  const doc = (mutate = () => {}) => {
+    const json = toDocumentSchema({
+      name: 'article',
+      schema: {
+        $schema: 'https://json-schema.org/draft/2020-12/schema',
+        type: 'object',
+        title: 'Article',
+        properties: { headline: { type: 'string', title: 'Headline' } },
+      },
+    });
+    mutate(json);
+    return parseSchema(json, { name: 'article', document: true });
+  };
+
+  it('accepts the SDK\'s document schema as is', () => {
+    expect(lint(doc())).to.deep.equal([]);
+  });
+
+  it('asks for a field in an empty data', () => {
+    const issues = lint(doc((json) => { json.properties.data.properties = {}; }));
+    expect(issues.map((i) => i.message)).to.deep.equal(['Add at least one field to the schema.']);
+  });
+
+  it('flags metadata that is not Adobe\'s, or a schema without metadata and data', () => {
+    const renamed = doc((json) => { json.properties.metadata.properties.schemaName.enum = ['news']; });
+    expect(codes(lint(renamed))).to.include('document-metadata');
+    const extra = doc((json) => { json.properties.metadata.properties.author = { type: 'string' }; });
+    expect(codes(lint(extra))).to.include('document-metadata');
+    const shape = doc((json) => { delete json.properties.metadata; json.required = ['data']; });
+    expect(codes(lint(shape))).to.include('document-shape');
   });
 });

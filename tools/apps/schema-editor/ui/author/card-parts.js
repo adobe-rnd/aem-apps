@@ -23,12 +23,18 @@ import { icon } from '../shared/icons.js';
 import { SEVERITY_NAME, usageLabel, usedIn } from '../shared/format.js';
 import { compactChips, blockedReason } from './card-info.js';
 
+/** What the read-only metadata rows of a document schema are part of (core/model/document.js). */
+export const METADATA_LOCK = Object.freeze({ kind: 'metadata' });
+
 /**
- * What a locked row is part of, `partOf` being a component or an asset node: "the Contact
- * component", "every Image".
+ * What a locked row is part of, `partOf` being a component or an asset node, or
+ * `METADATA_LOCK`: "the Contact component", "every Image", "the metadata Adobe defines".
  */
-export const partOfText = (partOf) => (partOf.kind === 'shared'
-  ? `every ${elementFor(partOf)?.label ?? 'asset'}` : `the ${partOf.name} component`);
+export function partOfText(partOf) {
+  if (partOf.kind === 'metadata') return 'the metadata Adobe defines';
+  return partOf.kind === 'shared'
+    ? `every ${elementFor(partOf)?.label ?? 'asset'}` : `the ${partOf.name} component`;
+}
 
 /** The card's `title` (its label), then the component name, field key or "(item)" it goes by. */
 export function renderTitle(title, node, parent, def) {
@@ -106,6 +112,7 @@ export function renderBlockedNote(def) {
 
 /** The head's tooltip on a component use or locked row: where to edit it, if anywhere. */
 export function headTitle(open, partOf) {
+  if (partOf?.kind === 'metadata') return 'Every document stores its schema name and title here. Adobe defines it, so it can\'t be changed.';
   if (partOf?.kind === 'shared') return `Part of ${partOfText(partOf)}, so it can't be changed here.`;
   if (partOf) return `Part of ${partOfText(partOf)}. Double-click to edit it on the Components page.`;
   if (open?.def) return `Uses the ${open.def.name} component. Double-click to edit it on the Components page.`;

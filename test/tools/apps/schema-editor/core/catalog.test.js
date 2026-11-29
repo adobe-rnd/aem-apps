@@ -19,6 +19,7 @@ import { memoryRepository } from '../fixtures.js';
 import {
   SchemaCatalog, summarize, filterItems, sortItems, toggleSort, parseImport,
 } from '../../../../../tools/apps/schema-editor/core/catalog.js';
+import { toDocumentSchema } from '../../../../../tools/deps/da-sc-sdk/dist/index.js';
 
 const PERSON = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
@@ -44,6 +45,22 @@ describe('schema catalog', () => {
     expect(summary).to.include({
       title: 'Person', fields: 3, components: 1, errors: 0,
     });
+  });
+
+  it('summarizes a document schema by the fields of its data', () => {
+    const document = toDocumentSchema({ name: 'person', schema: PERSON });
+    expect(summarize(document, 'person', { document: true })).to.include({
+      title: 'Person', fields: 3, components: 1, errors: 0,
+    });
+  });
+
+  it('imports a document schema into a legacy site as its data schema', async () => {
+    const repository = memoryRepository();
+    const catalog = new SchemaCatalog({ org: 'o', site: 's', repository });
+    const document = toDocumentSchema({ name: 'person', schema: PERSON });
+    await catalog.create({ name: 'people', json: parseImport(JSON.stringify(document)).json });
+    expect(repository.store.people.properties).to.deep.equal(PERSON.properties);
+    expect(repository.store.people.properties.metadata).to.equal(undefined);
   });
 
   it('falls back to the name when the schema has no title', () => {
@@ -99,7 +116,7 @@ describe('schema catalog', () => {
     expect(parseImport('{').error).to.match(/Not valid JSON/);
   });
 
-  it('imports the data schema of a document schema', () => {
+  it('keeps an imported document schema whole, for `create` to fit it to the site', () => {
     const data = {
       type: 'object', title: 'Book', properties: { a: { type: 'string', title: 'A' } },
     };
@@ -117,7 +134,7 @@ describe('schema catalog', () => {
         data,
       },
     };
-    expect(parseImport(JSON.stringify(document)).json).to.deep.equal(data);
+    expect(parseImport(JSON.stringify(document)).json).to.deep.equal(document);
   });
 
   it('parseImport tells a JSON Schema from content', () => {
@@ -172,6 +189,7 @@ describe('schema catalog', () => {
       read: failed('read', unknown),
       save: failed('save', { ok: false, ...unknown }),
       remove: failed('remove', { ok: false, ...unknown }),
+      layout: failed('layout', unknown),
     };
     const catalog = new SchemaCatalog({ org: 'o', site: 's', repository });
     expect(await catalog.list()).to.deep.equal(unknown);
@@ -179,6 +197,6 @@ describe('schema catalog', () => {
     expect(await catalog.create({ name: 'a', title: 'A' })).to.deep.equal(notSaved);
     expect(await catalog.duplicate({ from: 'person', name: 'b' })).to.deep.equal(notSaved);
     expect(await catalog.remove({ name: 'person' })).to.deep.equal(notSaved);
-    expect(calls).to.deep.equal(['list', 'save', 'read', 'remove']);
+    expect(calls).to.deep.equal(['list', 'layout', 'read', 'remove']);
   });
 });

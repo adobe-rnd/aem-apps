@@ -13,10 +13,10 @@ maps that subset onto its own model.
 
 | Step | Module | Guarantee |
 |---|---|---|
-| Read · unwrap | `adapters/schemas.js`, `adapters/schema-json.js`, `adapters/legacy/schema-html.js` | Helix 6: takes the `data` schema out of the document schema with the SDK (`fromDocumentSchema`). Legacy: takes the JSON out of the document's single `<pre><code>`. Returns an error for anything that is not a schema. |
+| Read | `adapters/schemas.js`, `adapters/schema-json.js`, `adapters/legacy/schema-html.js` | Helix 6: reads the whole document schema, as stored; anything the SDK (`isDocumentSchema`) doesn't take for one is an error. Legacy: takes the JSON out of the document's single `<pre><code>`. Returns an error for anything that is not a schema. |
 | Parse | `core/model/parse.js` | Never throws. Unknown keywords go to `extras` on their node. Nodes it can't model become `unsupported` and keep their `raw` JSON and a `reason`. |
 | Serialize | `core/model/serialize.js` | Writes `extras` and `raw` back unchanged. Ids are dropped. Key order is stable, so `stringifySchema` can detect unsaved changes. |
-| Wrap · save | `adapters/schemas.js`, `adapters/schema-json.js`, `adapters/legacy/schema-html.js` | Writes the same document shape it reads. On Helix 6, the SDK (`toDocumentSchema`) names the schema after its file. |
+| Save | `adapters/schemas.js`, `adapters/schema-json.js`, `adapters/legacy/schema-html.js` | Writes the same document shape it reads. Helix 6: writes the model's JSON as is, so the canvas, View JSON and the file always agree. Legacy: puts the JSON in the `<pre><code>`. |
 
 A schema the editor does not fully understand still opens. It keeps the parts
 it can't model, flags them, and saves them back untouched.
@@ -30,8 +30,28 @@ it can't model, flags them, and saves them back untouched.
   root,                       // a Group or a List node (R11)
   defs: [{ id, name, node }], // components → $defs
   rootExtras: { $schema },    // $schema, $id, $vocabulary
+  document,                   // Helix 6: root is the document schema, see below
 }
 ```
+
+### Helix 6 document schemas
+
+On Helix 6 the model is the whole stored file (`core/model/document.js`): the
+root Group holds two fixed fields, `metadata` and `data`, and nothing else.
+
+- `metadata` is defined by Adobe: the SDK's `toDocumentSchema` builds it, with
+  `schemaName` (an enum of the file name) and `title`. It is read-only: no
+  field can be added to, removed from, moved in or edited in it.
+- `data` is the content schema the author designs. It can't be removed,
+  renamed or moved, but it can switch between a Group and a List
+  (`changeDataKind`), and its fields are fully editable.
+- No field can be added at the top. Components stay in the root `$defs`.
+- A new schema starts with the metadata and an empty `data`. Create,
+  duplicate and import set `schemaName` to the file name in the model.
+- `core/model/commands.js` refuses every edit that breaks these rules; the
+  canvas, card menus, keys, drag and drop and Properties don't offer them.
+  A Code page edit that breaks them is an error (`document-shape`,
+  `document-metadata`), which blocks saving.
 
 ### Nodes
 
@@ -182,9 +202,9 @@ order, looser limits, new choices, Whole number to Number, and Choice or date to
   format of the site's backend.
 - Helix 6: the SDK's document schema, pretty-printed JSON
   (`application/json`). It describes the whole content file,
-  `{ metadata, data }`: `data` is the schema the editor edits, `metadata`
-  names the schema (`schemaName`, from the file name). View JSON shows this
-  file.
+  `{ metadata, data }`: `data` is the schema the author designs, `metadata`
+  names the schema (`schemaName`, from the file name). The canvas, View JSON
+  and the file show the same schema.
 - Legacy: one DA document. The JSON sits, pretty-printed, in the document's
   single `<pre><code>` block.
 - The da.live form editor and the GraphQL app read these same files, so the

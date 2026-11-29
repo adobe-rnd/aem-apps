@@ -23,9 +23,12 @@ import { defaultValue } from './default.js';
 import { fields, items, reuse } from './structure.js';
 import { reference, component, root } from './component.js';
 import { advanced, unsupported } from './advanced.js';
+import { data, metadata } from './document.js';
 
 export const SECTIONS = Object.freeze({
   root,
+  metadata,
+  data,
   component,
   reference,
   general,

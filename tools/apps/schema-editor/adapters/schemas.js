@@ -27,8 +27,10 @@ const NO_CHECK = {
 /**
  * The core's schema repository: one document per schema in the site's `.da/forms/schemas`, on
  * one source (adapters/da-source.js), stored in one `format`:
- * `{ ext, serialize(json, name) => text, parse(text) => { json, raw, file? } | { raw?, error } }`.
- * `file` is the stored file, where it is more than the schema.
+ * `{ ext, document?, serialize(json, name) => text,
+ *   parse(text) => { json, raw } | { raw?, error } }`.
+ * `document`: the schemas are document schemas, `{ metadata, data }` (Helix 6); `read` results
+ * (also a missing schema's) say so, and `layout` tells it before a schema exists.
  *
  * `check` blocks schemas the app must not touch (adapters/legacy/migration-check.js):
  * `list({ org, site, files, names })` gives marked items for the listed `files` in other
@@ -66,7 +68,9 @@ export function createSchemaRepository(source, format, check = NO_CHECK) {
     return { items };
   }
 
-  async function read(args) {
+  const document = Boolean(format.document);
+
+  async function readFile(args) {
     const blocked = check.blocked(args);
     if (blocked) return blockedResult(blocked);
     const result = await source.read({ path: pathOf(args) });
@@ -81,6 +85,11 @@ export function createSchemaRepository(source, format, check = NO_CHECK) {
     return format.parse(result.text);
   }
 
+  async function read(args) {
+    const result = await readFile(args);
+    return document && !result.blocked ? { ...result, document } : result;
+  }
+
   function save({ json, ...args }) {
     const blocked = check.blocked(args);
     if (blocked) return Promise.resolve(blockedResult(blocked, { ok: false }));
@@ -93,7 +102,9 @@ export function createSchemaRepository(source, format, check = NO_CHECK) {
     return source.remove({ path: pathOf(args) });
   }
 
+  const layout = () => Promise.resolve({ document });
+
   return {
-    list, read, save, remove,
+    list, read, save, remove, layout,
   };
 }

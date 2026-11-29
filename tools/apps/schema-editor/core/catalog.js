@@ -17,17 +17,21 @@
 // Storage goes through the injected repository (adapters/storage.js, the switch over the
 // adapters/schemas.js of each backend):
 //   list({ org, site }) → { items?: [{ name, lastModified? }], siteMissing?, error?, status? }
-//   read({ org, site, name }) → { json?, raw?, error?, status? }
+//   read({ org, site, name }) → { json?, raw?, document?, error?, status? }
 //   save({ org, site, name, json }) → { ok, error? }
 //   remove({ org, site, name }) → { ok, error? }
+//   layout({ org, site }) → { document?, error? }
+// `document`: the site stores document schemas, `{ metadata, data }` (Helix 6,
+// core/model/document.js); the model is then the whole file.
 
 import { parseSchema } from './model/parse.js';
 import { serializeSchema } from './model/serialize.js';
 import { lint, countIssues } from './model/lint.js';
 import { walk } from './model/query.js';
-import { createModel } from './model/elements.js';
 import { isPlainObject } from './model/json.js';
-import { dataSchemaOf } from './model/sdk.js';
+import {
+  createSchemaModel, dataSchemaOf, documentRoles, toDocument,
+} from './model/document.js';
 import { parseSchemaText } from './json-text.js';
 
 /** A sort is `{ property, direction }`: title, name or modified; ascending or descending. */
@@ -35,10 +39,12 @@ export const DEFAULT_SORT = Object.freeze({ property: 'modified', direction: 'de
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-/** Summarises a schema for its browse row. */
-export function summarize(json, name) {
-  const model = parseSchema(json, { name });
-  const fields = [...walk(model)].filter(({ node, def }) => !def && node.key !== undefined).length;
+/** Summarises a schema for its browse row; `document` as in `read`. Fixed parts aren't fields. */
+export function summarize(json, name, { document = false } = {}) {
+  const model = parseSchema(json, { name, document });
+  const roles = documentRoles(model);
+  const fields = [...walk(model)]
+    .filter(({ node, def }) => !def && node.key !== undefined && !roles.has(node.id)).length;
   const counts = countIssues(lint(model));
   return {
     title: model.root?.title || name,
@@ -91,14 +97,14 @@ function looksLikeSchema(json) {
 }
 
 /**
- * Parses a pasted / uploaded JSON Schema for "New schema › From JSON Schema". A document schema
- * (a stored Helix 6 file) gives its data schema; saving names it after the new schema.
+ * Parses a pasted / uploaded JSON Schema for "New schema › From JSON Schema": a data schema or
+ * a document schema (a stored Helix 6 file). `create` fits it to the site's layout.
  */
 export function parseImport(text) {
   const parsed = parseSchemaText(text);
   if (parsed.error) return { error: parsed.error };
-  const json = dataSchemaOf(parsed.json);
-  if (!looksLikeSchema(json)) {
+  const { json } = parsed;
+  if (!looksLikeSchema(dataSchemaOf(json))) {
     return {
       error: 'This looks like content, not a JSON Schema. Paste the schema that describes '
         + 'the fields, e.g. { "type": "object", "properties": { … } }.',
@@ -123,21 +129,40 @@ export class SchemaCatalog {
   }
 
   async summary({ name }) {
-    const { json, error } = await this.read(name);
+    const { json, document, error } = await this.read(name);
     if (error) return { error };
-    return { summary: summarize(json, name) };
+    return { summary: summarize(json, name, { document }) };
   }
 
-  /** Creates a schema: blank (root Group titled `title`), or from `json`. */
+  /** Whether the site stores document schemas; a repository without `layout` doesn't. */
+  async layout() {
+    if (!this.repository.layout) return { document: false };
+    const result = await this.repository.layout({ org: this.org, site: this.site });
+    return result?.error ? { error: result.error } : { document: Boolean(result?.document) };
+  }
+
+  /**
+   * Creates a schema: blank (titled `title`), or from `json` (see `parseImport`). On Helix 6
+   * it is a document schema whose metadata names `name`; elsewhere a data schema.
+   */
   async create({ name, title, json }) {
-    const model = json ? parseSchema(json, { name }) : createModel({ name, title });
+    const { document, error } = await this.layout();
+    if (error) return { ok: false, error };
+    let model;
+    if (json) {
+      const schema = document ? toDocument(json, name) : dataSchemaOf(json);
+      model = parseSchema(schema, { name, document });
+    } else {
+      model = createSchemaModel({ name, title, document });
+    }
     return this.write(name, serializeSchema(model));
   }
 
+  /** Copies a schema; a document schema's metadata names the copy. */
   async duplicate({ from, name }) {
-    const { json, error } = await this.read(from);
+    const { json, document, error } = await this.read(from);
     if (error) return { ok: false, error };
-    return this.write(name, json);
+    return this.write(name, document ? toDocument(json, name) : json);
   }
 
   async remove({ name }) {

@@ -16,6 +16,7 @@
 import {
   findNode, getNode, isDescendant, wouldCreateCycle, crossesComponent,
 } from '../model/query.js';
+import { dataNode, documentRoles, takesFields } from '../model/document.js';
 
 // Drop rules. A target is `{ parentId, index }` for a place among a Group's fields, or
 // `{ parentId, slot: true }` for a List's item slot.
@@ -33,21 +34,27 @@ export function toInsertTarget({ parentId, slot, index }) {
 
 /**
  * Where a click-inserted element goes: into the selected Group or empty List slot, else
- * after the closest selected Group field, else at the end of `top` (the tree shown).
+ * after the closest selected Group field, else at the end of `top` (the tree shown). In a
+ * document schema fields go into `data` only (core/model/document.js).
  */
 export function insertionPoint(model, selectedId, top) {
   const atEnd = (node) => ({ parentId: node.id, index: node.children?.length ?? 0 });
+  const roles = documentRoles(model);
+  const open = (id) => takesFields(roles.get(id) ?? null);
 
   let entry = findNode(model, selectedId);
-  if (entry) {
+  if (entry && open(entry.node.id)) {
     const { node } = entry;
     if (node.kind === 'object') return atEnd(node);
     if (node.kind === 'array' && !node.item) return { parentId: node.id };
     while (entry?.parent && entry.parent.kind !== 'object') entry = findNode(model, entry.parent.id);
-    if (entry?.parent) return { parentId: entry.parent.id, index: entry.index + 1 };
+    if (entry?.parent && open(entry.parent.id)) {
+      return { parentId: entry.parent.id, index: entry.index + 1 };
+    }
   }
-  if (top?.kind === 'object') return atEnd(top);
-  if (top?.kind === 'array') return { parentId: top.id };
+  const shown = top && !open(top.id) ? dataNode(model) : top;
+  if (shown?.kind === 'object') return atEnd(shown);
+  if (shown?.kind === 'array') return { parentId: shown.id };
   return null;
 }
 
@@ -58,9 +65,9 @@ export function replacedItem(model, { parentId }, movingId) {
   return parent.item;
 }
 
-function checkCard(model, nodeId, parent, target) {
+function checkCard(model, nodeId, parent, target, roles) {
   const entry = findNode(model, nodeId);
-  if (!entry?.parent) return { ok: false, reason: 'This cannot be moved' };
+  if (!entry?.parent || roles.has(nodeId)) return { ok: false, reason: 'This cannot be moved' };
   if (isDescendant(entry.node, parent.id)) {
     return { ok: false, reason: 'A field cannot be moved into itself' };
   }
@@ -90,10 +97,14 @@ export function canDrop(model, drag, target) {
     return { ok: false, reason: 'Only Groups and Lists can contain fields' };
   }
   if (Boolean(target.slot) !== (parent.kind === 'array')) return { ok: false };
+  const roles = documentRoles(model);
+  if (!takesFields(roles.get(parent.id) ?? null)) {
+    return { ok: false, reason: 'Fields go inside "data"' };
+  }
 
   let verdict = { ok: true };
   if (drag.source === 'card') {
-    verdict = checkCard(model, drag.nodeId, parent, target);
+    verdict = checkCard(model, drag.nodeId, parent, target, roles);
   } else if (drag.item?.type === 'component'
     && wouldCreateCycle(model, parent.id, { kind: 'ref', refDefId: drag.item.id })) {
     verdict = { ok: false, reason: 'A component cannot contain itself' };

@@ -17,20 +17,13 @@
 // the editor's way to it: it runs the SDK bundled with the app (`tools/deps/da-sc-sdk`, built from
 // the pinned `@adobe/da-sc-sdk`) and maps its answers onto the authoring model.
 
-import {
-  validateSchema, validateData, isDocumentSchema, fromDocumentSchema,
-} from '../../../../deps/da-sc-sdk/dist/index.js';
+import { validateSchema, validateData } from '../../../../deps/da-sc-sdk/dist/index.js';
 import { serializeNode, serializeSchema } from './serialize.js';
 import { sharedProperties } from './shared.js';
 import { walk } from './query.js';
 
 // Inspector fields that show an SDK issue next to the keyword it is about.
 const ISSUE_FIELDS = Object.freeze({ 'invalid-pattern': 'pattern' });
-
-/** The data schema of `json`: a document schema (the schema of a whole file) unwrapped. */
-export function dataSchemaOf(json) {
-  return (isDocumentSchema(json) && fromDocumentSchema(json)?.schema) || json;
-}
 
 /** The SDK's issues with the model's schema, in the editor's issue shape. */
 export function schemaIssues(model) {

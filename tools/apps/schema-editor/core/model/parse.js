@@ -177,9 +177,12 @@ function parseNode(json, ctx) {
   return node;
 }
 
-/** The authoring model of `json`; `name` is the schema's file name. */
+/**
+ * The authoring model of `json`; `name` is the schema's file name. `document`: `json` is a
+ * Helix 6 document schema, whose root and metadata are fixed (see document.js).
+ */
 // eslint-disable-next-line import/prefer-default-export
-export function parseSchema(json, { name = '' } = {}) {
+export function parseSchema(json, { name = '', document = false } = {}) {
   const source = isPlainObject(json) ? json : {};
   const rawDefs = isPlainObject(source.$defs) ? source.$defs : {};
   const defIds = new Map(Object.keys(rawDefs).map((defName) => [defName, createId()]));
@@ -209,7 +212,9 @@ export function parseSchema(json, { name = '' } = {}) {
     }
   }
 
-  return {
+  const model = {
     version: 1, name, root, defs, rootExtras,
   };
+  if (document) model.document = true;
+  return model;
 }

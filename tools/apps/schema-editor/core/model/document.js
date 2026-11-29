@@ -1,0 +1,135 @@
+/*
+ * Copyright 2026 Adobe Systems Incorporated
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+// Document schemas: on Helix 6 a schema file describes the whole document, `{ metadata, data }`.
+// The model is that file as is (`model.document`); its root and `metadata` are fixed, the author
+// designs `data`. The SDK builds the metadata definition, so the editor never writes it by hand.
+
+import {
+  isDocumentSchema, toDocumentSchema, fromDocumentSchema,
+} from '../../../../deps/da-sc-sdk/dist/index.js';
+import { createModel } from './elements.js';
+import { parseSchema } from './parse.js';
+import { serializeSchema, serializeNode } from './serialize.js';
+import { walk } from './query.js';
+import { isPlainObject } from './json.js';
+
+export const METADATA_KEY = 'metadata';
+export const DATA_KEY = 'data';
+
+const METADATA_POINTER = `/properties/${METADATA_KEY}`;
+const DATA_POINTER = `/properties/${DATA_KEY}`;
+
+/** The data schema of `json`: a document schema unwrapped, anything else as is. */
+export function dataSchemaOf(json) {
+  return (isDocumentSchema(json) && fromDocumentSchema(json)?.schema) || json;
+}
+
+/** The SDK's metadata definition of the documents of schema `name`. */
+export function metadataSchemaOf(name) {
+  return toDocumentSchema({ name, schema: {} })?.properties[METADATA_KEY] ?? null;
+}
+
+/**
+ * `json` as the document schema of `name`: a document schema keeps its data and gets the SDK's
+ * metadata naming `name`; a data schema is wrapped by the SDK.
+ */
+export function toDocument(json, name) {
+  if (!isDocumentSchema(json)) return toDocumentSchema({ name, schema: json });
+  return { ...json, properties: { ...json.properties, [METADATA_KEY]: metadataSchemaOf(name) } };
+}
+
+/** The model of a new schema: on Helix 6 (`document`) the whole file, with an empty `data`. */
+export function createSchemaModel({ name, title, document = false }) {
+  const model = createModel({ name, title });
+  if (!document) return model;
+  return parseSchema(toDocumentSchema({ name, schema: serializeSchema(model) }), {
+    name, document: true,
+  });
+}
+
+/**
+ * The fixed nodes of a document model, by id: `document` (the root), `metadata`,
+ * `metadata-field` (anything in it) and `data`. Empty for other models.
+ */
+export function documentRoles(model) {
+  const roles = new Map();
+  if (!model?.document) return roles;
+  [...walk(model)].forEach(({ node, def, pointer }) => {
+    if (def) return;
+    if (pointer === '') roles.set(node.id, 'document');
+    else if (pointer === METADATA_POINTER) roles.set(node.id, 'metadata');
+    else if (pointer.startsWith(`${METADATA_POINTER}/`)) roles.set(node.id, 'metadata-field');
+    else if (pointer === DATA_POINTER) roles.set(node.id, 'data');
+  });
+  return roles;
+}
+
+export const documentRole = (model, nodeId) => documentRoles(model).get(nodeId) ?? null;
+
+/** Roles of the nodes the author can't change at all. */
+export const isReadOnlyRole = (role) => role === 'metadata' || role === 'metadata-field';
+
+/** Whether fields can be added to `role`'s node: not at the root or in the metadata. */
+export const takesFields = (role) => role === null || role === 'data';
+
+/** The `data` node of a document model, or null. */
+export function dataNode(model) {
+  if (!model?.document) return null;
+  return model.root.children?.find((child) => child.key === DATA_KEY) ?? null;
+}
+
+function sameJson(a, b) {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+      && a.every((item, i) => sameJson(item, b[i]));
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length
+      && keys.every((key) => key in b && sameJson(a[key], b[key]));
+  }
+  return a === b;
+}
+
+/**
+ * The editor's own checks of a document model's fixed parts (the SDK checks the document
+ * shape): the metadata must be the SDK's, naming this schema. Edits on the Code page can
+ * change it; the error blocks saving.
+ */
+export function documentIssues(model) {
+  if (!model?.document) return [];
+  const metadata = model.root.children?.find((child) => child.key === METADATA_KEY);
+  const json = serializeSchema(model);
+  if (!metadata || !isDocumentSchema(json)) {
+    return [{
+      code: 'document-shape',
+      severity: 'error',
+      message: 'The schema file must have exactly two fields, "metadata" and "data". '
+        + 'Restore them on the Code page.',
+      nodeId: model.root.id,
+      schemaPath: '',
+    }];
+  }
+  if (sameJson(serializeNode(metadata, () => undefined), metadataSchemaOf(model.name))) return [];
+  return [{
+    code: 'document-metadata',
+    severity: 'error',
+    message: `The metadata is defined by Adobe and names this schema "${model.name}". `
+      + 'Undo the changes to it on the Code page.',
+    nodeId: metadata.id,
+    schemaPath: METADATA_POINTER,
+  }];
+}

@@ -64,6 +64,8 @@ export class SchemaStore {
     this.missing = false;
     this.raw = undefined;
     this.model = null;
+    /** Whether the site stores document schemas (Helix 6, core/model/document.js). */
+    this.document = false;
     this.issues = [];
     /** The Code page's text (see `setJsonDraft`), or null. */
     this.jsonDraft = null;
@@ -97,6 +99,8 @@ export class SchemaStore {
     this.status = 'loading';
     this.#emitModel();
     const result = await this.repository.read({ org: this.org, site: this.site, name: this.name });
+    // The site stores document schemas (core/model/document.js): the model is the whole file.
+    this.document = Boolean(result.document);
     if (result.error || !result.json) {
       this.status = 'error';
       this.missing = result.status === 404;
@@ -107,7 +111,7 @@ export class SchemaStore {
       this.#emitModel();
       return false;
     }
-    this.open(parseSchema(result.json, { name: this.name }));
+    this.open(parseSchema(result.json, { name: this.name, document: this.document }));
     return true;
   }
 

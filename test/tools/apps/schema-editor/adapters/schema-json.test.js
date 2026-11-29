@@ -21,6 +21,15 @@ import { jsonFormat } from '../../../../../tools/apps/schema-editor/adapters/sch
 import { createSchemaRepository } from '../../../../../tools/apps/schema-editor/adapters/schemas.js';
 import { createSourceBus } from '../../../../../tools/apps/schema-editor/adapters/source-bus.js';
 import { SchemaCatalog, parseImport } from '../../../../../tools/apps/schema-editor/core/catalog.js';
+import { SchemaStore } from '../../../../../tools/apps/schema-editor/core/session/store.js';
+import { createNode } from '../../../../../tools/apps/schema-editor/core/model/elements.js';
+import { insertNode } from '../../../../../tools/apps/schema-editor/core/model/commands.js';
+import {
+  serializeSchema, stringifySchema,
+} from '../../../../../tools/apps/schema-editor/core/model/serialize.js';
+import {
+  isDocumentSchema, toDocumentSchema, validateSchema,
+} from '../../../../../tools/deps/da-sc-sdk/dist/index.js';
 import { createFakeSdk, status } from './helpers/fake-sdk.js';
 
 const SCHEMAS = 'https://api.aem.live/acme/sites/web/source/.da/forms/schemas';
@@ -50,37 +59,76 @@ function setup() {
 const stored = (files, name) => JSON.parse(files.get(`${SCHEMAS}/${name}.json`));
 
 describe('jsonFormat', () => {
-  it('saves a schema as the document schema of its name and reads it back', async () => {
+  it('stores the document schema as the editor has it and reads the file back as is', async () => {
     const { repository, files, requests } = setup();
-    assert.deepEqual(await repository.save({ ...SITE, name: 'article', json: ARTICLE }), { ok: true });
+    const doc = toDocumentSchema({ name: 'article', schema: ARTICLE });
+    assert.deepEqual(await repository.save({ ...SITE, name: 'article', json: doc }), { ok: true });
     const text = files.get(`${SCHEMAS}/article.json`);
-    const file = JSON.parse(text);
-    assert.equal(text, JSON.stringify(file, null, 2));
-    assert.deepEqual(Object.keys(file.properties), ['metadata', 'data']);
-    assert.deepEqual(file.properties.metadata.properties.schemaName.enum, ['article']);
-    assert.deepEqual(file.$defs, ARTICLE.$defs);
+    assert.equal(text, JSON.stringify(doc, null, 2));
     assert.equal(requests()[0].opts.headers['Content-Type'], 'application/json');
 
     const read = await repository.read({ ...SITE, name: 'article' });
-    assert.deepEqual(read.json, ARTICLE);
-    assert.deepEqual(read.file, file);
-    assert.equal(read.raw, text);
+    assert.deepEqual(read, { json: doc, raw: text, document: true });
   });
 
-  it('names the schema of a duplicate, a new schema and an import after its file', async () => {
+  it('names the schema in the model of a new schema, a duplicate and an import', async () => {
     const { repository, files } = setup();
     const catalog = new SchemaCatalog({ ...SITE, repository });
-    await repository.save({ ...SITE, name: 'article', json: ARTICLE });
+    const schemaName = (name) => stored(files, name).properties.metadata.properties.schemaName;
+
+    assert.deepEqual(await catalog.create({ name: 'blank', title: 'Blank' }), { ok: true });
+    const blank = stored(files, 'blank');
+    assert.equal(isDocumentSchema(blank), true);
+    assert.deepEqual(Object.keys(blank.properties), ['metadata', 'data']);
+    assert.deepEqual(schemaName('blank').enum, ['blank']);
+    assert.deepEqual(blank.properties.data.properties, {});
+
+    await catalog.create({ name: 'article', title: 'Article', json: ARTICLE });
+    assert.deepEqual(schemaName('article').enum, ['article']);
+    assert.deepEqual(stored(files, 'article').properties.data.properties, ARTICLE.properties);
+    assert.deepEqual(stored(files, 'article').$defs, ARTICLE.$defs);
+
     assert.deepEqual(await catalog.duplicate({ from: 'article', name: 'news' }), { ok: true });
-    assert.deepEqual(stored(files, 'news').properties.metadata.properties.schemaName.enum, ['news']);
-    assert.deepEqual(stored(files, 'news').properties.data.properties, ARTICLE.properties);
-    await catalog.create({ name: 'blank', title: 'Blank' });
-    assert.deepEqual(stored(files, 'blank').properties.metadata.properties.schemaName.enum, ['blank']);
+    assert.deepEqual(schemaName('news').enum, ['news']);
+    assert.deepEqual(stored(files, 'news').properties.data, stored(files, 'article').properties.data);
+
     const { json } = parseImport(files.get(`${SCHEMAS}/article.json`));
-    assert.deepEqual(json, ARTICLE);
+    assert.deepEqual(json, stored(files, 'article'));
     await catalog.create({ name: 'copy', json });
-    assert.deepEqual(stored(files, 'copy').properties.metadata.properties.schemaName.enum, ['copy']);
+    assert.deepEqual(schemaName('copy').enum, ['copy']);
     assert.deepEqual(stored(files, 'copy').$defs, ARTICLE.$defs);
+    ['blank', 'article', 'news', 'copy'].forEach((name) => {
+      assert.equal(validateSchema({ schema: stored(files, name) }).valid, true, name);
+    });
+  });
+
+  it('shows in the canvas exactly the file it saves', async () => {
+    const { repository, files } = setup();
+    const catalog = new SchemaCatalog({ ...SITE, repository });
+    await catalog.create({ name: 'article', title: 'Article', json: ARTICLE });
+    const file = () => files.get(`${SCHEMAS}/article.json`);
+    const store = new SchemaStore({ ...SITE, name: 'article', repository });
+    assert.equal(await store.load(), true);
+    assert.equal(store.document, true);
+    assert.equal(stringifySchema(store.model), file());
+    assert.deepEqual(store.model.root.children.map((child) => child.key), ['metadata', 'data']);
+
+    const data = store.model.root.children[1];
+    const node = createNode('text', { title: 'Lead', siblingKeys: ['body'] });
+    assert.equal(store.dispatch(insertNode, { parentId: data.id, node }).ok, true);
+    assert.deepEqual(await store.save(), { ok: true });
+    assert.equal(file(), stringifySchema(store.model));
+    assert.deepEqual(Object.keys(stored(files, 'article').properties.data.properties), ['body', 'lead']);
+  });
+
+  it('opens a document schema the SDK wrote without changing it', async () => {
+    const { repository, files } = setup();
+    const doc = toDocumentSchema({ name: 'article', schema: ARTICLE });
+    files.set(`${SCHEMAS}/article.json`, JSON.stringify(doc, null, 2));
+    const store = new SchemaStore({ ...SITE, name: 'article', repository });
+    await store.load();
+    assert.deepEqual(serializeSchema(store.model), doc);
+    assert.deepEqual(store.issues.filter((issue) => issue.severity === 'error'), []);
   });
 
   it('removes the .json file of a schema', async () => {

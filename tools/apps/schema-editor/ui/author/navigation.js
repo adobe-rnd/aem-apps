@@ -160,11 +160,14 @@ export function treeKey(rows, currentKey, key, { skip = () => false } = {}) {
  */
 export function cardKeyCommand({
   key, altKey, metaKey, ctrlKey,
-}, { locked, top, selected }) {
+}, {
+  locked, top, selected, fixed = false,
+}) {
   const mod = metaKey || ctrlKey;
   if (key === 'Enter') return locked ? 'edit' : 'select';
   if (key === 'Escape') return selected ? 'deselect' : null;
-  if (locked) return null;
+  // A fixed part of a document schema (core/model/document.js) is only selected.
+  if (locked || fixed) return null;
   if (altKey && key === 'ArrowUp') return 'up';
   if (altKey && key === 'ArrowDown') return 'down';
   if (mod && key.toLowerCase() === 'd') return 'duplicate';

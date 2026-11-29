@@ -17,6 +17,7 @@ import { LitElement, html, nothing } from 'da-lit';
 import { icon, iconFile } from '../shared/icons.js';
 import { issuesByNode } from '../../core/model/lint.js';
 import { findNode, getDef, labelOf } from '../../core/model/query.js';
+import { documentRoles, isReadOnlyRole } from '../../core/model/document.js';
 import {
   moveBy, duplicate, remove, makeReusable, deleteComponent, newComponent, editComponent,
 } from '../shared/actions.js';
@@ -30,7 +31,7 @@ import {
 import { cardMenuItems } from './card-menu.js';
 import {
   renderTitle, renderKind, renderChips, issueSummary, renderIssue, renderToggle, renderLock,
-  renderBlockedNote, headTitle, partOfText,
+  renderBlockedNote, headTitle, partOfText, METADATA_LOCK,
 } from './card-parts.js';
 import {
   visibleRows, treeKey, cardKeyCommand, opening, ancestorKeys, rowKey, lockedScope, outerOwner,
@@ -94,6 +95,8 @@ class SeCanvas extends LitElement {
     if (changed.has('issues')) this._issues = issuesByNode(this.issues ?? []);
     const tree = ['model', 'view', '_componentId'].some((name) => changed.has(name));
     if (tree) {
+      // The fixed parts of a Helix 6 document schema: the top, its read-only metadata and data.
+      this._roles = documentRoles(this.model);
       this._uses = useCounts(this.model);
       this._foldable = foldableKeys(this._rows({ all: true }));
     }
@@ -264,7 +267,10 @@ class SeCanvas extends LitElement {
     const locked = lockedScope(scope);
     if (!entry && !locked) return;
     const action = cardKeyCommand(event, {
-      locked, top: !entry?.parent, selected: Boolean(this.selection),
+      locked,
+      top: !entry?.parent,
+      selected: Boolean(this.selection),
+      fixed: Boolean(entry && this._roles?.has(entry.node.id)),
     });
     if (action) {
       event.preventDefault();
@@ -288,7 +294,7 @@ class SeCanvas extends LitElement {
   }
 
   _menuItems(node, parent) {
-    return cardMenuItems(node, parent)
+    return cardMenuItems(node, parent, { fixed: Boolean(this._roles?.has(node.id)) })
       .map((item) => (item.icon ? { ...item, icon: iconFile(item.icon) } : item));
   }
 
@@ -354,8 +360,15 @@ class SeCanvas extends LitElement {
       owner, fields, scope, seen,
     } = open;
     const asset = owner.kind === 'shared' ? owner : null;
+    const role = this._roles?.get(owner.id);
     const ctx = {
-      scope, seen, locked: lockedScope(scope), partOf: open.def ?? asset ?? partOf, note,
+      scope,
+      seen,
+      locked: lockedScope(scope) || isReadOnlyRole(role),
+      partOf: open.def ?? asset ?? partOf,
+      note,
+      // The top of a document schema has its metadata and data only: nothing goes between.
+      fixed: role === 'document',
     };
     if (owner.kind === 'object' || asset) return this._renderGroupBody(owner, fields, level, ctx);
     if (owner.kind === 'array') return this._renderListBody(owner, level, ctx);
@@ -363,7 +376,7 @@ class SeCanvas extends LitElement {
   }
 
   _renderGroupBody(node, children, level, ctx) {
-    const gap = (index) => (ctx.locked
+    const gap = (index) => (ctx.locked || ctx.fixed
       ? html`<div class="spacer" aria-hidden="true"></div>`
       : this._renderGap(node.id, index, ctx.scope));
     return html`
@@ -435,8 +448,10 @@ class SeCanvas extends LitElement {
     const chips = constraintChips(node);
     const issue = issueSummary(this._issues?.get(node.id));
     const issueId = `issue-${key}`;
-    const partOf = lockedScope(scope) ? ctx.partOf : null;
-    const movable = Boolean(parent) && !partOf;
+    const role = this._roles?.get(node.id) ?? null;
+    let partOf = lockedScope(scope) ? ctx.partOf : null;
+    if (!partOf && isReadOnlyRole(role)) partOf = METADATA_LOCK;
+    const movable = Boolean(parent) && !partOf && !role;
     const blocked = Boolean(open?.def) && this._dnd.blockedFor(key);
     const row = { key, id: node.id, scope };
     const classes = [

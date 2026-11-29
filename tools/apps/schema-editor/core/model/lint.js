@@ -27,6 +27,7 @@ import {
 } from './query.js';
 import { encodePointerToken } from './pointer.js';
 import { checkValue, schemaIssues } from './sdk.js';
+import { documentIssues, documentRoles } from './document.js';
 
 const SEVERITY_ORDER = Object.freeze({ error: 0, warning: 1, info: 2 });
 
@@ -59,8 +60,12 @@ function lintKey(node, parent, report) {
   }
 }
 
-function lintExtras(node, report) {
+// The SDK keeps the dialect of a wrapped data schema on `data`.
+const DATA_KEYWORDS = ['$schema'];
+
+function lintExtras(node, report, role) {
   Object.keys(node.extras ?? {}).forEach((keyword) => {
+    if (role === 'data' && DATA_KEYWORDS.includes(keyword)) return;
     const at = { field: 'advanced' };
     if (node.kind === 'ref') {
       report('ref-sibling', 'warning', `"${keyword}" is ignored next to a component reference.`, at);
@@ -142,16 +147,17 @@ function lintString(node, report) {
   }
 }
 
-function lintNode(entry, report) {
+/** `role`: the node's fixed part of a document schema (document.js), whose key is set. */
+function lintNode(entry, report, role) {
   const { node, parent } = entry;
-  if (parent?.kind === 'object') lintKey(node, parent, report);
+  if (parent?.kind === 'object' && !role) lintKey(node, parent, report);
 
   if (node.kind === 'unsupported') {
     const [severity, message] = UNSUPPORTED_REASONS[node.reason] ?? [];
     if (severity) report(node.reason, severity, `${message} It is kept as-is.`, { field: 'advanced' });
     return;
   }
-  lintExtras(node, report);
+  lintExtras(node, report, role);
   if (node.kind === 'ref') return;
 
   if (!String(node.title ?? '').trim()) {
@@ -167,7 +173,7 @@ function lintNode(entry, report) {
 
   if (node.kind === 'object') {
     if (!node.children?.length) {
-      const message = entry.path.length || entry.def
+      const message = (entry.path.length || entry.def) && role !== 'data'
         ? 'Add at least one field to this Group.'
         : 'Add at least one field to the schema.';
       report('empty-group', 'error', message, {});
@@ -222,13 +228,14 @@ export function sortIssues(issues) {
 
 /** The SDK's issues and the editor's own; errors first, then in document order. */
 export function lint(model) {
-  const issues = schemaIssues(model);
+  const issues = [...schemaIssues(model), ...documentIssues(model)];
+  const roles = documentRoles(model);
   [...walk(model)].forEach((entry) => {
     lintNode(entry, (code, severity, message, { field } = {}) => {
       issues.push({
         code, severity, message, nodeId: entry.node.id, schemaPath: entry.pointer, field,
       });
-    });
+    }, roles.get(entry.node.id) ?? null);
   });
   lintDefs(model, issues);
   return sortIssues(issues);

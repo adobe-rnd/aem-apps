@@ -15,7 +15,7 @@
  */
 import { LitElement, html, nothing } from 'da-lit';
 import { routeHash } from '../../core/routes.js';
-import { createModel } from '../../core/model/elements.js';
+import { createSchemaModel } from '../../core/model/document.js';
 import {
   buttons, shared, form, loadStyle,
 } from '../shared/styles.js';
@@ -95,8 +95,8 @@ class SeAuthor extends LitElement {
   };
 
   _create() {
-    const { name } = this.store;
-    this.store.open(createModel({ name, title: name }), { saved: false });
+    const { name, document } = this.store;
+    this.store.open(createSchemaModel({ name, title: name, document }), { saved: false });
   }
 
   _renderLoading() {
