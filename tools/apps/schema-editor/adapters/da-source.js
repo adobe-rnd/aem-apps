@@ -16,6 +16,10 @@
 const failure = (resp) => ({ error: 'Request failed.', status: resp?.status });
 const done = (resp) => (resp?.ok ? { ok: true } : failure(resp));
 
+// The media type of a document follows its extension, as in nx2's `TYPE_MAP`.
+const TYPES = { html: 'text/html', json: 'application/json' };
+const typeOf = (path) => TYPES[path.slice(path.lastIndexOf('.') + 1).toLowerCase()];
+
 /**
  * Lists, reads, writes and removes the documents of absolute paths, `/{org}/{site}/...`, on one
  * backend. The backend gives the URLs of a path (`locate`), the folder items of a listed page
@@ -47,10 +51,9 @@ export function createDaSource(request, backend) {
     return text === undefined ? failure(resp) : { text };
   }
 
-  // `type` is the document's media type.
-  async function write({ path, text, type }) {
+  async function write({ path, text }) {
     const { source } = await backend.locate(path);
-    return done(await request(source, backend.upload(text, type)));
+    return done(await request(source, backend.upload(text, typeOf(path))));
   }
 
   async function remove({ path }) {

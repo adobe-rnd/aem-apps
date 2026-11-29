@@ -109,17 +109,25 @@ describe('createDaSource read, write and remove', () => {
     assert.deepEqual(await store.read({ path: `${SCHEMAS}/gone.json` }), { error: 'Request failed.', status: 404 });
   });
 
-  it('writes a document as is, with its media type', async () => {
-    const { store, requests } = setup({ routes: { [`POST ${BUS_DOC}`]: status(201) } });
-    assert.deepEqual(await store.write({ path: DOC, text: '{"a":1}', type: 'application/json' }), { ok: true });
-    const { opts } = requests()[0];
-    assert.equal(opts.body, '{"a":1}');
-    assert.equal(opts.headers['Content-Type'], 'application/json');
+  it('writes a document as is, with the media type of its extension', async () => {
+    const html = `${SCHEMAS}/notes.html`;
+    const { store, requests } = setup({
+      routes: {
+        [`POST ${BUS_DOC}`]: status(201),
+        [`POST ${BUS}/source/.da/forms/schemas/notes.html`]: status(201),
+      },
+    });
+    assert.deepEqual(await store.write({ path: DOC, text: '{"a":1}' }), { ok: true });
+    assert.deepEqual(await store.write({ path: html, text: '<body></body>' }), { ok: true });
+    const [data, page] = requests().map(({ opts }) => opts);
+    assert.equal(data.body, '{"a":1}');
+    assert.equal(data.headers['Content-Type'], 'application/json');
+    assert.equal(page.headers['Content-Type'], 'text/html');
   });
 
   it('fails a write or remove with its status', async () => {
     const { store } = setup({ routes: { [`POST ${BUS_DOC}`]: status(403) } });
-    assert.deepEqual(await store.write({ path: DOC, text: '', type: 'application/json' }), { error: 'Request failed.', status: 403 });
+    assert.deepEqual(await store.write({ path: DOC, text: '' }), { error: 'Request failed.', status: 403 });
     assert.deepEqual(await store.remove({ path: DOC }), { error: 'Request failed.', status: 404 });
   });
 

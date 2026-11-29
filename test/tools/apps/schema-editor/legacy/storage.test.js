@@ -18,11 +18,13 @@ import assert from 'node:assert/strict';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
 import { createStorage } from '../../../../../tools/apps/schema-editor/adapters/storage.js';
 import { wrapSchemaHtml } from '../../../../../tools/apps/schema-editor/adapters/legacy/schema-html.js';
+import { toDocumentSchema } from '../../../../../tools/deps/da-sc-sdk/dist/index.js';
 import { createFakeSdk, status } from '../adapters/helpers/fake-sdk.js';
 
 const DA = 'https://admin.da.live';
 const BUS = 'https://api.aem.live/acme/sites/web';
 const DOC = '/.da/forms/schemas/article.html';
+const JSON_DOC = '/.da/forms/schemas/article.json';
 const SITE = { org: 'acme', site: 'web' };
 const ARTICLE = { type: 'object', title: 'Article', properties: {} };
 const UNKNOWN = {
@@ -36,19 +38,20 @@ function setup(options) {
 }
 
 describe('createStorage', () => {
-  it('reads and saves the schemas of a Helix 6 site on the source bus', async () => {
+  it('reads and saves the .json schemas of a Helix 6 site on the source bus', async () => {
+    const file = JSON.stringify(toDocumentSchema({ name: 'article', schema: ARTICLE }), null, 2);
     const { storage, requests } = setup({
       hlx6: true,
       routes: {
-        [`GET ${BUS}/source${DOC}`]: () => new Response(wrapSchemaHtml(ARTICLE)),
-        [`POST ${BUS}/source${DOC}`]: status(201),
+        [`GET ${BUS}/source${JSON_DOC}`]: () => new Response(file),
+        [`POST ${BUS}/source${JSON_DOC}`]: status(201),
       },
     });
     assert.deepEqual((await storage.read({ ...SITE, name: 'article' })).json, ARTICLE);
     assert.deepEqual(await storage.save({ ...SITE, name: 'article', json: ARTICLE }), { ok: true });
     const { opts } = requests()[1];
-    assert.equal(opts.body, wrapSchemaHtml(ARTICLE));
-    assert.equal(opts.headers['Content-Type'], 'text/html');
+    assert.equal(opts.body, file);
+    assert.equal(opts.headers['Content-Type'], 'application/json');
   });
 
   it('uses the DA admin for a site the AEM admin doesn\'t know, and pings it again', async () => {

@@ -16,6 +16,7 @@
 // The storage switch: the only module that knows the backend of a site (`isHlx6`). It gives the
 // core the schema repository of that backend.
 import { createDaSource } from './da-source.js';
+import { jsonFormat } from './schema-json.js';
 import { createSchemaRepository } from './schemas.js';
 import { createSourceBus } from './source-bus.js';
 import { createDaAdmin } from './legacy/da-admin.js';
@@ -31,8 +32,7 @@ export function createStorage(sdk, api) {
   const backend = (location, format) => ({
     location, schemas: createSchemaRepository(createDaSource(api.request, location), format),
   });
-  // The Helix 6 backend keeps the `.html` schema documents until it stores JSON.
-  const helix6 = backend(createSourceBus(), htmlFormat);
+  const helix6 = backend(createSourceBus(), jsonFormat);
   const legacy = backend(createDaAdmin(sdk), htmlFormat);
 
   // Rejects when the site's backend is unknown (see `isHlx6`).

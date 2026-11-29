@@ -20,7 +20,8 @@ const NOT_FOUND = 404;
 /**
  * The core's schema repository: one document per schema in the site's `.da/forms/schemas`, on
  * one source (adapters/da-source.js), stored in one `format`:
- * `{ ext, type, serialize(json) => text, parse(text) => { json, raw } | { raw?, error } }`.
+ * `{ ext, serialize(json, name) => text, parse(text) => { json, raw, file? } | { raw?, error } }`.
+ * `file` is the stored file, where it is more than the schema.
  */
 // eslint-disable-next-line import/prefer-default-export
 export function createSchemaRepository(source, format) {
@@ -55,7 +56,7 @@ export function createSchemaRepository(source, format) {
   }
 
   const save = ({ json, ...args }) => source.write({
-    path: pathOf(args), text: format.serialize(json), type: format.type,
+    path: pathOf(args), text: format.serialize(json, args.name),
   });
 
   const remove = (args) => source.remove({ path: pathOf(args) });

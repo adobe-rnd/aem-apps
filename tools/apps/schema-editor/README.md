@@ -121,15 +121,16 @@ already-open chat sees a new schema only after it's reopened.
 
 ## Storage
 
-Schemas are stored as DA documents, one per schema, compatible with the
-previous schema editor:
+Schemas are stored one file per schema. A Helix 6 site keeps JSON files:
+the SDK's document schema, which describes the whole content file,
+`{ metadata, data }` (`adapters/schema-json.js`). A legacy site keeps DA
+documents, compatible with the previous schema editor, with the JSON Schema in
+a code block (`adapters/legacy/schema-html.js`):
 
 ```
-/{org}/{site}/.da/forms/schemas/{name}.html
+/{org}/{site}/.da/forms/schemas/{name}.json   (Helix 6)
+/{org}/{site}/.da/forms/schemas/{name}.html   (legacy)
 ```
-
-The JSON Schema sits in a code block of the document
-(`adapters/legacy/schema-html.js`).
 
 The storage switch, `adapters/storage.js`, is the only module that knows the
 backend of a site. It pings the AEM admin (`isHlx6` in `adapters/da-api.js`):

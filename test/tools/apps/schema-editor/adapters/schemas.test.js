@@ -29,8 +29,7 @@ const ARTICLE = { type: 'object', title: 'Article', properties: {} };
 // A format of the repository's port; the storage switch picks the real one.
 const FORMAT = {
   ext: 'json',
-  type: 'application/json',
-  serialize: (value) => JSON.stringify(value),
+  serialize: (value, name) => JSON.stringify({ name, value }),
   parse: (text) => ({ json: JSON.parse(text), raw: text }),
 };
 
@@ -91,7 +90,7 @@ describe('createSchemaRepository', () => {
     const { repository, requests } = setup({ routes: { [`POST ${SCHEMAS}/article.json`]: status(201) } });
     assert.deepEqual(await repository.save({ ...SITE, name: 'article', json: ARTICLE }), { ok: true });
     const { opts } = requests()[0];
-    assert.equal(opts.body, JSON.stringify(ARTICLE));
+    assert.equal(opts.body, JSON.stringify({ name: 'article', value: ARTICLE }));
     assert.equal(opts.headers['Content-Type'], 'application/json');
   });
 

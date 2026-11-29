@@ -13,10 +13,10 @@ maps that subset onto its own model.
 
 | Step | Module | Guarantee |
 |---|---|---|
-| Read · unwrap | `adapters/schemas.js`, `adapters/legacy/schema-html.js` | Takes the JSON out of the document's single `<pre><code>`. Returns an error for anything that is not a JSON object. |
+| Read · unwrap | `adapters/schemas.js`, `adapters/schema-json.js`, `adapters/legacy/schema-html.js` | Helix 6: takes the `data` schema out of the document schema with the SDK (`fromDocumentSchema`). Legacy: takes the JSON out of the document's single `<pre><code>`. Returns an error for anything that is not a schema. |
 | Parse | `core/model/parse.js` | Never throws. Unknown keywords go to `extras` on their node. Nodes it can't model become `unsupported` and keep their `raw` JSON and a `reason`. |
 | Serialize | `core/model/serialize.js` | Writes `extras` and `raw` back unchanged. Ids are dropped. Key order is stable, so `stringifySchema` can detect unsaved changes. |
-| Wrap · save | `adapters/schemas.js`, `adapters/legacy/schema-html.js` | Writes the same document shape it reads. |
+| Wrap · save | `adapters/schemas.js`, `adapters/schema-json.js`, `adapters/legacy/schema-html.js` | Writes the same document shape it reads. On Helix 6, the SDK (`toDocumentSchema`) names the schema after its file. |
 
 A schema the editor does not fully understand still opens. It keeps the parts
 it can't model, flags them, and saves them back untouched.
@@ -174,13 +174,21 @@ order, looser limits, new choices, Whole number to Number, and Choice or date to
 ## Storage
 
 ```
-/{org}/{site}/.da/forms/schemas/{name}.html
+/{org}/{site}/.da/forms/schemas/{name}.json   (Helix 6)
+/{org}/{site}/.da/forms/schemas/{name}.html   (legacy)
 ```
 
-- One DA document per schema. The JSON sits, pretty-printed, in the
-  document's single `<pre><code>` block.
-- The da.live form editor and the GraphQL app read these same documents, so
-  the path and the shape must not change.
+- One file per schema. The storage switch (`adapters/storage.js`) picks the
+  format of the site's backend.
+- Helix 6: the SDK's document schema, pretty-printed JSON
+  (`application/json`). It describes the whole content file,
+  `{ metadata, data }`: `data` is the schema the editor edits, `metadata`
+  names the schema (`schemaName`, from the file name). View JSON shows this
+  file.
+- Legacy: one DA document. The JSON sits, pretty-printed, in the document's
+  single `<pre><code>` block.
+- The da.live form editor and the GraphQL app read these same files, so the
+  paths and the shapes must not change.
 - The file name is the schema's id: `[a-z0-9-]`, unique per site.
 
 ## Screens and pages

@@ -27,6 +27,7 @@ import { lint, countIssues } from './model/lint.js';
 import { walk } from './model/query.js';
 import { createModel } from './model/elements.js';
 import { isPlainObject } from './model/json.js';
+import { dataSchemaOf } from './model/sdk.js';
 import { parseSchemaText } from './json-text.js';
 
 /** A sort is `{ property, direction }`: title, name or modified; ascending or descending. */
@@ -89,10 +90,14 @@ function looksLikeSchema(json) {
   return types.every((type) => SCHEMA_TYPES.has(type));
 }
 
-/** Parses a pasted / uploaded JSON Schema for "New schema › From JSON Schema". */
+/**
+ * Parses a pasted / uploaded JSON Schema for "New schema › From JSON Schema". A document schema
+ * (a stored Helix 6 file) gives its data schema; saving names it after the new schema.
+ */
 export function parseImport(text) {
-  const { json, error } = parseSchemaText(text);
-  if (error) return { error };
+  const parsed = parseSchemaText(text);
+  if (parsed.error) return { error: parsed.error };
+  const json = dataSchemaOf(parsed.json);
   if (!looksLikeSchema(json)) {
     return {
       error: 'This looks like content, not a JSON Schema. Paste the schema that describes '

@@ -99,6 +99,27 @@ describe('schema catalog', () => {
     expect(parseImport('{').error).to.match(/Not valid JSON/);
   });
 
+  it('imports the data schema of a document schema', () => {
+    const data = {
+      type: 'object', title: 'Book', properties: { a: { type: 'string', title: 'A' } },
+    };
+    const document = {
+      type: 'object',
+      title: 'Book',
+      required: ['metadata', 'data'],
+      properties: {
+        metadata: {
+          type: 'object',
+          title: 'Metadata',
+          required: ['schemaName'],
+          properties: { schemaName: { type: 'string', title: 'Schema name', enum: ['book'] } },
+        },
+        data,
+      },
+    };
+    expect(parseImport(JSON.stringify(document)).json).to.deep.equal(data);
+  });
+
   it('parseImport tells a JSON Schema from content', () => {
     const schema = (value) => parseImport(JSON.stringify(value));
     expect(schema({ properties: { a: { type: 'string' } } }).error).to.equal(undefined);

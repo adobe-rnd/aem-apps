@@ -60,7 +60,6 @@ export function unwrapSchemaHtml(html) {
 /** The `.html` schema document format of the schema repository (adapters/schemas.js). */
 export const htmlFormat = Object.freeze({
   ext: 'html',
-  type: 'text/html',
   serialize: wrapSchemaHtml,
   parse: unwrapSchemaHtml,
 });
