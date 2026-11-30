@@ -33,6 +33,8 @@ export function sectionsFor(entry, role = null) {
   if (isReadOnlyRole(role)) return ['metadata'];
   if (node.kind === 'unsupported') return ['unsupported', 'advanced'];
   if (role === 'data') {
+    // A component usage only switches between a Group and a List after it is detached.
+    if (node.kind === 'ref') return ['general', 'reference', 'advanced'];
     const [general, ...rest] = elementFor(node)?.sections ?? ['general'];
     return [general, 'data', ...rest, 'advanced'];
   }

@@ -35,4 +35,11 @@ describe('inspector sections of a document schema (Helix 6)', () => {
     expect(ids).to.not.include('behavior');
     expect(ids).to.not.include('reuse');
   });
+
+  it('offers a detach, not the Group or List choice, when data uses a component', () => {
+    const ref = { ...data, kind: 'ref', refDefId: 'def-1' };
+    const entry = { ...findNode(model, data.id), node: ref };
+    const ids = sectionsFor(entry, documentRole(model, data.id));
+    expect(ids).to.deep.equal(['general', 'reference', 'advanced']);
+  });
 });

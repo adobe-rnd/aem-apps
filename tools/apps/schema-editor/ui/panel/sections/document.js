@@ -15,7 +15,7 @@
  */
 // Sections of the fixed parts of a Helix 6 document schema (core/model/document.js).
 
-import { html } from 'da-lit';
+import { html, nothing } from 'da-lit';
 import { changeDataKind } from '../../../core/model/commands.js';
 import { icon } from '../../shared/icons.js';
 import { section, picker } from './controls.js';
@@ -28,6 +28,7 @@ const DATA_KINDS = [
 /** `data`: what each document holds. The author designs the fields inside it. */
 export function data(ctx) {
   const { node } = ctx;
+  if (!DATA_KINDS.some(({ value }) => value === node.kind)) return nothing;
   return section('data', 'Document content', html`
     ${picker({
     label: 'Each document holds',
