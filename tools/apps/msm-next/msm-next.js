@@ -40,7 +40,7 @@ import {
   mergeRollouts, translatingItems, rolloutStatus, needsMe, visibleRollouts, rolloutTitle,
 } from './data/rollout-view.js';
 import { needsRollout } from './data/rollout-scope.js';
-import { assistantPrompt } from './data/assistant.js';
+import { assistantPrompt, structureJobOf } from './data/assistant.js';
 import renderTreeTable from './views/tree-table.js';
 import renderDetailPanel from './views/detail-panel.js';
 import renderActionDrawer from './views/action-drawer.js';
@@ -883,6 +883,8 @@ class MsmNextApp extends LitElement {
       onArchive: (run, archived) => this.archiveRollout(run, archived),
       onRetry: (run) => this.retryRollout(run),
       onResume: (run) => this.resumeRollout(run),
+      onSendToAssistant: this.localization.sendToAssistant
+        ? (node) => this.sendToAssistantFor(node) : null,
       onReveal: (node) => {
         this.tab = 'pages';
         this.view = 'tree';
@@ -937,6 +939,19 @@ class MsmNextApp extends LitElement {
     if (result?.state === 'ready') this.showToast(`${node.path} is ready to save`, 'positive');
     else if (result?.state === 'translating') this.showToast(`${node.path} is still translating`);
     else if (result?.state === 'waiting') this.showToast(`The assistant has not answered for ${node.path} yet`);
+  }
+
+  async sendToAssistantFor(node) {
+    let job = structureJobOf(this.results.get(node.key));
+    if (!job) {
+      await this.loader.refreshNodes([node]);
+      job = structureJobOf(this.results.get(node.key));
+    }
+    if (!job) {
+      this.showToast(`${node.path} has no assistant job`, 'negative');
+      return;
+    }
+    await this.sendToAssistant(node, job);
   }
 
   async sendToAssistant(node, job) {

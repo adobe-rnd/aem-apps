@@ -64,7 +64,7 @@ function renderItem(item, ctx) {
         ${node ? html`<button type="button" class="link" @click=${() => ctx.onReveal(node)}>${item.path}</button>` : html`<span>${item.path}</span>`}
         ${notes.map((note) => html`<span class="rollout-note ${note.tone}">${note.text}</span>`)}
       </span>
-      <span class="rollout-item-state">${badge(display.label, display.tone)}${item.action && item.state === 'done' ? html`<span class="muted small-text">${item.action}</span>` : nothing}</span>
+      <span class="rollout-item-state">${node && item.state === 'waiting for assistant' && ctx.onSendToAssistant ? html`<button type="button" class="btn accent" @click=${() => ctx.onSendToAssistant(node)}>Send to assistant</button>` : nothing}${badge(display.label, display.tone)}${item.action && item.state === 'done' ? html`<span class="muted small-text">${item.action}</span>` : nothing}</span>
     </li>`;
 }
 
@@ -93,6 +93,7 @@ function renderDetail(run, ctx) {
   const status = rolloutStatus(run, busy);
   const progress = rolloutProgress(run);
   const translating = translatingItems(run);
+  const structuring = translating.filter((item) => item.state === 'waiting for assistant');
   const checkedAt = ctx.rolloutChecked.get(run.id);
   return html`
     <header class="rollout-head">
@@ -135,8 +136,10 @@ function renderDetail(run, ctx) {
       ${progressBar(progress, 'Rollout progress')}
       <div class="badge-row">${summaryChips(run).map((chip) => badge(`${chip.count} ${chip.label.toLowerCase()}`, chip.tone))}</div>
       ${translating.length ? html`<p class="muted small-text">
-        ${translating.length} page${translating.length === 1 ? ' is' : 's are'} at the translation service.
-        Pages below ${translating.length === 1 ? 'it continue' : 'them continue'} once the translation is saved.
+        ${structuring.length ? html`${structuring.length} page${structuring.length === 1 ? ' is' : 's are'} waiting for the assistant.
+          Use Send to assistant on ${structuring.length === 1 ? 'it' : 'each'} below, then Check status once the assistant is done.` : nothing}
+        ${translating.length > structuring.length ? html`${translating.length - structuring.length} page${translating.length - structuring.length === 1 ? ' is' : 's are'} at the translation service.
+          Pages below continue once the translation is saved.` : nothing}
         ${checkedAt ? html`Checked ${formatRelative(checkedAt)}.` : nothing}</p>` : nothing}
       ${run.saveError ? html`<p class="error-text">This rollout could not be saved: ${run.saveError}</p>` : nothing}
     </div>
