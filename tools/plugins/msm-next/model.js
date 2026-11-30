@@ -42,7 +42,10 @@ export function publishBadge(state) {
   return PUBLISH_LABELS[state] ?? { label: 'Not published', tone: 'neutral' };
 }
 
-export const isTranslating = (result) => (result?.status?.sync ?? []).includes('translating');
+const WAITING_SYNC = ['translating', 'waiting for assistant'];
+
+export const isTranslating = (result) => (result?.status?.sync ?? [])
+  .some((state) => WAITING_SYNC.includes(state));
 
 export const localeBadge = (language) => (language ? language.toUpperCase() : null);
 
@@ -248,6 +251,7 @@ const TEXT = {
   blocked: 'The source page has changes that need review first. Once they are resolved there, this page can be updated.',
   ready: 'The translation is back from the translation service. Save it to apply it to this page.',
   translating: 'The translation service is working on this page. Check the status to see if it is done.',
+  assistant: 'Some blocks have no mapping rules. Send the page to the assistant from MSM, then check the status here.',
   deleted: 'The page this one was synced from no longer exists.',
   overridden: 'This page contains local changes that may be affected by synchronization.',
   unlinked: 'This page no longer gets updates from its source.',
@@ -347,6 +351,17 @@ export function stateCard(result) {
       title: 'Translation ready',
       text: TEXT.ready,
       buttons: [fromEntry(findEntry(result, 'save'), { id: 'save', label: 'Save translation', style: 'primary' })],
+    });
+  }
+  if (sync.includes('waiting for assistant')) {
+    return card({
+      id: 'assistant',
+      tone: 'informative',
+      title: 'Waiting for assistant',
+      text: TEXT.assistant,
+      buttons: [plain({
+        kind: 'check', id: 'check', action: 'check', label: 'Check status', style: 'secondary',
+      })],
     });
   }
   if (sync.includes('translating')) {
@@ -465,6 +480,7 @@ export const RUN_STATES = {
   'up to date': { label: 'Up to date', tone: 'positive' },
   inherited: { label: 'Inherited', tone: 'neutral' },
   translating: { label: 'Translating', tone: 'informative' },
+  'waiting for assistant': { label: 'Waiting for assistant', tone: 'informative' },
   'awaiting translation': { label: 'Awaiting translation', tone: 'informative' },
   'needs review': { label: 'Needs review', tone: 'negative' },
   skipped: { label: 'Skipped', tone: 'neutral' },
@@ -478,6 +494,7 @@ const ERROR_LABELS = {
   'option-not-allowed': 'This option is not allowed here',
   'target-unreadable': 'The written page could not be read back',
   'remove-failed': 'The local copy could not be deleted',
+  'page-schema-conflict': 'A schema with the channel page name already exists and was not made by MSM',
   'connector-unavailable': 'No translation service is available',
 };
 
@@ -548,6 +565,7 @@ export function describeFailure(result) {
 const JOB_STATES = [
   ['ready', 'ready to save'],
   ['translating', 'still translating'],
+  ['waiting', 'waiting for the assistant'],
   ['failed', 'failed'],
   ['error', 'could not be checked'],
 ];
@@ -568,6 +586,7 @@ export function jobMessage(jobs = []) {
 
 const DONE_MESSAGES = {
   translate: 'Translation started',
+  structure: 'Structured content created',
   save: 'Translation saved',
   rollout: 'Updated from source',
   link: 'Inherited',

@@ -67,6 +67,16 @@ describe('config draft: editing', () => {
     assert.equal(toggleAction(next, 'translate', false).values.actions, 'link, rollout');
   });
 
+  it('keeps structure exclusive and clears channel fields when it is turned off', () => {
+    const [, fr] = toDraft(ROWS);
+    const channel = setValue(toggleAction(fr, 'structure', true), 'channel', 'email');
+    assert.equal(channel.values.actions, 'structure');
+    assert.equal(channel.values.channel, 'email');
+    const back = toggleAction(channel, 'rollout', true);
+    assert.equal(back.values.actions, 'rollout');
+    assert.equal(back.values.channel, '');
+  });
+
   it('writes the conflict default first', () => {
     const [, fr] = toDraft(ROWS);
     const next = setConflict(fr, { first: 'overwrite', both: true });

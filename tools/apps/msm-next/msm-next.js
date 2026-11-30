@@ -40,6 +40,7 @@ import {
   mergeRollouts, translatingItems, rolloutStatus, needsMe, visibleRollouts, rolloutTitle,
 } from './data/rollout-view.js';
 import { needsRollout } from './data/rollout-scope.js';
+import { assistantPrompt } from './data/assistant.js';
 import renderTreeTable from './views/tree-table.js';
 import renderDetailPanel from './views/detail-panel.js';
 import renderActionDrawer from './views/action-drawer.js';
@@ -896,7 +897,10 @@ class MsmNextApp extends LitElement {
       this.jobTimer = null;
       const keys = [...new Set([...this.visibleKeys, this.selectedKey].filter(Boolean))]
         .filter((key) => !this.jobChecked.has(key))
-        .filter((key) => (this.results.get(key)?.status?.sync ?? []).includes('translating'));
+        .filter((key) => {
+          const sync = this.results.get(key)?.status?.sync ?? [];
+          return sync.includes('translating') || sync.includes('waiting for assistant');
+        });
       if (keys.length) this.checkJobs(keys);
     }, JOB_CHECK_DELAY);
   }
@@ -923,15 +927,30 @@ class MsmNextApp extends LitElement {
       nodes.forEach((node) => checking.delete(node.key));
       this.checking = checking;
     }
-    const changed = nodes.filter((node, index) => results[index]?.state !== 'translating');
+    const changed = nodes.filter((node, index) => !['translating', 'waiting'].includes(results[index]?.state));
     if (changed.length) await this.loader.refreshNodes(changed);
     return results;
   }
 
   async checkStatus(node) {
     const [result] = await this.checkJobs([node.key]);
-    if (result?.state === 'ready') this.showToast(`Translation for ${node.path} is ready to save`, 'positive');
+    if (result?.state === 'ready') this.showToast(`${node.path} is ready to save`, 'positive');
     else if (result?.state === 'translating') this.showToast(`${node.path} is still translating`);
+    else if (result?.state === 'waiting') this.showToast(`The assistant has not answered for ${node.path} yet`);
+  }
+
+  async sendToAssistant(node, job) {
+    const text = assistantPrompt({
+      org: this.org, site: node.site, path: node.path, jobId: job.jobId,
+    });
+    try {
+      const outcome = await this.localization.sendToAssistant(text);
+      if (outcome === 'sent') this.showToast('Sent to the assistant. Check the status once it is done.', 'positive');
+      else if (outcome === 'copied') this.showToast('Prompt copied. Paste it into the assistant chat.');
+      else this.showToast('Could not reach the assistant', 'negative');
+    } catch (e) {
+      this.showToast(`Could not reach the assistant: ${friendlyError(e)}`, 'negative');
+    }
   }
 
   mapRoots() {
@@ -1233,6 +1252,8 @@ class MsmNextApp extends LitElement {
       jobInfo: this.jobInfo,
       checking: this.checking,
       onCheckStatus: this.localization.checkJobs ? (node) => this.checkStatus(node) : null,
+      onSendToAssistant: this.localization.sendToAssistant
+        ? (node, job) => this.sendToAssistant(node, job) : null,
       onOpenDrawer: this.localization.propagate ? (node) => this.openDrawerFor(node) : null,
     };
     let main;

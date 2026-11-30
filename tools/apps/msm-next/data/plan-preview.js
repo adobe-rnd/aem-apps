@@ -29,7 +29,7 @@ export const OUTCOMES = {
 export const OUTCOME_ORDER = Object.keys(OUTCOMES);
 
 const SKIPPED = ['unlinked', 'standalone', 'root'];
-const REFRESH = ['rollout', 'translate'];
+const REFRESH = ['rollout', 'translate', 'structure'];
 const BLOCKS_CHILDREN = ['blocked', 'skip'];
 const WAITS = ['in progress'];
 
@@ -39,6 +39,7 @@ export function predictOutcome(result) {
   if (!status) return { outcome: 'skip', reasons: ['no-page'] };
   if (status.relationship === 'inherited') return { outcome: 'inherited' };
   if (SKIPPED.includes(status.relationship)) return { outcome: 'skip', reasons: [status.relationship] };
+  if (status.sync.includes('waiting for assistant')) return { outcome: 'in progress', action: 'structure' };
   if (status.sync.includes('translating') || status.sync.includes('ready to save')) {
     return { outcome: 'in progress', action: 'translate' };
   }

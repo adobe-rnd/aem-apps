@@ -14,18 +14,27 @@
  * limitations under the License.
  */
 import {
-  parseConfig, normalizePath, ACTIONS, MISSING_PAGES, CONFLICT_BEHAVIORS, ON_COMPLETE,
+  parseConfig, normalizePath, ACTIONS, MISSING_PAGES, CONFLICT_BEHAVIORS, ON_COMPLETE, MAPPINGS,
 } from '../../../localization/core/domain/config.js';
 import { parseLanguage, languageLabel } from '../../../localization/core/domain/language.js';
 
 export const FIELDS = [
   'path', 'language', 'label', 'level', 'source', 'actions', 'missingPages',
-  'conflictBehavior', 'onComplete', 'translationProvider',
+  'conflictBehavior', 'onComplete', 'translationProvider', 'channel', 'schemas', 'mapping',
 ];
 
 export const RELATIONSHIP_FIELDS = [
   'actions', 'missingPages', 'conflictBehavior', 'onComplete', 'translationProvider',
+  'channel', 'schemas', 'mapping',
 ];
+
+export const MAPPING_LABELS = {
+  auto: 'Rules where defined, assistant for the rest',
+  rules: 'Rules only',
+  ai: 'Assistant only',
+};
+
+export { MAPPINGS };
 
 export const DEFAULT_PROVIDER = 'google';
 
@@ -41,6 +50,7 @@ export const ACTION_HELP = {
   link: 'Pages inherit this location’s source until someone edits them',
   rollout: 'Source changes are pushed to local copies',
   translate: 'Source content is translated into this language',
+  structure: 'Source pages become structured content for a channel, such as email',
 };
 
 export const MISSING_PAGES_HELP = {
@@ -122,10 +132,21 @@ export function actionsOf(row) {
   return splitList(row.values.actions).filter((action) => ACTIONS.includes(action));
 }
 
+const CHANNEL_FIELDS = ['channel', 'schemas', 'mapping'];
+
 export function toggleAction(row, action, on) {
   const current = actionsOf(row);
-  const next = ACTIONS.filter((each) => (each === action ? on : current.includes(each)));
-  return setValue(row, 'actions', joinList(next));
+  // structure cannot be combined with other actions, so turning one on turns the other kind off
+  const exclusive = (each) => (action === 'structure') !== (each === 'structure');
+  const next = ACTIONS.filter((each) => {
+    if (each === action) return on;
+    return current.includes(each) && !(on && exclusive(each));
+  });
+  const updated = setValue(row, 'actions', joinList(next));
+  if (next.includes('structure')) return updated;
+  const values = { ...updated.values };
+  CHANNEL_FIELDS.forEach((name) => { values[name] = ''; });
+  return { ...updated, values };
 }
 
 export function conflictOf(row) {

@@ -20,6 +20,7 @@ import {
   pageType, syncBadges, nextStep, actionButtons, editUrl, formatRelative, levelLabel, refLabel,
   isRealPage, primarySync, publishNotice,
 } from '../data/display.js';
+import { structureJobOf } from '../data/assistant.js';
 import {
   badge, overriddenBadge, langBadge, pageLabel, spinner, syncBadge,
 } from './common.js';
@@ -71,8 +72,35 @@ const JOB_TEXT = {
   error: 'Could not check the translation',
 };
 
+const ASSISTANT_TEXT = {
+  waiting: 'Waiting for the assistant to answer',
+  ready: 'The assistant answered. Save to write the structured content',
+  error: 'Could not check the assistant',
+};
+
+function renderAssistant(node, result, ctx) {
+  const job = structureJobOf(result);
+  if (!job) return nothing;
+  const info = ctx.jobInfo?.get(node.key);
+  const checking = ctx.checking?.has(node.key);
+  const waiting = (result.status?.sync ?? []).includes('waiting for assistant');
+  return html`
+    <section class="translation" aria-labelledby="assistant-heading" aria-busy=${String(Boolean(checking))}>
+      <h3 id="assistant-heading">Assistant ${checking ? spinner('Checking') : nothing}</h3>
+      <p>${waiting ? (ASSISTANT_TEXT[info?.state] ?? 'Some blocks have no mapping rules, so the assistant structures them') : ASSISTANT_TEXT.ready}</p>
+      ${info?.error ? html`<p class="error-text">${info.error}</p>` : nothing}
+      ${info?.checkedAt ? html`<p class="muted small-text">Checked ${formatRelative(info.checkedAt)}</p>` : nothing}
+      ${waiting ? html`
+        <div class="confirm-actions">
+          ${ctx.onSendToAssistant ? html`<button type="button" class="btn accent" @click=${() => ctx.onSendToAssistant(node, job)}>Send to assistant</button>` : nothing}
+          ${ctx.onCheckStatus ? html`<button type="button" class="btn" ?disabled=${checking} @click=${() => ctx.onCheckStatus(node)}>Check status</button>` : nothing}
+        </div>` : nothing}
+    </section>`;
+}
+
 function renderTranslation(node, result, ctx) {
   const sync = result?.status?.sync ?? [];
+  if (structureJobOf(result)) return renderAssistant(node, result, ctx);
   if (!sync.includes('translating') && !sync.includes('ready to save')) return nothing;
   const info = ctx.jobInfo?.get(node.key);
   const checking = ctx.checking?.has(node.key);
@@ -151,7 +179,7 @@ function renderActions(node, result, ctx) {
           <div class="action-item"><button type="button" class="btn" title="Choose target locations and update or create them in one rollout"
             @click=${() => ctx.onOpenDrawer(node)}>Update targets…</button></div>` : nothing}
         ${exists ? html`
-          <div class="action-item"><a class="btn quiet" href=${editUrl(ctx.org, node.site, node.path)} @click=${() => ctx.onOpenEditor?.(node)} target="_blank" rel="noopener">Open in editor</a></div>` : nothing}
+          <div class="action-item"><a class="btn quiet" href=${editUrl(ctx.org, node.site, node.path, { form: result.status?.relationship === 'structured content' })} @click=${() => ctx.onOpenEditor?.(node)} target="_blank" rel="noopener">Open in editor</a></div>` : nothing}
       </div>` : nothing}
       ${!buttons.length && !publishable && !exists ? html`<p class="muted">No actions available for this page.</p>` : nothing}
     </section>`;

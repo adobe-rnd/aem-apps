@@ -23,6 +23,7 @@ export const ITEM_STATES = {
   inherited: { label: 'Inherited', tone: 'neutral', icon: '↳' },
   'awaiting translation': { label: 'Awaiting translation', tone: 'informative', icon: '⧗' },
   translating: { label: 'Translating', tone: 'informative', icon: '⧗' },
+  'waiting for assistant': { label: 'Waiting for assistant', tone: 'informative', icon: '⧗' },
   'ready to save': { label: 'Ready to save', tone: 'informative', icon: '⇩' },
   'needs review': { label: 'Needs review', tone: 'negative', icon: '!' },
   skipped: { label: 'Skipped', tone: 'neutral', icon: '–' },
@@ -34,7 +35,7 @@ export const ITEM_STATES = {
 
 export const STATE_ORDER = Object.keys(ITEM_STATES);
 export const BLOCKING_STATES = ['failed', 'blocked', 'needs review', 'skipped'];
-export const TRANSLATION_STATES = ['translating', 'ready to save', 'awaiting translation'];
+export const TRANSLATION_STATES = ['translating', 'waiting for assistant', 'ready to save', 'awaiting translation'];
 const OPEN_STATES = ['pending', 'running'];
 const PROBLEM_STATES = ['failed', 'blocked', 'needs review'];
 
@@ -83,7 +84,10 @@ export function rolloutStatus(run, busy = false) {
   if (busy || progress.open) return { key: 'running', label: 'Running', tone: 'informative' };
   if (run?.cancelledAt) return { key: 'cancelled', label: 'Cancelled', tone: 'neutral' };
   if (progress.problems) return { key: 'attention', label: 'Needs attention', tone: 'notice' };
-  if (progress.translating) return { key: 'waiting', label: 'Waiting for translation', tone: 'informative' };
+  if (progress.translating) {
+    const assistant = (run?.items ?? []).some((item) => item.state === 'waiting for assistant');
+    return { key: 'waiting', label: assistant ? 'Waiting for assistant' : 'Waiting for translation', tone: 'informative' };
+  }
   return { key: 'done', label: 'Complete', tone: 'positive' };
 }
 

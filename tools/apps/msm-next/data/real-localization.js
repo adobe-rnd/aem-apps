@@ -18,6 +18,7 @@ import { createLocalization } from '../../../localization/core/index.js';
 import createLegacyApi, { DA_ORIGIN } from '../../../localization/core/api/legacy.js';
 import guardFetch from '../../../localization/core/api/guard-fetch.js';
 import createPageInfoProvider from '../../../localization/core/providers/page-info.js';
+import { sendToChat } from './assistant.js';
 import { createTranslationConnectors } from '../../../localization/connectors/index.js';
 import { createTranslateProxy } from '../../../localization/connectors/host.js';
 
@@ -65,5 +66,10 @@ export default async function createRealLocalization({
     actions: { ...actions, loc: createLocAdapter(actions.daFetch) },
     services: connectors ? { translationConnectors: connectors } : {},
   });
-  return { ...localization, list: pageInfo.list, translationError: error ?? null };
+  return {
+    ...localization,
+    list: pageInfo.list,
+    sendToAssistant: (text) => sendToChat(rawActions, text),
+    translationError: error ?? null,
+  };
 }

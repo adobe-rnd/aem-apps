@@ -21,6 +21,7 @@ export const URGENCY = [
   'source deleted',
   'ready to save',
   'translating',
+  'waiting for assistant',
   'not published',
   'behind source',
   'current',
@@ -32,6 +33,7 @@ export const SYNC_DISPLAY = {
   'source deleted': { label: 'Source deleted', tone: 'negative' },
   'ready to save': { label: 'Ready to save', tone: 'informative' },
   translating: { label: 'Translating', tone: 'informative' },
+  'waiting for assistant': { label: 'Waiting for assistant', tone: 'informative' },
   'not published': { label: 'Not published', tone: 'notice' },
   'behind source': { label: 'Update available', tone: 'notice' },
   current: { label: 'Up to date', tone: 'positive' },
@@ -44,6 +46,7 @@ const TYPES = {
   inherited: { group: 'inherited', label: 'Inherited' },
   'local copy': { group: 'copies', label: 'Local copy' },
   translation: { group: 'copies', label: 'Translation' },
+  'structured content': { group: 'copies', label: 'Structured content' },
   standalone: { group: 'independent', label: 'Independent', detail: 'Created here' },
   unlinked: { group: 'independent', label: 'Independent' },
   'not created': { group: 'missing', label: 'Not created' },
@@ -57,6 +60,7 @@ export const TYPE_GROUPS = ['source', 'copies', 'inherited', 'independent'];
 export const ACTION_LABELS = {
   rollout: 'Update',
   translate: 'Translate',
+  structure: 'Structure',
   reconnect: 'Revert to inherited',
   link: 'Inherit',
   unlink: 'Unlink',
@@ -73,6 +77,7 @@ export const REASON_LABELS = {
   'needs-review': 'This page needs review first',
   'source-needs-review': 'The source page needs review first',
   'translation-in-progress': 'A translation is in progress',
+  'assistant-in-progress': 'The assistant is still structuring this page',
   'no-source': 'There is no source page',
   'language-not-translatable': 'Source and target language are the same',
   'connector-unsupported': 'No translation service supports this language pair',
@@ -141,9 +146,9 @@ export function urgencyRank(result) {
 
 export const isRealPage = (result) => !['missing', 'none', 'error'].includes(typeGroup(result));
 
-export function editUrl(org, site, path) {
+export function editUrl(org, site, path, { form = false } = {}) {
   const clean = path.replace(/\.html$/, '');
-  return `https://da.live/edit#/${org}/${site}${clean}`;
+  return `https://da.live/${form ? 'form' : 'edit'}#/${org}/${site}${clean}`;
 }
 
 export function pageTitle(rel) {

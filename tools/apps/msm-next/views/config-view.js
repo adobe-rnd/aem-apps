@@ -19,7 +19,7 @@ import { ACTIONS, MISSING_PAGES } from '../../../localization/core/domain/config
 import {
   ACTION_HELP, MISSING_PAGES_HELP, CONFLICT_LABELS, TRANSLATION_PROVIDERS,
   DEFAULT_PROVIDER, isRoot, actionsOf, conflictOf, sourceOptions, describeRow, providerLabel,
-  idOf,
+  idOf, MAPPINGS, MAPPING_LABELS,
 } from '../data/config-draft.js';
 import { ACTION_LABELS } from '../data/display.js';
 import { badge } from './common.js';
@@ -99,6 +99,21 @@ function renderIssues(issues) {
     </ul>`;
 }
 
+function renderChannel(row, set) {
+  const mapping = row.values.mapping || 'auto';
+  return html`
+    <div class="config-block config-grid">
+      ${field('Channel', html`<input type="text" .value=${row.values.channel} placeholder="email" spellcheck="false"
+        @input=${(event) => set('channel', event.target.value)}>`, 'Names the generated page schema, e.g. email-page.')}
+      ${field('Schemas', html`<input type="text" .value=${row.values.schemas} placeholder="*" spellcheck="false"
+        @input=${(event) => set('schemas', event.target.value)}>`, 'Blocks to structure, matched by schema name. * structures every block with a schema.')}
+      ${field('Mapping', html`
+        <select .value=${mapping} @change=${(event) => set('mapping', event.target.value)}>
+          ${MAPPINGS.map((value) => html`<option value=${value} ?selected=${mapping === value}>${MAPPING_LABELS[value]}</option>`)}
+        </select>`, 'Rules come from x-msm-select in the schema. The assistant handles everything else.')}
+    </div>`;
+}
+
 function renderRelationship(row, ctx) {
   const set = (name, value) => ctx.onChange(ctx.setValue(row, name, value));
   const actions = actionsOf(row);
@@ -126,6 +141,7 @@ function renderRelationship(row, ctx) {
     ? 'Used when translating into this location.'
     : `${providerLabel(provider)} is not connected yet. Translations still run through Google Translate.`)}
       </div>` : nothing}
+    ${actions.includes('structure') ? renderChannel(row, set) : nothing}
     <div class="config-grid">
       ${field('Missing pages', html`
         <select .value=${row.values.missingPages || 'none'}
