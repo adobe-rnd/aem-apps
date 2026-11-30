@@ -19,10 +19,11 @@ import {
 
 export const MAX_DEPTH = 5;
 
-export const ACTIONS = ['link', 'rollout', 'translate'];
+export const ACTIONS = ['link', 'rollout', 'translate', 'structure'];
 export const MISSING_PAGES = ['linked', 'none'];
 export const CONFLICT_BEHAVIORS = ['merge', 'overwrite'];
 export const ON_COMPLETE = ['none', 'preview', 'publish'];
+export const MAPPINGS = ['auto', 'rules', 'ai'];
 
 const DEFAULTS = {
   actions: ['rollout'],
@@ -32,8 +33,10 @@ const DEFAULTS = {
 };
 
 const RELATIONSHIP_FIELDS = ['actions', 'missingPages', 'conflictBehavior', 'onComplete'];
+const CHANNEL_FIELDS = ['channel', 'schemas', 'mapping'];
+const CHANNEL_PATTERN = /^[a-z0-9-]+$/;
 
-const FIELDS = ['path', 'language', 'label', 'level', 'source', ...RELATIONSHIP_FIELDS];
+const FIELDS = ['path', 'language', 'label', 'level', 'source', ...RELATIONSHIP_FIELDS, ...CHANNEL_FIELDS];
 const HEADER_MAP = Object.fromEntries(FIELDS.map((field) => [field.toLowerCase(), field]));
 
 const SITE_PATTERN = /^[a-z0-9-]+$/;
@@ -79,6 +82,35 @@ const toList = (value) => [...new Set((value || '')
   .map((item) => item.trim().toLowerCase())
   .filter(Boolean))];
 
+function parseChannel(location, fields, fail) {
+  const structures = location.actions.includes('structure');
+  const setFields = CHANNEL_FIELDS.filter((field) => fields[field]);
+  if (!structures) {
+    if (setFields.length) {
+      fail('channel-without-structure', setFields[0], `Channel settings (${setFields.join(', ')}) need the structure action.`);
+    }
+    return;
+  }
+  const others = location.actions.filter((action) => action !== 'structure');
+  if (others.length) {
+    fail('structure-exclusive', 'actions', `Structure cannot be combined with ${others.join(', ')}.`);
+  }
+  if (location.missingPages === 'linked') {
+    fail('structure-linked', 'missingPages', 'Channel locations cannot inherit missing pages; use "none".');
+  }
+  const channel = (fields.channel || '').toLowerCase();
+  if (!channel) fail('missing-channel', 'channel', 'Channel locations need a channel (for example "email").');
+  else if (!CHANNEL_PATTERN.test(channel)) fail('invalid-channel', 'channel', `Invalid channel "${fields.channel}".`);
+  const schemas = toList(fields.schemas);
+  const mapping = (fields.mapping || 'auto').toLowerCase();
+  if (!MAPPINGS.includes(mapping)) fail('invalid-mapping', 'mapping', `Unknown mapping: ${mapping}.`);
+  location.channel = {
+    name: channel,
+    schemas: schemas.length && !schemas.includes('*') ? schemas : ['*'],
+    mapping: MAPPINGS.includes(mapping) ? mapping : 'auto',
+  };
+}
+
 function parseRow(fields, { site, index }, issue) {
   const rowContext = { site, row: index };
 
@@ -118,6 +150,10 @@ function parseRow(fields, { site, index }, issue) {
 
   if (!fields.source) {
     const setFields = RELATIONSHIP_FIELDS.filter((field) => fields[field]);
+    const channelFields = CHANNEL_FIELDS.filter((field) => fields[field]);
+    if (channelFields.length) {
+      fail('root-has-channel-settings', channelFields[0], `Root location has channel settings (${channelFields.join(', ')}) but no source.`);
+    }
     if (setFields.length) {
       fail('root-has-relationship-settings', setFields[0], `Root location has relationship settings (${setFields.join(', ')}) but no source.`);
     }
@@ -148,6 +184,7 @@ function parseRow(fields, { site, index }, issue) {
   location.missingPages = valueField('missingPages', MISSING_PAGES, 'invalid-missing-pages');
   location.conflictBehavior = listField('conflictBehavior', CONFLICT_BEHAVIORS, 'invalid-conflict-behavior');
   location.onComplete = valueField('onComplete', ON_COMPLETE, 'invalid-on-complete');
+  parseChannel(location, fields, fail);
   return location;
 }
 
@@ -232,7 +269,7 @@ function validateGraph(locations, { loadedSites, issue }) {
         id: location.id, code: 'translate-same-language', field: 'actions', message: `Cannot translate ${source.language} to ${location.language}.`,
       });
     }
-    const copies = location.actions.some((action) => action === 'link' || action === 'rollout')
+    const copies = location.actions.some((action) => ['link', 'rollout', 'structure'].includes(action))
       && !location.actions.includes('translate');
     if (copies && !isSameBaseLanguage(source.language, location.language)) {
       issue({
@@ -276,6 +313,10 @@ function propagate(locations, {
 function inferKinds(locations) {
   locations.forEach((location) => {
     if (!location.source) return;
+    if (location.channel) {
+      location.kind = 'channel';
+      return;
+    }
     const source = locations.get(location.source);
     const crossSite = siteOf(location.source) !== location.site;
     const comparable = source && parseLanguage(source.language) && parseLanguage(location.language);

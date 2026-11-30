@@ -109,6 +109,8 @@ export default function createWorld({
   reviewAfterMerge = [],
   runs = null,
   translator = null,
+  contents = {},
+  providers: extraProviders = {},
   services: extraServices = {},
 } = {}) {
   const files = new Map(Object.entries(pages));
@@ -124,6 +126,7 @@ export default function createWorld({
   const copy = (operation) => async ({ source, target, content }) => {
     calls[operation].push(`${pageKey(source)}>${pageKey(target)}`);
     if (content !== undefined) calls.content.push(content);
+    if (content !== undefined) contents[pageKey(target)] = content;
     if (failCopy === true || (Array.isArray(failCopy) && failCopy.includes(pageKey(target)))) {
       return { ok: false, status: 500, error: 'boom' };
     }
@@ -159,6 +162,7 @@ export default function createWorld({
       },
     },
     runs,
+    ...extraProviders,
     jobs: {
       save: async (site, id, record) => { jobs.set(`${site}:${id}`, structuredClone(record)); },
       read: async (site, id) => structuredClone(jobs.get(`${site}:${id}`) ?? null),
@@ -167,7 +171,10 @@ export default function createWorld({
   const services = {
     content: {
       copyAvailable,
-      read: async (page) => (files.has(pageKey(page)) ? `<main>${pageKey(page)}</main>` : null),
+      read: async (page) => {
+        if (!files.has(pageKey(page))) return null;
+        return contents[pageKey(page)] ?? `<main>${pageKey(page)}</main>`;
+      },
       merge: copy('merge'),
       overwrite: copy('overwrite'),
       remove: async (page) => {

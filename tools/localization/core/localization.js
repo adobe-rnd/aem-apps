@@ -22,8 +22,10 @@ import createPageInfoProvider from './providers/page-info.js';
 import createLocIndexProvider from './providers/loc-index.js';
 import createRunsProvider from './providers/runs.js';
 import createJobsProvider from './providers/jobs.js';
+import createSchemasProvider from './providers/schemas.js';
 import createContentService from './services/content.js';
 import createPublishService from './services/publish.js';
+import createStructuredContentService from './services/structured-content.js';
 import createLegacyApi, { DA_ORIGIN } from './api/legacy.js';
 import createExecutor from './execute.js';
 import createRunner from './runs.js';
@@ -58,6 +60,7 @@ function defaultProviders({ org, api }) {
     index: createLocIndexProvider({ org, api }),
     runs: createRunsProvider({ org, api }),
     jobs: createJobsProvider({ org, api }),
+    schemas: createSchemasProvider({ org, api }),
   };
 }
 
@@ -65,6 +68,7 @@ function defaultServices({ org, api, actions }) {
   if (!api) return {};
   const services = { publish: createPublishService({ org, api }) };
   services.content = createContentService({ org, api, loc: actions?.loc });
+  services.structuredContent = createStructuredContentService();
   return services;
 }
 

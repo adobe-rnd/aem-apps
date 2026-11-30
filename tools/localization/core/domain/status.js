@@ -20,12 +20,15 @@ export const SYNC_ORDER = [
   'source deleted',
   'ready to save',
   'translating',
+  'waiting for assistant',
   'not published',
   'behind source',
   'current',
 ];
 
-const JOB_SYNC = { translating: 'translating', ready: 'ready to save' };
+const JOB_SYNC = { translating: 'translating', ai: 'waiting for assistant', ready: 'ready to save' };
+
+const RELATIONSHIPS = { translate: 'translation', structure: 'structured content' };
 
 const exists = (entry) => Boolean(entry?.info?.exists);
 
@@ -82,7 +85,7 @@ function existingStatus(self, effective) {
   } else {
     sync.push('current');
   }
-  return result(base.via === 'translate' ? 'translation' : 'local copy', opts);
+  return result(RELATIONSHIPS[base.via] ?? 'local copy', opts);
 }
 
 function missingStatus(self, effective, chain) {

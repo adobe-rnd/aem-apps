@@ -15,11 +15,12 @@
  */
 import planPropagation from './domain/plan.js';
 
-const BLOCKING = new Set(['failed', 'blocked', 'needs review', 'translating', 'skipped']);
-const CANCELLABLE = new Set(['pending', 'blocked', 'translating']);
-const ACTIVE = new Set(['pending', 'running', 'translating']);
+const WAITING = ['translating', 'waiting for assistant'];
+const BLOCKING = new Set(['failed', 'blocked', 'needs review', ...WAITING, 'skipped']);
+const CANCELLABLE = new Set(['pending', 'blocked', ...WAITING]);
+const ACTIVE = new Set(['pending', 'running', ...WAITING]);
 const SKIPPED = ['unlinked', 'standalone', 'root'];
-const REFRESH = ['rollout', 'translate'];
+const REFRESH = ['rollout', 'translate', 'structure'];
 
 const newId = () => `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -45,6 +46,7 @@ export default function createRunner({
     if (!result.ok) return settle(item, 'failed', { action, error: result.error ?? 'failed' });
     const warnings = result.warnings ? { warnings: result.warnings } : {};
     if (action === 'translate') return settle(item, 'translating', { action, ...warnings });
+    if (result.waiting) return settle(item, 'waiting for assistant', { action, ...warnings });
     refresh();
     const after = await page(item.site, item.path);
     if (after.status?.sync.includes('needs review')) return settle(item, 'needs review', { action, ...warnings });
@@ -67,6 +69,9 @@ export default function createRunner({
       return perform(item, 'save', run.option, saveEntry.options ?? current.location.conflictBehavior);
     }
     if (status.sync.includes('translating')) return settle(item, 'translating', { action: 'translate' });
+    if (status.sync.includes('waiting for assistant')) {
+      return settle(item, 'waiting for assistant', { action: 'structure' });
+    }
 
     const refreshers = current.actions.filter((entry) => REFRESH.includes(entry.action));
     const chosen = refreshers.find((entry) => entry.default) ?? refreshers[0];
@@ -178,14 +183,14 @@ export default function createRunner({
 
   async function resumeRun(run, { onProgress } = {}) {
     if (run.cancelledAt) return run;
-    const translating = run.items.filter((item) => item.state === 'translating');
+    const translating = run.items.filter((item) => WAITING.includes(item.state));
     if (translating.length) await checkJobs(translating.map(({ site, path }) => ({ site, path })));
     return retryRun(run, { onProgress });
   }
 
   async function cancelRun(run, { onProgress } = {}) {
     const items = run.items.filter((item) => CANCELLABLE.has(item.state));
-    const waiting = items.filter((item) => item.state === 'translating');
+    const waiting = items.filter((item) => WAITING.includes(item.state));
     const cleared = await clearJobs(waiting.map(({ site, path }) => ({ site, path })));
     const failed = new Set(waiting.filter((_, index) => !cleared[index].ok));
     const warnings = [...new Set(cleared.flatMap((result) => result.cancelWarnings ?? []))];

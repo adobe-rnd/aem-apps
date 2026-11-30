@@ -15,10 +15,11 @@
  */
 import { canTranslate, defaultRefreshAction } from './language.js';
 
-export const REFRESHABLE = ['local copy', 'translation', 'inherited', 'not created'];
-const COPIES = ['local copy', 'translation'];
+export const REFRESHABLE = ['local copy', 'translation', 'structured content', 'inherited', 'not created'];
+const COPIES = ['local copy', 'translation', 'structured content'];
+const REFRESHERS = ['rollout', 'translate', 'structure'];
 const MISSING = ['inherited', 'not created'];
-const EXPLAINED = ['needs-review', 'source-needs-review', 'translation-in-progress'];
+const EXPLAINED = ['needs-review', 'source-needs-review', 'translation-in-progress', 'assistant-in-progress'];
 
 export function isRelevantAction(entry) {
   if (!entry) return false;
@@ -38,7 +39,9 @@ export function availableActions({
   const has = (value) => sync.includes(value);
   const creates = MISSING.includes(relationship);
   const options = creates ? undefined : [...location.conflictBehavior];
-  const inProgress = has('translating') || has('ready to save');
+  const waiting = has('waiting for assistant');
+  const inProgress = has('translating') || waiting || has('ready to save');
+  const progressReason = waiting ? 'assistant-in-progress' : 'translation-in-progress';
   const sourceLanguage = effectiveSource?.location?.language;
 
   const backendReasons = [
@@ -49,7 +52,7 @@ export function availableActions({
   const blockers = () => [
     has('needs review') && 'needs-review',
     has('blocked by source review') && 'source-needs-review',
-    inProgress && 'translation-in-progress',
+    inProgress && progressReason,
     !effectiveSource && 'no-source',
   ].filter(Boolean);
 
@@ -63,7 +66,7 @@ export function availableActions({
   const result = [];
 
   if (REFRESHABLE.includes(relationship)) {
-    const offered = ['rollout', 'translate'].filter((action) => location.actions.includes(action));
+    const offered = REFRESHERS.filter((action) => location.actions.includes(action));
     const preferred = offered.length === 1 || !sourceLanguage
       ? offered[0]
       : defaultRefreshAction(sourceLanguage, location.language);
@@ -84,7 +87,7 @@ export function availableActions({
   if (COPIES.includes(relationship)
     && location.actions.includes('link')
     && location.missingPages === 'linked') {
-    result.push(entry('reconnect', inProgress ? ['translation-in-progress'] : [], { destructive: true }));
+    result.push(entry('reconnect', inProgress ? [progressReason] : [], { destructive: true }));
   }
 
   if (relationship === 'not created' && location.actions.includes('link')) {
@@ -95,7 +98,7 @@ export function availableActions({
     const unlinkCreates = relationship === 'inherited';
     const reasons = [
       ...(unlinkCreates ? backendReasons : []),
-      ...(inProgress ? ['translation-in-progress'] : []),
+      ...(inProgress ? [progressReason] : []),
     ];
     result.push(entry('unlink', reasons, { creates: unlinkCreates }));
   }

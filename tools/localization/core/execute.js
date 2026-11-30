@@ -14,12 +14,16 @@
  * limitations under the License.
  */
 import { targetPages } from './domain/resolve.js';
+import { buildPageSchema, isPageSchema, pageSchemaName } from './structure/page-schema.js';
+import { SCHEMA_FOLDER } from './providers/schemas.js';
 
 const LABEL = 'MSM';
 const ITEM_ID = 'item-1';
 const now = () => new Date().toISOString();
 const pageKey = ({ site, path }) => `${site}:${path}`;
 const newJobId = () => `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+const JOBS_FOLDER = '/.da/loc/jobs';
+const resultId = (jobId) => `${jobId}-result`;
 const relativeTo = (ref) => (ref.location.path === '/' ? ref.path : ref.path.slice(ref.location.path.length));
 
 export default function createExecutor({
@@ -317,8 +321,158 @@ export default function createExecutor({
     return { key, ...resultCache.get(key) };
   }
 
+  const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+  async function ensurePageSchema(site, channel, schemas) {
+    const name = pageSchemaName(channel);
+    const existing = schemas[name];
+    if (existing && !isPageSchema(existing)) return { error: 'page-schema-conflict', name };
+    const schema = buildPageSchema(channel, schemas);
+    if (!sameJson(existing, schema)) await providers.schemas.save(site, name, schema);
+    return { name, schema };
+  }
+
+  async function writeStructured(current, target, {
+    option, progress, source, base, data, pageSchema, warnings = [],
+  }) {
+    const rendered = await services.structuredContent.render({
+      schemaName: pageSchema.name, schema: pageSchema.schema, data,
+    });
+    if (rendered.error) return { ok: false, error: rendered.error };
+    const written = await writeCopy(current, target, {
+      option, progress, source, content: rendered.html, base, extra: { job: null },
+    });
+    if (!written.ok) return written;
+    const completed = completeWith(await runOnComplete(current.location, target));
+    const all = [
+      ...warnings,
+      ...(rendered.invalid?.length ? ['structure-invalid'] : []),
+      ...(completed.warnings ?? []),
+    ];
+    return all.length ? { ...completed, warnings: all } : completed;
+  }
+
+  async function requestAssistant(current, target, {
+    option, source, sourceInfo, extracted, pageSchema,
+  }) {
+    const jobId = newJobId();
+    const sentAt = now();
+    await providers.jobs.save(target.site, jobId, {
+      kind: 'structure',
+      sentAt,
+      entries: [{
+        itemId: ITEM_ID,
+        target,
+        source: { site: source.site, path: source.path },
+        sourceId: sourceInfo.id,
+        sourceVersion: sourceInfo.version,
+        option: option ?? null,
+      }],
+      request: {
+        org,
+        site: target.site,
+        channel: current.location.channel.name,
+        page: target.path,
+        source: source.path,
+        schemaName: pageSchema.name,
+        schemaPath: `${SCHEMA_FOLDER}/${pageSchema.name}.html`,
+        result: `${JOBS_FOLDER}/${resultId(jobId)}.json`,
+        elements: extracted.pending.map(({ name, index, html }) => ({
+          name, index, schema: `${SCHEMA_FOLDER}/${name}.html`, html,
+        })),
+      },
+      partial: extracted.data,
+    });
+    await providers.index.patch(current.location.id, jobPatch(current, target, {
+      state: 'ai', kind: 'structure', jobId, sentAt,
+    }));
+    return { ok: true, jobId, waiting: true };
+  }
+
+  async function structure(current, target, entry, option, progress) {
+    if (!services.structuredContent || !providers.schemas || !services.content?.read) {
+      return { ok: false, error: 'structure-unavailable' };
+    }
+    const chosen = chooseOption(current, entry, option);
+    if (!chosen) return { ok: false, error: 'option-not-allowed' };
+    const source = current.status.effectiveSource;
+    const sourceInfo = infoOf(current, source);
+    const html = await services.content.read(source);
+    if (html === null || html === undefined) return { ok: false, error: 'source-unreadable' };
+    const { channel } = current.location;
+    const schemas = await providers.schemas.list(target.site);
+    const pageSchema = await ensurePageSchema(target.site, channel.name, schemas);
+    if (pageSchema.error) return { ok: false, error: pageSchema.error };
+    const extracted = services.structuredContent.extract({
+      html, schemas, only: channel.schemas, mapping: channel.mapping,
+    });
+    if (!extracted.data.order.length) return { ok: false, error: 'no-structured-elements' };
+    if (extracted.pending.length) {
+      return requestAssistant(current, target, {
+        option, source, sourceInfo, extracted, pageSchema,
+      });
+    }
+    return writeStructured(current, target, {
+      option: chosen,
+      progress,
+      source,
+      data: extracted.data,
+      pageSchema,
+      warnings: extracted.skipped.length ? ['structure-skipped'] : [],
+      base: { sourceId: sourceInfo.id, sourceVersion: sourceInfo.version, via: 'structure' },
+    });
+  }
+
+  function mergeAnswer(record, answer) {
+    const data = structuredClone(record.partial);
+    const slots = new Set(record.request.elements.map(({ name, index }) => `${name}/${index}`));
+    (answer.elements ?? []).forEach(({ name, index, data: value }) => {
+      if (!slots.has(`${name}/${index}`) || !value || typeof value !== 'object') return;
+      data[name][index] = value;
+    });
+    ['subject', 'preheader'].forEach((field) => {
+      if (typeof answer[field] === 'string' && answer[field]) data[field] = answer[field];
+    });
+    return data;
+  }
+
+  async function saveStructure(current, target, entry, option, progress) {
+    if (!services.structuredContent || !providers.schemas) {
+      return { ok: false, error: 'structure-unavailable' };
+    }
+    const { job } = current.chain[0].info;
+    const record = await providers.jobs.read(target.site, job.jobId);
+    const tracked = record && trackedFor(record, target);
+    if (!tracked) return { ok: false, error: 'job-missing' };
+    const answer = await providers.jobs.read(target.site, resultId(job.jobId));
+    if (!answer) return { ok: false, error: 'results-missing' };
+    const chosen = chooseOption(current, entry, option, tracked.option);
+    if (!chosen) return { ok: false, error: 'option-not-allowed' };
+    const { schemaName } = record.request;
+    const schema = await providers.schemas.read(target.site, schemaName);
+    if (!schema) return { ok: false, error: 'page-schema-missing' };
+    return writeStructured(current, target, {
+      option: chosen,
+      progress,
+      source: tracked.source,
+      data: mergeAnswer(record, answer),
+      pageSchema: { name: schemaName, schema },
+      base: { sourceId: tracked.sourceId, sourceVersion: tracked.sourceVersion, via: 'structure' },
+    });
+  }
+
+  async function checkStructureJob(ref, current, job, changes) {
+    if (job.state === 'ready') return { ...ref, state: 'ready' };
+    const answer = await providers.jobs.read(ref.site, resultId(job.jobId));
+    if (!answer) return { ...ref, state: 'waiting' };
+    const target = { site: ref.site, path: ref.path };
+    mergeChanges(changes, current.location.id, jobPatch(current, target, { ...job, state: 'ready' }));
+    return { ...ref, state: 'ready' };
+  }
+
   async function save(current, target, entry, option, progress) {
     const { job } = current.chain[0].info;
+    if (job?.kind === 'structure') return saveStructure(current, target, entry, option, progress);
     const jobSite = job && jobSiteOf(job, target.site);
     const record = job?.jobId && await providers.jobs.read(jobSite, job.jobId);
     const tracked = record && trackedFor(record, target);
@@ -393,14 +547,17 @@ export default function createExecutor({
 
   async function checkJobs(pages) {
     refresh();
-    if (!services.translationConnectors?.call) return pages.map((ref) => ({ ...ref, state: 'none' }));
     const results = new Map();
     const groups = new Map();
+    const changes = new Map();
+    const connected = Boolean(services.translationConnectors?.call);
     await Promise.all(pages.map(async (ref) => {
       try {
         const current = await page(ref.site, ref.path);
         const job = current.chain[0]?.info?.job;
-        if (!job?.jobId) {
+        if (job?.jobId && job.kind === 'structure') {
+          results.set(ref, await checkStructureJob(ref, current, job, changes));
+        } else if (!job?.jobId || !connected) {
           results.set(ref, { ...ref, state: 'none' });
         } else if (job.state === 'ready') {
           results.set(ref, { ...ref, state: 'ready' });
@@ -417,7 +574,6 @@ export default function createExecutor({
         results.set(ref, { ...ref, state: 'error', error: error.message });
       }
     }));
-    const changes = new Map();
     await Promise.all([...groups.values()].map(async ({ jobSite, jobId, members }) => {
       try {
         const settled = await checkGroup(jobSite, jobId, members, changes);
@@ -430,7 +586,7 @@ export default function createExecutor({
       await patchAll(changes);
     } catch (error) {
       pages.forEach((ref) => {
-        if (['ready', 'failed', 'translating'].includes(results.get(ref)?.state)) {
+        if (['ready', 'failed', 'translating', 'waiting'].includes(results.get(ref)?.state)) {
           results.set(ref, { ...ref, state: 'error', error: error.message });
         }
       });
@@ -578,7 +734,7 @@ export default function createExecutor({
   }
 
   const HANDLERS = {
-    rollout, reconnect, unlink, relink, link, translate, save,
+    rollout, reconnect, unlink, relink, link, translate, save, structure,
   };
 
   async function execute({
