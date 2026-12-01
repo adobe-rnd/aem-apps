@@ -32,7 +32,7 @@ const EL_NAME = 'gql-endpoint-list';
 
 const GRAPHIQL = { id: 'graphiql', label: 'Open in GraphiQL' };
 const COPY = { id: 'copy', label: 'Copy endpoint URL' };
-const DELETE = { id: 'delete', label: 'Delete…' };
+const DELETE = { id: 'delete', label: 'Delete' };
 
 async function copyEndpoint(href) {
   try {
@@ -44,7 +44,7 @@ async function copyEndpoint(href) {
 }
 
 // Renders `endpoints` as given (the screen filters and sorts them). The Name heading emits
-// `sort-change`; a row's Delete… emits `endpoint-delete` for the screen to confirm.
+// `sort-change`; a row's Delete emits `endpoint-delete` for the screen to confirm.
 class EndpointList extends LitElement {
   static properties = {
     org: { type: String },
