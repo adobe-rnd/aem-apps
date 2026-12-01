@@ -53,10 +53,6 @@
   transition: border-color 0.13s cubic-bezier(0.45, 0, 0.4, 1);
 }
 
-.editor:hover {
-  border-color: var(--s2-gray-400);
-}
-
 /* A textarea always shows its focus, so focus-within is focus-visible here. */
 .editor:focus-within {
   border-color: var(--s2-gray-900);
@@ -65,7 +61,7 @@
 
 .editor.has-error,
 .editor.has-error:focus-within {
-  border-color: var(--s2-red-900);
+  border-color: var(--s2-red-800);
 }
 
 .gutter,

@@ -59,9 +59,6 @@
 }
 
 form {
-  --se-field-label-size: 14px;
-  --se-field-gap: 8px;
-
   display: grid;
   gap: 16px;
 }

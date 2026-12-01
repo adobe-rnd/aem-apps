@@ -1,9 +1,5 @@
-/* Labels as nx2 dialog forms (site picker): 14px, 8px above the control. nx-dialog's body
- * scrolls, so it clips: leave room for the fields' focus ring (2px + 2px gap). */
+/* nx-dialog's body scrolls, so it clips: leave room for the fields' focus ring (2px + 2px gap). */
 form {
-  --se-field-label-size: 14px;
-  --se-field-gap: 8px;
-
   display: grid;
   gap: 16px;
   padding-inline: 4px;

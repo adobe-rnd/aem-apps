@@ -10,10 +10,11 @@
 .form-field {
   display: flex;
   flex-direction: column;
-  gap: var(--se-field-gap, var(--s2-spacing-75));
+  gap: var(--s2-spacing-100);
 
+  /* As nx2's `.nx-form-field` label. */
   label {
-    font-size: var(--se-field-label-size, var(--s2-component-s-regular-font-size, 12px));
+    font-size: var(--s2-component-m-medium-font-size, 14px);
     color: var(--s2-gray-700);
   }
 }
@@ -53,17 +54,17 @@
   display: flex;
 }
 
-/* The bordered box of text inputs, text areas, date inputs and selects:
-   2px border, 8px radius, static focus ring. */
+/* The bordered box of text inputs and text areas, as nx2's `.nx-input`
+   (2px gray-300 border, 8px radius, gray-900 on focus), plus a keyboard focus ring. */
 .form-control {
   box-sizing: border-box;
   width: 100%;
   height: 32px;
-  padding: 0 calc(var(--s2-spacing-200) - 2px);
+  padding: 0 var(--s2-spacing-200);
   border: 2px solid var(--s2-gray-300);
   border-radius: var(--s2-corner-radius-500);
   background: var(--s2-gray-25);
-  color: var(--s2-gray-800);
+  color: var(--s2-gray-900);
   font-family: inherit;
   font-size: var(--s2-body-size-s, 14px);
   outline: 2px solid transparent;
@@ -73,10 +74,6 @@
   &::placeholder {
     color: var(--s2-gray-600);
     opacity: 1;
-  }
-
-  &:hover {
-    border-color: var(--s2-gray-400);
   }
 
   &:focus {
@@ -97,9 +94,9 @@
 }
 
 .form-field.has-error .form-control {
-  border-color: var(--s2-red-900);
+  border-color: var(--s2-red-800);
 
   &:focus {
-    border-color: var(--s2-red-900);
+    border-color: var(--s2-red-800);
   }
 }

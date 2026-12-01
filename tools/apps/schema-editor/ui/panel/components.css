@@ -62,5 +62,5 @@ button.def-main:hover {
 
 /* The box is the fields' `.form-control`, as in the form editor. */
 .rename[aria-invalid='true'] {
-  border-color: var(--s2-red-900);
+  border-color: var(--s2-red-800);
 }

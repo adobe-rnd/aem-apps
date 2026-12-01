@@ -2,7 +2,7 @@
 textarea.form-control {
   height: auto;
   min-height: var(--form-textarea-min-height, 88px);
-  padding: var(--s2-spacing-100) calc(var(--s2-spacing-200) - 2px);
+  padding: var(--s2-spacing-100) var(--s2-spacing-200);
   line-height: 1.4;
   resize: vertical;
 
