@@ -22,7 +22,7 @@ Search and **New** sit in the top bar (the same 48px bar as the editor, as on
 the da.live browse page); click a row to open it; its menu duplicates or deletes it.
 The site's name, with a globe, opens the site dialog to switch to another site. On a phone-width canvas search moves to a second row of the bar; in the editor, the Build/Components/Code switch does the same.
 Clicking the Title, Name or Modified heading sorts by it, newest/Z-A first, and again reverses it.
-A row with errors or warnings shows an alert icon; hover it for the count, click it to open the schema with its issues.
+A row with errors or warnings shows an alert icon. Its tooltip gives the count and says the click opens the issues ("3 errors · Open issues"); clicking opens the schema on its Issues tab.
 **New** starts a schema from blank or from pasted JSON.
 
 ### Author (`#/{org}/{site}/schemas/{name}`)

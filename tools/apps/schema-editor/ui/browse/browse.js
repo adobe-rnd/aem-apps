@@ -34,6 +34,7 @@ const nx2 = getNx2();
 await Promise.all([
   import(`${nx2}/blocks/shared/menu/menu.js`),
   import(`${nx2}/blocks/shared/search/search.js`),
+  import(`${nx2}/blocks/shared/tooltip/tooltip.js`),
 ]);
 
 // The schema list's sort orders, named for people: the column headings sort, as on da.live
@@ -189,21 +190,26 @@ class SeBrowse extends LitElement {
   _alertOf(item) {
     const summary = this._summaries.get(item.name);
     if (summary?.error) return { severity: 'error', label: "Can't read this schema" };
-    if (summary?.errors) return { severity: 'error', label: severityCount('error', summary.errors) };
+    if (summary?.errors) return { severity: 'error', label: plural(summary.errors, 'error') };
     if (summary?.warnings) {
       return { severity: 'warning', label: severityCount('warning', summary.warnings) };
     }
     return null;
   }
 
-  /** As da.live browse flags an item: an icon beside its menu; it opens the schema's issues. */
+  /**
+   * As da.live browse flags an item: an icon beside its menu. It opens the schema on its
+   * Issues tab, which the tooltip says ("3 errors · Open issues").
+   */
   _renderAlert(item) {
     const alert = this._alertOf(item);
     if (!alert) return nothing;
+    const id = `alert-${item.name}`;
     const open = () => this.dispatchEvent(new CustomEvent('open-issues', { detail: item.name }));
-    return html`<button type="button"
+    return html`<button type="button" id=${id}
       class="nx-action-btn-quiet nx-action-btn-icon row-alert is-${alert.severity}"
-      aria-label="${alert.label}, show them" title=${alert.label} @click=${open}>${icon('alert')}</button>`;
+      aria-label="${alert.label}, open issues" @click=${open}>${icon('alert')}</button>
+      <nx-tooltip for=${id}>${alert.label} · Open issues</nx-tooltip>`;
   }
 
   _renderRow(item) {
