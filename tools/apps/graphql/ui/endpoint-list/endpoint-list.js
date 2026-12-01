@@ -99,7 +99,7 @@ class EndpointList extends LitElement {
     return html`
       <li class="row">
         <a class="row-link" href=${this.hrefOf(endpoint)}>
-          <span class="row-title">${icon({ name: 'code' })}<span class="row-name">${endpoint}</span></span>
+          <span class="row-title">${endpoint}</span>
           <code class="row-text" title=${url ?? nothing}>${getEndpointPath({ org, site, name: endpoint })}</code>
         </a>
         <span class="row-actions">
