@@ -56,15 +56,13 @@
   padding-block-end: 48px;
 }
 
-/* One column template for the header and every row, so cells line up down the list. */
+/* As da.live browse: Title, Name, Modified, then the row's alert and menu. One column
+ * template for the header and every row, so cells line up down the list. */
 .list {
-  --cols: auto minmax(0, 3fr) minmax(0, 2fr) minmax(0, 3fr) auto auto;
-  --link-cols: auto minmax(0, 3fr) minmax(0, 2fr) minmax(0, 3fr) auto;
+  --cols: minmax(0, 5fr) minmax(120px, 2fr) minmax(140px, 3fr) 88px;
 
   display: grid;
   grid-template-columns: var(--cols);
-  column-gap: 12px;
-  background: var(--s2-gray-25);
 }
 
 .list-head,
@@ -74,16 +72,20 @@
   grid-column: 1 / -1;
   grid-template-columns: var(--cols);
   grid-template-columns: subgrid;
-  column-gap: 12px;
   align-items: center;
 }
 
 .list-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   min-height: 46px;
-  padding-inline: 16px 8px;
+  padding-inline-start: 16px;
   border-block-end: 1px solid var(--s2-gray-200);
-  line-height: 20px;
+  background: var(--s2-gray-25);
   color: var(--s2-gray-600);
+  font-size: 14px;
+  line-height: 20px;
 }
 
 /* Sortable headings (as on da.live browse): the arrow's slot is kept so labels don't shift. */
@@ -156,73 +158,85 @@
 }
 
 .row {
-  padding-inline-end: 8px;
-  border-block-end: 1px solid var(--s2-gray-200);
-}
-
-.row:last-child {
-  border-block-end: 0;
+  min-height: 56px;
+  border-block-end: 1px solid var(--s2-gray-100);
 }
 
 .row:hover,
 .row:focus-within {
-  background: var(--s2-gray-75);
+  background: var(--s2-blue-100);
 }
 
 .row-link {
   display: grid;
   grid-column: 1 / -2;
-  grid-template-columns: var(--link-cols);
+  grid-template-columns: var(--cols);
   grid-template-columns: subgrid;
-  column-gap: 12px;
   align-items: center;
-  padding: 12px 16px;
-  color: inherit;
+  align-self: stretch;
+  padding-inline-start: 16px;
+  color: var(--s2-gray-800);
+  line-height: 20px;
   text-decoration: none;
 }
 
 .row-link:focus-visible {
   outline: 2px solid var(--s2-blue-800);
   outline-offset: -2px;
-  border-radius: 8px;
-}
-
-.row-icon {
-  color: var(--s2-gray-600);
 }
 
 .row-title {
-  font-weight: 700;
-  color: var(--s2-gray-900);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
-.row-title,
+.row-title .icon {
+  color: var(--s2-gray-600);
+}
+
+.row-text,
 .row-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.row-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.row-name,
+.row-modified {
+  padding-inline-end: 12px;
+  color: var(--s2-gray-700);
 }
 
 .row-modified {
   white-space: nowrap;
 }
 
-.summary-skeleton {
-  width: 120px;
-  height: 14px;
+.row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding-inline-end: 8px;
+}
+
+.row-alert {
+  display: inline-flex;
+}
+
+.row-alert.is-error {
+  color: var(--s2-red-900);
+}
+
+.row-alert.is-warning {
+  color: var(--s2-orange-900);
 }
 
 .row-skeleton {
   grid-column: 1 / -1;
   height: 20px;
-  margin: 20px 16px;
+  margin: 18px 16px;
 }
 
 .empty-actions {
@@ -283,25 +297,25 @@
   }
 }
 
-/* Narrow: drop the headings and stack each row's cells beside its icon. */
+/* As da.live browse: Name goes first on a narrow list, then Modified. */
 @container (width < 640px) {
   .list {
-    --cols: auto minmax(0, 1fr) auto;
-    --link-cols: auto minmax(0, 1fr);
+    --cols: minmax(0, 1fr) max-content 88px;
   }
 
-  .list-head {
+  .list-head > :nth-child(2),
+  .row-name {
     display: none;
   }
+}
 
-  .row-link {
-    row-gap: 2px;
+@container (width < 480px) {
+  .list {
+    --cols: minmax(0, 1fr) 88px;
   }
 
-  .row-title,
-  .row-name,
-  .row-summary,
+  .list-head > :nth-child(3),
   .row-modified {
-    grid-column: 2;
+    display: none;
   }
 }

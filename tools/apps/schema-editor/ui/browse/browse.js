@@ -201,20 +201,20 @@ class SeBrowse extends LitElement {
     return this._summaries.get(item.name)?.title || item.name;
   }
 
-  _renderSummary(item) {
+  /** As da.live browse flags an item: an icon beside its menu, only when something is wrong. */
+  _renderAlert(item) {
     const summary = this._summaries.get(item.name);
-    if (!summary) return html`<span class="skeleton summary-skeleton" aria-hidden="true"></span>`;
-    if (summary.error) return html`<span class="chip is-error">${icon('alert')} Can't read</span>`;
-    const parts = [plural(summary.fields, 'field')];
-    if (summary.components) parts.push(plural(summary.components, 'component'));
-    let badge = nothing;
-    if (summary.errors) {
-      badge = html`<span class="chip is-error">${icon('alert')} ${severityCount('error', summary.errors)}</span>`;
-    } else if (summary.warnings) {
-      badge = html`<span class="chip is-warning">${icon('alert')}
-        ${severityCount('warning', summary.warnings)}</span>`;
+    let label;
+    let severity = 'error';
+    if (summary?.error) label = "Can't read this schema";
+    else if (summary?.errors) label = severityCount('error', summary.errors);
+    else if (summary?.warnings) {
+      severity = 'warning';
+      label = severityCount('warning', summary.warnings);
     }
-    return html`<span class="muted">${parts.join(' · ')}</span>${badge}`;
+    if (!label) return nothing;
+    return html`<span class="row-alert is-${severity}" role="img" aria-label=${label}
+      title=${label}>${icon('alert')}</span>`;
   }
 
   _renderRow(item) {
@@ -222,33 +222,32 @@ class SeBrowse extends LitElement {
     return html`
       <li class="row">
         <a class="row-link" href=${href}>
-          <span class="row-icon">${icon('schema')}</span>
-          <span class="row-title">${this._titleOf(item)}</span>
-          <span class="row-name muted">${item.name}</span>
-          <span class="row-summary">${this._renderSummary(item)}</span>
-          <span class="row-modified muted">${relativeTime(item.lastModified)}</span>
+          <span class="row-title">${icon('schema')}<span class="row-text">${this._titleOf(item)}</span></span>
+          <span class="row-name">${item.name}</span>
+          <span class="row-modified">${relativeTime(item.lastModified)}</span>
         </a>
-        <nx-menu class="row-menu" placement="below-end" .items=${ROW_ITEMS}
-          @select=${(e) => this._onRowAction(item, e.detail.id)}>
-          <button slot="trigger" type="button" class="nx-action-btn-quiet nx-action-btn-icon"
-            aria-label=${`Actions for ${item.name}`} @click=${fitMenuOnOpen}>${icon('more')}</button>
-        </nx-menu>
+        <span class="row-actions">
+          ${this._renderAlert(item)}
+          <nx-menu class="row-menu" placement="below-end" .items=${ROW_ITEMS}
+            @select=${(e) => this._onRowAction(item, e.detail.id)}>
+            <button slot="trigger" type="button" class="nx-action-btn-quiet nx-action-btn-icon"
+              aria-label=${`Actions for ${item.name}`} @click=${fitMenuOnOpen}>${icon('more')}</button>
+          </nx-menu>
+        </span>
       </li>
     `;
   }
 
   /**
-   * Title, Name and Modified headings sort the list (as on da.live browse). The rest is visual
-   * only: each row's link already reads out every cell.
+   * Title, Name and Modified headings sort the list (as on da.live browse). They are visual
+   * only otherwise: each row's link already reads out every cell.
    */
   _renderTable(rows, busy = false) {
     return html`
       <div class="list">
         <div class="list-head" role="group" aria-label="Sort by">
-          <span aria-hidden="true"></span>
           ${this._renderSortHeading('title', busy)}
           ${this._renderSortHeading('name', busy)}
-          <span aria-hidden="true">Contents</span>
           ${this._renderSortHeading('modified', busy)}
         </div>
         <ul class="rows" aria-busy=${busy ? 'true' : nothing}
