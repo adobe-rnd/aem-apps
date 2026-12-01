@@ -14,10 +14,14 @@
  * limitations under the License.
  */
 // Hash routing: maps the nx2 `hashChange` state to a screen, and builds hashes back.
-//   #/org/site        → browse the site's schemas
-//   #/org/site/name   → author schema `name`
+//   #/org/site/schemas        → browse the site's schemas
+//   #/org/site/schemas/name   → author schema `name`
+// `#/org/site`, unknown sections and the earlier `#/org/site/name` links still resolve; the app
+// then replaces the hash with the canonical one.
 
 import { validateSchemaName } from './model/keys.js';
+
+export const SCHEMAS_SECTION = 'schemas';
 
 export const SCREENS = Object.freeze({
   NONE: 'none',
@@ -25,12 +29,19 @@ export const SCREENS = Object.freeze({
   AUTHOR: 'author',
 });
 
+function schemaSegment(path) {
+  const segments = path.split('/');
+  if (segments[0] === SCHEMAS_SECTION) return segments.length === 2 ? segments[1] : undefined;
+  return segments.length === 1 ? segments[0] : undefined;
+}
+
 /** @param {{ org?: string, site?: string|null, path?: string|null } | null} state */
 export function parseRoute(state) {
   const { org, site, path } = state ?? {};
   if (!org || !site) return org ? { screen: SCREENS.NONE, org } : { screen: SCREENS.NONE };
-  if (!path) return { screen: SCREENS.BROWSE, org, site };
-  const name = path.replace(/\.html$/, '');
+  const segment = path ? schemaSegment(path) : undefined;
+  if (!segment) return { screen: SCREENS.BROWSE, org, site };
+  const name = segment.replace(/\.html$/, '');
   if (validateSchemaName(name)) {
     return {
       screen: SCREENS.BROWSE, org, site, invalidName: name,
@@ -43,7 +54,8 @@ export function parseRoute(state) {
 
 export function routeHash({ org, site, name } = {}) {
   if (!org || !site) return '#';
-  return name ? `#/${org}/${site}/${name}` : `#/${org}/${site}`;
+  const schemas = `#/${org}/${site}/${SCHEMAS_SECTION}`;
+  return name ? `${schemas}/${name}` : schemas;
 }
 
 export function sameRoute(a, b) {

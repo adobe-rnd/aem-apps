@@ -120,7 +120,9 @@ class SeApp extends LitElement {
   _enter(route) {
     this._closeSession();
     this._route = route;
-    shellUrl.mirror(routeHash(route));
+    const hash = routeHash(route);
+    if (route.site && window.location.hash !== hash) window.history.replaceState(null, '', hash);
+    shellUrl.mirror(hash);
 
     if (route.invalidName) {
       toast({ message: `"${route.invalidName}" is not a valid schema name.`, variant: 'negative' });

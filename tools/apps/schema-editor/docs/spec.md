@@ -187,8 +187,11 @@ order, looser limits, new choices, Whole number to Number, and Choice or date to
 
 | Route | Screen |
 |---|---|
-| `#/{org}/{site}` | Browse: list, search, sort, create, duplicate, delete |
-| `#/{org}/{site}/{name}` | Author |
+| `#/{org}/{site}/schemas` | Browse: list, search, sort, create, duplicate, delete |
+| `#/{org}/{site}/schemas/{name}` | Author |
+
+`#/{org}/{site}` and the earlier `#/{org}/{site}/{name}` still resolve; the app replaces them
+with these routes.
 
 The Author screen has three pages (`core/session/modes.js`):
 

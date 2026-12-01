@@ -7,12 +7,15 @@ The editor writes plain JSON Schema, limited to the subset Structured Content
 supports (see the `da-sc-sdk` schema spec).
 
 ```
-https://da.live/app/adobe-rnd/aem-apps/tools/apps/schema-editor/schema-editor#/{org}/{site}
+https://da.live/app/adobe-rnd/aem-apps/tools/apps/schema-editor/schema-editor#/{org}/{site}/schemas
 ```
+
+`#/{org}/{site}` and the earlier `#/{org}/{site}/{name}` links still open, then the app
+replaces them with the routes below.
 
 ## How to use
 
-### Browse (`#/{org}/{site}`)
+### Browse (`#/{org}/{site}/schemas`)
 
 Lists the site's schemas in columns: title, name, contents (field and component counts, plus
 issues) and last modified.
@@ -23,7 +26,7 @@ The gear at the end of the bar opens the site dialog, to switch to another site.
 Name or Modified heading also sorts by it, newest/Z-A first, and again reverses it.
 **New** starts a schema from blank or from pasted JSON.
 
-### Author (`#/{org}/{site}/{name}`)
+### Author (`#/{org}/{site}/schemas/{name}`)
 
 - **Build**: the schema as nested cards, each led by its type icon, with
   its element and constraints at a glance. Drag cards to reorder or move
@@ -114,7 +117,7 @@ describe the schema.
 
 The chat takes its context from the shell URL's `#/org/site/path`, so the app
 mirrors its route there (`adapters/shell-url.js`): with a schema open, the chat's
-path is the schema name. The chat reads it when the panel opens, so an
+path is `schemas/{name}`. The chat reads it when the panel opens, so an
 already-open chat sees a new schema only after it's reopened.
 
 ## Storage
@@ -168,5 +171,5 @@ node --test "test/tools/apps/schema-editor/**/*.test.js"
 Run `aem up` and open the app with `?ref=local&nxver=2`:
 
 ```
-https://da.live/app/adobe-rnd/aem-apps/tools/apps/schema-editor/schema-editor?ref=local&nxver=2#/{org}/{site}
+https://da.live/app/adobe-rnd/aem-apps/tools/apps/schema-editor/schema-editor?ref=local&nxver=2#/{org}/{site}/schemas
 ```

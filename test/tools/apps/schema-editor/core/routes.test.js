@@ -25,27 +25,36 @@ describe('schema routes', () => {
     expect(parseRoute({ org: 'adobe', site: null })).to.deep.equal({ screen: SCREENS.NONE, org: 'adobe' });
   });
 
-  it('maps org/site to the browse screen', () => {
-    expect(parseRoute({ org: 'adobe', site: 'docs', path: null }))
-      .to.deep.equal({ screen: SCREENS.BROWSE, org: 'adobe', site: 'docs' });
+  it('maps org/site and the schemas section to the browse screen', () => {
+    const browse = { screen: SCREENS.BROWSE, org: 'adobe', site: 'docs' };
+    expect(parseRoute({ org: 'adobe', site: 'docs', path: null })).to.deep.equal(browse);
+    expect(parseRoute({ org: 'adobe', site: 'docs', path: 'schemas' })).to.deep.equal(browse);
+    expect(parseRoute({ org: 'adobe', site: 'docs', path: 'schemas/a/b' })).to.deep.equal(browse);
+    expect(parseRoute({ org: 'adobe', site: 'docs', path: 'other/card' })).to.deep.equal(browse);
   });
 
-  it('maps org/site/name to the author screen, stripping .html', () => {
-    const route = parseRoute({ org: 'adobe', site: 'docs', path: 'product-card.html' });
+  it('maps org/site/schemas/name to the author screen, stripping .html', () => {
+    const route = parseRoute({ org: 'adobe', site: 'docs', path: 'schemas/product-card.html' });
     expect(route).to.deep.equal({
       screen: SCREENS.AUTHOR, org: 'adobe', site: 'docs', name: 'product-card',
     });
   });
 
+  it('still opens the earlier org/site/name links', () => {
+    expect(parseRoute({ org: 'adobe', site: 'docs', path: 'product-card' })).to.deep.equal({
+      screen: SCREENS.AUTHOR, org: 'adobe', site: 'docs', name: 'product-card',
+    });
+  });
+
   it('falls back to browse for an invalid schema name', () => {
-    const route = parseRoute({ org: 'adobe', site: 'docs', path: 'Bad Name' });
+    const route = parseRoute({ org: 'adobe', site: 'docs', path: 'schemas/Bad Name' });
     expect(route.screen).to.equal(SCREENS.BROWSE);
     expect(route.invalidName).to.equal('Bad Name');
   });
 
   it('builds hashes back', () => {
-    expect(routeHash({ org: 'adobe', site: 'docs' })).to.equal('#/adobe/docs');
-    expect(routeHash({ org: 'adobe', site: 'docs', name: 'card' })).to.equal('#/adobe/docs/card');
+    expect(routeHash({ org: 'adobe', site: 'docs' })).to.equal('#/adobe/docs/schemas');
+    expect(routeHash({ org: 'adobe', site: 'docs', name: 'card' })).to.equal('#/adobe/docs/schemas/card');
     expect(routeHash({})).to.equal('#');
   });
 
@@ -53,8 +62,8 @@ describe('schema routes', () => {
     const route = {
       screen: SCREENS.AUTHOR, org: 'a', site: 'b', name: 'c',
     };
-    const [, org, site, path] = routeHash(route).split('/');
-    expect(sameRoute(parseRoute({ org, site, path }), route)).to.equal(true);
+    const [, org, site, ...path] = routeHash(route).split('/');
+    expect(sameRoute(parseRoute({ org, site, path: path.join('/') }), route)).to.equal(true);
   });
 
   it('compares routes', () => {
