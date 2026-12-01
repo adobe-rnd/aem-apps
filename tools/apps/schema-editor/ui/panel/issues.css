@@ -19,7 +19,6 @@
 
 .chip.is-filter[aria-pressed='true'] {
   border-color: currentcolor;
-  font-weight: 700;
 }
 
 .summary:has([aria-pressed='true']) .chip.is-filter[aria-pressed='false'] {
