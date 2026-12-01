@@ -67,6 +67,8 @@ const style = await loadStyle(import.meta.url);
 
 const SUMMARY_CONCURRENCY = 6;
 
+const DIVIDER = html`<span class="divider" aria-hidden="true"></span>`;
+
 /**
  * `<se-browse>`: lists one site's schemas and creates, duplicates and deletes them through the
  * catalog. Where the site has the AI chat, it also offers creating one with AI.
@@ -339,16 +341,16 @@ class SeBrowse extends LitElement {
     `;
   }
 
-  /** Search and sort once there is a list to filter, ahead of New (as in da.live browse). */
-  _renderControls() {
-    if (this._status !== 'ready' || !this._items.length) return nothing;
+  get _hasList() {
+    return this._status === 'ready' && this._items.length > 0;
+  }
+
+  /** Centered in the bar, styled as the da.live browse search; there once there is a list. */
+  _renderSearch() {
+    if (!this._hasList) return nothing;
     return html`
-      <div class="tools">
-        <nx-search size="m" placeholder="Search schemas" label="Search schemas" .value=${this._query}
-          @input=${(e) => { this._query = e.target.value ?? ''; }}></nx-search>
-        ${this._renderSort()}
-        <span class="divider" aria-hidden="true"></span>
-      </div>
+      <nx-search variant="field" size="m" placeholder="Search schemas" label="Search schemas"
+        .value=${this._query} @input=${(e) => { this._query = e.target.value ?? ''; }}></nx-search>
     `;
   }
 
@@ -356,10 +358,10 @@ class SeBrowse extends LitElement {
   _renderSort() {
     const current = sortedBy(this._sort);
     return html`
-      <button type="button" class="nx-action-btn-quiet sort-btn" title="Sorted by ${current}"
-        aria-label="Sort: ${current}" aria-haspopup="dialog"
+      <button type="button" class="nx-action-btn-quiet toolbar-btn sort-btn"
+        title="Sorted by ${current}" aria-label="Sort: ${current}" aria-haspopup="dialog"
         aria-expanded=${this._sortOpen ? 'true' : 'false'} @click=${this._toggleSortPopover}>
-        ${icon('sort')}<span class="wide">Sort</span>
+        ${icon('sort')}<span class="label">Sort</span>
       </button>
       <nx-popover class="sort-popover" role="dialog" aria-label="Sort"
         @close=${() => { this._sortOpen = false; }} @keydown=${this._onSortKeydown}>
@@ -408,9 +410,19 @@ class SeBrowse extends LitElement {
     this._closeSortPopover();
   };
 
-  /** No New on a site that doesn't exist: there is nowhere to create it. */
+  /** Like da.live browse's Site Settings: icon and label, ahead of New. Opens the site picker. */
+  _renderSiteButton() {
+    const key = `${this.org}/${this.site}`;
+    return html`
+      <button type="button" class="nx-action-btn-quiet toolbar-btn site-btn"
+        title="Change site (${key})" aria-label="Change site, ${key}" aria-haspopup="dialog"
+        @click=${() => this.dispatchEvent(new Event('change-site'))}>
+        ${icon('settings')}<span class="label">${key}</span>
+      </button>
+    `;
+  }
+
   _renderNew() {
-    if (this._status === 'missing') return nothing;
     return html`
       <nx-menu placement="below-end" .items=${newSchemaItems(this._chatEnabled)}
         @select=${(e) => this._create(e.detail.id)}>
@@ -421,22 +433,21 @@ class SeBrowse extends LitElement {
     `;
   }
 
+  /**
+   * As on da.live browse: title, the search centered, then Sort, the site and New. Search and
+   * sort come with a list; no New on a site that doesn't exist (nowhere to create it).
+   */
   render() {
-    const key = `${this.org}/${this.site}`;
     return html`
       <header class="bar">
         <div class="group group-start">
           <h1 class="title"><span class="wide">Structured Content </span>Schemas</h1>
         </div>
+        <div class="group group-center">${this._renderSearch()}</div>
         <div class="group group-end">
-          ${this._renderControls()}
-          <div class="end-actions">
-            ${this._renderNew()}
-            <span class="divider" aria-hidden="true"></span>
-            <button type="button" class="nx-action-btn-icon change-site"
-              title="Change site (${key})" aria-label="Change site, ${key}" aria-haspopup="dialog"
-              @click=${() => this.dispatchEvent(new Event('change-site'))}>${icon('settings')}</button>
-          </div>
+          ${this._hasList ? html`${this._renderSort()}${DIVIDER}` : nothing}
+          ${this._renderSiteButton()}
+          ${this._status === 'missing' ? nothing : html`${DIVIDER}${this._renderNew()}`}
         </div>
       </header>
       <div class="content">

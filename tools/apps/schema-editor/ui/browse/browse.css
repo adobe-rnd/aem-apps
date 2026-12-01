@@ -8,35 +8,37 @@
   overflow: hidden;
 }
 
+/* As da.live centers its search over browse: title | search | controls, the outer columns
+ * equal so the search stays centered (the controls' column grows if they need more room). */
 .bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 360px) minmax(max-content, 1fr);
   flex: none;
   border-block-end: 0;
 }
 
-/* No center group: the controls take the room, and the search gives way before the title. */
-.group-start {
-  flex: 0 1 auto;
+.group-center {
+  justify-content: center;
 }
 
-.group-end {
-  flex: 1 1000 auto;
-  min-width: auto;
+.group-center nx-search {
+  flex: 1 1 auto;
 }
 
-/* New, then the site gear: kept together, also when the end group dissolves on a narrow bar. */
-.end-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.bar nx-search {
-  flex: 0 1 240px;
-  min-width: 96px;
-}
-
-.bar .nx-action-btn-quiet {
+/* Sort, the site and New, a short divider before the site and before New (as da.live browse). */
+.toolbar-btn {
   white-space: nowrap;
+}
+
+.site-btn .label {
+  overflow: hidden;
+  max-width: 24ch;
+  text-overflow: ellipsis;
+}
+
+.group-end .divider {
+  height: 16px;
+  margin: 0 4px;
 }
 
 .content {
@@ -229,23 +231,42 @@
   margin-top: 8px;
 }
 
-/* Search and sort sit in the end group on a wide bar, and get a row of their own when narrow. */
-.tools {
-  display: contents;
-}
-
-/* Narrow canvas: Sort is its icon. The bar takes two rows: title, New and the site gear on
- * top; search and sort under them. */
-@container (width < 640px) {
-  .wide,
-  .tools .divider {
+/* Narrower: the title is "Schemas"; Sort and the site are their icons (labels stay for
+ * screen readers). */
+@container (width < 800px) {
+  .wide {
     display: none;
   }
 
+  .toolbar-btn .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .toolbar-btn {
+    width: 32px;
+    padding: 7px;
+  }
+}
+
+/* Narrow canvas: the search takes a row of its own under the title and controls. */
+@container (width < 640px) {
   .bar {
-    flex-wrap: wrap;
-    row-gap: 0;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-areas: "start end" "search search";
     height: auto;
+  }
+
+  .group-start {
+    grid-area: start;
+  }
+
+  .group-end {
+    grid-area: end;
   }
 
   .group-start,
@@ -253,29 +274,12 @@
     height: var(--se-bar-height, 48px);
   }
 
-  .group-start {
-    flex: 1 1 0;
+  .group-center {
+    grid-area: search;
   }
 
-  .group-end {
-    display: contents;
-  }
-
-  .tools {
-    display: flex;
-    order: 1;
-    flex: 1 0 100%;
-    align-items: center;
-    gap: 4px;
+  .group-center:not(:empty) {
     padding-block-end: 8px;
-
-    /* Lines the search icon up with the icon buttons above. */
-    padding-inline-start: 7px;
-  }
-
-  .bar nx-search {
-    flex: 1 1 auto;
-    min-width: 0;
   }
 }
 
