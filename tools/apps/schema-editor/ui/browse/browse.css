@@ -221,7 +221,6 @@
   border: 0;
   background: none;
   font: inherit;
-  font-weight: 700;
   color: var(--s2-blue-900);
   cursor: pointer;
 }
