@@ -252,13 +252,8 @@
   gap: 6px;
 }
 
-/* Narrower: the title is "Schemas"; Sort and the site are their icons (labels stay for
- * screen readers). */
+/* Narrower: Sort and the site are their icons (labels stay for screen readers). */
 @container (width < 800px) {
-  .wide {
-    display: none;
-  }
-
   .toolbar-btn .label {
     position: absolute;
     width: 1px;

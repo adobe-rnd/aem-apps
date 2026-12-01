@@ -440,7 +440,7 @@ class SeBrowse extends LitElement {
     return html`
       <header class="bar">
         <div class="group group-start">
-          <h1 class="title"><span class="wide">Structured Content </span>Schemas</h1>
+          <h1 class="title">Schemas</h1>
         </div>
         <div class="group group-center">${this._renderSearch()}</div>
         <div class="group group-end">
