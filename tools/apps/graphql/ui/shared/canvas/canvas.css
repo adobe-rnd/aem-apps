@@ -80,6 +80,11 @@
   white-space: nowrap;
 }
 
+/* Text action buttons as pills, like da.live's form buttons; icon-only buttons stay round-cornered. */
+:where(.nx-action-btn, .nx-action-btn-quiet):not(.nx-action-btn-icon) {
+  border-radius: var(--s2-corner-radius-800);
+}
+
 /* The da.live browse New button: an accent pill with no add icon. */
 .new-btn {
   min-width: 88px;
