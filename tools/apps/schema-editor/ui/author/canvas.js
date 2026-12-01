@@ -312,7 +312,7 @@ class SeCanvas extends LitElement {
     }
     return html`
       <span class="card-actions">
-        <nx-menu placement="below-end" .items=${this._menuItems(node, parent)}
+        <nx-menu size="m" placement="below-end" .items=${this._menuItems(node, parent)}
           @select=${(e) => this._runAction(e.detail.id, node, row)} @click=${stopClick}>
           <button slot="trigger" type="button" class="nx-action-btn-quiet nx-action-btn-icon"
             tabindex="-1" title="Item actions" aria-label="Item actions"

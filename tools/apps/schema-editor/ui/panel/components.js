@@ -119,7 +119,7 @@ class SeComponents extends PanelView {
 
   _renderActions(def) {
     return html`
-      <nx-menu placement="below-end" .items=${MENU}
+      <nx-menu size="m" placement="below-end" .items=${MENU}
         @select=${(e) => this._onAction(def, e.detail.id)}>
         <button slot="trigger" type="button" class="nx-action-btn-quiet nx-action-btn-icon"
           aria-label="Actions for ${def.name}" @click=${fitMenuOnOpen}>${icon('more')}</button>

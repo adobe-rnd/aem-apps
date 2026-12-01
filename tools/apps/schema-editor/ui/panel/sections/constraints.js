@@ -69,7 +69,7 @@ export function pattern(ctx) {
       : 'Values must match it. Leave empty to accept any text.',
   })}
     <div class="row-actions">
-      <nx-menu placement="below-start" .items=${presets} @select=${(e) => applyPreset(e.detail.id)}>
+      <nx-menu size="m" placement="below-start" .items=${presets} @select=${(e) => applyPreset(e.detail.id)}>
         <button slot="trigger" type="button" class="nx-form-btn-secondary" @click=${fitMenuOnOpen}>
           Presets ${icon('chevronDown')}</button>
       </nx-menu>

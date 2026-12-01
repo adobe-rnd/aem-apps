@@ -250,7 +250,7 @@ class SeBrowse extends LitElement {
         </a>
         <span class="row-actions">
           ${this._renderAlert(item)}
-          <nx-menu class="row-menu" placement="below-end" .items=${ROW_ITEMS}
+          <nx-menu size="m" class="row-menu" placement="below-end" .items=${ROW_ITEMS}
             @select=${(e) => this._onRowAction(item, e.detail.id)}>
             <button slot="trigger" type="button" class="nx-action-btn-quiet nx-action-btn-icon"
               aria-label=${`Actions for ${item.name}`} @click=${fitMenuOnOpen}>${icon('more')}</button>
@@ -389,7 +389,7 @@ class SeBrowse extends LitElement {
 
   _renderNew() {
     return html`
-      <nx-menu placement="below-end" .items=${newSchemaItems(this._chatEnabled)}
+      <nx-menu size="m" placement="below-end" .items=${newSchemaItems(this._chatEnabled)}
         @select=${(e) => this._create(e.detail.id)}>
         <button slot="trigger" type="button" class="nx-btn-accent new-btn" aria-label="New schema">
           New ${icon('chevronDown')}
