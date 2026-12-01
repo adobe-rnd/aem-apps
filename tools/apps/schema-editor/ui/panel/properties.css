@@ -137,17 +137,17 @@
   content: "";
   position: absolute;
   inset-inline: 0;
-  height: 3px;
-  border-radius: 2px;
+  height: 2px;
+  border-radius: 1px;
   background: var(--s2-blue-800);
 }
 
 .choice.is-drop-before::after {
-  top: -3.5px;
+  top: -3px;
 }
 
 .choice.is-drop-after::after {
-  bottom: -3.5px;
+  bottom: -3px;
 }
 
 /* The box is the fields' `.form-control`, as in the form editor. */
