@@ -99,17 +99,19 @@ class EndpointList extends LitElement {
     return html`
       <li class="row">
         <a class="row-link" href=${this.hrefOf(endpoint)}>
-          <span class="row-title">${endpoint}</span>
-          <code class="row-text muted" title=${url ?? nothing}>${getEndpointPath({ org, site, name: endpoint })}</code>
+          <span class="row-title">${icon({ name: 'code' })}<span class="row-name">${endpoint}</span></span>
+          <code class="row-text" title=${url ?? nothing}>${getEndpointPath({ org, site, name: endpoint })}</code>
         </a>
-        <a class="graphiql-link nx-action-btn-quiet nx-action-btn-icon" target="_blank" rel="noopener"
-          href=${this.graphiqlHrefOf(endpoint)}
-          title="Open in GraphiQL" aria-label="Open ${endpoint} in GraphiQL">${icon({ name: 'openIn' })}</a>
-        <nx-menu placement="below-end" .items=${this.menuItems}
-          @select=${({ detail }) => this.handleAction(endpoint, detail.id)}>
-          <button slot="trigger" type="button" class="nx-action-btn-quiet nx-action-btn-icon"
-            aria-label="Actions for ${endpoint}">${icon({ name: 'more' })}</button>
-        </nx-menu>
+        <span class="row-actions">
+          <a class="nx-action-btn-quiet nx-action-btn-icon" target="_blank" rel="noopener"
+            href=${this.graphiqlHrefOf(endpoint)}
+            title="Open in GraphiQL" aria-label="Open ${endpoint} in GraphiQL">${icon({ name: 'openIn' })}</a>
+          <nx-menu placement="below-end" .items=${this.menuItems}
+            @select=${({ detail }) => this.handleAction(endpoint, detail.id)}>
+            <button slot="trigger" type="button" class="nx-action-btn-quiet nx-action-btn-icon"
+              aria-label="Actions for ${endpoint}">${icon({ name: 'more' })}</button>
+          </nx-menu>
+        </span>
       </li>`;
   }
 
@@ -126,7 +128,6 @@ class EndpointList extends LitElement {
         <div class="list-head" role="group" aria-label="Sort by">
           ${nameHeading}
           <span aria-hidden="true">Endpoint</span>
-          <span aria-hidden="true">GraphiQL</span>
         </div>
         <ul class="rows" aria-label="Endpoints">
           ${this.endpoints.map((endpoint) => this.renderRow(endpoint))}
