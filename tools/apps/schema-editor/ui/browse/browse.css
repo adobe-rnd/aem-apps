@@ -12,7 +12,7 @@
  * equal so the search stays centered (the controls' column grows if they need more room). */
 .bar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 360px) minmax(max-content, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 280px) minmax(max-content, 1fr);
   flex: none;
   border-block-end: 0;
 }
@@ -25,7 +25,7 @@
   flex: 1 1 auto;
 }
 
-/* Sort, the site and New, a short divider before the site and before New (as da.live browse). */
+/* The site and New. */
 .toolbar-btn {
   white-space: nowrap;
 }
@@ -34,11 +34,6 @@
   overflow: hidden;
   max-width: 24ch;
   text-overflow: ellipsis;
-}
-
-.group-end .divider {
-  height: 16px;
-  margin: 0 4px;
 }
 
 .content {
@@ -125,32 +120,6 @@
   flex: none;
   width: 18px;
   height: 18px;
-}
-
-.sort-popover {
-  box-sizing: border-box;
-  width: 200px;
-  max-width: calc(100vw - 16px);
-  padding: 8px;
-  border-radius: 10px;
-  color: var(--s2-gray-800);
-  font-size: var(--s2-body-size-s);
-}
-
-.sort-option {
-  width: 100%;
-  justify-content: flex-start;
-  padding: 7px 12px;
-  border-radius: var(--s2-corner-radius-400);
-}
-
-.sort-option .icon {
-  width: 16px;
-  height: 18px;
-}
-
-.sort-option .unchecked {
-  visibility: hidden;
 }
 
 .rows {
@@ -255,7 +224,7 @@
   margin-top: 8px;
 }
 
-/* Narrower: Sort and the site are their icons (labels stay for screen readers). */
+/* Narrower: the site is its icon (labels stay for screen readers). */
 @container (width < 800px) {
   .toolbar-btn .label {
     position: absolute;

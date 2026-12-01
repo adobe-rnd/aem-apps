@@ -33,12 +33,11 @@ import { fitMenuOnOpen } from '../shared/menu-fit.js';
 const nx2 = getNx2();
 await Promise.all([
   import(`${nx2}/blocks/shared/menu/menu.js`),
-  import(`${nx2}/blocks/shared/popover/popover.js`),
   import(`${nx2}/blocks/shared/search/search.js`),
 ]);
 
-// The schema list's sort orders, named for people, as on da.live browse: a Sort popover in the
-// bar and sortable column headings. Sorting itself is `sortItems` (core/catalog.js).
+// The schema list's sort orders, named for people: the column headings sort, as on da.live
+// browse. Sorting itself is `sortItems` (core/catalog.js).
 
 const SORT_COLUMNS = {
   title: { label: 'Title', ascending: 'A-Z', descending: 'Z-A' },
@@ -46,28 +45,15 @@ const SORT_COLUMNS = {
   modified: { label: 'Modified', ascending: 'oldest first', descending: 'newest first' },
 };
 
-/** "Title (A-Z)", "Modified (newest first)": a sort's name, in the popover and announced. */
+/** "Title (A-Z)", "Modified (newest first)": a sort's name, as announced. */
 const sortedBy = ({ property, direction }) => {
   const column = SORT_COLUMNS[property];
   return `${column.label} (${column[direction]})`;
 };
 
-const SORT_OPTIONS = [
-  ['title', 'ascending'],
-  ['title', 'descending'],
-  ['name', 'ascending'],
-  ['name', 'descending'],
-  ['modified', 'descending'],
-  ['modified', 'ascending'],
-].map(([property, direction]) => ({ property, direction }));
-
-const sameSort = (a, b) => a?.property === b?.property && a?.direction === b?.direction;
-
 const style = await loadStyle(import.meta.url);
 
 const SUMMARY_CONCURRENCY = 6;
-
-const DIVIDER = html`<span class="divider" aria-hidden="true"></span>`;
 
 /**
  * `<se-browse>`: lists one site's schemas and creates, duplicates and deletes them through the
@@ -85,7 +71,6 @@ class SeBrowse extends LitElement {
     _summaries: { state: true },
     _query: { state: true },
     _sort: { state: true },
-    _sortOpen: { state: true },
     _sortStatus: { state: true },
     _chatEnabled: { state: true },
   };
@@ -200,20 +185,23 @@ class SeBrowse extends LitElement {
     return this._summaries.get(item.name)?.title || item.name;
   }
 
-  /** As da.live browse flags an item: an icon beside its menu, only when something is wrong. */
-  _renderAlert(item) {
+  /** What is wrong with an item, `{ severity, label }`, or null when nothing is. */
+  _alertOf(item) {
     const summary = this._summaries.get(item.name);
-    let label;
-    let severity = 'error';
-    if (summary?.error) label = "Can't read this schema";
-    else if (summary?.errors) label = severityCount('error', summary.errors);
-    else if (summary?.warnings) {
-      severity = 'warning';
-      label = severityCount('warning', summary.warnings);
+    if (summary?.error) return { severity: 'error', label: "Can't read this schema" };
+    if (summary?.errors) return { severity: 'error', label: severityCount('error', summary.errors) };
+    if (summary?.warnings) {
+      return { severity: 'warning', label: severityCount('warning', summary.warnings) };
     }
-    if (!label) return nothing;
-    return html`<span class="row-alert is-${severity}" role="img" aria-label=${label}
-      title=${label}>${icon('alert')}</span>`;
+    return null;
+  }
+
+  /** As da.live browse flags an item: an icon beside its menu, its tooltip giving the count. */
+  _renderAlert(item) {
+    const alert = this._alertOf(item);
+    if (!alert) return nothing;
+    return html`<span class="row-alert is-${alert.severity}" role="img" aria-label=${alert.label}
+      title=${alert.label}>${icon('alert')}</span>`;
   }
 
   _renderRow(item) {
@@ -352,70 +340,14 @@ class SeBrowse extends LitElement {
     `;
   }
 
-  /** As on da.live browse: a Sort button opening every order, the current one checked. */
-  _renderSort() {
-    const current = sortedBy(this._sort);
-    return html`
-      <button type="button" class="nx-action-btn-quiet toolbar-btn sort-btn"
-        title="Sorted by ${current}" aria-label="Sort: ${current}" aria-haspopup="dialog"
-        aria-expanded=${this._sortOpen ? 'true' : 'false'} @click=${this._toggleSortPopover}>
-        ${icon('sort')}<span class="label">Sort</span>
-      </button>
-      <nx-popover class="sort-popover" role="dialog" aria-label="Sort"
-        @close=${() => { this._sortOpen = false; }} @keydown=${this._onSortKeydown}>
-        ${SORT_OPTIONS.map((option) => this._renderSortOption(option))}
-      </nx-popover>
-    `;
-  }
-
-  _renderSortOption(option) {
-    const selected = sameSort(option, this._sort);
-    return html`
-      <button type="button" class="nx-action-btn-quiet sort-option"
-        aria-pressed=${selected ? 'true' : 'false'} @click=${() => this._pickSort(option)}>
-        ${icon('checkmark', selected ? '' : 'unchecked')}<span>${sortedBy(option)}</span>
-      </button>
-    `;
-  }
-
-  async _toggleSortPopover({ currentTarget }) {
-    const popover = this.shadowRoot.querySelector('.sort-popover');
-    if (this._sortOpen) {
-      popover.close();
-      return;
-    }
-    this._sortOpen = true;
-    popover.show({ anchor: currentTarget, placement: 'auto' });
-    // nx-popover stays `visibility: hidden` until its positioning frame; focus after it.
-    await popover.updateComplete;
-    await new Promise((resolve) => { requestAnimationFrame(resolve); });
-    popover.querySelector('[aria-pressed="true"]')?.focus();
-  }
-
-  _pickSort({ property, direction }) {
-    this._setSort({ property, direction });
-    this._closeSortPopover();
-  }
-
-  _closeSortPopover() {
-    this.shadowRoot.querySelector('.sort-popover')?.close();
-    this.shadowRoot.querySelector('.sort-btn')?.focus();
-  }
-
-  _onSortKeydown = (event) => {
-    if (event.key !== 'Escape') return;
-    event.stopPropagation();
-    this._closeSortPopover();
-  };
-
-  /** Like da.live browse's Site Settings: icon and label, ahead of New. Opens the site picker. */
+  /** The site's name with a globe, ahead of New (its org in the tooltip). Opens the site picker. */
   _renderSiteButton() {
     const key = `${this.org}/${this.site}`;
     return html`
       <button type="button" class="nx-action-btn-quiet toolbar-btn site-btn"
         title="Change site (${key})" aria-label="Change site, ${key}" aria-haspopup="dialog"
         @click=${() => this.dispatchEvent(new Event('change-site'))}>
-        ${icon('settings')}<span class="label">${key}</span>
+        ${icon('globe')}<span class="label">${this.site}</span>
       </button>
     `;
   }
@@ -432,8 +364,8 @@ class SeBrowse extends LitElement {
   }
 
   /**
-   * As on da.live browse: title, the search centered, then Sort, the site and New. Search and
-   * sort come with a list; no New on a site that doesn't exist (nowhere to create it).
+   * As on da.live browse: title, the search centered, then the site and New. Search comes with
+   * a list; no New on a site that doesn't exist (nowhere to create it).
    */
   render() {
     return html`
@@ -443,9 +375,8 @@ class SeBrowse extends LitElement {
         </div>
         <div class="group group-center">${this._renderSearch()}</div>
         <div class="group group-end">
-          ${this._hasList ? html`${this._renderSort()}${DIVIDER}` : nothing}
           ${this._renderSiteButton()}
-          ${this._status === 'missing' ? nothing : html`${DIVIDER}${this._renderNew()}`}
+          ${this._status === 'missing' ? nothing : this._renderNew()}
         </div>
       </header>
       <div class="content">

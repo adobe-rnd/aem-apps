@@ -41,7 +41,6 @@ export const newSchemaItems = (withAi) => (withAi ? [...NEW_ITEMS, AI_ITEM] : NE
 /** Each row's menu; ids name the row actions `<se-browse>` runs. */
 export const ROW_ITEMS = [
   { id: 'duplicate', label: 'Duplicate…', icon: iconFile('duplicate') },
-  { divider: true },
   { id: 'delete', label: 'Delete', icon: iconFile('delete') },
 ];
 
