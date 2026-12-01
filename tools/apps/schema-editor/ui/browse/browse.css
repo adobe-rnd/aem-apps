@@ -59,7 +59,7 @@
 /* As da.live browse: Title, Name, Modified, then the row's alert and menu. One column
  * template for the header and every row, so cells line up down the list. */
 .list {
-  --cols: minmax(0, 5fr) minmax(120px, 2fr) minmax(140px, 3fr) 112px;
+  --cols: minmax(0, 5fr) minmax(120px, 2fr) minmax(180px, 3fr) 112px;
 
   display: grid;
   grid-template-columns: var(--cols);
@@ -103,6 +103,7 @@
   background: none;
   color: inherit;
   font: inherit;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -158,8 +159,10 @@
   list-style: none;
 }
 
+/* da.live's rows overlap their 1px separators, so they repeat every 55px. */
 .row {
-  min-height: 56px;
+  box-sizing: border-box;
+  min-height: 55px;
   border-block-end: 1px solid var(--s2-gray-100);
 }
 
@@ -194,7 +197,7 @@
 }
 
 .row-title .icon {
-  color: var(--s2-gray-600);
+  margin-inline-end: 2px;
 }
 
 .row-text,
@@ -214,13 +217,14 @@
   white-space: nowrap;
 }
 
-/* Spaced as da.live browse: 32px actions 24px apart, the menu always last. */
+/* Icons centred where da.live browse centres its actions (16px and 68px into the
+ * column); the menu is always last. */
 .row-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 24px;
-  padding-inline-end: 24px;
+  gap: 20px;
+  padding-inline-end: 28px;
 }
 
 .row-alert {
@@ -242,7 +246,7 @@
 .row-skeleton {
   grid-column: 1 / -1;
   height: 20px;
-  margin: 18px 16px;
+  margin: 17px 16px;
 }
 
 .empty-actions {
