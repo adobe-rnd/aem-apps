@@ -30,7 +30,6 @@ const [buttonStyle, style] = await Promise.all([
 
 const EL_NAME = 'gql-endpoint-list';
 
-const OPEN = { id: 'open', label: 'Open' };
 const GRAPHIQL = { id: 'graphiql', label: 'Open in GraphiQL' };
 const COPY = { id: 'copy', label: 'Copy endpoint URL' };
 const DELETE = { id: 'delete', label: 'Delete…' };
@@ -63,7 +62,7 @@ class EndpointList extends LitElement {
   }
 
   get menuItems() {
-    const items = this.serviceUrl ? [OPEN, COPY, GRAPHIQL] : [OPEN, GRAPHIQL];
+    const items = this.serviceUrl ? [COPY, GRAPHIQL] : [GRAPHIQL];
     return this.readOnly ? items : [...items, { divider: true }, DELETE];
   }
 
@@ -85,9 +84,7 @@ class EndpointList extends LitElement {
   }
 
   handleAction(endpoint, id) {
-    if (id === OPEN.id) {
-      window.location.hash = this.hrefOf(endpoint);
-    } else if (id === GRAPHIQL.id) {
+    if (id === GRAPHIQL.id) {
       window.open(this.graphiqlHrefOf(endpoint), '_blank', 'noopener');
     } else if (id === COPY.id) {
       copyEndpoint(this.urlOf(endpoint));
