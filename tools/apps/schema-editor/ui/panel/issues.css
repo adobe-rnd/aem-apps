@@ -86,6 +86,7 @@
 .group-label {
   min-width: 0;
   line-height: 20px;
+  overflow-wrap: anywhere;
 }
 
 .group-label .trail {
@@ -127,6 +128,7 @@
   flex: 1;
   gap: 2px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .path {
