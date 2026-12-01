@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { LitElement, html, nothing } from 'da-lit';
-import { loadStyle } from '../shared/styles.js';
+import { form, loadStyle } from '../shared/styles.js';
 import { icon } from '../shared/icons.js';
 
 export const fieldStyles = await loadStyle(import.meta.url);
@@ -38,9 +38,10 @@ export const describedBy = ({ error, description }) => (
 export const invalid = ({ error }) => (error ? 'true' : nothing);
 
 /**
- * Base of the labelled fields. A field may set `static stylesheet` (adopted after the shared
- * one) and renders its control through `renderField`, with `id="control"` so the label names it
- * and `aria-describedby=${describedBy(this)} aria-invalid=${invalid(this)}` for its message.
+ * Base of the labelled fields, on nx2's form styles (`.nx-form-field`, `.nx-input`). A field may
+ * set `static stylesheet` (adopted after the shared one) and renders its control through
+ * `renderField`, with `id="control"` so the label names it and
+ * `aria-describedby=${describedBy(this)} aria-invalid=${invalid(this)}` for its message.
  */
 export class SeField extends LitElement {
   static properties = {
@@ -57,7 +58,7 @@ export class SeField extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     const own = this.constructor.stylesheet;
-    this.shadowRoot.adoptedStyleSheets = own ? [fieldStyles, own] : [fieldStyles];
+    this.shadowRoot.adoptedStyleSheets = own ? [form, fieldStyles, own] : [form, fieldStyles];
   }
 
   focus() {
@@ -94,7 +95,7 @@ export class SeField extends LitElement {
   renderField(control) {
     const required = this.required ? html`<span class="form-required">*</span>` : nothing;
     return html`
-      <div class="form-field${this.error ? ' has-error' : ''}">
+      <div class="nx-form-field form-field${this.error ? ' has-error' : ''}">
         ${this.label ? html`<label for="control">${this.label}${required}</label>` : nothing}
         ${control}
         ${fieldMessages(this)}

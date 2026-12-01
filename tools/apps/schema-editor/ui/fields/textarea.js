@@ -31,7 +31,7 @@ class SeTextarea extends SeField {
       <div class="form-control-wrap">
         <textarea
           id="control"
-          class="form-control"
+          class="nx-input form-control"
           .value=${this.value ?? ''}
           placeholder=${this.placeholder ?? nothing}
           ?disabled=${this.disabled}

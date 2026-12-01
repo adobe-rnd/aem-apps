@@ -7,17 +7,7 @@
   pointer-events: none;
 }
 
-.form-field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2-spacing-100);
-
-  /* As nx2's `.nx-form-field` label. */
-  label {
-    font-size: var(--s2-component-m-medium-font-size, 14px);
-    color: var(--s2-gray-700);
-  }
-}
+/* The field's layout and label are nx2's `.nx-form-field`; its control is an `.nx-input`. */
 
 .form-required {
   color: var(--s2-red-900);
@@ -54,19 +44,11 @@
   display: flex;
 }
 
-/* The bordered box of text inputs and text areas, as nx2's `.nx-input`
-   (2px gray-300 border, 8px radius, gray-900 on focus), plus a keyboard focus ring. */
+/* On an nx2 `.nx-input` (the box, and gray-900 on focus): full width, the placeholder's tone,
+   a keyboard focus ring and a disabled state. */
 .form-control {
-  box-sizing: border-box;
   width: 100%;
-  height: 32px;
-  padding: 0 var(--s2-spacing-200);
-  border: 2px solid var(--s2-gray-300);
-  border-radius: var(--s2-corner-radius-500);
-  background: var(--s2-gray-25);
-  color: var(--s2-gray-900);
   font-family: inherit;
-  font-size: var(--s2-body-size-s, 14px);
   outline: 2px solid transparent;
   outline-offset: 2px;
   transition: border-color 0.13s cubic-bezier(0.45, 0, 0.4, 1);
@@ -76,18 +58,12 @@
     opacity: 1;
   }
 
-  &:focus {
-    border-color: var(--s2-gray-900);
-  }
-
+  /* nx2 drops the outline on focus; keep the ring for keyboard focus. */
   &:focus-visible {
-    border-color: var(--s2-gray-900);
-    outline-color: var(--s2-blue-800);
+    outline: 2px solid var(--s2-blue-800);
   }
 
   &:disabled {
-    background: var(--s2-gray-25);
-    border-color: var(--s2-gray-300);
     color: var(--s2-gray-400);
     cursor: not-allowed;
   }

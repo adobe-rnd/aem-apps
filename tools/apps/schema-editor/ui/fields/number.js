@@ -148,6 +148,7 @@ class SeNumber extends SeField {
       <div class="form-number-wrap">
         <input
           id="control"
+          class="nx-input"
           type="number"
           inputmode=${Number.isInteger(this.step) ? 'numeric' : 'decimal'}
           .value=${this.value ?? ''}

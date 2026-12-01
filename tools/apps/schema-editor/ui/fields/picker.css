@@ -7,17 +7,12 @@ select.form-control {
   appearance: none;
   cursor: pointer;
 
-  &:hover {
-    background: var(--s2-gray-200);
-  }
-
   &:focus {
     border-color: transparent;
   }
 
-  &:disabled {
-    background: var(--s2-gray-100);
-    border-color: transparent;
+  &:hover:not(:disabled) {
+    background: var(--s2-gray-200);
   }
 }
 

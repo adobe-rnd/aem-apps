@@ -61,7 +61,7 @@ class SeDate extends SeField {
     return this.renderField(html`
       <input
         id="control"
-        class="form-control"
+        class="nx-input form-control"
         type=${NATIVE_TYPE[this.type] ?? 'date'}
         min=${RANGE[this.type]?.min ?? nothing}
         max=${RANGE[this.type]?.max ?? nothing}

@@ -98,7 +98,7 @@ class SeComponents extends PanelView {
     const error = this._renameError(def);
     return html`
       <div class="def-rename">
-        <input class="form-control rename" aria-label="Component name" .value=${this._draft}
+        <input class="nx-input form-control rename" aria-label="Component name" .value=${this._draft}
           aria-invalid=${error ? 'true' : 'false'}
           @input=${(e) => { this._draft = e.target.value; }}
           @keydown=${(e) => this._onRenameKey(e, def)}

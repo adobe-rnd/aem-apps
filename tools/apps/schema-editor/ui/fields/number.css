@@ -1,7 +1,6 @@
-/* A number input with a stacked stepper (Spectrum 2 number field), its box drawn as
-   nx2's `.nx-input`: 2px gray-300 border, 8px radius, gray-900 on focus. The input drops
-   its inline-end border and squares those corners; the stepper column carries the seam
-   and the outer border and rounds the end corners. */
+/* A number input with a stacked stepper (Spectrum 2 number field). The input is an nx2
+   `.nx-input` that drops its inline-end border and squares those corners; the stepper
+   column, in the same 2px gray-300 border, carries the seam and rounds the end corners. */
 
 .form-number-wrap {
   position: relative;
@@ -18,21 +17,12 @@
 .form-number-wrap input {
   flex: 1;
   min-width: 0;
-  box-sizing: border-box;
   height: 100%;
-  padding: 0 var(--s2-spacing-200);
-  border: 2px solid var(--s2-gray-300);
   border-inline-end-width: 0;
-  border-start-start-radius: var(--s2-corner-radius-500);
-  border-end-start-radius: var(--s2-corner-radius-500);
   border-start-end-radius: 0;
   border-end-end-radius: 0;
-  background: var(--s2-gray-25);
-  color: var(--s2-gray-900);
   font-family: inherit;
-  font-size: var(--s2-body-size-s, 14px);
   font-variant-numeric: tabular-nums;
-  outline: none;
   appearance: textfield;
   transition: border-color 0.13s cubic-bezier(0.45, 0, 0.4, 1);
 

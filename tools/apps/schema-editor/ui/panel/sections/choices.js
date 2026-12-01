@@ -143,7 +143,7 @@ export function choices(ctx) {
           <span class="choice-grip" draggable="true" title="Drag to reorder" aria-hidden="true"
             @dragstart=${(e) => onDragStart(ctx, e, index)}
             @dragend=${() => onDragEnd(ctx)}>${icon('drag')}</span>
-          <input class="form-control choice-input" aria-label="Choice ${index + 1}" .value=${choice}
+          <input class="nx-input form-control choice-input" aria-label="Choice ${index + 1}" .value=${choice}
             data-choice-index=${index}
             @input=${(e) => ctx.update(renameChoice(ctx.node, index, e.target.value))}>
           ${ctx.node.default === choice ? html`<span class="chip">Default</span>` : nothing}

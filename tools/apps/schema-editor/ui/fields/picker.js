@@ -52,7 +52,7 @@ class SePicker extends SeField {
   render() {
     return this.renderField(html`
       <div class="form-control-wrap">
-        <select id="control" class="form-control" ?disabled=${this.disabled}
+        <select id="control" class="nx-input form-control" ?disabled=${this.disabled}
           aria-describedby=${describedBy(this)} aria-invalid=${invalid(this)}
           @change=${this.handleChange}>
           ${this.placeholder ? html`<option value="" disabled hidden>${this.placeholder}</option>` : nothing}

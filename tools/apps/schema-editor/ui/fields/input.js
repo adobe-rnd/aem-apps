@@ -32,7 +32,7 @@ class SeInput extends SeField {
       <div class="form-control-wrap">
         <input
           id="control"
-          class="form-control"
+          class="nx-input form-control"
           type=${this.type || 'text'}
           .value=${this.value ?? ''}
           placeholder=${this.placeholder ?? nothing}
