@@ -122,6 +122,17 @@ describe('schema model breaking changes', () => {
     }).map((i) => i.field)).to.deep.equal(['maxLength', 'pattern', 'minimum', 'minItems']);
   });
 
+  it('names the old and new limit in the message', () => {
+    const messages = breakingChanges(
+      load(wrap({ a: text({ maxLength: 200 }) })),
+      load(wrap({ a: text({ minLength: 1, maxLength: 8 }) })),
+    ).map((i) => i.message);
+    expect(messages).to.deep.equal([
+      'Minimum length set to 1 character: saved documents with shorter text become invalid.',
+      'Maximum length lowered from 200 to 8 characters: saved documents with longer text become invalid.',
+    ]);
+  });
+
   it('flags fields made required and new required fields, not those of new groups', () => {
     const before = { a: text({ title: 'A' }) };
     const after = {

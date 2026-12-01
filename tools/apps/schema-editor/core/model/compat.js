@@ -61,6 +61,14 @@ function fieldsByPath(model) {
 const higher = (before, after, floor) => after !== undefined && after > (before ?? floor);
 const lower = (before, after) => after !== undefined && after < (before ?? Infinity);
 
+const amount = (n, unit) => (unit ? `${n} ${unit}${n === 1 ? '' : 's'}` : `${n}`);
+
+/** "Maximum length lowered from 200 to 8 characters", or "… set to 8 characters" if new. */
+function limitChange(name, before, after, unit) {
+  if (before === undefined) return `${name} set to ${amount(after, unit)}`;
+  return `${name} ${after > before ? 'raised' : 'lowered'} from ${before} to ${amount(after, unit)}`;
+}
+
 const SHOWN = 3;
 
 /** One message for the fields removed from a parent; `swap` names the components it changed. */
@@ -84,57 +92,58 @@ function changes(before, after) {
   if (UNCOMPARED.includes(before.kind) || UNCOMPARED.includes(after.kind)) return out;
 
   if (before.kind === 'number' && after.kind === 'integer') {
-    add('breaking-type', 'Now a whole number: saved decimals don\'t fit.');
+    add('breaking-type', 'Now a whole number: saved documents with decimals in it become invalid.');
   } else if (!(before.kind === after.kind || (before.kind === 'integer' && after.kind === 'number'))
     || (after.kind === 'shared' && before.variant !== after.variant)) {
-    add('breaking-type', `Changed from ${labelOf(before)} to ${labelOf(after)}: saved values don't fit.`);
+    add('breaking-type', `Changed from ${labelOf(before)} to ${labelOf(after)}: saved documents with a value in it become invalid.`);
     return out;
   }
 
   if (after.kind === 'string') {
     if (after.variant === 'choice' && before.variant !== 'choice') {
-      add('breaking-choice', 'Now a Choice: saved text that isn\'t one of the choices doesn\'t fit.', 'enum');
+      add('breaking-choice', 'Now a Choice: saved documents with other text in it become invalid.', 'enum');
     } else if (after.variant === 'choice') {
       const removed = (before.enum ?? []).filter((v) => !(after.enum ?? []).includes(v));
       if (removed.length) {
-        add('breaking-choice', `Removed ${quoted(removed)}: content that uses ${removed.length === 1 ? 'it' : 'them'} doesn't fit.`, 'enum');
+        const one = removed.length === 1;
+        add('breaking-choice', `Removed the choice${one ? '' : 's'} ${quoted(removed)}: saved documents that picked ${one ? 'it' : 'them'} become invalid.`, 'enum');
       }
     } else if (FORMAT_VARIANTS.includes(after.variant) && after.variant !== before.variant) {
-      add('breaking-format', `Now a ${labelOf(after)}: saved values in another format don't fit.`);
+      add('breaking-format', `Now a ${labelOf(after)}: saved documents with a value in another format become invalid.`);
     } else if (before.variant === 'rich-text' && TEXT.includes(after.variant)) {
       add('breaking-format', 'No longer rich text: saved formatting shows as markup.');
     }
     if (higher(before.minLength, after.minLength, 0)) {
-      add('breaking-limit', 'Higher minimum length: shorter saved text doesn\'t fit.', 'minLength');
+      add('breaking-limit', `${limitChange('Minimum length', before.minLength, after.minLength, 'character')}: saved documents with shorter text become invalid.`, 'minLength');
     }
     if (lower(before.maxLength, after.maxLength)) {
-      add('breaking-limit', 'Lower maximum length: longer saved text doesn\'t fit.', 'maxLength');
+      add('breaking-limit', `${limitChange('Maximum length', before.maxLength, after.maxLength, 'character')}: saved documents with longer text become invalid.`, 'maxLength');
     }
     if (after.pattern !== undefined && after.pattern !== before.pattern) {
-      add('breaking-limit', 'New pattern: saved text may not match it.', 'pattern');
+      add('breaking-limit', 'New pattern: saved documents with text that doesn\'t match it become invalid.', 'pattern');
     }
   }
   if (after.kind === 'number' || after.kind === 'integer') {
     if (higher(before.minimum, after.minimum, -Infinity)) {
-      add('breaking-limit', 'Higher minimum: smaller saved numbers don\'t fit.', 'minimum');
+      add('breaking-limit', `${limitChange('Minimum', before.minimum, after.minimum)}: saved documents with a smaller number become invalid.`, 'minimum');
     }
     if (lower(before.maximum, after.maximum)) {
-      add('breaking-limit', 'Lower maximum: larger saved numbers don\'t fit.', 'maximum');
+      add('breaking-limit', `${limitChange('Maximum', before.maximum, after.maximum)}: saved documents with a larger number become invalid.`, 'maximum');
     }
   }
   if (after.kind === 'array') {
     if (higher(before.minItems, after.minItems, 0)) {
-      add('breaking-limit', 'More items required: shorter saved lists don\'t fit.', 'minItems');
+      add('breaking-limit', `${limitChange('Minimum items', before.minItems, after.minItems, 'item')}: saved documents with fewer become invalid.`, 'minItems');
     }
     if (lower(before.maxItems, after.maxItems)) {
-      add('breaking-limit', 'Fewer items allowed: longer saved lists don\'t fit.', 'maxItems');
+      add('breaking-limit', `${limitChange('Maximum items', before.maxItems, after.maxItems, 'item')}: saved documents with more become invalid.`, 'maxItems');
     }
   }
   if (after.kind === 'shared') {
     const added = (after.requiredProperties ?? [])
       .filter((p) => !(before.requiredProperties ?? []).includes(p));
     if (added.length) {
-      add('breaking-required', `Now requires ${quoted(added)}: saved assets without ${added.length === 1 ? 'it' : 'them'} don't fit.`);
+      add('breaking-required', `Now requires ${quoted(added)}: saved documents with an asset without ${added.length === 1 ? 'it' : 'them'} become invalid.`);
     }
   }
   return out;
@@ -187,12 +196,12 @@ export function breakingChanges(saved, model) {
     if (found.some((c) => c.code === 'breaking-type')) retyped.add(key);
     found.forEach((change) => report(change, now));
     if (now.required && !was.required) {
-      report({ code: 'breaking-required', message: 'Now required: saved content without it doesn\'t fit.', field: 'required' }, now);
+      report({ code: 'breaking-required', message: 'Now required: saved documents where it\'s empty become invalid.', field: 'required' }, now);
     }
   });
   after.forEach((now, key) => {
     if (before.has(key) || !now.required || covered(now.path)) return;
-    report({ code: 'breaking-required', message: 'New required field: saved content doesn\'t have it.', field: 'required' }, now);
+    report({ code: 'breaking-required', message: 'New required field: saved documents don\'t have it, so they become invalid.', field: 'required' }, now);
   });
   removed.forEach(({ parent, was: { def }, gone }) => {
     const swap = def && parent.def && def.id !== parent.def.id
