@@ -21,9 +21,10 @@
 }
 
 /* As da.live browse: title | search | controls, the outer columns equal so the search stays
- * centered (the controls' column grows if they need more room). */
+ * centered (the controls' column grows if they need more room). No bottom border. */
 .centered-bar {
   display: grid;
+  border-block-end: 0;
   grid-template-columns: minmax(0, 1fr) minmax(0, 360px) minmax(max-content, 1fr);
 
   .group-center {
@@ -38,11 +39,6 @@
     height: 16px;
     margin: 0 4px;
   }
-}
-
-/* No bottom border over the endpoint list, which spans the canvas. */
-.browse-bar {
-  border-block-end: 0;
 }
 
 .toolbar-btn {

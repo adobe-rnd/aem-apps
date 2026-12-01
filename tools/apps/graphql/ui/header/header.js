@@ -61,7 +61,7 @@ export function renderBrowseHeader({
   org, site, onChangeSite, search, sort, end,
 }) {
   return html`
-    <header class="bar centered-bar browse-bar">
+    <header class="bar centered-bar">
       <div class="group group-start"><h1 class="title">GraphQL Endpoints</h1></div>
       <div class="group group-center">${search ?? nothing}</div>
       <div class="group group-end">
