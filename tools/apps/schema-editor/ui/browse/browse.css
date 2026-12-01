@@ -207,6 +207,24 @@
   color: var(--s2-orange-900);
 }
 
+/* The alert's popover: the count with its icon, then Open issues. */
+.alert-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding-inline-end: 4px;
+  white-space: nowrap;
+}
+
+.alert-summary.is-error svg {
+  color: var(--s2-red-900);
+}
+
+.alert-summary.is-warning svg {
+  color: var(--s2-orange-900);
+}
+
 .row-skeleton {
   grid-column: 1 / -1;
   height: 20px;

@@ -34,7 +34,7 @@ const nx2 = getNx2();
 await Promise.all([
   import(`${nx2}/blocks/shared/menu/menu.js`),
   import(`${nx2}/blocks/shared/search/search.js`),
-  import(`${nx2}/blocks/shared/tooltip/tooltip.js`),
+  import(`${nx2}/blocks/shared/popover/popover.js`),
 ]);
 
 // The schema list's sort orders, named for people: the column headings sort, as on da.live
@@ -74,6 +74,7 @@ class SeBrowse extends LitElement {
     _sort: { state: true },
     _sortStatus: { state: true },
     _chatEnabled: { state: true },
+    _alertItem: { state: true },
   };
 
   constructor() {
@@ -197,19 +198,45 @@ class SeBrowse extends LitElement {
     return null;
   }
 
-  /**
-   * As da.live browse flags an item: an icon beside its menu. It opens the schema on its
-   * Issues tab, which the tooltip says ("3 errors · Open issues").
-   */
+  /** As da.live browse flags an item: an icon beside its menu. It shows the count in a popover. */
   _renderAlert(item) {
     const alert = this._alertOf(item);
     if (!alert) return nothing;
-    const id = `alert-${item.name}`;
-    const open = () => this.dispatchEvent(new CustomEvent('open-issues', { detail: item.name }));
-    return html`<button type="button" id=${id}
+    const open = this._alertItem?.name === item.name;
+    return html`<button type="button"
       class="nx-action-btn-quiet nx-action-btn-icon row-alert is-${alert.severity}"
-      aria-label="${alert.label}, open issues" @click=${open}>${icon('alert')}</button>
-      <nx-tooltip for=${id}>${alert.label} · Open issues</nx-tooltip>`;
+      aria-label=${alert.label} aria-haspopup="dialog" aria-expanded=${open ? 'true' : 'false'}
+      @click=${(e) => this._toggleAlert(item, e.currentTarget)}>${icon('alert')}</button>`;
+  }
+
+  async _toggleAlert(item, anchor) {
+    const popover = this.shadowRoot.querySelector('.alert-popover');
+    if (this._alertItem?.name === item.name) {
+      popover.close();
+      return;
+    }
+    this._alertItem = item;
+    await this.updateComplete;
+    popover.show({ anchor, placement: 'below-end' });
+  }
+
+  /** The alert's popover: what is wrong, and the one way to the schema's Issues tab. */
+  _renderAlertPopover() {
+    const item = this._alertItem;
+    const alert = item && this._alertOf(item);
+    const open = () => {
+      this.shadowRoot.querySelector('.alert-popover').close();
+      this.dispatchEvent(new CustomEvent('open-issues', { detail: item.name }));
+    };
+    return html`
+      <nx-popover class="alert-popover" @close=${() => { this._alertItem = null; }}>
+        ${alert ? html`
+          <p class="alert-summary is-${alert.severity}">${icon('alert')}${alert.label}</p>
+          <div slot="actions">
+            <button type="button" class="nx-btn-primary nx-btn-sm" @click=${open}>Open issues</button>
+          </div>` : nothing}
+      </nx-popover>
+    `;
   }
 
   _renderRow(item) {
@@ -384,12 +411,15 @@ class SeBrowse extends LitElement {
         <div class="group group-center">${this._renderSearch()}</div>
         <div class="group group-end">
           ${this._renderSiteButton()}
-          ${this._status === 'missing' ? nothing : this._renderNew()}
+          ${this._status === 'missing' ? nothing : html`
+            <span class="divider" aria-hidden="true"></span>
+            ${this._renderNew()}`}
         </div>
       </header>
       <div class="content">
         <section class="browse">${this._renderList()}</section>
       </div>
+      ${this._renderAlertPopover()}
       <p class="sr-only" role="status">${this._sortStatus}</p>
     `;
   }
