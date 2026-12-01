@@ -81,12 +81,15 @@ class SeIssues extends PanelView {
     jsonDraft: { state: true },
     /** The summary chip picked to show only its issues: 'breaking', a severity, or null. */
     _filter: { state: true },
+    /** The filter tag that takes the tab stop. */
+    _activeTag: { state: true },
   };
 
   constructor() {
     super();
     this.jsonDraft = null;
     this._filter = null;
+    this._activeTag = null;
     this._draftSubscription = new BusController(this, (bus) => [
       bus.modelState.subscribe((state) => { this.jsonDraft = state.jsonDraft ?? null; }),
     ]);
@@ -184,18 +187,54 @@ class SeIssues extends PanelView {
 
   _toggleFilter(key) {
     this._filter = this._filter === key ? null : key;
+    this._activeTag = key;
   }
 
-  /** The summary's chips; with more than one kind, each filters the list to its own issues. */
+  /**
+   * Keyboard of the filter tags, as Spectrum's tag group: one tab stop, arrows (and Home/End)
+   * move between the tags, Space/Enter pick one, Escape clears the pick.
+   */
+  async _onTagsKeydown(event, keys) {
+    if (event.key === 'Escape') {
+      if (!this._filter) return;
+      event.stopPropagation();
+      this._filter = null;
+      return;
+    }
+    const at = keys.indexOf(event.target.dataset.key);
+    const next = {
+      ArrowRight: at + 1,
+      ArrowDown: at + 1,
+      ArrowLeft: at - 1,
+      ArrowUp: at - 1,
+      Home: 0,
+      End: keys.length - 1,
+    }[event.key];
+    if (next === undefined || at < 0) return;
+    event.preventDefault();
+    this._activeTag = keys[Math.min(Math.max(next, 0), keys.length - 1)];
+    await this.updateComplete;
+    this.renderRoot.querySelector(`.tag[data-key="${this._activeTag}"]`)?.focus();
+  }
+
+  /** The summary: with more than one kind of issue, tags that each show only their issues. */
   _renderSummary(chips, filter) {
-    const filterable = chips.length > 1;
-    const items = chips.map(({ key, severity, label }) => (filterable ? html`
-      <button type="button" class="chip is-${severity} is-filter" aria-pressed=${filter === key}
-        @click=${() => this._toggleFilter(key)}>${label}</button>` : html`
-      <span class="chip is-${severity}">${label}</span>`));
+    if (chips.length < 2) {
+      return html`<div class="summary" aria-live="polite">${chips.map(({ severity, label }) => html`
+        <span class="chip is-${severity}">${label}</span>`)}</div>`;
+    }
+    const keys = chips.map(({ key }) => key);
+    const active = keys.includes(this._activeTag) ? this._activeTag : filter ?? keys[0];
     return html`
-      <div class="summary" role=${filterable ? 'group' : nothing}
-        aria-label=${filterable ? 'Show only' : nothing} aria-live="polite">${items}</div>
+      <div class="summary" role="listbox" aria-label="Show only" aria-orientation="horizontal"
+        aria-live="polite" @keydown=${(event) => this._onTagsKeydown(event, keys)}>
+        ${chips.map(({ key, severity, label }) => html`
+          <button type="button" role="option" class="tag is-${severity}" data-key=${key}
+            aria-selected=${filter === key} tabindex=${key === active ? 0 : -1}
+            @click=${() => this._toggleFilter(key)}>
+            ${severityIcon(severity)}<span>${label}</span>
+          </button>`)}
+      </div>
     `;
   }
 

@@ -6,28 +6,70 @@
   margin: 0;
 }
 
-/* A chip that filters the list: pressed, it is outlined; the others fade while one is. */
-.chip.is-filter {
-  border: 1px solid transparent;
+/* Filter tags, styled as Spectrum 2's selectable tag group: neutral, filled dark when picked. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px 0 8px;
+  border: none;
+  border-radius: 7px;
   font-family: inherit;
-  cursor: pointer;
+  font-size: var(--s2-component-s-regular-font-size, 12px);
+  line-height: 24px;
+  white-space: nowrap;
+  color: var(--s2-gray-800);
+  background: var(--s2-gray-100);
+  cursor: default;
+  transition: background-color 130ms ease-in-out, color 130ms ease-in-out;
 }
 
-.chip.is-filter:hover {
-  border-color: currentcolor;
+.tag:hover,
+.tag:focus-visible {
+  background: var(--s2-gray-200);
 }
 
-.chip.is-filter[aria-pressed='true'] {
-  border-color: currentcolor;
-}
-
-.summary:has([aria-pressed='true']) .chip.is-filter[aria-pressed='false'] {
-  opacity: 0.6;
-}
-
-.chip.is-filter:focus-visible {
+.tag:focus-visible {
   outline: 2px solid var(--s2-blue-800);
-  outline-offset: 1px;
+  outline-offset: 2px;
+}
+
+.tag .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.tag.is-error .icon {
+  color: var(--s2-red-900, #d31510);
+}
+
+.tag.is-warning .icon {
+  color: var(--s2-orange-900, #cb5d00);
+}
+
+.tag.is-info .icon {
+  color: var(--s2-blue-900, #3b63fb);
+}
+
+.tag[aria-selected='true'] {
+  color: var(--s2-gray-25);
+  background: var(--s2-gray-800);
+}
+
+.tag[aria-selected='true'] .icon {
+  color: currentcolor;
+}
+
+@media (forced-colors: active) {
+  .tag {
+    border: 1px solid ButtonText;
+  }
+
+  .tag[aria-selected='true'] {
+    color: HighlightText;
+    background: Highlight;
+  }
 }
 
 .part {
