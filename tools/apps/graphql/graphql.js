@@ -19,7 +19,7 @@ import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { hashChange, loadStyle } from 'https://da.live/nx2/utils/utils.js';
 import { getColorScheme, setConfig } from 'https://da.live/nx2/scripts/nx.js';
 import { showToast, VARIANT_ERROR } from 'https://da.live/nx2/blocks/shared/toast/toast.js';
-import { core, loadServiceUrl } from './adapters/index.js';
+import { core, loadServiceUrl, shellUrl } from './adapters/index.js';
 import { buildHash, isSameRoute, toRoute } from './ui/utils/route.js';
 import { messageStyle, renderLoading, renderMessage } from './ui/shared/message/message.js';
 import { canvasStyle } from './ui/shared/canvas/canvas.js';
@@ -107,6 +107,7 @@ class Graphql extends LitElement {
     this._opened = true;
     this._route = route;
     this._isNew = isNew;
+    if (route?.site) shellUrl.mirror(buildHash(route));
     if (!isSameSite(route, current) || this._site?.error) this._site = undefined;
     if (!route?.site) {
       this.handleChangeSite();

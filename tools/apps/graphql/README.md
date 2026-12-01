@@ -11,7 +11,7 @@ is built and hosted separately; it only reads what this app stores.
 Open the app in the da.live app shell:
 
 ```
-https://da.live/app/adobe-rnd/aem-apps/tools/apps/graphql/graphql#/{org}/{site}
+https://da.live/app/adobe-rnd/aem-apps/tools/apps/graphql/graphql#/{org}/{site}/endpoints
 ```
 
 | URL hash | Opens |
@@ -73,9 +73,12 @@ The app is `graphql.html`, loaded in an iframe by the da.live app shell
 (`nx/blocks/shell`).
 
 - The shell passes the da.live URL's search and hash to the iframe once, on
-  load. It doesn't sync them back: navigating inside the app does not change
-  the da.live URL, and reloading da.live returns to the hash it was opened
-  with.
+  load. The app mirrors each route back into the da.live URL
+  (`adapters/shell-url.js`), so the address bar shows the list or endpoint,
+  and a reload or a shared link reopens it. The shell ignores the SDK's
+  `setHash`, so the app replaces the top URL itself; browsers allow that only
+  after a user interaction, so without one the address bar catches up on the
+  next navigation.
 - `graphql.html` only works inside the shell. Opened on its own (for example
   an endpoint link opened in a new tab), it stays blank, because the app waits
   for the shell's DA SDK handshake before it mounts.
@@ -248,6 +251,7 @@ adapters/                   the app's core instance and DA config
   da-source.js              store port over DA and the AEM source bus
   da-config.js              `sc.graphql.url` from the DA config
   sc-validator.js           da-sc-sdk validator, lazy
+  shell-url.js              mirrors the route into the da.live URL
 ui/                         custom elements, UI helpers and icons
   endpoints-screen/         endpoint list, new endpoint dialog, delete, read-only notice
     helpers/endpoints.js    endpoint rows: filter, sort

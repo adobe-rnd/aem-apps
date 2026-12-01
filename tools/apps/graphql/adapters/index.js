@@ -20,6 +20,7 @@ import { createDaApi } from './da-api.js';
 import { loadServiceUrl as loadUrl } from './da-config.js';
 import { createDaStore } from './da-source.js';
 import { createReindexNotifier } from './reindex.js';
+import { createShellUrl } from './shell-url.js';
 import { loadValidator } from './sc-validator.js';
 
 // Requests wait for the shell's DA SDK handshake and go through its token-aware fetch.
@@ -43,3 +44,5 @@ export const core = createGraphqlCore({
   store: createDaStore(api, { notifyReindex }),
   loadValidator,
 });
+
+export const shellUrl = createShellUrl(DA_SDK);
