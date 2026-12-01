@@ -5,15 +5,18 @@
 
 /* As da.live browse: Name, Endpoint, then the row's actions. */
 .list {
-  --cols: minmax(0, 2fr) minmax(0, 3fr) 88px;
+  --cols: minmax(0, 2fr) minmax(0, 3fr) 112px;
   --link-cols: minmax(0, 2fr) minmax(0, 3fr);
 }
 
+/* Icons centred where da.live browse centres its actions (16px and 68px into the
+ * column, after the row's 8px end padding); the menu is always last. */
 .row-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px;
+  gap: 20px;
+  padding-inline-end: 20px;
 }
 
 code {
@@ -24,7 +27,7 @@ code {
 /* Narrow: the list drops the path, as da.live browse drops columns rather than stacking them. */
 @container (width < 640px) {
   .list {
-    --cols: minmax(0, 1fr) 88px;
+    --cols: minmax(0, 1fr) 112px;
     --link-cols: minmax(0, 1fr);
   }
 

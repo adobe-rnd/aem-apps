@@ -54,6 +54,7 @@
   background: none;
   color: inherit;
   font: inherit;
+  font-weight: 500;
   cursor: pointer;
 
   &:hover {
@@ -83,8 +84,10 @@
   list-style: none;
 }
 
+/* da.live's rows overlap their 1px separators, so they repeat every 55px. */
 .row {
-  min-height: 56px;
+  box-sizing: border-box;
+  min-height: 55px;
   padding-inline-end: 8px;
   border-block-end: 1px solid var(--s2-gray-100);
 
