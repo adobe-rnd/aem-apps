@@ -17,10 +17,9 @@ replaces them with the routes below.
 
 ### Browse (`#/{org}/{site}/schemas`)
 
-Lists the site's schemas in columns: title, name, contents (field and component counts, plus
-issues) and last modified.
+Lists the site's schemas in columns: title, name and last modified.
 Search and **New** sit in the top bar (the same 48px bar as the editor, as on
-the da.live browse page); use a row's menu to open, duplicate, copy the JSON or delete.
+the da.live browse page); click a row to open it; its menu duplicates or deletes it.
 The site's name, with a globe, opens the site dialog to switch to another site. On a phone-width canvas search moves to a second row of the bar; in the editor, the Build/Components/Code switch does the same.
 Clicking the Title, Name or Modified heading sorts by it, newest/Z-A first, and again reverses it.
 A row with errors or warnings shows an alert icon; hover it for the count.
