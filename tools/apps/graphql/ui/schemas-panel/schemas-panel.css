@@ -4,20 +4,26 @@
   gap: 8px;
 }
 
+/* The intro on the left, the selection count on the table's top right; in line with the
+   rows, which span the canvas. Wraps when narrow. */
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 24px;
+  padding: 0 16px 8px;
+}
+
 .intro {
-  margin: 0 0 8px;
+  margin: 0;
   color: var(--s2-gray-800);
 }
 
 .count {
-  margin: 0;
+  margin: 0 0 0 auto;
   font-size: var(--s2-body-size-s);
-}
-
-/* In line with the rows, which span the canvas. */
-.intro,
-.count {
-  padding-inline: 16px;
+  white-space: nowrap;
 }
 
 .list {

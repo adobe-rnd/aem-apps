@@ -105,8 +105,7 @@ class SchemasPanel extends LitElement {
     const selected = options.filter((option) => option.selected).length;
     const changes = unsavedSchemaChanges(countChanges(options));
     const note = changes ? html` · <span class="changes">${changes}</span>` : nothing;
-    return html`
-      <p class="count muted">${selected} of ${options.length} selected${note}</p>`;
+    return html`<p class="count muted">${selected} of ${options.length} selected${note}</p>`;
   }
 
   // Invalid schemas link to the Schema Editor, outside the row's label.
@@ -166,7 +165,7 @@ class SchemasPanel extends LitElement {
     const list = visible.length
       ? this.renderList(visible)
       : html`<div class="empty"><p>No schemas match "${this.query.trim()}".</p></div>`;
-    return html`${INTRO}${this.renderCount()}${list}`;
+    return html`<div class="summary">${INTRO}${this.renderCount()}</div>${list}`;
   }
 }
 
