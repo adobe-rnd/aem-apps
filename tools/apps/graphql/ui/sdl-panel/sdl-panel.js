@@ -92,7 +92,7 @@ class SdlPanel extends LitElement {
         <h2>No schemas selected</h2>
         <p>Select at least one Structured Content schema to generate the GraphQL schema.</p>
         <div class="empty-actions">
-          <button type="button" class="nx-action-btn"
+          <button type="button" class="nx-form-btn-secondary"
             @click=${() => this.dispatchEvent(new Event('schemas-show'))}>Select schemas</button>
         </div>
       </div>`;

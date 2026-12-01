@@ -138,7 +138,7 @@ class EndpointsScreen extends LitElement {
           its content schemas.</p>
         ${canWrite ? html`
           <div class="empty-actions">
-            <button type="button" class="nx-btn-accent" ?disabled=${this._busy}
+            <button type="button" class="nx-form-btn-primary" ?disabled=${this._busy}
               @click=${this.handleNew}>New endpoint</button>
           </div>` : nothing}
       </div>`;
