@@ -16,7 +16,7 @@
 /* eslint-disable import/no-unresolved */
 import { loadStyle } from 'https://da.live/nx2/utils/utils.js';
 
-// Screen layout: `.bar` (with `.group-start`, `.group-center`, `.group-end` and `.divider`) over
+// Screen layout: `.bar` (with `.group-start`, `.group-center` and `.group-end`) over
 // a scrolling `.content` holding a full-width `.browse`. Adopted by the host of a screen.
 // eslint-disable-next-line import/prefer-default-export
 export const canvasStyle = await loadStyle(import.meta.url);

@@ -25,7 +25,7 @@
 .centered-bar {
   display: grid;
   border-block-end: 0;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 360px) minmax(max-content, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 280px) minmax(max-content, 1fr);
 
   .group-center {
     justify-content: center;
@@ -33,11 +33,6 @@
 
   .group-center nx-search {
     flex: 1 1 auto;
-  }
-
-  .group-end .divider {
-    height: 16px;
-    margin: 0 4px;
   }
 }
 
@@ -51,7 +46,7 @@
   text-overflow: ellipsis;
 }
 
-/* Narrower: Sort and the site are their icons (labels stay for screen readers). */
+/* Narrower: the site is its icon (labels stay for screen readers). */
 @container (width < 800px) {
   .toolbar-btn .label {
     position: absolute;

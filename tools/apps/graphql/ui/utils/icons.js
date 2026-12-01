@@ -18,14 +18,12 @@ import { html, nothing } from 'da-lit';
 
 const FILES = {
   alert: 's2-icon-alerttriangle-20-n',
-  checkmark: 's2-icon-checkmark-20-n',
   chevronLeft: 's2-icon-chevronleft-20-n',
   code: 's2-icon-code-20-n',
+  globe: 's2-icon-globegrid-20-n',
   info: 's2-icon-infocircle-20-n',
   more: 's2-icon-more-20-n',
   openIn: 's2-icon-openin-20-n',
-  settings: 's2-icon-settings-20-n',
-  sort: 's2-icon-sort-20-n',
   sortDown: 's2-icon-sortdown-20-n',
   sortUp: 's2-icon-sortup-20-n',
 };

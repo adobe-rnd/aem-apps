@@ -63,14 +63,6 @@
   flex: none;
 }
 
-.divider {
-  flex: none;
-  width: 1px;
-  height: 20px;
-  margin: 0 8px;
-  background: var(--s2-gray-300);
-}
-
 .bar nx-search {
   flex: 0 1 240px;
   min-width: 96px;

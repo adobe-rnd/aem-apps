@@ -109,7 +109,7 @@ class SitePicker extends LitElement {
         <button type="button" slot="actions" class="nx-form-btn-secondary"
           @click=${() => this.dialog?.close()}>Cancel</button>
         <button type="button" slot="actions" class="nx-form-btn-primary"
-          @click=${() => this.handleSubmit()}>Select</button>
+          @click=${() => this.handleSubmit()}>Update</button>
       </nx-dialog>`;
   }
 

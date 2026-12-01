@@ -63,7 +63,7 @@ class EndpointList extends LitElement {
 
   get menuItems() {
     const items = this.serviceUrl ? [COPY, GRAPHIQL] : [GRAPHIQL];
-    return this.readOnly ? items : [...items, { divider: true }, DELETE];
+    return this.readOnly ? items : [...items, DELETE];
   }
 
   hrefOf(endpoint) {

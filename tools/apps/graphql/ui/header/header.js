@@ -23,15 +23,13 @@ import { icon } from '../utils/icons.js';
 // controls. Screens adopt `headerStyle` after the canvas style (ui/shared/canvas/).
 export const headerStyle = await loadStyle(import.meta.url);
 
-const DIVIDER = html`<span class="divider" aria-hidden="true"></span>`;
-
-// Like da.live browse's Site Settings: icon and label, ahead of New. Opens the site picker.
+// The site's name with a globe, ahead of New (its org in the tooltip). Opens the site picker.
 function renderSiteButton({ org, site, onChangeSite }) {
   const key = `${org}/${site}`;
   return html`
     <button type="button" class="nx-action-btn-quiet toolbar-btn site-btn"
       title="Change site (${key})" aria-label="Change site, ${key}" aria-haspopup="dialog"
-      @click=${onChangeSite}>${icon({ name: 'settings' })}<span class="label">${key}</span></button>`;
+      @click=${onChangeSite}>${icon({ name: 'globe' })}<span class="label">${site}</span></button>`;
 }
 
 // An endpoint's bar, as the Schema Editor's: back to the list, the endpoint as the title and its
@@ -50,24 +48,23 @@ export function renderHeader({
       <div class="group group-center">${search ?? nothing}</div>
       <div class="group group-end">
         ${site ? renderSiteButton({ org, site, onChangeSite }) : nothing}
-        ${end ? html`${site ? DIVIDER : nothing}${end}` : nothing}
+        ${end ?? nothing}
       </div>
     </header>`;
 }
 
-// The endpoint list's bar, as da.live browse: the title, `search` centered, then `sort`, the
-// site and `end` (New).
+// The endpoint list's bar, as da.live browse: the title, `search` centered, then the site and
+// `end` (New). The column headings sort.
 export function renderBrowseHeader({
-  org, site, onChangeSite, search, sort, end,
+  org, site, onChangeSite, search, end,
 }) {
   return html`
     <header class="bar centered-bar">
       <div class="group group-start"><h1 class="title">GraphQL Endpoints</h1></div>
       <div class="group group-center">${search ?? nothing}</div>
       <div class="group group-end">
-        ${sort ? html`${sort}${DIVIDER}` : nothing}
         ${site ? renderSiteButton({ org, site, onChangeSite }) : nothing}
-        ${end ? html`${site ? DIVIDER : nothing}${end}` : nothing}
+        ${end ?? nothing}
       </div>
     </header>`;
 }

@@ -32,8 +32,8 @@ later.
 - Each screen is a da.live canvas: a 48px top bar and scrolling content, as
   da.live browse: the title, the search centered, then the controls. Without a
   site, the site picker opens on load.
-- The list's bar has the "GraphQL Endpoints" title, the endpoint search, Sort, the
-  site (opens the site picker) and New. Each row shows the
+- The list's bar has the "GraphQL Endpoints" title, the endpoint search, the
+  site's name (opens the site picker) and New; the column headings sort. Each row shows the
   endpoint's path (`/{org}/{site}/endpoints/{name}/graphql`) and a link that
   opens it in [GraphiQL](../graphiql/README.md) (from `?ref=graphiql` until it
   is on main); its menu opens the endpoint, copies its full URL on
@@ -42,7 +42,7 @@ later.
 - An endpoint's bar, as the schema editor's, has a link back to the list, the
   endpoint name, the unsaved status, then, as the list's, the schema search,
   the site, and Discard and Save.
-- Under 800px, Sort and the site show only their icons. Under 640px, each bar
+- Under 800px, the site shows only its icon. Under 640px, each bar
   takes two rows: the title and controls over the search. List rows show only
   the name and the menu.
 - New opens a dialog for the name, then an unsaved endpoint screen

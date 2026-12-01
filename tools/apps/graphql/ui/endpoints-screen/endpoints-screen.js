@@ -26,7 +26,6 @@ import { listStyle } from '../shared/list/list.js';
 import { inlineAlertStyle, renderReadOnlyAlert } from '../shared/inline-alert/inline-alert.js';
 import { DEFAULT_ENDPOINT_SORT, filterEndpoints, sortEndpoints } from './helpers/endpoints.js';
 import 'https://da.live/nx2/blocks/shared/search/search.js';
-import '../shared/sort-menu/sort-menu.js';
 import '../endpoint-list/endpoint-list.js';
 
 const buttonStyle = await loadStyle('https://da.live/nx2/styles/buttons.css');
@@ -123,12 +122,6 @@ class EndpointsScreen extends LitElement {
       </nx-search>`;
   }
 
-  renderSort() {
-    return html`
-      <gql-sort-menu .options=${SORT_OPTIONS} .sort=${this._sort}
-        @sort-change=${({ detail }) => this.setSort(detail)}></gql-sort-menu>`;
-  }
-
   renderEmpty() {
     const { canWrite } = this.site;
     return html`
@@ -171,7 +164,6 @@ class EndpointsScreen extends LitElement {
       site,
       onChangeSite: () => this.dispatchEvent(new Event('change-site')),
       search: hasList ? this.renderSearch() : undefined,
-      sort: hasList ? this.renderSort() : undefined,
       end: html`
         <button type="button" class="nx-btn-accent new-btn" ?disabled=${this._busy || !canWrite}
           @click=${this.handleNew}>New</button>`,
