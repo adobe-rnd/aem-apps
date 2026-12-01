@@ -13,24 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-const UNITS = [
-  ['year', 365 * 24 * 3600],
-  ['month', 30 * 24 * 3600],
-  ['week', 7 * 24 * 3600],
-  ['day', 24 * 3600],
-  ['hour', 3600],
-  ['minute', 60],
-];
+const DATE = { year: 'numeric', month: 'short', day: 'numeric' };
+const TIME = { hour: 'numeric', minute: '2-digit' };
 
-const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto', style: 'short' });
-
-/** Epoch ms as "2 hr. ago", "yesterday", "just now"…; empty without a timestamp. */
-export function relativeTime(timestamp, now = Date.now()) {
+/** Epoch ms as da.live browse shows it, "Dec 1, 2026 11:33 AM"; empty without a timestamp. */
+export function formatDate(timestamp) {
   if (!timestamp) return '';
-  const seconds = Math.round((timestamp - now) / 1000);
-  const [unit, size] = UNITS.find(([, s]) => Math.abs(seconds) >= s) ?? [];
-  if (!unit) return 'just now';
-  return relative.format(Math.round(seconds / size), unit);
+  const date = new Date(timestamp);
+  return `${date.toLocaleDateString([], DATE)} ${date.toLocaleTimeString([], TIME)}`;
 }
 
 export function plural(count, singular, pluralForm = `${singular}s`) {

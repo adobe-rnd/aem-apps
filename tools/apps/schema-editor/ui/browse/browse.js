@@ -22,7 +22,7 @@ import {
 import {
   buttons, shared, bar, form, loadStyle,
 } from '../shared/styles.js';
-import { relativeTime, plural, severityCount } from '../shared/format.js';
+import { formatDate, plural, severityCount } from '../shared/format.js';
 import { toast } from '../shared/toast.js';
 import {
   newSchemaItems, ROW_ITEMS, createSchema, duplicateSchema, deleteSchema,
@@ -224,7 +224,7 @@ class SeBrowse extends LitElement {
         <a class="row-link" href=${href}>
           <span class="row-title">${icon('schema')}<span class="row-text">${this._titleOf(item)}</span></span>
           <span class="row-name">${item.name}</span>
-          <span class="row-modified">${relativeTime(item.lastModified)}</span>
+          <span class="row-modified">${formatDate(item.lastModified) || '—'}</span>
         </a>
         <span class="row-actions">
           ${this._renderAlert(item)}

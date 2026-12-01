@@ -17,10 +17,19 @@
 import { afterEach, describe, it } from 'node:test';
 import { expect } from '../../expect.js';
 import {
-  plural, severityCount, usesPhrase, usedIn, usageLabel, modKey,
+  formatDate, plural, severityCount, usesPhrase, usedIn, usageLabel, modKey,
 } from '../../../../../../tools/apps/schema-editor/ui/shared/format.js';
 
 describe('format', () => {
+  it('formats a modified date as da.live browse does, empty without one', () => {
+    const ts = Date.UTC(2026, 11, 1, 10, 33);
+    const d = new Date(ts);
+    const date = d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' });
+    const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    expect(formatDate(ts)).to.equal(`${date} ${time}`);
+    expect(formatDate(undefined)).to.equal('');
+  });
+
   it('pluralizes counts', () => {
     expect(plural(1, 'field')).to.equal('1 field');
     expect(plural(3, 'field')).to.equal('3 fields');
