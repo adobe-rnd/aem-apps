@@ -9,13 +9,12 @@
   --link-cols: minmax(0, 2fr) minmax(0, 3fr);
 }
 
-/* Icons centred where da.live browse centres its actions (16px and 68px into the
- * column, after the row's 8px end padding); the menu is always last. */
+/* The menu sits where da.live browse centres its last action (68px into the column,
+ * after the row's 8px end padding). */
 .row-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 20px;
   padding-inline-end: 20px;
 }
 

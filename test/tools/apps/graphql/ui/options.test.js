@@ -17,7 +17,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDraft } from '../../../../../tools/apps/graphql/ui/endpoint-screen/helpers/draft.js';
 import {
-  countChanges, filterSchemaOptions, getSchemaOptions, getSchemaStatus, sortSchemaOptions,
+  filterSchemaOptions, getAddableOptions, getIncludedOptions, getSchemaOptions, getSchemaStatus,
+  sortSchemaOptions,
 } from '../../../../../tools/apps/graphql/ui/schemas-panel/helpers/options.js';
 
 const product = {
@@ -51,37 +52,24 @@ describe('schema options', () => {
     ]);
   });
 
-  it('marks schemas the draft adds or removes against the saved endpoint', () => {
-    const draft = { ...createDraft(), schemas: ['article', 'product'] };
-    const schemas = [loaded('article', product), loaded('product', product), loaded('page', product)];
-    const changes = (saved) => getSchemaOptions({ draft, schemas, saved })
-      .map(({ id, change }) => [id, change]);
-    assert.deepEqual(changes(['product', 'page', 'gone']), [
-      ['article', 'adding'], ['product', undefined], ['page', 'removing'], ['gone', 'removing'],
-    ]);
-    assert.deepEqual(changes(undefined), [
-      ['article', undefined], ['product', undefined], ['page', undefined],
-    ]);
-    assert.deepEqual(countChanges(getSchemaOptions({ draft, schemas, saved: ['product', 'page', 'gone'] })), { adding: 1, removing: 2 });
+  it('gives a status only to schemas that cannot be used', () => {
+    const draft = { ...createDraft(), schemas: ['article', 'gone'] };
+    const schemas = [loaded('article'), { id: 'broken', valid: false, issues: ['Bad JSON.'] }];
+    const statuses = getSchemaOptions({ draft, schemas })
+      .map((option) => [option.id, getSchemaStatus(option)]);
+    assert.deepEqual(statuses, [['article', undefined], ['broken', 'invalid'], ['gone', 'missing']]);
   });
 
-  it('marks schemas in the saved selection as added', () => {
-    const draft = { ...createDraft(), schemas: ['article', 'product', 'gone'] };
-    const schemas = [loaded('article'), loaded('product'), loaded('page')];
-    const statuses = (saved) => getSchemaOptions({ draft, schemas, saved })
-      .map((option) => [option.id, option.saved, getSchemaStatus(option)]);
-    assert.deepEqual(statuses(['product', 'page', 'gone']), [
-      ['article', undefined, 'adding'],
-      ['product', true, 'added'],
-      ['page', true, 'removing'],
-      ['gone', true, 'missing'],
-    ]);
-    assert.deepEqual(statuses(undefined), [
-      ['article', undefined, undefined],
-      ['product', undefined, undefined],
-      ['page', undefined, undefined],
-      ['gone', undefined, 'missing'],
-    ]);
+  it('splits options into the endpoint\'s schemas and the schemas to add', () => {
+    const draft = { ...createDraft(), schemas: ['article', 'gone'] };
+    const schemas = [
+      loaded('article'), loaded('product'), loaded('page'),
+      { id: 'broken', valid: false, issues: ['Bad JSON.'] },
+    ];
+    const options = getSchemaOptions({ draft, schemas });
+    const ids = (list) => list.map(({ id }) => id);
+    assert.deepEqual(ids(getIncludedOptions(options)), ['article', 'gone']);
+    assert.deepEqual(ids(getAddableOptions(options)), ['product', 'page', 'broken']);
   });
 
   it('filters schema options by id or title', () => {
@@ -132,7 +120,7 @@ describe('schema options', () => {
     assert.deepEqual(ids('art'), ['article']);
   });
 
-  it('sorts schema options by title, id and status', () => {
+  it('sorts schema options by title and id', () => {
     const options = [
       { id: 'page', selected: true, usable: true },
       { id: 'Faq', title: 'faq', usable: true },
@@ -153,26 +141,7 @@ describe('schema options', () => {
     assert.deepEqual(ids('id'), ['article', 'event', 'Faq', 'news', 'page', 'product']);
     assert.deepEqual(ids('id', 'descending'), ['product', 'page', 'news', 'Faq', 'event', 'article']);
     assert.deepEqual(ids('title', 'descending'), ['page', 'news', 'Faq', 'product', 'article', 'event']);
-    assert.deepEqual(ids('status'), ['article', 'news', 'event', 'Faq', 'page', 'product']);
-    assert.deepEqual(ids('status', 'descending'), ['news', 'article', 'event', 'Faq', 'page', 'product']);
     assert.equal(options[0].id, 'page');
-  });
-
-  it('sorts added schemas after changes and before rows without a status', () => {
-    const options = [
-      { id: 'plain', usable: true },
-      {
-        id: 'kept', selected: true, usable: true, saved: true,
-      },
-      {
-        id: 'new', selected: true, usable: true, change: 'adding',
-      },
-      { id: 'bad', usable: false },
-    ];
-    const ids = (direction) => sortSchemaOptions({ options, key: 'status', direction })
-      .map(({ id }) => id);
-    assert.deepEqual(ids(), ['bad', 'new', 'kept', 'plain']);
-    assert.deepEqual(ids('descending'), ['kept', 'new', 'bad', 'plain']);
   });
 
   it('derives the status of a schema row', () => {
@@ -181,15 +150,5 @@ describe('schema options', () => {
     assert.equal(getSchemaStatus({ selected: true, usable: false }), 'invalid');
     assert.equal(getSchemaStatus({ selected: false, usable: false }), 'invalid');
     assert.equal(getSchemaStatus({ selected: true, usable: false, missing: true }), 'missing');
-    assert.equal(getSchemaStatus({ selected: true, usable: true, change: 'adding' }), 'adding');
-    assert.equal(getSchemaStatus({ usable: false, missing: true, change: 'removing' }), 'removing');
-    assert.equal(getSchemaStatus({ selected: true, usable: true, saved: true }), 'added');
-    assert.equal(getSchemaStatus({ selected: true, usable: false, saved: true }), 'invalid');
-    assert.equal(getSchemaStatus({
-      selected: true, usable: false, missing: true, saved: true,
-    }), 'missing');
-    assert.equal(getSchemaStatus({
-      selected: false, usable: true, saved: true, change: 'removing',
-    }), 'removing');
   });
 });

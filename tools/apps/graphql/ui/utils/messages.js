@@ -23,29 +23,9 @@ export const SCHEMA_STATUSES = {
   missing: {
     variant: 'negative',
     label: 'Not found',
-    title: 'This schema no longer exists. Deselect it to remove it from the endpoint.',
-  },
-  adding: {
-    variant: 'notice',
-    label: 'Adding',
-    title: 'Added to the endpoint when you save.',
-  },
-  removing: {
-    variant: 'notice',
-    label: 'Removing',
-    title: 'Removed from the endpoint when you save.',
-  },
-  added: {
-    variant: 'positive',
-    label: 'Added',
-    title: 'Part of the saved endpoint.',
+    title: 'This schema no longer exists. Remove it from the endpoint.',
   },
 };
-
-export const unsavedSchemaChanges = ({ adding, removing }) => [
-  adding && `${adding} adding`,
-  removing && `${removing} removing`,
-].filter(Boolean).join(', ');
 
 export const READ_ONLY = {
   heading: 'View only',

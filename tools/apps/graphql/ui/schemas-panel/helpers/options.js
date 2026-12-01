@@ -15,34 +15,20 @@
  */
 import { compareText, matchKeywords } from '../../utils/list.js';
 
-// A row's unsaved change against the saved selection; none for a new endpoint.
-const getChange = ({ selected, wasSelected, saved }) => {
-  if (!saved || selected === wasSelected) return undefined;
-  return selected ? 'adding' : 'removing';
-};
-
-// Site schemas plus missing ids that are selected or saved, so they can be deselected.
-// Rows in the saved selection are `saved`.
-export function getSchemaOptions({ draft, schemas = [], saved }) {
+// Site schemas plus selected ids that no longer exist, so they can be removed.
+export function getSchemaOptions({ draft, schemas = [] }) {
   const selected = new Set(draft.schemas);
-  const savedIds = new Set(saved);
   const known = new Set(schemas.map(({ id }) => id));
-  const withChange = (row) => {
-    const wasSelected = savedIds.has(row.id);
-    const change = getChange({ selected: row.selected, wasSelected, saved });
-    return { ...row, ...(wasSelected && { saved: true }), ...(change && { change }) };
-  };
-  const rows = schemas.map((entry) => withChange({
+  const rows = schemas.map((entry) => ({
     id: entry.id,
     title: entry.schema?.title,
     selected: selected.has(entry.id),
     usable: !!entry.valid,
     issues: entry.issues ?? [],
   }));
-  const missingIds = [...new Set([...draft.schemas, ...savedIds])].filter((id) => !known.has(id));
-  const missing = missingIds.map((id) => withChange({
+  const missing = [...selected].filter((id) => !known.has(id)).map((id) => ({
     id,
-    selected: selected.has(id),
+    selected: true,
     usable: false,
     missing: true,
     issues: ['This schema no longer exists.'],
@@ -50,15 +36,17 @@ export function getSchemaOptions({ draft, schemas = [], saved }) {
   return [...rows, ...missing];
 }
 
-// In Status sort order; a new endpoint's selection has no status, as nothing is saved yet.
-const SCHEMA_STATUSES = ['invalid', 'missing', 'adding', 'removing', 'added'];
+// The endpoint's schemas as saving will write them: removed schemas leave the list.
+export const getIncludedOptions = (options = []) => options.filter((option) => option.selected);
 
-export function getSchemaStatus({
-  usable, missing, change, saved,
-}) {
-  if (change) return change;
-  if (!usable) return missing ? 'missing' : 'invalid';
-  return saved ? 'added' : undefined;
+// The schemas that the Add schemas dialog lists, removed ones included.
+export const getAddableOptions = (options = []) => options
+  .filter((option) => !option.selected && !option.missing);
+
+// Only a schema that cannot be used has a status.
+export function getSchemaStatus({ usable, missing }) {
+  if (usable) return undefined;
+  return missing ? 'missing' : 'invalid';
 }
 
 // Keeps rows where any whitespace-separated keyword is in the id, title or status label.
@@ -71,23 +59,13 @@ export function filterSchemaOptions({ options = [], query = '', statusLabel }) {
   });
 }
 
-export function countChanges(options = []) {
-  const count = (change) => options.filter((option) => option.change === change).length;
-  return { adding: count('adding'), removing: count('removing') };
-}
-
 const COMPARE = {
   id: (a, b) => compareText(a.id, b.id),
   title: (a, b) => compareText(a.title || a.id, b.title || b.id),
-  status: (a, b) => SCHEMA_STATUSES.indexOf(getSchemaStatus(a))
-    - SCHEMA_STATUSES.indexOf(getSchemaStatus(b)),
 };
 
-// Rows without a status stay last in both directions; ties sort by id.
+// Ties sort by id.
 export function sortSchemaOptions({ options = [], key = 'title', direction = 'ascending' }) {
   const sign = direction === 'descending' ? -1 : 1;
-  const last = (option) => (key === 'status' && !getSchemaStatus(option) ? 1 : 0);
-  return [...options].sort((a, b) => last(a) - last(b)
-    || sign * COMPARE[key](a, b)
-    || COMPARE.id(a, b));
+  return [...options].sort((a, b) => sign * COMPARE[key](a, b) || COMPARE.id(a, b));
 }

@@ -1,50 +1,153 @@
 :host {
   container-type: inline-size;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
 }
 
-/* The intro on the left, the selection count on the table's top right; in line with the
-   rows, which span the canvas. Wraps when narrow. */
-.summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 24px;
-  padding: 0 16px 8px;
-}
-
+/* In line with the rows, which span the canvas. */
 .intro {
   margin: 0;
+  padding: 0 16px 8px;
   color: var(--s2-gray-800);
 }
 
-.count {
-  margin: 0 0 0 auto;
-  font-size: var(--s2-body-size-s);
+/* Same pill as the header Discard button. */
+.add {
+  border-radius: var(--s2-corner-radius-800);
+  font-weight: var(--s2-component-m-bold-font-weight);
   white-space: nowrap;
 }
 
 .list {
-  --cols: auto minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1.5fr) auto;
-  --link-cols: auto minmax(0, 3fr) minmax(0, 2fr) minmax(0, 1.5fr);
+  --cols: minmax(0, 3fr) minmax(0, 2fr) auto;
+  --link-cols: minmax(0, 3fr) minmax(0, 2fr);
 }
 
-.row-link {
-  cursor: pointer;
-}
+/* As on da.live browse: a 56px select column (44px + the 12px gap), with the check box centered. */
+.list.selectable {
+  --cols: 44px minmax(0, 3fr) minmax(0, 2fr) auto;
+  --link-cols: 44px minmax(0, 3fr) minmax(0, 2fr);
 
-.row.disabled .row-link {
-  cursor: not-allowed;
+  .list-head,
+  .row-link {
+    padding-inline-start: 0;
+  }
 
-  .row-title {
-    color: var(--s2-gray-600);
+  .row-link {
+    cursor: pointer;
+  }
+
+  .nx-checkbox {
+    justify-self: center;
+    margin-inline-start: 12px;
   }
 }
 
-.row-status {
+.row.checked {
+  background: var(--s2-blue-100);
+}
+
+/* nx2 form.css uses a root-relative check mark, which 404s outside da.live. */
+.nx-checkbox input[type="checkbox"]:checked::after {
+  mask-image: url('/tools/apps/graphql/ui/img/icons/s2-icon-checkmark-20-n.svg');
+}
+
+/* As on da.live browse: a blue bar at the bottom of the view while rows are checked. */
+.action-bar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 2;
+  margin-block-start: auto;
+  container: schema-actions / inline-size;
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2-spacing-100);
+  box-sizing: border-box;
+  min-height: 48px;
+  margin-inline: 16px;
+  padding: var(--s2-spacing-200);
+  border-radius: var(--s2-corner-radius-500);
+  background: var(--s2-blue-900);
+  filter: drop-shadow(rgb(0 0 0 / 15%) 0 1px 4px);
+  color: #fff;
+  font-size: 14px;
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: var(--s2-spacing-75);
+    height: 32px;
+    padding: 0 var(--s2-spacing-100);
+    border: none;
+    border-radius: var(--s2-corner-radius-500);
+    background: none;
+    color: #fff;
+    font: inherit;
+    cursor: pointer;
+
+    &:hover {
+      background: rgb(255 255 255 / 25%);
+    }
+
+    &:focus-visible {
+      outline: 2px solid #fff;
+      outline-offset: 1px;
+    }
+
+    &:disabled {
+      cursor: default;
+      opacity: 0.5;
+    }
+  }
+
+  svg {
+    display: block;
+    width: 16px;
+    height: 16px;
+  }
+}
+
+.action-bar-start {
+  display: flex;
+  align-items: center;
+  gap: var(--s2-spacing-100);
+  min-width: 0;
+  margin-inline-start: 3px;
+}
+
+.action-bar-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2-spacing-75);
+  margin-inline-end: 3px;
+}
+
+@container schema-actions (width < 480px) {
+  .action-bar-end button {
+    justify-content: center;
+    width: 32px;
+    padding: 0;
+
+    span {
+      display: none;
+    }
+  }
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+/* The title, then the status of a schema that cannot be used. */
+.row-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
 }
 
@@ -52,11 +155,11 @@
   color: var(--s2-blue-900);
 }
 
-/* Narrow: drop the headings and stack the ID and status under the title. */
+/* Narrow: drop the headings and stack the ID under the title. */
 @container (width < 640px) {
   .list {
-    --cols: auto minmax(0, 1fr) auto;
-    --link-cols: auto minmax(0, 1fr);
+    --cols: minmax(0, 1fr) auto;
+    --link-cols: minmax(0, 1fr);
   }
 
   .list-head {
@@ -67,14 +170,22 @@
     row-gap: 2px;
   }
 
-  .row-title,
-  .row-text,
-  .row-status {
-    grid-column: 2;
+  .row-name,
+  .row-text {
+    grid-column: 1;
   }
-}
 
-/* nx2 form.css uses a root-relative check mark, which 404s outside da.live. */
-.nx-checkbox input[type="checkbox"]:checked::after {
-  mask-image: url('/tools/apps/graphql/ui/img/icons/s2-icon-checkmark-20-n.svg');
+  .list.selectable {
+    --cols: 44px minmax(0, 1fr) auto;
+    --link-cols: 44px minmax(0, 1fr);
+
+    .nx-checkbox {
+      grid-row: 1 / span 2;
+    }
+
+    .row-name,
+    .row-text {
+      grid-column: 2;
+    }
+  }
 }

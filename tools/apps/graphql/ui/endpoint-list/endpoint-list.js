@@ -30,9 +30,10 @@ const [buttonStyle, style] = await Promise.all([
 
 const EL_NAME = 'gql-endpoint-list';
 
-const GRAPHIQL = { id: 'graphiql', label: 'Open in GraphiQL' };
-const COPY = { id: 'copy', label: 'Copy endpoint URL' };
-const DELETE = { id: 'delete', label: 'Delete' };
+// nx-menu loads `icon` from `${codeBase}/img/icons/s2-icon-<icon>-20-n.svg` (codeBase is `ui/`).
+const GRAPHIQL = { id: 'graphiql', label: 'Open in GraphiQL', icon: 'openin' };
+const COPY = { id: 'copy', label: 'Copy endpoint URL', icon: 'copy' };
+const DELETE = { id: 'delete', label: 'Delete', icon: 'delete' };
 
 async function copyEndpoint(href) {
   try {
@@ -103,9 +104,6 @@ class EndpointList extends LitElement {
           <code class="row-text" title=${url ?? nothing}>${getEndpointPath({ org, site, name: endpoint })}</code>
         </a>
         <span class="row-actions">
-          <a class="nx-action-btn-quiet nx-action-btn-icon" target="_blank" rel="noopener"
-            href=${this.graphiqlHrefOf(endpoint)}
-            title="Open in GraphiQL" aria-label="Open ${endpoint} in GraphiQL">${icon({ name: 'openIn' })}</a>
           <nx-menu size="m" placement="below-end" .items=${this.menuItems}
             @select=${({ detail }) => this.handleAction(endpoint, detail.id)}>
             <button slot="trigger" type="button" class="nx-action-btn-quiet nx-action-btn-icon"

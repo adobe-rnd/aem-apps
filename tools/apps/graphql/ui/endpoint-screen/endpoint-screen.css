@@ -2,10 +2,12 @@
 .group-end {
   gap: 8px;
 
-  /* Discard and Cancel share Save's pill shape, in the neutral action color. */
+  /* Add schemas, Discard and Cancel share Save's pill shape, in the neutral action color. */
+  .add,
   .discard {
     border-radius: var(--s2-corner-radius-800);
     font-weight: var(--s2-component-m-bold-font-weight);
+    white-space: nowrap;
   }
 
   .hint {
@@ -54,11 +56,19 @@
 
 /* The schemas span the canvas, as the endpoint list; the intro and count line up with the rows. */
 .browse {
-  padding-block-start: 16px;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  padding-block: 16px 12px;
 
   > .inline-alert {
     margin-block-start: 0;
   }
+}
+
+/* The panel fills the view, so its action bar sits at the bottom, as on da.live browse. */
+gql-schemas-panel {
+  flex: 1;
 }
 
 /* Narrower: the status keeps its dot. */

@@ -33,7 +33,8 @@ function renderSiteButton({ org, site, onChangeSite }) {
 }
 
 // An endpoint's bar, as the Schema Editor's: back to the list, the endpoint as the title and its
-// `status`, then, as on the list, `search` centered, the site and `end` (Discard and Save).
+// `status`, then, as on the list, `search` centered, the site and `end` (Discard and Save), a
+// divider between them.
 export function renderHeader({
   org, site, endpoint, onChangeSite, status, search, end,
 }) {
@@ -48,6 +49,7 @@ export function renderHeader({
       <div class="group group-center">${search ?? nothing}</div>
       <div class="group group-end">
         ${site ? renderSiteButton({ org, site, onChangeSite }) : nothing}
+        ${site && end ? html`<span class="divider" aria-hidden="true"></span>` : nothing}
         ${end ?? nothing}
       </div>
     </header>`;

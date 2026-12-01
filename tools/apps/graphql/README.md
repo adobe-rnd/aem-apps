@@ -34,15 +34,15 @@ later.
   site, the site picker opens on load.
 - The list's bar has the "GraphQL Endpoints" title, the endpoint search, the
   site's name (opens the site picker) and New; the column headings sort. Each row shows the
-  endpoint's path (`/{org}/{site}/endpoints/{name}/graphql`) and a link that
-  opens it in [GraphiQL](../graphiql/README.md) (from `?ref=graphiql` until it
-  is on main); its menu opens the endpoint, copies its full URL on
-  the [`sc.graphql.url` worker](#configuration), opens it in GraphiQL, or
-  deletes it.
+  endpoint's path (`/{org}/{site}/endpoints/{name}/graphql`) and a menu that
+  copies its full URL on the [`sc.graphql.url` worker](#configuration), opens
+  it in [GraphiQL](../graphiql/README.md) (from `?ref=graphiql` until it is on
+  main), or deletes it.
 - An endpoint's bar, as the schema editor's, has a link back to the list, the
-  endpoint name, the unsaved status, then, as the list's, the schema search,
-  the site, and Discard and Save.
-- Under 800px, the site shows only its icon. Under 640px, each bar
+  endpoint name, the unsaved status, then, as the list's, the site, Add schemas
+  and Discard and Save, with dividers between them. It has no search: the Add
+  schemas dialog has one.
+- Under 800px, the site shows only its icon. Under 640px, the list's bar
   takes two rows: the title and controls over the search. List rows show only
   the name and the menu.
 - New opens a dialog for the name, then an unsaved endpoint screen
@@ -59,11 +59,18 @@ later.
 - Deleting unpublishes the endpoint, so the engine stops serving it, then
   removes its document. If unpublishing fails, the endpoint is kept; delete
   again to retry.
-- An endpoint's screen opens with a short explanation of the list: the schemas the
-  endpoint serves, from which saving generates its GraphQL schema. It marks
-  schemas that are added to the saved endpoint, invalid, not found, or being
-  added or removed, and links to the schema editor. The bar search matches titles, IDs and these statuses; with several
-  space-separated keywords, it lists schemas matching any of them.
+- An endpoint's screen lists only the schemas the endpoint serves, from which
+  saving generates its GraphQL schema. As in the da.live browse view, you
+  select rows with their checkboxes, and a bar at the bottom shows the actions
+  for them: Remove. The list always shows the schemas that saving writes: a
+  removed schema leaves the list, and Discard brings it back. Add
+  schemas opens a dialog that lists the other schemas of the site, with its own
+  search; you select one or more and add them in one step. Invalid schemas show
+  in the dialog but you cannot select them.
+- The list marks schemas that are invalid or not found after their title, and
+  links invalid schemas to the schema editor. The dialog search matches titles,
+  IDs and the Invalid status; with several space-separated keywords, it lists
+  schemas matching any of them.
 - Users without write permission on the site see the app as view only.
 - The app asks for confirmation before it discards unsaved changes, whether on
   a hash change or on page unload.
@@ -160,7 +167,7 @@ the generated SDL as is, so the SDL needs no JSON escaping:
   are always saved in one write (see
   [core/README.md](core/README.md#operations)).
 - The app reads only `name` and `schemas`; unknown keys are ignored.
-- A newly selected schema is only included in the SDL after saving.
+- A newly added schema is only included in the SDL after saving.
 - The app does not detect when source schemas change after a save; Resave
   refreshes the SDL
   (see [core/README.md](core/README.md#keeping-the-sdl-up-to-date)).
@@ -256,12 +263,12 @@ adapters/                   the app's core instance and DA config
 ui/                         custom elements, UI helpers and icons
   endpoints-screen/         endpoint list, new endpoint dialog, delete, read-only notice
     helpers/endpoints.js    endpoint rows: filter, sort
-  endpoint-screen/          one endpoint: search and save actions in the bar
+  endpoint-screen/          one endpoint: save actions in the bar
     helpers/draft.js        schema selection, dirty check, save state
   new-endpoint-dialog/      asks for a new endpoint's name
   header/                   the list's and an endpoint's bar templates
   endpoint-list/            list rows, endpoint URLs, row menu
-  schemas-panel/            schema selection list, filtered by the bar search
+  schemas-panel/            the endpoint's schemas, bulk remove, Add schemas
     helpers/options.js      schema rows: filter, sort, schema status
   shared/                   generic components with no GraphQL knowledge
     canvas/                 canvas layout and bar chrome (groups, divider)
@@ -276,7 +283,7 @@ ui/                         custom elements, UI helpers and icons
     messages.js             user-facing wording: status labels, toasts
     icons.js                S2 icons from ui/img/icons/ as <svg><use>
   img/icons/                S2 icons, also nx2's `codeBase` icons (nx-search's
-                            search and close)
+                            search and close, nx-menu's item icons)
 ```
 
 - Buttons, icon buttons and the loading spinner use nx2's `buttons.css`;
@@ -302,8 +309,7 @@ ui/                         custom elements, UI helpers and icons
   (`{ route, replace, isNew }`), `endpoints-change` (`{ endpoints }`) and
   `change-site` (the gear). Components below the screens never call the
   store. `schemas-select` bubbles and is composed, so it reaches the endpoint
-  screen without being re-dispatched; other events don't bubble. The schemas
-  panel takes the bar search as its `query`.
+  screen without being re-dispatched; other events don't bubble.
 
 ## Dependencies
 
