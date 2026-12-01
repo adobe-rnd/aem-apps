@@ -79,11 +79,14 @@ class SeIssues extends PanelView {
      * lines `textAt` finds move with the text while the model and issues stay the same.
      */
     jsonDraft: { state: true },
+    /** The summary chip picked to show only its issues: 'breaking', a severity, or null. */
+    _filter: { state: true },
   };
 
   constructor() {
     super();
     this.jsonDraft = null;
+    this._filter = null;
     this._draftSubscription = new BusController(this, (bus) => [
       bus.modelState.subscribe((state) => { this.jsonDraft = state.jsonDraft ?? null; }),
     ]);
@@ -179,11 +182,25 @@ class SeIssues extends PanelView {
     `;
   }
 
+  _toggleFilter(key) {
+    this._filter = this._filter === key ? null : key;
+  }
+
+  /** The summary's chips; with more than one kind, each filters the list to its own issues. */
+  _renderSummary(chips, filter) {
+    const filterable = chips.length > 1;
+    const items = chips.map(({ key, severity, label }) => (filterable ? html`
+      <button type="button" class="chip is-${severity} is-filter" aria-pressed=${filter === key}
+        @click=${() => this._toggleFilter(key)}>${label}</button>` : html`
+      <span class="chip is-${severity}">${label}</span>`));
+    return html`
+      <div class="summary" role=${filterable ? 'group' : nothing}
+        aria-label=${filterable ? 'Show only' : nothing} aria-live="polite">${items}</div>
+    `;
+  }
+
   render() {
     if (!this.ready) return this.renderNotReady();
-    const breaking = this.issues.filter(isBreaking);
-    const others = this.issues.filter((issue) => !isBreaking(issue));
-    const counts = countIssues(others);
     if (!this.issues.length) {
       return html`
         <div class="panel">
@@ -194,21 +211,33 @@ class SeIssues extends PanelView {
         </div>
       `;
     }
+    const breaking = this.issues.filter(isBreaking);
+    const others = this.issues.filter((issue) => !isBreaking(issue));
+    const counts = countIssues(others);
+    const chips = [
+      ...(breaking.length ? [{
+        key: 'breaking', severity: 'warning', label: plural(breaking.length, 'breaking change'),
+      }] : []),
+      ...['error', 'warning', 'info'].filter((severity) => counts[severity]).map((severity) => ({
+        key: severity, severity, label: severityCount(severity, counts[severity]),
+      })),
+    ];
+    // A filter whose issues are all gone (fixed, or the only kind left) shows everything again.
+    const filter = chips.length > 1 && chips.some(({ key }) => key === this._filter)
+      ? this._filter : null;
+    const shownBreaking = !filter || filter === 'breaking' ? breaking : [];
+    const shownOthers = filter === 'breaking' ? []
+      : others.filter((issue) => !filter || issue.severity === filter);
     return html`
       <div class="panel">
-        <p class="summary" aria-live="polite">
-          ${breaking.length ? html`
-            <span class="chip is-warning">${plural(breaking.length, 'breaking change')}</span>` : nothing}
-          ${['error', 'warning', 'info'].map((severity) => (counts[severity] ? html`
-            <span class="chip is-${severity}">${severityCount(severity, counts[severity])}</span>` : nothing))}
-        </p>
-        ${this._renderBreaking(breaking)}
-        ${others.length ? html`
-          <section class="part" aria-labelledby=${breaking.length ? 'other-title' : nothing}>
-            ${breaking.length ? html`
+        ${this._renderSummary(chips, filter)}
+        ${this._renderBreaking(shownBreaking)}
+        ${shownOthers.length ? html`
+          <section class="part" aria-labelledby=${shownBreaking.length ? 'other-title' : nothing}>
+            ${shownBreaking.length ? html`
               <header class="part-head"><h3 id="other-title" class="part-title">Issues</h3></header>
             ` : nothing}
-            ${this._renderGroups(others)}
+            ${this._renderGroups(shownOthers)}
           </section>
         ` : nothing}
       </div>

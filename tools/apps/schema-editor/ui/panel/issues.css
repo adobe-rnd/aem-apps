@@ -6,6 +6,31 @@
   margin: 0;
 }
 
+/* A chip that filters the list: pressed, it is outlined; the others fade while one is. */
+.chip.is-filter {
+  border: 1px solid transparent;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.chip.is-filter:hover {
+  border-color: currentcolor;
+}
+
+.chip.is-filter[aria-pressed='true'] {
+  border-color: currentcolor;
+  font-weight: 700;
+}
+
+.summary:has([aria-pressed='true']) .chip.is-filter[aria-pressed='false'] {
+  opacity: 0.6;
+}
+
+.chip.is-filter:focus-visible {
+  outline: 2px solid var(--s2-blue-800);
+  outline-offset: 1px;
+}
+
 .part {
   display: grid;
   gap: 16px;
