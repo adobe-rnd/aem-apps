@@ -142,7 +142,6 @@
 
 .card-title {
   overflow: hidden;
-  font-weight: 700;
   color: var(--s2-gray-900);
   text-overflow: ellipsis;
   white-space: nowrap;
