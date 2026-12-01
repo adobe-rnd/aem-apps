@@ -120,7 +120,7 @@ class SeCanvas extends LitElement {
     this._pendingFocus = null;
     if (!card) return;
     if (focus) card.focus({ preventScroll: true });
-    card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    card.scrollIntoView({ block: 'nearest' });
   }
 
   _def(model = this.model) {
