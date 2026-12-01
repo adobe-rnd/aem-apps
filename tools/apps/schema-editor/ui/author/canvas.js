@@ -298,7 +298,7 @@ class SeCanvas extends LitElement {
       <span class="zone-divider" aria-hidden="true"></span>
       <se-add-picker placement="below-end" .model=${this.model} .parentId=${parentId}
         @pick=${(e) => this._onAdd(parentId, index, e.detail)} @click=${stopClick}>
-        <button slot="trigger" type="button" class="nx-btn-accent nx-btn-sm zone-btn">${label}</button>
+        <button slot="trigger" type="button" class="nx-btn-accent zone-btn">${label}</button>
       </se-add-picker>
     `;
   }
