@@ -50,9 +50,9 @@ describe('schema model SDK bridge', () => {
     expect(checkValue({ kind: 'string', variant: 'date' }, '2024-02-29')).to.equal(null);
     expect(checkValue({ kind: 'number', maximum: 3 }, 5)).to.be.a('string');
     const image = createNode('image');
-    expect(checkValue(image, { src: './a.png' })).to.equal(null);
+    expect(checkValue(image, { src: './media_a.png' })).to.equal(null);
     expect(checkValue(image, { src: 'nope' })).to.match(/^Source: /);
-    expect(checkValue({ ...image, requiredProperties: ['alt'] }, { src: './a.png' }))
+    expect(checkValue({ ...image, requiredProperties: ['alt'] }, { src: './media_a.png' }))
       .to.match(/^Alt text: /);
   });
 

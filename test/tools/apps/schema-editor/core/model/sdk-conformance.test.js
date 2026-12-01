@@ -455,14 +455,16 @@ describe('SC SDK conformance', () => {
       e.add(e.root, 'image', {
         title: 'Hero image', description: 'Shown on top.', required: true, requiredProperties: ['alt'],
       });
-      e.add(e.root, 'file', { title: 'Datasheet', readOnly: true, default: { src: './sheet.pdf' } });
+      e.add(e.root, 'file', {
+        title: 'Datasheet', readOnly: true, default: { src: './media_sheet.pdf' },
+      });
       const schema = expectConformant(e.model, 'assets');
       expect(schema.properties).to.deep.equal({
         heroImage: {
           $ref: IMAGE, title: 'Hero image', description: 'Shown on top.', required: ['alt'],
         },
         datasheet: {
-          $ref: FILE, title: 'Datasheet', default: { src: './sheet.pdf' }, readOnly: true,
+          $ref: FILE, title: 'Datasheet', default: { src: './media_sheet.pdf' }, readOnly: true,
         },
       });
       expect(schema.required).to.deep.equal(['heroImage']);
@@ -471,7 +473,7 @@ describe('SC SDK conformance', () => {
         kind: 'object', sharedSchemaName: 'image', label: 'Hero image', required: true,
       });
       expect(view['/data/datasheet']).to.deep.include({
-        sharedSchemaName: 'file', readonly: true, defaultValue: { src: './sheet.pdf' },
+        sharedSchemaName: 'file', readonly: true, defaultValue: { src: './media_sheet.pdf' },
       });
       const reopened = parseSchema(structuredClone(schema), { name: 'product' });
       expect(serializeSchema(reopened)).to.deep.equal(schema);
@@ -498,16 +500,16 @@ describe('SC SDK conformance', () => {
 
     const values = [
       ['image', {}, {
-        ok: [{ src: './a.png' }, { src: 'https://x/a.png', alt: 'A' }, { src: ' ./a.png ' }, {}, { src: '', alt: '' }],
-        bad: [{ src: 'a.png' }, { alt: 'A' }, { src: './a.png', caption: 'C' }, { src: './a.png', alt: 5 }, { src: 'ftp://x' }, 'text', ['./a.png']],
+        ok: [{ src: './media_a.png' }, { src: 'https://x/a.png', alt: 'A' }, {}, { src: '', alt: '' }],
+        bad: [{ src: 'a.png' }, { src: './a.png' }, { src: ' ./media_a.png ' }, { alt: 'A' }, { src: './media_a.png', caption: 'C' }, { src: './media_a.png', alt: 5 }, { src: 'ftp://x' }, 'text', ['./media_a.png']],
       }],
       ['image', { requiredProperties: ['alt'] }, {
-        ok: [{ src: './a.png', alt: 'A' }, {}],
-        bad: [{ src: './a.png' }, { src: './a.png', alt: '' }],
+        ok: [{ src: './media_a.png', alt: 'A' }, {}],
+        bad: [{ src: './media_a.png' }, { src: './media_a.png', alt: '' }],
       }],
       ['file', {}, {
-        ok: [{ src: './a.pdf' }, {}],
-        bad: [{ src: 'a.pdf' }, { src: './a.pdf', alt: 'A' }],
+        ok: [{ src: './media_a.pdf' }, {}],
+        bad: [{ src: 'a.pdf' }, { src: './media_a.pdf', alt: 'A' }],
       }],
     ];
     values.forEach(([element, settings, { ok, bad }]) => {
@@ -589,9 +591,9 @@ describe('SC SDK conformance', () => {
       [{ type: 'string', title: 'X', pattern: '[\\u{1F600}-\\u{1F64F}]' }, 'invalid-pattern'],
       [{ $ref: `${SHARED_BASE}/image/versions/9.0.0`, title: 'X' }, 'external-ref'],
       [{ $ref: `${SHARED_BASE}/video/versions/1.0.0`, title: 'X' }, 'external-ref'],
-      [{ $ref: IMAGE, title: 'X', type: 'object' }, 'unsupported-adjacent-keywords'],
       [{ $ref: IMAGE, title: 'X', required: ['caption'] }, 'unsupported-adjacent-keywords'],
       [{ $ref: FILE, title: 'X', required: ['alt'] }, 'unsupported-adjacent-keywords'],
+      [{ $ref: IMAGE, title: 'X', type: 'object' }, null],
       // The SDK accepts these schemas; the editor's rules don't, and a default must be valid.
       [{ type: 'string' }, null, 'R4-missing-title'],
       [{ $ref: IMAGE }, null, 'R4-missing-title'],
@@ -635,7 +637,7 @@ describe('SC SDK conformance', () => {
       enum: [['Option 1', 'Option 2'], ['Beginner', 'Expert'], ['a', 'long-value']],
       number: [undefined, 0, 1, 5, 2.5, -10, 1000],
       boolean: [undefined, true, false],
-      asset: [undefined, {}, { src: './a.png' }, { src: 'https://example.com/a.png', alt: 'A' }],
+      asset: [undefined, {}, { src: './media_a.png' }, { src: 'https://example.com/a.png', alt: 'A' }],
       assetRequired: [undefined, [], ['alt'], ['src', 'alt']],
     };
     const INVALID = {
@@ -645,7 +647,7 @@ describe('SC SDK conformance', () => {
       pattern: ['(', '[\\u{1F600}-\\u{1F64F}]'],
       text: ['', '2023-02-29', '24:00', '2026-03-01T09:00:30Z'],
       enum: [['A', 'A'], [], ['A', ' ']],
-      asset: ['./a.png', { src: 'a.png' }, { src: './a.png', caption: 'C' }],
+      asset: ['./media_a.png', { src: 'a.png' }, { src: './media_a.png', caption: 'C' }],
       assetRequired: [['alt', 'alt'], ['caption']],
     };
     const FIELDS = {
