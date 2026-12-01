@@ -23,40 +23,30 @@ import '../endpoint-menu/endpoint-menu.js';
 // canvas style (ui/shared/canvas/).
 export const headerStyle = await loadStyle(import.meta.url);
 
-// The gear at the end of the bar opens the site picker.
-function renderSite({ org, site, onChangeSite }) {
-  if (!site) return nothing;
+// Like the GraphQL Endpoints app's site button: icon and label at the end of the bar. Opens the
+// site picker.
+function renderSiteButton({ org, site, onChangeSite }) {
   const key = `${org}/${site}`;
   return html`
-    <button type="button" class="nx-action-btn-icon change-site" title="Change site (${key})"
-      aria-label="Change site, ${key}" aria-haspopup="dialog"
-      @click=${onChangeSite}>${icon({ name: 'settings' })}</button>`;
+    <button type="button" class="nx-action-btn-quiet toolbar-btn site-btn"
+      title="Change site (${key})" aria-label="Change site, ${key}" aria-haspopup="dialog"
+      @click=${onChangeSite}>${icon({ name: 'settings' })}<span class="label">${key}</span></button>`;
 }
 
-// GraphQL › endpoints › {endpoint}, as in the GraphQL Endpoints app; the endpoint crumb switches
-// to another endpoint of the site.
-function renderTrail({ endpoint, endpoints, onEndpointChange }) {
-  return html`
-    <nav class="trail" aria-label="Breadcrumb">
-      <ol>
-        <li class="crumb"><span class="crumb-label">GraphQL</span></li>
-        <li class="crumb"><span class="crumb-label">endpoints</span></li>
-        ${endpoint ? html`
-          <li class="crumb">
-            <gqi-endpoint-menu .endpoint=${endpoint} .endpoints=${endpoints}
-              @endpoint-change=${onEndpointChange}></gqi-endpoint-menu>
-          </li>` : nothing}
-      </ol>
-    </nav>`;
-}
-
+// As the GraphQL Endpoints app's endpoint bar: the endpoint as the title, which switches to
+// another endpoint of the site, then the site at the end. No bottom border.
 export function renderHeader({
   org, site, endpoint, endpoints, onChangeSite, onEndpointChange,
 }) {
   return html`
-    <header class="bar">
-      <h1 class="sr-only">${endpoint ? `GraphiQL: ${endpoint}` : 'GraphiQL'}</h1>
-      <div class="group group-start">${renderTrail({ endpoint, endpoints, onEndpointChange })}</div>
-      <div class="group group-end">${renderSite({ org, site, onChangeSite })}</div>
+    <header class="bar title-bar">
+      <div class="group group-start">
+        ${endpoint ? html`
+          <h1 class="sr-only">GraphiQL: ${endpoint}</h1>
+          <gqi-endpoint-menu .endpoint=${endpoint} .endpoints=${endpoints}
+            @endpoint-change=${onEndpointChange}></gqi-endpoint-menu>` : html`
+          <h1 class="title">GraphiQL</h1>`}
+      </div>
+      <div class="group group-end">${site ? renderSiteButton({ org, site, onChangeSite }) : nothing}</div>
     </header>`;
 }

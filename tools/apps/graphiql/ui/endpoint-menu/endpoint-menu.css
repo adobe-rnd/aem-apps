@@ -3,7 +3,7 @@
   min-width: 0;
 }
 
-/* Reads as the current crumb, with a chevron that opens the endpoints. */
+/* Reads as the bar's title, with a chevron that opens the endpoints. */
 .trigger {
   display: flex;
   align-items: center;
@@ -15,7 +15,9 @@
   border-radius: var(--s2-corner-radius-100, 8px);
   background: none;
   font: inherit;
+  font-size: var(--s2-component-l-bold-font-size, 16px);
   font-weight: 700;
+  line-height: 20px;
   color: var(--s2-gray-900);
   cursor: pointer;
 
@@ -60,6 +62,7 @@
   width: 100%;
   justify-content: flex-start;
   padding: 7px 12px;
+  border-radius: var(--s2-corner-radius-400);
 
   .check {
     flex: none;

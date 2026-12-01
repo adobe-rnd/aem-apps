@@ -55,7 +55,7 @@
   justify-content: flex-end;
 }
 
-/* Zero specificity: a screen's own rule lets a child shrink (the trail, a hint, a search). */
+/* Zero specificity: a screen's own rule lets a child shrink (the title, a hint, a search). */
 :where(.group-start, .group-end) > * {
   flex: none;
 }
@@ -70,6 +70,11 @@
 
 .bar :is(.nx-action-btn, .nx-action-btn-quiet, .nx-btn-accent) {
   white-space: nowrap;
+}
+
+/* Text action buttons as pills, like da.live's form buttons; icon-only buttons stay round-cornered. */
+:where(.nx-action-btn, .nx-action-btn-quiet):not(.nx-action-btn-icon) {
+  border-radius: var(--s2-corner-radius-800);
 }
 
 .content {

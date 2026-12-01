@@ -1,72 +1,55 @@
-.group-start {
-  flex: 1 1 auto;
+/* As the GraphQL Endpoints app's bar: no bottom border. */
+.title-bar {
+  border-block-end: 0;
 }
 
-.group-end {
-  flex: none;
-}
-
-.group-start .trail {
+/* The bar's title, as the GraphQL Endpoints app's: "GraphiQL" until an endpoint is open. */
+.title {
   flex: 0 1 auto;
-  min-width: 48px;
-}
-
-.trail ol {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  margin: 0;
-  padding: 0 6px;
-  list-style: none;
-  font-size: var(--s2-component-l-regular-font-size, 16px);
-  line-height: 20px;
-  color: var(--s2-gray-700);
-}
-
-.crumb {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-
-  &:not(:first-child)::before {
-    flex-shrink: 0;
-    width: 8px;
-    height: 8px;
-    margin-inline: var(--s2-spacing-75);
-    background-color: currentcolor;
-    mask: url('/tools/apps/graphiql/ui/img/icons/s2-icon-chevronleft-10-n.svg') center / contain no-repeat;
-    content: '';
-  }
-
-  /* The current crumb keeps its room longest. */
-  &:not(:last-child) {
-    flex-shrink: 100;
-  }
-}
-
-.crumb-label {
   overflow: hidden;
-  min-width: 0;
+  min-width: 48px;
+  max-width: 40ch;
+  margin: 0;
+  padding: 4px 6px;
+  font-size: var(--s2-component-l-bold-font-size, 16px);
+  font-weight: 700;
+  line-height: 20px;
+  color: var(--s2-gray-900);
   text-overflow: ellipsis;
   white-space: nowrap;
-
-  &[aria-current] {
-    font-weight: 700;
-    color: var(--s2-gray-900);
-  }
 }
 
-gqi-endpoint-menu {
-  min-width: 0;
+/* The endpoint switcher reads as the title and gives way to the site button. */
+.group-start gqi-endpoint-menu {
+  flex: 0 1 auto;
+  min-width: 48px;
+  max-width: 40ch;
 }
 
-/* A narrow bar keeps the endpoint. */
-@container (width < 640px) {
-  .crumb:not(:last-child) {
-    display: none;
+.toolbar-btn {
+  white-space: nowrap;
+}
+
+.site-btn .label {
+  overflow: hidden;
+  max-width: 24ch;
+  text-overflow: ellipsis;
+}
+
+/* Narrower: the site is its icon (the label stays for screen readers). */
+@container (width < 800px) {
+  .toolbar-btn .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
-  .crumb:last-child::before {
-    display: none;
+  .toolbar-btn {
+    width: 32px;
+    padding: 7px;
+    border-radius: var(--s2-corner-radius-400);
   }
 }

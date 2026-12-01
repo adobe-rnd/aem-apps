@@ -26,7 +26,7 @@ const [buttonStyle, style] = await Promise.all([
 
 const EL_NAME = 'gqi-endpoint-menu';
 
-// The current endpoint as the last crumb of the bar; its popover lists the endpoints of the
+// The current endpoint as the bar's title; its popover lists the endpoints of the
 // site, the current one checked, like the sort menu of the GraphQL Endpoints app. Picking one
 // emits `endpoint-change` with its name.
 class EndpointMenu extends LitElement {
