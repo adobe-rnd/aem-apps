@@ -1,8 +1,24 @@
-/* The text input's box, plus a disclosure chevron at the inline-end. */
+/* As nx-picker's field variant: a filled box (no visible border), plus a disclosure
+   chevron at the inline-end. The border stays, transparent, to keep the inputs' size. */
 select.form-control {
   padding-right: calc(var(--s2-spacing-300) + 10px);
+  border-color: transparent;
+  background: var(--s2-gray-100);
   appearance: none;
   cursor: pointer;
+
+  &:hover {
+    background: var(--s2-gray-200);
+  }
+
+  &:focus {
+    border-color: transparent;
+  }
+
+  &:disabled {
+    background: var(--s2-gray-100);
+    border-color: transparent;
+  }
 }
 
 /* Reserve room for the alert icon ahead of the disclosure chevron. */
@@ -17,7 +33,7 @@ select.form-control {
   width: 16px;
   height: 16px;
   transform: translateY(-50%);
-  color: var(--s2-gray-700);
+  color: var(--s2-gray-800);
   pointer-events: none;
 }
 
