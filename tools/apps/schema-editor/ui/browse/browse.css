@@ -1,4 +1,5 @@
-/* The bar stays put (shared chrome in ui/shared/bar.css); only the list scrolls, under it. */
+/* The bar stays put (shared chrome in ui/shared/bar.css); only the list scrolls, under it.
+ * As on da.live browse, the list spans the canvas and the bar has no bottom border. */
 :host {
   container-type: inline-size;
   display: flex;
@@ -9,6 +10,7 @@
 
 .bar {
   flex: none;
+  border-block-end: 0;
 }
 
 /* No center group: the controls take the room, and the search gives way before the title. */
@@ -49,9 +51,7 @@
   display: grid;
   align-content: start;
   gap: 16px;
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 24px 24px 48px;
+  padding-block-end: 48px;
 }
 
 /* One column template for the header and every row, so cells line up down the list. */
