@@ -25,8 +25,7 @@ import {
 import { relativeTime, plural, severityCount } from '../shared/format.js';
 import { toast } from '../shared/toast.js';
 import {
-  newSchemaItems, ROW_ITEMS, createSchema, duplicateSchema, copySchemaJson,
-  deleteSchema,
+  newSchemaItems, ROW_ITEMS, createSchema, duplicateSchema, deleteSchema,
 } from './schema-actions.js';
 import { getNx2 } from '../shared/nx.js';
 import { fitMenuOnOpen } from '../shared/menu-fit.js';
@@ -188,11 +187,9 @@ class SeBrowse extends LitElement {
 
   _onRowAction(item, id) {
     const actions = {
-      open: () => this._open(item.name),
       duplicate: () => duplicateSchema(this._catalog, item, {
         title: this._titleOf(item), names: this._names, onCreated: (name) => this._open(name),
       }),
-      copy: () => copySchemaJson(this._catalog, item),
       delete: () => this._delete(item),
     };
     actions[id]?.();

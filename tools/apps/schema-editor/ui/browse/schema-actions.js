@@ -40,9 +40,7 @@ export const newSchemaItems = (withAi) => (withAi ? [...NEW_ITEMS, AI_ITEM] : NE
 
 /** Each row's menu; ids name the row actions `<se-browse>` runs. */
 export const ROW_ITEMS = [
-  { id: 'open', label: 'Open', icon: iconFile('edit') },
   { id: 'duplicate', label: 'Duplicate…', icon: iconFile('duplicate') },
-  { id: 'copy', label: 'Copy JSON', icon: iconFile('code') },
   { divider: true },
   { id: 'delete', label: 'Delete…', icon: iconFile('delete') },
 ];
@@ -77,20 +75,6 @@ export function duplicateSchema(catalog, item, { title, names, onCreated }) {
       return result;
     },
   });
-}
-
-export async function copySchemaJson(catalog, item) {
-  const { raw, error } = await catalog.rawJson(item);
-  if (error) {
-    toast({ message: `Couldn't read "${item.name}": ${error}`, variant: 'negative' });
-    return;
-  }
-  try {
-    await navigator.clipboard.writeText(raw);
-    toast({ message: 'Schema JSON copied.', variant: 'positive' });
-  } catch {
-    toast({ message: 'Couldn\'t access the clipboard.', variant: 'negative' });
-  }
 }
 
 /**

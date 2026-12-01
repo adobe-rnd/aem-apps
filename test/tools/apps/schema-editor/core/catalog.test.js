@@ -125,7 +125,7 @@ describe('schema catalog', () => {
     expect(repository.store.person.$defs.Address).to.not.equal(undefined);
   });
 
-  it('duplicates, summarizes, copies and deletes', async () => {
+  it('duplicates, summarizes and deletes', async () => {
     const repository = memoryRepository({ person: PERSON });
     const catalog = new SchemaCatalog({ org: 'o', site: 's', repository });
     expect(await catalog.duplicate({ from: 'person', name: 'person-copy' })).to.deep.equal({ ok: true });
@@ -133,9 +133,6 @@ describe('schema catalog', () => {
 
     const { summary } = await catalog.summary({ name: 'person' });
     expect(summary.fields).to.equal(3);
-
-    const { raw } = await catalog.rawJson({ name: 'person' });
-    expect(JSON.parse(raw)).to.deep.equal(PERSON);
 
     await catalog.remove({ name: 'person' });
     expect(repository.store.person).to.equal(undefined);

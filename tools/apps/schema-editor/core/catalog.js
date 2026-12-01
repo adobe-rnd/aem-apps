@@ -122,12 +122,6 @@ export class SchemaCatalog {
     return { summary: summarize(json, name) };
   }
 
-  async rawJson({ name }) {
-    const { json, raw, error } = await this.read(name);
-    if (error && !raw) return { error };
-    return { raw: json ? JSON.stringify(json, null, 2) : raw };
-  }
-
   /** Creates a schema: blank (root Group titled `title`), or from `json`. */
   async create({ name, title, json }) {
     const model = json ? parseSchema(json, { name }) : createModel({ name, title });
