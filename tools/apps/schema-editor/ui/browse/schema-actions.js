@@ -42,7 +42,7 @@ export const newSchemaItems = (withAi) => (withAi ? [...NEW_ITEMS, AI_ITEM] : NE
 export const ROW_ITEMS = [
   { id: 'duplicate', label: 'Duplicate…', icon: iconFile('duplicate') },
   { divider: true },
-  { id: 'delete', label: 'Delete…', icon: iconFile('delete') },
+  { id: 'delete', label: 'Delete', icon: iconFile('delete') },
 ];
 
 /** Asks for a title and name (and, `fromJson`, the schema to import), then creates it. */
