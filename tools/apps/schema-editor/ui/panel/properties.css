@@ -244,6 +244,7 @@
   min-width: 0;
   margin-inline-start: -8px;
   padding-inline: 8px;
+  border-radius: var(--s2-corner-radius-400);
 }
 
 .usage-name {

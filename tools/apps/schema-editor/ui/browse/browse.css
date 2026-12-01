@@ -140,6 +140,7 @@
   width: 100%;
   justify-content: flex-start;
   padding: 7px 12px;
+  border-radius: var(--s2-corner-radius-400);
 }
 
 .sort-option .icon {
@@ -259,6 +260,7 @@
   .toolbar-btn {
     width: 32px;
     padding: 7px;
+    border-radius: var(--s2-corner-radius-400);
   }
 }
 

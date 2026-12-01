@@ -29,6 +29,12 @@
   text-decoration: none;
 }
 
+/* Text action buttons are pills like da.live's form buttons; icon-only ones keep nx2's corners.
+   `:where` keeps this at one class, so a full-width row button can restore the corners. */
+:where(.nx-action-btn, .nx-action-btn-quiet):not(.nx-action-btn-icon) {
+  border-radius: var(--s2-corner-radius-800);
+}
+
 /* The da.live browse New button: an accent pill with no add icon (a chevron when it opens a menu). */
 .new-btn {
   min-width: 88px;
