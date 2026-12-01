@@ -10,10 +10,10 @@
 .form-field {
   display: flex;
   flex-direction: column;
-  gap: var(--s2-spacing-75);
+  gap: var(--se-field-gap, var(--s2-spacing-75));
 
   label {
-    font-size: var(--s2-component-s-regular-font-size, 12px);
+    font-size: var(--se-field-label-size, var(--s2-component-s-regular-font-size, 12px));
     color: var(--s2-gray-700);
   }
 }

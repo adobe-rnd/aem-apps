@@ -245,6 +245,13 @@
   margin-top: 8px;
 }
 
+/* nx2 form buttons hold text only; these also carry an icon. */
+.empty-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* Narrower: the title is "Schemas"; Sort and the site are their icons (labels stay for
  * screen readers). */
 @container (width < 800px) {

@@ -20,7 +20,7 @@ import {
   SchemaCatalog, DEFAULT_SORT, filterItems, sortItems, toggleSort,
 } from '../../core/catalog.js';
 import {
-  buttons, shared, bar, loadStyle,
+  buttons, shared, bar, form, loadStyle,
 } from '../shared/styles.js';
 import { relativeTime, plural, severityCount } from '../shared/format.js';
 import { toast } from '../shared/toast.js';
@@ -102,7 +102,7 @@ class SeBrowse extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [buttons, shared, bar, style];
+    this.shadowRoot.adoptedStyleSheets = [buttons, shared, bar, form, style];
   }
 
   disconnectedCallback() {
@@ -304,7 +304,7 @@ class SeBrowse extends LitElement {
         <p>Schemas define the fields authors fill in for structured content.</p>
         <div class="empty-actions">
           ${newSchemaItems(this._chatEnabled).map((item, index) => html`
-            <button type="button" class=${index ? 'nx-action-btn' : 'nx-btn-accent'}
+            <button type="button" class=${index ? 'nx-form-btn-secondary' : 'nx-form-btn-primary'}
               @click=${() => this._create(item.id)}>${icon(item.iconName)} ${item.label}</button>`)}
         </div>
       </div>
@@ -318,7 +318,7 @@ class SeBrowse extends LitElement {
         <h2>Site not found</h2>
         <p>No site was found at <strong>${this.org}/${this.site}</strong>. Check the organization
           and site names, or ask your administrator for access.</p>
-        <button type="button" class="nx-action-btn"
+        <button type="button" class="nx-form-btn-secondary"
           @click=${() => this.dispatchEvent(new Event('change-site'))}>Change site</button>
       </div>
     `;
@@ -335,7 +335,7 @@ class SeBrowse extends LitElement {
         ${icon('alert', 'empty-icon')}
         <h2>${heading}</h2>
         ${denied ? nothing : html`<p>${message}</p>`}
-        <button type="button" class="nx-action-btn" @click=${() => this._load()}>Retry</button>
+        <button type="button" class="nx-form-btn-secondary" @click=${() => this._load()}>Retry</button>
       </div>
     `;
   }

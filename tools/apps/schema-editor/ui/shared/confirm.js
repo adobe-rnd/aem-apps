@@ -14,7 +14,9 @@
  * limitations under the License.
  */
 import { LitElement, html, nothing } from 'da-lit';
-import { buttons, shared, loadStyle } from './styles.js';
+import {
+  buttons, shared, form, loadStyle,
+} from './styles.js';
 import { getNx2 } from './nx.js';
 import '../fields/input.js';
 
@@ -37,7 +39,7 @@ class SeConfirm extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [buttons, shared, style];
+    this.shadowRoot.adoptedStyleSheets = [buttons, shared, form, style];
   }
 
   get _canConfirm() {
@@ -71,11 +73,11 @@ class SeConfirm extends LitElement {
               @input=${(e) => { this._typed = e.target.value; }}></se-input>
           ` : nothing}
         </form>
-        <button type="button" slot="actions" class="nx-action-btn"
+        <button type="button" slot="actions" class="nx-form-btn-secondary"
           @click=${() => { this.resolve(false); this.onCancel?.(); }}
           >${this.cancelLabel ?? 'Cancel'}</button>
         <button type="submit" form="confirm" slot="actions" ?autofocus=${!this.requireText}
-          class="nx-btn-accent ${this.destructive ? 'is-destructive' : ''}"
+          class="nx-form-btn-primary ${this.destructive ? 'is-destructive' : ''}"
           ?disabled=${!this._canConfirm}
           @click=${this._submit}>${this.confirmLabel ?? 'OK'}</button>
       </nx-dialog>

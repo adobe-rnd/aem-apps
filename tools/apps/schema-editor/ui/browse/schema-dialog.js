@@ -14,7 +14,9 @@
  * limitations under the License.
  */
 import { LitElement, html, nothing } from 'da-lit';
-import { buttons, shared, loadStyle } from '../shared/styles.js';
+import {
+  buttons, shared, form, loadStyle,
+} from '../shared/styles.js';
 import { deriveSchemaName, normalizeSchemaName, validateSchemaName } from '../../core/model/keys.js';
 import { parseImport } from '../../core/catalog.js';
 import '../fields/input.js';
@@ -55,7 +57,7 @@ class SeDialog extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [buttons, shared, style];
+    this.shadowRoot.adoptedStyleSheets = [buttons, shared, form, style];
     this._title = '';
     this._name = this.initialName ?? '';
   }
@@ -152,9 +154,9 @@ class SeDialog extends LitElement {
             @focusout=${() => { if (this._nameEdited) this._nameTouched = true; }}></se-input>
           ${this._error ? html`<p class="error-text" role="alert">${this._error}</p>` : nothing}
         </form>
-        <button type="button" slot="actions" class="nx-action-btn"
+        <button type="button" slot="actions" class="nx-form-btn-secondary"
           ?disabled=${this._busy} @click=${this._close}>Cancel</button>
-        <button type="submit" slot="actions" form="schema-form" class="nx-btn-accent"
+        <button type="submit" slot="actions" form="schema-form" class="nx-form-btn-primary"
           ?disabled=${this._busy || !this._valid}>
           ${this._busy ? this.busyLabel : this.confirmLabel}
         </button>
