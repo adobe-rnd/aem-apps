@@ -54,13 +54,13 @@ export function renderKind(kind, { parent, def, use }, uses) {
   return html`<span class="card-kind muted">${kind}${usage}</span>`;
 }
 
-/** All the chips, and the compact set a narrow canvas shows instead. */
+/** All the facts, and the compact set a narrow canvas shows instead, as "·"-separated text. */
 export function renderChips(node, chips) {
-  const chip = (text) => html`<span class="chip">${text}</span>`;
+  const fact = (text) => html`<span class="card-fact">${text}</span>`;
   return html`
-    <span class="card-chips">${chips.map(chip)}</span>
-    <span class="card-chips is-compact" title=${chips.join(' · ')}>
-      ${compactChips(node, chips).map(chip)}</span>
+    <span class="card-chips muted">${chips.map(fact)}</span>
+    <span class="card-chips is-compact muted" title=${chips.join(' · ')}>
+      ${compactChips(node, chips).map(fact)}</span>
   `;
 }
 

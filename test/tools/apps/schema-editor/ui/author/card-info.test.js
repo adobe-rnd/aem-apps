@@ -36,10 +36,9 @@ describe('card icon', () => {
 });
 
 describe('constraint chips', () => {
-  it('shortens long defaults to one line', () => {
-    const long = 'A very long default value\nthat goes on and on';
-    expect(constraintChips({ kind: 'string', default: long })).to.deep.equal(['Default: A very long default val…']);
-    expect(constraintChips({ kind: 'string', default: 'Short' })).to.deep.equal(['Default: Short']);
+  it('marks a default without previewing its value', () => {
+    expect(constraintChips({ kind: 'string', default: 'Short' })).to.deep.equal(['Default']);
+    expect(constraintChips({ kind: 'boolean', default: false })).to.deep.equal(['Default']);
   });
 
   it('uses the singular for one', () => {

@@ -31,15 +31,6 @@ const range = (min, max, unit = '') => {
   return null;
 };
 
-// Longest default a card shows, in characters; longer ones end in "…".
-const PREVIEW_LENGTH = 24;
-
-/** A default as one short line: whitespace collapsed, cut to `PREVIEW_LENGTH`. */
-function previewValue(value) {
-  const text = String(value).replace(/\s+/g, ' ').trim();
-  return text.length > PREVIEW_LENGTH ? `${text.slice(0, PREVIEW_LENGTH - 1).trimEnd()}…` : text;
-}
-
 export function componentOf(model, node) {
   return node?.kind === 'ref' ? getDef(model, node.refDefId) : null;
 }
@@ -102,9 +93,9 @@ export function constraintChips(node) {
   if (node.kind === 'shared') {
     optionalProperties(node).filter((p) => node.requiredProperties?.includes(p.key))
       .forEach((p) => chips.push(`${p.title} required`));
-    if (node.default !== undefined) chips.push('Default');
-  } else if (node.default !== undefined && node.kind !== 'object' && node.kind !== 'array') {
-    chips.push(`Default: ${previewValue(node.default)}`);
+  }
+  if (node.default !== undefined && node.kind !== 'object' && node.kind !== 'array') {
+    chips.push('Default');
   }
   return chips;
 }
