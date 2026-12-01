@@ -39,7 +39,7 @@ class SeConfirm extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [buttons, shared, form, style];
+    this.shadowRoot.adoptedStyleSheets = [buttons, form, shared, style];
   }
 
   get _canConfirm() {

@@ -14,15 +14,11 @@
  * limitations under the License.
  */
 import { html, LitElement, nothing } from 'da-lit';
-import { loadStyle } from './styles.js';
+import { form, loadStyle } from './styles.js';
 import { getNx2 } from './nx.js';
 
 const nx2 = getNx2();
-
-const [formStyle, style] = await Promise.all([
-  loadStyle(`${nx2}/styles/form.css`),
-  loadStyle(import.meta.url),
-]);
+const style = await loadStyle(import.meta.url);
 
 const EL_NAME = 'se-site-picker';
 
@@ -37,7 +33,7 @@ class SeSitePicker extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [formStyle, style];
+    this.shadowRoot.adoptedStyleSheets = [form, style];
   }
 
   firstUpdated() {

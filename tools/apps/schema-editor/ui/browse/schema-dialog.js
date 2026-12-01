@@ -57,7 +57,7 @@ class SeDialog extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [buttons, shared, form, style];
+    this.shadowRoot.adoptedStyleSheets = [buttons, form, shared, style];
     this._title = '';
     this._name = this.initialName ?? '';
   }

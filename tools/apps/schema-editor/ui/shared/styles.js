@@ -18,10 +18,10 @@ import { getNx2 } from './nx.js';
 const nx2 = getNx2();
 const { loadStyle, loadPageStyle } = await import(`${nx2}/utils/utils.js`);
 
-// Sheets every view adopts: nx2 S2 buttons + the editor's shared primitives (chips, badges…).
-// `bar`: the top bar chrome the browse and author screens share. `form`: nx2 form buttons
-// (pill Cancel / confirm), for dialogs and empty states. Alongside, the page gets the nx2 S2
-// styles whose tokens (`--s2-*`) all of them read.
+// Sheets every view adopts, in this order so the editor's rules follow nx2's: nx2 S2 buttons,
+// nx2 `form` (`nx-input`, `nx-form-field`, pill `nx-form-btn-*`), then the editor's shared
+// primitives (chips, badges…). `bar`: the top bar chrome the browse and author screens share.
+// Alongside, the page gets the nx2 S2 styles whose tokens (`--s2-*`) all of them read.
 export const [buttons, shared, bar, form] = await Promise.all([
   loadStyle(`${nx2}/styles/buttons.css`),
   loadStyle(import.meta.url),

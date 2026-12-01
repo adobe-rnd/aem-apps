@@ -58,7 +58,7 @@ export class PanelView extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     const { sheets } = this.constructor;
-    this.shadowRoot.adoptedStyleSheets = [buttons, shared, form, panelStyle, ...sheets];
+    this.shadowRoot.adoptedStyleSheets = [buttons, form, shared, panelStyle, ...sheets];
   }
 
   get bus() {

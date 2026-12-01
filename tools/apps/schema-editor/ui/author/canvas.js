@@ -87,7 +87,7 @@ class SeCanvas extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [buttons, shared, form, style];
+    this.shadowRoot.adoptedStyleSheets = [buttons, form, shared, style];
   }
 
   willUpdate(changed) {

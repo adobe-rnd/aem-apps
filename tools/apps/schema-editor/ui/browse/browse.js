@@ -102,7 +102,7 @@ class SeBrowse extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [buttons, shared, bar, form, style];
+    this.shadowRoot.adoptedStyleSheets = [buttons, form, shared, bar, style];
   }
 
   disconnectedCallback() {

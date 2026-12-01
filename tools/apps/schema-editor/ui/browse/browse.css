@@ -262,7 +262,8 @@
   }
 }
 
-/* Narrow canvas: the search takes a row of its own under the title and controls. */
+/* Narrow canvas: the search takes a row of its own under the title and controls, and,
+   as da.live browse, the list drops Name first, then Modified (below). */
 @container (width < 640px) {
   .bar {
     grid-template-columns: minmax(0, 1fr) max-content;
@@ -290,10 +291,7 @@
   .group-center:not(:empty) {
     padding-block-end: 8px;
   }
-}
 
-/* As da.live browse: Name goes first on a narrow list, then Modified. */
-@container (width < 640px) {
   .list {
     --cols: minmax(0, 1fr) max-content 88px;
   }
