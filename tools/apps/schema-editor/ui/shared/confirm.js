@@ -18,7 +18,6 @@ import {
   buttons, shared, form, loadStyle,
 } from './styles.js';
 import { getNx2 } from './nx.js';
-import '../fields/input.js';
 
 await import(`${getNx2()}/blocks/shared/dialog/dialog.js`);
 
@@ -33,17 +32,11 @@ class SeConfirm extends LitElement {
     confirmLabel: { type: String },
     cancelLabel: { type: String },
     destructive: { type: Boolean },
-    requireText: { type: String },
-    _typed: { state: true },
   };
 
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [buttons, form, shared, style];
-  }
-
-  get _canConfirm() {
-    return !this.requireText || this._typed === this.requireText;
   }
 
   resolve(value) {
@@ -56,7 +49,7 @@ class SeConfirm extends LitElement {
 
   _submit(event) {
     event.preventDefault();
-    if (this._canConfirm) this.resolve(true);
+    this.resolve(true);
   }
 
   render() {
@@ -67,18 +60,12 @@ class SeConfirm extends LitElement {
           ${this.details?.length ? html`
             <ul class="details">${this.details.map((item) => html`<li>${item}</li>`)}</ul>
           ` : nothing}
-          ${this.requireText ? html`
-            <se-input autofocus
-              label=${`Type "${this.requireText}" to confirm`}
-              @input=${(e) => { this._typed = e.target.value; }}></se-input>
-          ` : nothing}
         </form>
         <button type="button" slot="actions" class="nx-form-btn-secondary"
           @click=${() => { this.resolve(false); this.onCancel?.(); }}
           >${this.cancelLabel ?? 'Cancel'}</button>
-        <button type="submit" form="confirm" slot="actions" ?autofocus=${!this.requireText}
+        <button type="submit" form="confirm" slot="actions" autofocus
           class="nx-form-btn-primary ${this.destructive ? 'is-destructive' : ''}"
-          ?disabled=${!this._canConfirm}
           @click=${this._submit}>${this.confirmLabel ?? 'OK'}</button>
       </nx-dialog>
     `;
@@ -88,12 +75,12 @@ class SeConfirm extends LitElement {
 if (!customElements.get('se-confirm')) customElements.define('se-confirm', SeConfirm);
 
 /**
- * Resolves whether the user confirmed; with `requireText`, they must type it first. `details`
- * lists what the confirmation is about under the message. `onCancel` runs when the cancel
- * button (`cancelLabel`) is chosen, not when the dialog is just closed.
+ * Resolves whether the user confirmed. `details` lists what the confirmation is about under
+ * the message. `onCancel` runs when the cancel button (`cancelLabel`) is chosen, not when the
+ * dialog is just closed.
  */
 export function confirmDialog({
-  title, message, details, confirmLabel, cancelLabel, onCancel, destructive = false, requireText,
+  title, message, details, confirmLabel, cancelLabel, onCancel, destructive = false,
 }) {
   return new Promise((resolve) => {
     const el = document.createElement('se-confirm');
@@ -105,7 +92,6 @@ export function confirmDialog({
       cancelLabel,
       onCancel,
       destructive,
-      requireText,
       onResolve: resolve,
     });
     document.body.append(el);

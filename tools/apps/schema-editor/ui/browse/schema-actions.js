@@ -78,16 +78,15 @@ export function duplicateSchema(catalog, item, { title, names, onCreated }) {
 }
 
 /**
- * Confirms (typing the name, unless the schema is known to have no fields), then deletes.
+ * Confirms, then deletes.
  * @returns {Promise<boolean>} whether the schema was deleted
  */
-export async function deleteSchema(catalog, item, { title, fields }) {
+export async function deleteSchema(catalog, item, { title }) {
   const confirmed = await confirmDialog({
     title: `Delete "${title}"?`,
     message: `Documents that use "${item.name}" will no longer open in the form editor.`,
     confirmLabel: 'Delete',
     destructive: true,
-    requireText: fields > 0 ? item.name : undefined,
   });
   if (!confirmed) return false;
   const { ok, error } = await catalog.remove(item);

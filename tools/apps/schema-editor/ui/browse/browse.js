@@ -181,8 +181,7 @@ class SeBrowse extends LitElement {
   }
 
   async _delete(item) {
-    const fields = this._summaries.get(item.name)?.fields ?? 1;
-    if (await deleteSchema(this._catalog, item, { title: this._titleOf(item), fields })) {
+    if (await deleteSchema(this._catalog, item, { title: this._titleOf(item) })) {
       this._items = this._items.filter(({ name }) => name !== item.name);
     }
   }
