@@ -24,6 +24,11 @@ describe('route', () => {
     assert.equal(toRoute(null), undefined);
     assert.deepEqual(toRoute({ org: 'o', site: null, path: null }), { org: 'o' });
     assert.deepEqual(toRoute({ org: 'o', site: 's', path: null }), { org: 'o', site: 's' });
+    assert.deepEqual(toRoute({ org: 'o', site: 's', path: 'graphql/endpoints' }), { org: 'o', site: 's' });
+    assert.deepEqual(toRoute({ org: 'o', site: 's', path: 'graphql/endpoints/main' }), { org: 'o', site: 's', endpoint: 'main' });
+  });
+
+  it('still opens the earlier endpoints links', () => {
     assert.deepEqual(toRoute({ org: 'o', site: 's', path: 'endpoints' }), { org: 'o', site: 's' });
     assert.deepEqual(toRoute({ org: 'o', site: 's', path: 'endpoints/main' }), { org: 'o', site: 's', endpoint: 'main' });
   });
@@ -31,16 +36,17 @@ describe('route', () => {
   it('falls back to the endpoint list for unknown sections', () => {
     assert.deepEqual(toRoute({ org: 'o', site: 's', path: 'main' }), { org: 'o', site: 's' });
     assert.deepEqual(toRoute({ org: 'o', site: 's', path: 'other/main' }), { org: 'o', site: 's' });
+    assert.deepEqual(toRoute({ org: 'o', site: 's', path: 'graphql/main' }), { org: 'o', site: 's' });
   });
 
   it('opens the endpoint list for unusable endpoint segments', () => {
-    assert.deepEqual(toRoute({ org: 'o', site: 's', path: 'endpoints/a/b' }), { org: 'o', site: 's' });
-    assert.deepEqual(toRoute({ org: 'o', site: 's', path: 'endpoints/Main' }), { org: 'o', site: 's' });
+    assert.deepEqual(toRoute({ org: 'o', site: 's', path: 'graphql/endpoints/a/b' }), { org: 'o', site: 's' });
+    assert.deepEqual(toRoute({ org: 'o', site: 's', path: 'graphql/endpoints/Main' }), { org: 'o', site: 's' });
   });
 
   it('builds hashes and compares routes', () => {
-    assert.equal(buildHash({ org: 'o', site: 's', endpoint: 'main' }), '#/o/s/endpoints/main');
-    assert.equal(buildHash({ org: 'o', site: 's' }), '#/o/s/endpoints');
+    assert.equal(buildHash({ org: 'o', site: 's', endpoint: 'main' }), '#/o/s/graphql/endpoints/main');
+    assert.equal(buildHash({ org: 'o', site: 's' }), '#/o/s/graphql/endpoints');
     assert.equal(buildHash({ org: 'o', endpoint: 'main' }), '#/o');
     assert.equal(buildHash({}), '');
     assert.equal(getSchemaEditorHref({ origin: 'https://da.live', org: 'o', site: 's' }), 'https://da.live/apps/schema#/o/s');

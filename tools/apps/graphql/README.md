@@ -11,18 +11,19 @@ is built and hosted separately; it only reads what this app stores.
 Open the app in the da.live app shell:
 
 ```
-https://da.live/app/adobe-rnd/aem-apps/tools/apps/graphql/graphql#/{org}/{site}/endpoints
+https://da.live/app/adobe-rnd/aem-apps/tools/apps/graphql/graphql#/{org}/{site}/graphql/endpoints
 ```
 
 | URL hash | Opens |
 | --- | --- |
 | _(none)_ or `#/{org}` | The site dialog; cancelling shows a "No site selected" message |
-| `#/{org}/{site}/endpoints` | Endpoint list |
-| `#/{org}/{site}/endpoints/{endpoint}` | The `{endpoint}` screen |
+| `#/{org}/{site}/graphql/endpoints` | Endpoint list |
+| `#/{org}/{site}/graphql/endpoints/{endpoint}` | The `{endpoint}` screen |
 
-`#/{org}/{site}` and unknown sections (`#/{org}/{site}/{other}`) are replaced
-with `#/{org}/{site}/endpoints`. The `endpoints` segment leaves room for other
-per-site sections later.
+`#/{org}/{site}`, unknown sections (`#/{org}/{site}/{other}`) and the earlier
+`#/{org}/{site}/endpoints[/{endpoint}]` links are replaced with the routes
+above. The `graphql/endpoints` segments leave room for other per-site sections
+later.
 
 - The hash is the source of truth. Selecting an endpoint changes it, and
   back/forward moves between endpoints.
@@ -45,8 +46,8 @@ per-site sections later.
   takes two rows: the title and controls over the search. List rows show only
   the name and the menu.
 - New opens a dialog for the name, then an unsaved endpoint screen
-  at `#/{org}/{site}/endpoints/{name}`. Cancel replaces the hash with
-  `#/{org}/{site}/endpoints`, and so do saving and deleting an endpoint.
+  at `#/{org}/{site}/graphql/endpoints/{name}`. Cancel replaces the hash with
+  `#/{org}/{site}/graphql/endpoints`, and so do saving and deleting an endpoint.
 - Saving writes the config and a new SDL from the current schemas as one
   document, publishes it so the engine serves it, then returns to the list.
   If publishing fails, the document stays saved and the changes stay unsaved;

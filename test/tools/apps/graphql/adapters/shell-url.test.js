@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { createShellUrl } from '../../../../../tools/apps/graphql/adapters/shell-url.js';
 
 const context = {
-  org: 'adobe-rnd', repo: 'aem-apps', path: 'tools/apps/graphql/graphql', search: '?ref=local', hash: '#/acme/web/endpoints',
+  org: 'adobe-rnd', repo: 'aem-apps', path: 'tools/apps/graphql/graphql', search: '?ref=local', hash: '#/acme/web/graphql/endpoints',
 };
 
 function setup({ framed = true, blocked = false } = {}) {
@@ -42,28 +42,28 @@ function setup({ framed = true, blocked = false } = {}) {
 describe('shell url', () => {
   it('mirrors a new route into the shell URL', async () => {
     const { replaced, shellUrl } = setup();
-    await shellUrl.mirror('#/acme/web/endpoints/main');
+    await shellUrl.mirror('#/acme/web/graphql/endpoints/main');
     assert.deepEqual(replaced, [
-      'https://da.live/app/adobe-rnd/aem-apps/tools/apps/graphql/graphql?ref=local#/acme/web/endpoints/main',
+      'https://da.live/app/adobe-rnd/aem-apps/tools/apps/graphql/graphql?ref=local#/acme/web/graphql/endpoints/main',
     ]);
   });
 
   it('skips the route the shell already shows', async () => {
     const { replaced, shellUrl } = setup();
-    await shellUrl.mirror('#/acme/web/endpoints');
-    await shellUrl.mirror('#/acme/web/endpoints/main');
-    await shellUrl.mirror('#/acme/web/endpoints/main');
+    await shellUrl.mirror('#/acme/web/graphql/endpoints');
+    await shellUrl.mirror('#/acme/web/graphql/endpoints/main');
+    await shellUrl.mirror('#/acme/web/graphql/endpoints/main');
     assert.equal(replaced.length, 1);
   });
 
   it('does nothing outside the shell', async () => {
     const { replaced, shellUrl } = setup({ framed: false });
-    await shellUrl.mirror('#/acme/web/endpoints/main');
+    await shellUrl.mirror('#/acme/web/graphql/endpoints/main');
     assert.deepEqual(replaced, []);
   });
 
   it('tolerates a blocked navigation', async () => {
     const { shellUrl } = setup({ blocked: true });
-    await assert.doesNotReject(shellUrl.mirror('#/acme/web/endpoints/main'));
+    await assert.doesNotReject(shellUrl.mirror('#/acme/web/graphql/endpoints/main'));
   });
 });

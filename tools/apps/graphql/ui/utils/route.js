@@ -15,15 +15,23 @@
  */
 import { isValidEndpointName } from '../../core/endpoint.js';
 
-export const ENDPOINTS_SECTION = 'endpoints';
+export const ENDPOINTS_SECTION = 'graphql/endpoints';
 
-// #/{org}/{site}/endpoints/{endpoint}; anything else within a site opens the list.
+const SECTION = ENDPOINTS_SECTION.split('/');
+
+// The earlier `endpoints/{endpoint}` links still open; the app then replaces the hash.
+function endpointSegments(segments) {
+  if (SECTION.every((part, i) => segments[i] === part)) return segments.slice(SECTION.length);
+  return segments[0] === SECTION.at(-1) ? segments.slice(1) : [];
+}
+
+// #/{org}/{site}/graphql/endpoints/{endpoint}; anything else within a site opens the list.
 export function toRoute(details) {
   if (!details?.org) return undefined;
   const { org, site, path } = details;
   if (!site) return { org };
-  const [section, ...rest] = (path || '').split('/').filter(Boolean);
-  if (section !== ENDPOINTS_SECTION || !rest.length) return { org, site };
+  const rest = endpointSegments((path || '').split('/').filter(Boolean));
+  if (!rest.length) return { org, site };
   const endpoint = rest.join('/');
   return isValidEndpointName(endpoint) ? { org, site, endpoint } : { org, site };
 }
