@@ -44,23 +44,16 @@
   display: flex;
 }
 
-/* On an nx2 `.nx-input` (the box, and gray-900 on focus): full width, the placeholder's tone,
-   a keyboard focus ring and a disabled state. */
+/* On an nx2 `.nx-input` (the box, and gray-900 on focus, as da.live): full width, the
+   placeholder's tone and a disabled state. */
 .form-control {
   width: 100%;
   font-family: inherit;
-  outline: 2px solid transparent;
-  outline-offset: 2px;
   transition: border-color 0.13s cubic-bezier(0.45, 0, 0.4, 1);
 
   &::placeholder {
     color: var(--s2-gray-600);
     opacity: 1;
-  }
-
-  /* nx2 drops the outline on focus; keep the ring for keyboard focus. */
-  &:focus-visible {
-    outline: 2px solid var(--s2-blue-800);
   }
 
   &:disabled {

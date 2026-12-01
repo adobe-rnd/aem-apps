@@ -7,8 +7,14 @@ select.form-control {
   appearance: none;
   cursor: pointer;
 
+  /* Borderless, so focus shows as a ring rather than nx-input's darker border. */
   &:focus {
     border-color: transparent;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--s2-blue-800);
+    outline-offset: 2px;
   }
 
   &:hover:not(:disabled) {

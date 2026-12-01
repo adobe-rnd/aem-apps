@@ -10,8 +10,6 @@
   width: 100%;
   height: 32px;
   border-radius: var(--s2-corner-radius-500);
-  outline: 2px solid transparent;
-  outline-offset: 2px;
 }
 
 .form-number-wrap input {
@@ -131,11 +129,6 @@
 
 :host([disabled]) .form-number-buttons {
   background: var(--s2-gray-50);
-}
-
-/* Keyboard focus adds the 2px focus indicator (2px gap). */
-.form-number-wrap:has(input:focus-visible) {
-  outline-color: var(--s2-blue-800);
 }
 
 .form-field.has-error .form-number-wrap input {
