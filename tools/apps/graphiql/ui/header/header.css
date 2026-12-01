@@ -19,6 +19,18 @@
   white-space: nowrap;
 }
 
+/* Names what the switcher after it picks; quieter than the endpoint. */
+.title-label {
+  flex: none;
+  margin: 0;
+  padding: 4px 0 4px 6px;
+  font-size: var(--s2-component-l-bold-font-size, 16px);
+  font-weight: 400;
+  line-height: 20px;
+  color: var(--s2-gray-700);
+  white-space: nowrap;
+}
+
 /* The endpoint switcher reads as the title and gives way to the site button. */
 .group-start gqi-endpoint-menu {
   flex: 0 1 auto;
@@ -51,5 +63,17 @@
     width: 32px;
     padding: 7px;
     border-radius: var(--s2-corner-radius-400);
+  }
+}
+
+/* Narrowest: only the endpoint (the label stays for screen readers). */
+@container (width < 480px) {
+  .title-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }

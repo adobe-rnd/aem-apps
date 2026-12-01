@@ -18,16 +18,23 @@ import assert from 'node:assert/strict';
 import { buildHash, toRoute } from '../../../../../tools/apps/graphiql/ui/utils/route.js';
 
 describe('route', () => {
-  it('reads #/{org}/{site}/{endpoint}', () => {
+  it('reads #/{org}/{site}/graphql/endpoints/{endpoint}', () => {
+    assert.deepEqual(toRoute({ org: 'a', site: 'b', path: '/graphql/endpoints/cards' }), { org: 'a', site: 'b', endpoint: 'cards' });
+    assert.deepEqual(toRoute({ org: 'a', site: 'b', path: '/graphql/endpoints' }), { org: 'a', site: 'b' });
+  });
+
+  it('still reads the earlier #/{org}/{site}/{endpoint}', () => {
     assert.deepEqual(toRoute({ org: 'a', site: 'b', path: '/cards' }), { org: 'a', site: 'b', endpoint: 'cards' });
   });
 
-  it('opens the site for an invalid endpoint name', () => {
+  it('opens the site for an invalid endpoint name or an unknown path', () => {
     assert.deepEqual(toRoute({ org: 'a', site: 'b', path: '/Not_Valid' }), { org: 'a', site: 'b' });
+    assert.deepEqual(toRoute({ org: 'a', site: 'b', path: '/other/cards' }), { org: 'a', site: 'b' });
   });
 
   it('builds the hash back', () => {
-    assert.equal(buildHash({ org: 'a', site: 'b', endpoint: 'cards' }), '#/a/b/cards');
+    assert.equal(buildHash({ org: 'a', site: 'b', endpoint: 'cards' }), '#/a/b/graphql/endpoints/cards');
+    assert.equal(buildHash({ org: 'a', site: 'b' }), '#/a/b/graphql/endpoints');
     assert.equal(buildHash({ org: 'a' }), '#/a');
   });
 });

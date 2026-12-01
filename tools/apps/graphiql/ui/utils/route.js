@@ -15,18 +15,30 @@
  */
 const ENDPOINT_NAME = /^[a-z][a-z0-9-]{2,31}$/;
 
-// #/{org}/{site}/{endpoint}; an invalid endpoint opens the site.
+// The GraphQL Endpoints app's section, so both apps show an endpoint under the same path.
+export const ENDPOINTS_SECTION = 'graphql/endpoints';
+
+const SECTION = ENDPOINTS_SECTION.split('/');
+
+// The earlier `#/{org}/{site}/{endpoint}` links still open; the app then replaces the hash.
+function endpointSegment(segments) {
+  if (SECTION.every((part, i) => segments[i] === part)) return segments[SECTION.length];
+  return segments.length === 1 ? segments[0] : undefined;
+}
+
+// #/{org}/{site}/graphql/endpoints/{endpoint}; an invalid or missing endpoint opens the site.
 export function toRoute(details) {
   if (!details?.org) return undefined;
   const { org, site, path } = details;
   if (!site) return { org };
-  const endpoint = (path || '').split('/').filter(Boolean)[0];
+  const endpoint = endpointSegment((path || '').split('/').filter(Boolean));
   return ENDPOINT_NAME.test(endpoint ?? '') ? { org, site, endpoint } : { org, site };
 }
 
 export function buildHash({ org, site, endpoint } = {}) {
   if (!org) return '';
-  return `#/${[org, site, site && endpoint].filter(Boolean).join('/')}`;
+  if (!site) return `#/${org}`;
+  return `#/${[org, site, ENDPOINTS_SECTION, endpoint].filter(Boolean).join('/')}`;
 }
 
 export const isSameRoute = ({ route, other }) => ['org', 'site', 'endpoint']

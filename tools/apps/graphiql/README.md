@@ -2,7 +2,10 @@
 
 Run GraphQL queries against the GraphQL endpoints of a DA site, in da.live.
 
-Open it at `https://da.live/app/adobe-rnd/aem-apps/tools/apps/graphiql/graphiql#/{org}/{site}/{endpoint}`.
+Open it at `https://da.live/app/adobe-rnd/aem-apps/tools/apps/graphiql/graphiql#/{org}/{site}/graphql/endpoints/{endpoint}`,
+the same path as the GraphQL Endpoints app. The app mirrors each endpoint it opens into the da.live
+URL (`adapters/shell-url.js`), so a reload or a shared link reopens it. Earlier
+`#/{org}/{site}/{endpoint}` links still open and get the new path.
 Without an endpoint, the first endpoint of the site opens; without a site, a site picker opens.
 
 ## What it does
@@ -10,9 +13,9 @@ Without an endpoint, the first endpoint of the site opens; without a site, a sit
 - Lists the endpoints that the GraphQL Endpoints app (`tools/apps/graphql`) stores, one folder per
   endpoint in `/{org}/{site}/.da/graphql/endpoints/{name}/`. It reads them from DA, or from the
   source bus for Helix 6 sites.
-- Shows a da.live canvas, like the GraphQL Endpoints app: a bar with the endpoint as its title and,
-  at its end, the site (`org/site` with a gear) that opens the site picker. The title is a menu that
-  switches to another endpoint of the site.
+- Shows a da.live canvas, like the GraphQL Endpoints app: a bar with "GraphQL Endpoint", the
+  endpoint and, at its end, the site (`org/site` with a gear) that opens the site picker. The
+  endpoint is a menu that switches to another endpoint of the site.
 - Renders [GraphiQL](https://github.com/graphql/graphiql) 3 for the selected endpoint. GraphiQL,
   React 18 and graphql-js load from unpkg and esm.sh; GraphiQL 3 is the last release with a UMD
   build.
@@ -45,6 +48,7 @@ the sites it is configured for.
 - `graphiql.js`: the `gqi-app` element; routes the hash, loads the site, selects the endpoint.
 - `ui/header`: the bar; `ui/endpoint-menu`: the `gqi-endpoint-menu` endpoint switcher.
 - `adapters/da.js`: reads the endpoint folders and `sc.graphql.url` over the DA SDK.
+- `adapters/shell-url.js`: mirrors the route into the da.live URL.
 - `core/client.js`: the endpoint URL and the introspection.
 - `core/query.js`: the starter query.
 - `ui/graphiql`: the `gqi-graphiql` element that loads and renders GraphiQL.

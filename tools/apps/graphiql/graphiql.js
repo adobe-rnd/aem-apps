@@ -20,6 +20,7 @@ import { hashChange, loadStyle } from 'https://da.live/nx2/utils/utils.js';
 import { getColorScheme } from 'https://da.live/nx2/scripts/nx.js';
 import { showToast, VARIANT_ERROR } from 'https://da.live/nx2/blocks/shared/toast/toast.js';
 import { createDaAdapter } from './adapters/da.js';
+import { createShellUrl } from './adapters/shell-url.js';
 import { buildHash, isSameRoute, toRoute } from './ui/utils/route.js';
 import { messageStyle, renderLoading, renderMessage } from './ui/shared/message/message.js';
 import { canvasStyle } from './ui/shared/canvas/canvas.js';
@@ -36,6 +37,7 @@ const [buttonStyle, style] = await Promise.all([
 ]);
 
 const da = createDaAdapter(DA_SDK);
+const shellUrl = createShellUrl(DA_SDK);
 
 const setHash = ({ route, replace }) => {
   const url = new URL(window.location.href);
@@ -46,7 +48,8 @@ const setHash = ({ route, replace }) => {
 
 const isSameSite = (a, b) => a?.org === b?.org && a?.site === b?.site;
 
-// Routes #/{org}/{site}/{endpoint} and loads the endpoints of the site.
+// Routes #/{org}/{site}/graphql/endpoints/{endpoint} and loads the endpoints of the site. Each
+// route is mirrored into the da.live URL, so a reload or a shared link reopens the endpoint.
 class GraphiqlApp extends LitElement {
   static properties = {
     _route: { state: true },
@@ -59,7 +62,14 @@ class GraphiqlApp extends LitElement {
     this.shadowRoot.adoptedStyleSheets = [
       buttonStyle, canvasStyle, headerStyle, messageStyle, style,
     ];
-    this._unsubscribe = hashChange.subscribe((details) => this.openRoute(toRoute(details)));
+    this._unsubscribe = hashChange.subscribe((details) => {
+      const route = toRoute(details);
+      // An earlier or partial hash gets the canonical one.
+      if (route?.endpoint && window.location.hash !== buildHash(route)) {
+        setHash({ route, replace: true });
+      }
+      this.openRoute(route);
+    });
   }
 
   disconnectedCallback() {
@@ -88,6 +98,7 @@ class GraphiqlApp extends LitElement {
     if (isSameRoute({ route, other: current })) return;
     if (!isSameSite(route, current) || this._site?.error) this._site = undefined;
     this._route = route;
+    if (route?.endpoint) shellUrl.mirror(buildHash(route));
     if (!route?.site) {
       this.handleChangeSite();
       return;
@@ -109,6 +120,7 @@ class GraphiqlApp extends LitElement {
     const route = { ...this._route, endpoint };
     setHash({ route, replace });
     this._route = route;
+    shellUrl.mirror(buildHash(route));
   }
 
   async handleChangeSite() {

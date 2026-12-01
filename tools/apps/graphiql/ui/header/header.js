@@ -33,8 +33,8 @@ function renderSiteButton({ org, site, onChangeSite }) {
       @click=${onChangeSite}>${icon({ name: 'settings' })}<span class="label">${key}</span></button>`;
 }
 
-// As the GraphQL Endpoints app's endpoint bar: the endpoint as the title, which switches to
-// another endpoint of the site, then the site at the end. No bottom border.
+// As the GraphQL Endpoints app's endpoint bar: "GraphQL Endpoint" and the endpoint, which switches
+// to another endpoint of the site, then the site at the end. No bottom border.
 export function renderHeader({
   org, site, endpoint, endpoints, onChangeSite, onEndpointChange,
 }) {
@@ -42,7 +42,7 @@ export function renderHeader({
     <header class="bar title-bar">
       <div class="group group-start">
         ${endpoint ? html`
-          <h1 class="sr-only">GraphiQL: ${endpoint}</h1>
+          <h1 class="title-label">GraphQL Endpoint</h1>
           <gqi-endpoint-menu .endpoint=${endpoint} .endpoints=${endpoints}
             @endpoint-change=${onEndpointChange}></gqi-endpoint-menu>` : html`
           <h1 class="title">GraphiQL</h1>`}
