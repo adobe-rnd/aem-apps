@@ -196,19 +196,14 @@
   padding-inline-end: 28px;
 }
 
-.row-alert {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-}
-
-.row-alert.is-error {
+/* The alert keeps its colour on hover, over the quiet button's background. */
+.row-alert.is-error,
+.row-alert.is-error:hover {
   color: var(--s2-red-900);
 }
 
-.row-alert.is-warning {
+.row-alert.is-warning,
+.row-alert.is-warning:hover {
   color: var(--s2-orange-900);
 }
 

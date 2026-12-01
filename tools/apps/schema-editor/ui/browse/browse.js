@@ -196,12 +196,16 @@ class SeBrowse extends LitElement {
     return null;
   }
 
-  /** As da.live browse flags an item: an icon beside its menu, its tooltip giving the count. */
+  /**
+   * As da.live browse flags an item: a quiet icon button beside its menu, its tooltip giving the
+   * count. It does nothing when clicked; being a button lets keyboard users reach the count.
+   */
   _renderAlert(item) {
     const alert = this._alertOf(item);
     if (!alert) return nothing;
-    return html`<span class="row-alert is-${alert.severity}" role="img" aria-label=${alert.label}
-      title=${alert.label}>${icon('alert')}</span>`;
+    return html`<button type="button"
+      class="nx-action-btn-quiet nx-action-btn-icon row-alert is-${alert.severity}"
+      aria-label=${alert.label} title=${alert.label}>${icon('alert')}</button>`;
   }
 
   _renderRow(item) {
