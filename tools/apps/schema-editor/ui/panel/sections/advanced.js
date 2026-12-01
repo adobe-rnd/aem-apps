@@ -61,7 +61,7 @@ export function unsupported(ctx) {
     </p>
     ${entry.parent ? html`
       <div class="row-actions">
-        <button type="button" class="nx-action-btn"
+        <button type="button" class="nx-form-btn-secondary"
           @click=${() => remove(ctx.store, ctx.node.id)}>${icon('delete')} Delete</button>
       </div>` : nothing}
   `);

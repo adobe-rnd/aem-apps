@@ -14,7 +14,9 @@
  * limitations under the License.
  */
 import { LitElement, html } from 'da-lit';
-import { buttons, shared, loadStyle } from '../shared/styles.js';
+import {
+  buttons, shared, form, loadStyle,
+} from '../shared/styles.js';
 import { BusController } from '../shared/bus-controller.js';
 
 const panelStyle = await loadStyle(import.meta.url);
@@ -55,7 +57,8 @@ export class PanelView extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [buttons, shared, panelStyle, ...this.constructor.sheets];
+    const { sheets } = this.constructor;
+    this.shadowRoot.adoptedStyleSheets = [buttons, shared, form, panelStyle, ...sheets];
   }
 
   get bus() {

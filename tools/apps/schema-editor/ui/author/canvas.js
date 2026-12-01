@@ -21,7 +21,9 @@ import {
   moveBy, duplicate, remove, makeReusable, deleteComponent, newComponent, editComponent,
 } from '../shared/actions.js';
 import { insertPaletteItem } from '../shared/palette.js';
-import { buttons, shared, loadStyle } from '../shared/styles.js';
+import {
+  buttons, shared, form, loadStyle,
+} from '../shared/styles.js';
 import {
   kindLabel, constraintChips, cardIcon, useCounts,
 } from './card-info.js';
@@ -85,7 +87,7 @@ class SeCanvas extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [buttons, shared, style];
+    this.shadowRoot.adoptedStyleSheets = [buttons, shared, form, style];
   }
 
   willUpdate(changed) {
@@ -504,7 +506,7 @@ class SeCanvas extends LitElement {
         ${icon('component', 'empty-icon')}
         <h2>No components yet</h2>
         <p>Define a set of fields once, like an address, and reuse it across the schema.</p>
-        <button type="button" class="nx-btn-accent" @click=${() => newComponent(this.store)}>
+        <button type="button" class="nx-form-btn-primary" @click=${() => newComponent(this.store)}>
           New component</button>
       </div>
     `;

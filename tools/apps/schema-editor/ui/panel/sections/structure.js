@@ -57,7 +57,7 @@ export function reuse(ctx) {
   return section('reuse', 'Reuse', html`
     <p class="hint">Turn this ${what} into a component to use it in other places and edit it once.</p>
     <div class="row-actions">
-      <button type="button" class="nx-action-btn"
+      <button type="button" class="nx-form-btn-secondary"
         @click=${() => makeReusable(ctx.store, ctx.node.id)}>
         ${icon('component')} Make reusable</button>
     </div>
@@ -74,7 +74,7 @@ export function items(ctx) {
       <div class="row-actions">
         <se-add-picker .model=${ctx.model} .parentId=${node.id}
           @pick=${(e) => insertPaletteItem(ctx.store, e.detail, { parentId: node.id })}>
-          <button slot="trigger" type="button" class="nx-action-btn">${icon('add')} Choose item</button>
+          <button slot="trigger" type="button" class="nx-form-btn-secondary">${icon('add')} Choose item</button>
         </se-add-picker>
       </div>
     `}

@@ -119,10 +119,10 @@ function renderPaste(ctx) {
       <se-textarea label="Paste choices" description="One choice per line."
         .value=${draft} @input=${(e) => ctx.view.set('pasteDraft', e.target.value)}></se-textarea>
       <div class="row-actions">
-        <button type="button" class="nx-btn-primary"
+        <button type="button" class="nx-form-btn-primary"
           ?disabled=${!parseChoices(draft).length}
           @click=${() => applyPaste(ctx, draft, false)}>Add</button>
-        <button type="button" class="nx-action-btn"
+        <button type="button" class="nx-form-btn-secondary"
           ?disabled=${!parseChoices(draft).length}
           @click=${() => applyPaste(ctx, draft, true)}>Replace all</button>
         <button type="button" class="nx-action-btn-quiet"
@@ -157,7 +157,7 @@ export function choices(ctx) {
     <p class="hint" id="choices-hint">Drag or Alt+↑ / Alt+↓ reorders. ${modKey()}Z undoes.</p>
     ${ctx.view.get('pasting') ? renderPaste(ctx) : html`
       <div class="row-actions">
-        <button type="button" class="nx-action-btn"
+        <button type="button" class="nx-form-btn-secondary"
           @click=${() => ctx.update({ enum: [...list, nextChoice(list)] })}>
           ${icon('add')} Add choice</button>
         <button type="button" class="nx-action-btn-quiet"

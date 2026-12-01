@@ -16,7 +16,9 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { routeHash } from '../../core/routes.js';
 import { createModel } from '../../core/model/elements.js';
-import { buttons, shared, loadStyle } from '../shared/styles.js';
+import {
+  buttons, shared, form, loadStyle,
+} from '../shared/styles.js';
 import { BusController } from '../shared/bus-controller.js';
 import { saveSchema } from '../shared/actions.js';
 import './header.js';
@@ -71,7 +73,7 @@ class SeAuthor extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [buttons, shared, style];
+    this.shadowRoot.adoptedStyleSheets = [buttons, shared, form, style];
     window.addEventListener('keydown', this._onKeydown);
   }
 
@@ -115,9 +117,9 @@ class SeAuthor extends LitElement {
         <p class="muted">${error}</p>
         ${raw ? html`<pre class="raw">${raw}</pre>` : nothing}
         <div class="actions">
-          <a class="nx-action-btn" href=${routeHash({ org, site })}>Back to schemas</a>
+          <a class="nx-form-btn-secondary" href=${routeHash({ org, site })}>Back to schemas</a>
           ${missing ? html`
-            <button type="button" class="nx-btn-accent" @click=${this._create}>Create it</button>
+            <button type="button" class="nx-form-btn-primary" @click=${this._create}>Create it</button>
           ` : nothing}
         </div>
       </section>

@@ -54,7 +54,7 @@ export function reference(ctx) {
   })}
     ${def ? html`
       <div class="row-actions">
-        <button type="button" class="nx-action-btn"
+        <button type="button" class="nx-form-btn-secondary"
           @click=${() => editComponent(ctx.store, { nodeId: node.id })}>${icon('edit')} Edit component</button>
       </div>
       <div class="detach">

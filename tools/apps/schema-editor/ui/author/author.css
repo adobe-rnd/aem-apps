@@ -75,10 +75,6 @@ se-header {
   gap: 12px;
 }
 
-.error-state a {
-  text-decoration: none;
-}
-
 .raw {
   overflow: auto;
   max-height: 240px;

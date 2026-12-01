@@ -70,7 +70,7 @@ export function pattern(ctx) {
   })}
     <div class="row-actions">
       <nx-menu placement="below-start" .items=${presets} @select=${(e) => applyPreset(e.detail.id)}>
-        <button slot="trigger" type="button" class="nx-action-btn" @click=${fitMenuOnOpen}>
+        <button slot="trigger" type="button" class="nx-form-btn-secondary" @click=${fitMenuOnOpen}>
           Presets ${icon('chevronDown')}</button>
       </nx-menu>
     </div>
