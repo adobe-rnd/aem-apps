@@ -32,7 +32,7 @@ later.
 - Each screen is a da.live canvas: a 48px top bar and scrolling content, as
   da.live browse: the title, the search centered, then the controls. Without a
   site, the site picker opens on load.
-- The list's bar has the "Endpoints" title, the endpoint search, Sort, the
+- The list's bar has the "GraphQL Endpoints" title, the endpoint search, Sort, the
   site (opens the site picker) and New. Each row shows the
   endpoint's path (`/{org}/{site}/endpoints/{name}/graphql`) and a link that
   opens it in [GraphiQL](../graphiql/README.md) (from `?ref=graphiql` until it
