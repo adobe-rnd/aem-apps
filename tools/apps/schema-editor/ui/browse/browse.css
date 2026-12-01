@@ -212,9 +212,28 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 0 12px;
-  padding-inline-end: 4px;
+  margin: 0;
   white-space: nowrap;
+}
+
+.alert-summary .alert-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: var(--s2-blue-900);
+  cursor: pointer;
+}
+
+.alert-summary .alert-open:hover {
+  text-decoration: underline;
+}
+
+.alert-summary .alert-open:focus-visible {
+  outline: 2px solid var(--s2-blue-800);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 
 .alert-summary.is-error svg {

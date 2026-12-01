@@ -231,10 +231,10 @@ class SeBrowse extends LitElement {
     return html`
       <nx-popover class="alert-popover" @close=${() => { this._alertItem = null; }}>
         ${alert ? html`
-          <p class="alert-summary is-${alert.severity}">${icon('alert')}${alert.label}</p>
-          <div slot="actions">
-            <button type="button" class="nx-btn-primary nx-btn-sm" @click=${open}>Open issues</button>
-          </div>` : nothing}
+          <p class="alert-summary is-${alert.severity}">
+            ${icon('alert')}<span>${alert.label}</span><span aria-hidden="true">·</span>
+            <button type="button" class="alert-open" @click=${open}>Open issues</button>
+          </p>` : nothing}
       </nx-popover>
     `;
   }
