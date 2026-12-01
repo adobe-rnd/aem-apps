@@ -54,7 +54,7 @@ export function renderHeader({
 }
 
 // The endpoint list's bar, as da.live browse: the title, `search` centered, then the site and
-// `end` (New). The column headings sort.
+// `end` (New), a divider between them. The column headings sort.
 export function renderBrowseHeader({
   org, site, onChangeSite, search, end,
 }) {
@@ -64,6 +64,7 @@ export function renderBrowseHeader({
       <div class="group group-center">${search ?? nothing}</div>
       <div class="group group-end">
         ${site ? renderSiteButton({ org, site, onChangeSite }) : nothing}
+        ${site && end ? html`<span class="divider" aria-hidden="true"></span>` : nothing}
         ${end ?? nothing}
       </div>
     </header>`;

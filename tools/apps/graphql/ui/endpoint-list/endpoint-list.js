@@ -106,7 +106,7 @@ class EndpointList extends LitElement {
           <a class="nx-action-btn-quiet nx-action-btn-icon" target="_blank" rel="noopener"
             href=${this.graphiqlHrefOf(endpoint)}
             title="Open in GraphiQL" aria-label="Open ${endpoint} in GraphiQL">${icon({ name: 'openIn' })}</a>
-          <nx-menu placement="below-end" .items=${this.menuItems}
+          <nx-menu size="m" placement="below-end" .items=${this.menuItems}
             @select=${({ detail }) => this.handleAction(endpoint, detail.id)}>
             <button slot="trigger" type="button" class="nx-action-btn-quiet nx-action-btn-icon"
               aria-label="Actions for ${endpoint}">${icon({ name: 'more' })}</button>

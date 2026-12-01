@@ -40,6 +40,14 @@
   white-space: nowrap;
 }
 
+.divider {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 8px;
+  background: var(--s2-gray-300);
+}
+
 .site-btn .label {
   overflow: hidden;
   max-width: 24ch;
