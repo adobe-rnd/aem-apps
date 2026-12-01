@@ -196,16 +196,14 @@ class SeBrowse extends LitElement {
     return null;
   }
 
-  /**
-   * As da.live browse flags an item: a quiet icon button beside its menu, its tooltip giving the
-   * count. It does nothing when clicked; being a button lets keyboard users reach the count.
-   */
+  /** As da.live browse flags an item: an icon beside its menu; it opens the schema's issues. */
   _renderAlert(item) {
     const alert = this._alertOf(item);
     if (!alert) return nothing;
+    const open = () => this.dispatchEvent(new CustomEvent('open-issues', { detail: item.name }));
     return html`<button type="button"
       class="nx-action-btn-quiet nx-action-btn-icon row-alert is-${alert.severity}"
-      aria-label=${alert.label} title=${alert.label}>${icon('alert')}</button>`;
+      aria-label="${alert.label}, show them" title=${alert.label} @click=${open}>${icon('alert')}</button>`;
   }
 
   _renderRow(item) {

@@ -141,8 +141,17 @@ class SeApp extends LitElement {
       }),
     ];
     this._store = store;
-    store.load();
+    const showIssues = this._issuesFor === name;
+    this._issuesFor = null;
+    store.load().then(() => {
+      if (showIssues) store.bus.panelRequest.emit({ view: 'issues', open: true });
+    });
   }
+
+  _openIssues = ({ detail: name }) => {
+    this._issuesFor = name;
+    window.location.hash = routeHash({ ...this._route, name });
+  };
 
   _closeSession() {
     this._sessionSubs?.forEach((unsubscribe) => unsubscribe());
@@ -199,7 +208,7 @@ class SeApp extends LitElement {
     if (screen === SCREENS.BROWSE) {
       return html`
         <se-browse .org=${org} .site=${site} .repository=${repository} .chat=${chat}
-          @change-site=${this._changeSite}></se-browse>
+          @change-site=${this._changeSite} @open-issues=${this._openIssues}></se-browse>
       `;
     }
     if (screen === SCREENS.AUTHOR && this._store) return this._renderAuthor();
