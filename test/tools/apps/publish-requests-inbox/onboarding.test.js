@@ -76,6 +76,31 @@ describe('v1 inbox setup link', () => {
   });
 });
 
+describe('v1 inbox navigation', () => {
+  it('preserves env and ref across links and inline navigation', () => {
+    const browser = {
+      location: { search: '?env=ci&ref=rpfix&path=/old', pathname: '/inbox' },
+      history: {
+        replaceState: (_data, _unused, href) => {
+          browser.location.search = new URL(href, 'https://example.com').search;
+        },
+      },
+    };
+    const inbox = app({ window: browser });
+    inbox.context = { org: 'adobe-rnd', repo: 'aem-apps' };
+    [inbox.getReviewUrl({ path: '/page' }), inbox.getInboxUrl()].forEach((href) => {
+      const url = new URL(href);
+      assert.equal(url.searchParams.get('env'), 'ci');
+      assert.equal(url.searchParams.get('ref'), 'rpfix');
+    });
+    inbox.updateUrl({ org: 'other', site: 'another' });
+    const params = new URLSearchParams(browser.location.search);
+    assert.equal(params.get('env'), 'ci');
+    assert.equal(params.get('ref'), 'rpfix');
+    assert.equal(params.has('path'), false);
+  });
+});
+
 describe('v1 inbox setup detection', () => {
   const rules = { 'publish-workflow-config': { data: [{ pattern: '/*', approvers: 'a@example.com' }] } };
   const check = async ({
