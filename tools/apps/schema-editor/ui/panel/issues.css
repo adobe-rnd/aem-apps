@@ -59,7 +59,6 @@
   border: none;
   border-radius: 8px;
   font: inherit;
-  font-weight: 700;
   text-align: start;
   color: var(--s2-gray-900);
   background: transparent;
@@ -87,11 +86,9 @@
 .group-label {
   min-width: 0;
   line-height: 20px;
-  overflow-wrap: anywhere;
 }
 
 .group-label .trail {
-  font-weight: 400;
   color: var(--s2-gray-700);
 }
 
