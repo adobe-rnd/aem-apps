@@ -200,8 +200,8 @@ class SeSchemaJson extends LitElement {
     const at = problem?.line ? ` (line ${problem.line}, column ${problem.column})` : '';
     return html`
       <p id="json-status" class="status ${problem ? 'is-error' : 'muted'}" role="status">
-        ${problem ? html`${icon('alert')}<span>${problem.error}${at}. Until it’s fixed, the schema
-          keeps its last valid version.</span>` : 'Edits apply as you type.'}
+        ${problem ? html`${icon('alert')}<span>${problem.error}${at}. The last valid version of
+          the schema is kept until this is fixed.</span>` : 'Changes sync with Build and Components.'}
       </p>
     `;
   }
