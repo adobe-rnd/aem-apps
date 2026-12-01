@@ -8,11 +8,6 @@
     font-weight: var(--s2-component-m-bold-font-weight);
   }
 
-  /* 12px each side, as on the list's bar. */
-  .site-divider {
-    margin: 0 4px;
-  }
-
   .hint {
     flex: 0 1 auto;
     overflow: hidden;
@@ -23,94 +18,59 @@
     white-space: nowrap;
   }
 
-  .status-light {
-    flex: 0 1 auto;
-    overflow: hidden;
-    min-width: 16px;
-    text-overflow: ellipsis;
+  /* S2 disabled accent: a neutral fill instead of a washed-out blue. */
+  .save:disabled {
+    opacity: 1;
+    color: var(--s2-gray-400);
+    background: var(--s2-gray-100);
   }
 }
 
-.bar nx-search.off {
-  visibility: hidden;
+/* As the Schema Editor's: a dot and "Unsaved changes" beside the title, the first to give way. */
+.status {
+  display: inline-flex;
+  flex: 0 1000 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-inline-start: 4px;
+  font-size: var(--s2-component-s-regular-font-size);
+  color: var(--s2-gray-700);
+  white-space: nowrap;
 }
 
-/* The SDL editor fills the page's height, in the body width, and scrolls inside itself. */
-.page.graphql {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
+.status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
-  gql-sdl-panel {
-    flex: 1;
-    min-height: 0;
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--s2-orange-700);
+}
+
+/* The schemas span the canvas, as the endpoint list; the intro and count line up with the rows. */
+.browse {
+  padding-block-start: 16px;
+
+  > .inline-alert {
+    margin-block-start: 0;
   }
 }
 
-/* Narrow canvas: the bar takes rows for the endpoint, buttons and site gear, then the tabs, then the
- * search, which the SDL tab drops; the hint and the status light give their room to the buttons. */
+/* Narrower: the status keeps its dot. */
+@container (width < 760px) {
+  .status-text {
+    display: none;
+  }
+}
+
+/* Narrow: the hint gives its room to the buttons. */
 @container (width < 640px) {
-  .bar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto auto auto;
-    grid-template-areas:
-      'start discard save divider gear'
-      'tabs tabs tabs tabs tabs'
-      'search search search search search';
-    gap: 8px;
-    height: auto;
-    padding-block: 8px;
-  }
-
-  .group-start {
-    grid-area: start;
-  }
-
-  .group-center {
-    grid-area: tabs;
-    justify-self: start;
-  }
-
-  .group-end {
-    display: contents;
-
-    /* No intrinsic width, so the search fills its row without widening the buttons above. */
-    nx-search {
-      grid-area: search;
-      min-width: 0;
-      contain: inline-size;
-
-      /* Lines the search icon up with the crumb above. */
-      margin-inline-start: 7px;
-    }
-
-    nx-search.off {
-      display: none;
-    }
-
-    .discard {
-      grid-area: discard;
-    }
-
-    .save {
-      grid-area: save;
-    }
-
-    /* Without Save, the divider has nothing to set apart. */
-    .site-divider {
-      grid-area: divider;
-    }
-
-    .change-site {
-      grid-area: gear;
-    }
-
-    :is(.hint, .status-light) {
-      display: none;
-    }
-
-    &:not(:has(.save)) .site-divider {
-      display: none;
-    }
+  .group-end .hint {
+    display: none;
   }
 }

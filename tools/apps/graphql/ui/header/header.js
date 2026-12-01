@@ -16,7 +16,7 @@
 /* eslint-disable import/no-unresolved */
 import { html, nothing } from 'da-lit';
 import { loadStyle } from 'https://da.live/nx2/utils/utils.js';
-import { buildHash, ENDPOINTS_SECTION } from '../utils/route.js';
+import { buildHash } from '../utils/route.js';
 import { icon } from '../utils/icons.js';
 
 // The app's top bar, rendered by each screen into its own shadow root so the screen styles its
@@ -34,31 +34,20 @@ function renderSite({ org, site, onChangeSite }) {
       @click=${onChangeSite}>${icon({ name: 'settings' })}</button>`;
 }
 
-// GraphQL › endpoints › {endpoint}; the trail is app-specific, so it is not nx-breadcrumb.
-function renderTrail({ org, site, endpoint }) {
-  const current = (label) => html`<span class="crumb-label" aria-current="page">${label}</span>`;
-  const section = endpoint && site
-    ? html`<a class="crumb-label" href=${buildHash({ org, site })}>${ENDPOINTS_SECTION}</a>`
-    : current(ENDPOINTS_SECTION);
-  return html`
-    <nav class="trail" aria-label="Breadcrumb">
-      <ol>
-        <li class="crumb"><span class="crumb-label">GraphQL</span></li>
-        <li class="crumb">${section}</li>
-        ${endpoint ? html`<li class="crumb">${current(endpoint)}</li>` : nothing}
-      </ol>
-    </nav>`;
-}
-
-// `center` and `end` fill the bar's center and end groups.
+// An endpoint's bar, as the Schema Editor's: back to the list, the endpoint as the title and its
+// `status`, `search` centered as on the list, then `end` and the site gear.
 export function renderHeader({
-  org, site, endpoint, onChangeSite, center, end,
+  org, site, endpoint, onChangeSite, status, search, end,
 }) {
   return html`
-    <header class="bar">
-      <h1 class="sr-only">${endpoint ?? 'GraphQL endpoints'}</h1>
-      <div class="group group-start">${renderTrail({ org, site, endpoint })}</div>
-      ${center ? html`<div class="group group-center">${center}</div>` : nothing}
+    <header class="bar centered-bar">
+      <div class="group group-start">
+        <a class="nx-action-btn-icon back" href=${buildHash({ org, site })} title="All endpoints"
+          aria-label="Back to all endpoints">${icon({ name: 'chevronLeft' })}</a>
+        <h1 class="title">${endpoint}</h1>
+        ${status ?? nothing}
+      </div>
+      <div class="group group-center">${search ?? nothing}</div>
       <div class="group group-end">
         ${end ?? nothing}
         ${site ? html`
@@ -83,7 +72,7 @@ export function renderBrowseHeader({
   org, site, onChangeSite, search, sort, end,
 }) {
   return html`
-    <header class="bar browse-bar">
+    <header class="bar centered-bar browse-bar">
       <div class="group group-start"><h1 class="title">Endpoints</h1></div>
       <div class="group group-center">${search ?? nothing}</div>
       <div class="group group-end">

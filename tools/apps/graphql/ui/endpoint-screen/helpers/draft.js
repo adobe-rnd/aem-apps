@@ -52,7 +52,7 @@ export function getSaveState({
 }) {
   const pending = draft.isNew || !!dirty;
   const resave = !pending && !!shift;
-  // The Schemas tab explains an empty selection, so it isn't repeated next to Save.
+  // The endpoint screen explains an empty selection, so it isn't repeated next to Save.
   const showHint = blocker && blocker !== NO_SCHEMAS_MESSAGE;
   return {
     canSave: !blocker && !busy && (pending || resave),

@@ -28,22 +28,22 @@ per-site sections later.
   back/forward moves between endpoints.
 - An invalid endpoint name in the hash opens the list. An endpoint, or site
   schemas, that cannot be loaded shows an error toast and returns to the list.
-- Each screen is a da.live canvas: a 48px top bar and scrolling content. The
-  bar starts with the GraphQL › endpoints › {endpoint} trail and ends with a
-  gear that opens the site picker. Without a site, the picker opens on load.
-- The list's bar has the endpoint search, Sort and New. Each row shows the
+- Each screen is a da.live canvas: a 48px top bar and scrolling content, as
+  da.live browse: the title, the search centered, then the controls. Without a
+  site, the site picker opens on load.
+- The list's bar has the "Endpoints" title, the endpoint search, Sort, the
+  site (opens the site picker) and New. Each row shows the
   endpoint's path (`/{org}/{site}/endpoints/{name}/graphql`) and a link that
   opens it in [GraphiQL](../graphiql/README.md) (from `?ref=graphiql` until it
   is on main); its menu opens the endpoint, copies its full URL on
   the [`sc.graphql.url` worker](#configuration), opens it in GraphiQL, or
   deletes it.
-- An endpoint's bar has the Schemas and GraphQL SDL tabs, the schema search
-  (Schemas tab), the unsaved status, and Discard and Save.
-- Under 640px, Sort shows only its icon, and the trail shows only the link
-  back to the list and the current crumb. The list's bar takes two rows: the
-  crumb, New and the gear over the search and Sort. List rows show only the
-  name and the menu. An endpoint's bar puts the trail, buttons and gear on top,
-  the tabs under them, and, on the Schemas tab, the search under the tabs.
+- An endpoint's bar, as the schema editor's, has a link back to the list, the
+  endpoint name, the unsaved status, the schema search, Discard and Save, and
+  a gear that opens the site picker.
+- Under 800px, Sort and the site show only their icons. Under 640px, each bar
+  takes two rows: the title and controls over the search. List rows show only
+  the name and the menu.
 - New opens a dialog for the name, then an unsaved endpoint screen
   at `#/{org}/{site}/endpoints/{name}`. Cancel replaces the hash with
   `#/{org}/{site}/endpoints`, and so do saving and deleting an endpoint.
@@ -58,7 +58,7 @@ per-site sections later.
 - Deleting unpublishes the endpoint, so the engine stops serving it, then
   removes its document. If unpublishing fails, the endpoint is kept; delete
   again to retry.
-- The Schemas tab opens with a short explanation of the list: the schemas the
+- An endpoint's screen opens with a short explanation of the list: the schemas the
   endpoint serves, from which saving generates its GraphQL schema. It marks
   schemas that are added to the saved endpoint, invalid, not found, or being
   added or removed, and links to the schema editor. The bar search matches titles, IDs and these statuses; with several
@@ -251,14 +251,13 @@ adapters/                   the app's core instance and DA config
 ui/                         custom elements, UI helpers and icons
   endpoints-screen/         endpoint list, new endpoint dialog, delete, read-only notice
     helpers/endpoints.js    endpoint rows: filter, sort
-  endpoint-screen/          one endpoint: tabs, search and save actions in the bar
+  endpoint-screen/          one endpoint: search and save actions in the bar
     helpers/draft.js        schema selection, dirty check, save state
   new-endpoint-dialog/      asks for a new endpoint's name
-  header/                   renderHeader: the bar template with trail and site gear
+  header/                   the list's and an endpoint's bar templates
   endpoint-list/            list rows, endpoint URLs, row menu
-  schemas-panel/            Schemas tab: selection list, filtered by the bar search
+  schemas-panel/            schema selection list, filtered by the bar search
     helpers/options.js      schema rows: filter, sort, schema status
-  sdl-panel/                GraphQL SDL tab: problems + lazy read-only CodeMirror
   shared/                   generic components with no GraphQL knowledge
     canvas/                 canvas layout and bar chrome (groups, divider)
     list/                   list styles and sort headings, as in the schema editor
@@ -278,8 +277,8 @@ ui/                         custom elements, UI helpers and icons
 - Buttons, icon buttons and the loading spinner use nx2's `buttons.css`;
   toasts and dialogs use nx2's `toast` and `nx-dialog`; form fields use
   nx2's `form.css`.
-- The site picker, `gql-confirm`, `nx-dialog` and
-  `gql-sdl-panel` are imported when first needed.
+- The site picker, `gql-confirm` and `nx-dialog` are imported when first
+  needed.
 - Only the endpoint screen imports `core/sdl.js`, dynamically and in parallel
   with the endpoint and schema requests, and `core/operations.js` imports it
   only when generating, so the list screen never loads graphql-js. No other
@@ -299,8 +298,7 @@ ui/                         custom elements, UI helpers and icons
   `change-site` (the gear). Components below the screens never call the
   store. `schemas-select` bubbles and is composed, so it reaches the endpoint
   screen without being re-dispatched; other events don't bubble. The schemas
-  panel takes the bar search as its `query`, and the SDL panel emits
-  `schemas-show` to switch to the Schemas tab.
+  panel takes the bar search as its `query`.
 
 ## Dependencies
 

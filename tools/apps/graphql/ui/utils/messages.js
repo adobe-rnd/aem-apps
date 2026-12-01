@@ -55,8 +55,3 @@ export const READ_ONLY = {
 export const endpointSaved = (name) => `Endpoint "${name}" saved.`;
 
 export const endpointDeleted = (name) => `Endpoint "${name}" deleted.`;
-
-export function describeProblem({ schemaId, pointer, message }) {
-  if (!schemaId) return message;
-  return `${schemaId}${pointer ? ` #${pointer}` : ''}: ${message}`;
-}

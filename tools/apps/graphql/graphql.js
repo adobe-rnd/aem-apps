@@ -217,7 +217,9 @@ class Graphql extends LitElement {
     const onChangeSite = () => this.handleChangeSite();
     return html`
       ${endpoint
-    ? renderHeader({ org, site, onChangeSite })
+    ? renderHeader({
+      org, site, endpoint, onChangeSite,
+    })
     : renderBrowseHeader({ org, site, onChangeSite })}
       <div class="content">${this.renderState()}</div>`;
   }

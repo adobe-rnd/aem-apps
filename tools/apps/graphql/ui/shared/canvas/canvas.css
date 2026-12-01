@@ -96,7 +96,7 @@
   overflow: auto;
 }
 
-/* The endpoint list spans the canvas, as da.live browse. */
+/* A screen's content spans the canvas, as da.live browse. */
 .browse {
   container-type: inline-size;
   box-sizing: border-box;
@@ -108,15 +108,4 @@
   > .inline-alert {
     margin: 16px 16px 0;
   }
-}
-
-.page {
-  container-type: inline-size;
-  box-sizing: border-box;
-  display: grid;
-  align-content: start;
-  gap: 16px;
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 24px 24px 48px;
 }

@@ -31,9 +31,7 @@ import {
   inlineAlertStyle, renderInlineAlert, renderReadOnlyAlert,
 } from '../shared/inline-alert/inline-alert.js';
 import { messageStyle, renderLoading } from '../shared/message/message.js';
-import { renderStatusLight, statusLightStyle } from '../shared/status-light/status-light.js';
 import 'https://da.live/nx2/blocks/shared/search/search.js';
-import 'https://da.live/nx2/blocks/shared/segmented-btn/segmented.js';
 import '../schemas-panel/schemas-panel.js';
 
 const [buttonStyle, style] = await Promise.all([
@@ -43,19 +41,13 @@ const [buttonStyle, style] = await Promise.all([
 
 const EL_NAME = 'gql-endpoint-screen';
 
-// The bar's view switch, as in the schema editor.
-const TABS = [
-  { value: 'schemas', label: 'Schemas' },
-  { value: 'graphql', label: 'GraphQL SDL' },
-];
-
 const RESAVE_TITLE = 'Regenerate the SDL from the current schemas, then save and publish it again';
 const HOLD_SHIFT_TITLE = 'No unsaved changes. Hold Shift to resave';
 // Pointer events carry Shift too, for when the canvas frame doesn't have the keyboard focus.
 const SHIFT_EVENTS = ['keydown', 'keyup', 'pointermove', 'blur'];
 
 // One endpoint's screen; `isNew` starts an unsaved endpoint called `name`. The bar holds the
-// tabs, the Schemas search and the save actions; the tab panel scrolls under it.
+// schema search and the save actions; the schemas scroll under it.
 // Emits `change-site`, `endpoints-change` (after creating) and `route-change`.
 class EndpointScreen extends LitElement {
   static properties = {
@@ -66,14 +58,12 @@ class EndpointScreen extends LitElement {
     _draft: { state: true },
     _schemas: { state: true },
     _busy: { state: true },
-    _tab: { state: true },
     _query: { state: true },
     _shift: { state: true },
   };
 
   constructor() {
     super();
-    this._tab = 'schemas';
     this._query = '';
     this._shift = false;
   }
@@ -81,8 +71,7 @@ class EndpointScreen extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [
-      buttonStyle, canvasStyle, headerStyle, inlineAlertStyle, messageStyle, statusLightStyle,
-      style,
+      buttonStyle, canvasStyle, headerStyle, inlineAlertStyle, messageStyle, style,
     ];
     SHIFT_EVENTS.forEach((type) => window.addEventListener(type, this.trackShift));
   }
@@ -207,26 +196,12 @@ class EndpointScreen extends LitElement {
     this.navigate({ org, site });
   }
 
-  selectTab(id) {
-    if (id === 'graphql') import('../sdl-panel/sdl-panel.js');
-    this._tab = id;
-  }
-
-  renderTabs() {
-    if (!this._draft) return nothing;
-    return html`
-      <nx-segmented-btn label="View" .items=${TABS} .value=${this._tab}
-        @change=${({ detail }) => this.selectTab(detail.value)}></nx-segmented-btn>`;
-  }
-
-  // The search keeps its place, hidden, on the SDL tab so switching tabs doesn't move the bar.
+  // Centered in the bar, as the endpoint list's search; there once there are schemas.
   renderSearch() {
     if (!this._options.length) return nothing;
-    const off = this._tab !== 'schemas';
     return html`
-      <nx-search size="m" class=${off ? 'off' : nothing} ?inert=${off} placeholder="Search schemas"
-        label="Search schemas" .value=${this._query}
-        @input=${({ target }) => { this._query = target.value ?? ''; }}>
+      <nx-search variant="field" size="m" placeholder="Search schemas" label="Search schemas"
+        .value=${this._query} @input=${({ target }) => { this._query = target.value ?? ''; }}>
       </nx-search>`;
   }
 
@@ -237,18 +212,25 @@ class EndpointScreen extends LitElement {
     const {
       canSave, pending, resave, hint,
     } = this.saveState;
-    const unsaved = pending && !draft.isNew;
     let saveTitle = nothing;
     if (resave) saveTitle = RESAVE_TITLE;
     else if (!pending && !busy) saveTitle = HOLD_SHIFT_TITLE;
     return html`
       ${hint ? html`<span class="hint" title=${hint}>${hint}</span>` : nothing}
-      ${unsaved ? renderStatusLight({ variant: 'notice', label: 'Unsaved changes' }) : nothing}
       <button type="button" class="nx-action-btn discard" ?disabled=${!pending || busy}
         @click=${this.discard}>${draft.isNew ? 'Cancel' : 'Discard'}</button>
       <button type="button" class="nx-btn-accent save" ?disabled=${!canSave}
         title=${saveTitle}
         @click=${this.save}>${busy ? 'Saving…' : 'Save'}</button>`;
+  }
+
+  // As the Schema Editor's: a dot and "Unsaved changes" beside the title.
+  renderStatus() {
+    const unsaved = this.site.canWrite && !this._draft.isNew && this.saveState.pending;
+    return html`
+      <span class="status" role="status">${unsaved ? html`
+        <span class="dot" aria-hidden="true"></span>
+        <span class="status-text">Unsaved changes</span>` : nothing}</span>`;
   }
 
   renderBar() {
@@ -259,8 +241,9 @@ class EndpointScreen extends LitElement {
       site,
       endpoint: this.name,
       onChangeSite: () => this.dispatchEvent(new Event('change-site')),
-      center: this.renderTabs(),
-      end: loaded ? html`${this.renderSearch()}${this.renderActions()}` : undefined,
+      status: loaded ? this.renderStatus() : undefined,
+      search: loaded ? this.renderSearch() : undefined,
+      end: loaded ? this.renderActions() : undefined,
     });
   }
 
@@ -270,11 +253,6 @@ class EndpointScreen extends LitElement {
   }
 
   renderPanel() {
-    if (this._tab === 'graphql') {
-      return html`
-        <gql-sdl-panel .preview=${this._preview} ?hasSchemas=${this._draft.schemas.length > 0}
-          @schemas-show=${() => this.selectTab('schemas')}></gql-sdl-panel>`;
-    }
     const { canWrite } = this.site;
     return html`
       ${this.renderNoSchemas()}
@@ -290,9 +268,8 @@ class EndpointScreen extends LitElement {
 
   renderContent() {
     if (!this._draft) return renderLoading('Loading endpoint…');
-    const { label } = TABS.find(({ value }) => value === this._tab);
     return html`
-      <section class="page ${this._tab}" aria-label=${label}>
+      <section class="browse" aria-label="Schemas">
         ${this.site.canWrite ? nothing : renderReadOnlyAlert()}
         ${this.renderPanel()}
       </section>`;

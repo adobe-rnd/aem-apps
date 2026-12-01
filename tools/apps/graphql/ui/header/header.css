@@ -1,100 +1,30 @@
-.group-start .trail {
+/* The bar's title, as the Schema Editor's: the endpoint, or "Endpoints" on the list. */
+.title {
   flex: 0 1 auto;
-  min-width: 48px;
-}
-
-.trail ol {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  margin: 0;
-  padding: 0 6px;
-  list-style: none;
-  font-size: var(--s2-component-l-regular-font-size, 16px);
-  line-height: 20px;
-  color: var(--s2-gray-700);
-}
-
-.crumb {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-
-  &:not(:first-child)::before {
-    flex-shrink: 0;
-    width: 8px;
-    height: 8px;
-    margin-inline: var(--s2-spacing-75);
-    background-color: currentcolor;
-    mask: url('/tools/apps/graphql/ui/img/icons/s2-icon-chevronleft-10-n.svg') center / contain no-repeat;
-    content: '';
-  }
-
-  /* The current crumb keeps its room longest. */
-  &:not(:last-child) {
-    flex-shrink: 100;
-  }
-}
-
-.crumb-label {
   overflow: hidden;
-  min-width: 0;
-  color: inherit;
-  text-decoration: none;
+  min-width: 48px;
+  max-width: 40ch;
+  margin: 0;
+  padding: 4px 6px;
+  font-size: var(--s2-component-l-bold-font-size, 16px);
+  font-weight: 700;
+  line-height: 20px;
+  color: var(--s2-gray-900);
   text-overflow: ellipsis;
   white-space: nowrap;
-
-  &[aria-current] {
-    font-weight: 700;
-    color: var(--s2-gray-900);
-  }
 }
 
-a.crumb-label {
-  &:hover {
-    color: var(--s2-gray-900);
-  }
-
-  &:focus-visible {
-    border-radius: var(--s2-corner-radius-100);
-    outline: 2px solid var(--s2-blue-800);
-    outline-offset: 2px;
-  }
+.back {
+  box-sizing: border-box;
+  color: var(--s2-gray-700);
+  text-decoration: none;
 }
 
-/* A narrow bar keeps the current crumb and the link back. */
-@container (width < 640px) {
-  /* A linked crumb stays as the way back to the list. */
-  .crumb:not(:last-child, :has(a)) {
-    display: none;
-  }
-
-  .crumb:has(a)::before,
-  .crumb:not(:has(a)) + .crumb:last-child::before {
-    display: none;
-  }
-}
-
-/* The endpoint list's bar, as da.live browse: title | search | controls, the outer columns equal
- * so the search stays centered (the controls' column grows if they need more room), and no
- * bottom border over the full-width list. */
-.browse-bar {
+/* As da.live browse: title | search | controls, the outer columns equal so the search stays
+ * centered (the controls' column grows if they need more room). */
+.centered-bar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 360px) minmax(max-content, 1fr);
-  border-block-end: 0;
-
-  .title {
-    overflow: hidden;
-    min-width: 48px;
-    margin: 0;
-    padding: 4px 6px;
-    font-size: var(--s2-component-l-bold-font-size, 16px);
-    font-weight: 700;
-    line-height: 20px;
-    color: var(--s2-gray-900);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 
   .group-center {
     justify-content: center;
@@ -108,6 +38,11 @@ a.crumb-label {
     height: 16px;
     margin: 0 4px;
   }
+}
+
+/* No bottom border over the endpoint list, which spans the canvas. */
+.browse-bar {
+  border-block-end: 0;
 }
 
 .toolbar-btn {
@@ -140,7 +75,7 @@ a.crumb-label {
 
 /* Narrow: the search takes a row of its own under the title and controls. */
 @container (width < 640px) {
-  .browse-bar {
+  .centered-bar {
     grid-template-columns: minmax(0, 1fr) max-content;
     grid-template-areas: 'start end' 'search search';
     height: auto;

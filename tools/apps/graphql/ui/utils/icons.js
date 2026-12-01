@@ -19,6 +19,7 @@ import { html, nothing } from 'da-lit';
 const FILES = {
   alert: 's2-icon-alerttriangle-20-n',
   checkmark: 's2-icon-checkmark-20-n',
+  chevronLeft: 's2-icon-chevronleft-20-n',
   code: 's2-icon-code-20-n',
   info: 's2-icon-infocircle-20-n',
   more: 's2-icon-more-20-n',
