@@ -39,8 +39,8 @@ per-site sections later.
   the [`sc.graphql.url` worker](#configuration), opens it in GraphiQL, or
   deletes it.
 - An endpoint's bar, as the schema editor's, has a link back to the list, the
-  endpoint name, the unsaved status, the schema search, Discard and Save, and
-  a gear that opens the site picker.
+  endpoint name, the unsaved status, then, as the list's, the schema search,
+  the site, and Discard and Save.
 - Under 800px, Sort and the site show only their icons. Under 640px, each bar
   takes two rows: the title and controls over the search. List rows show only
   the name and the menu.

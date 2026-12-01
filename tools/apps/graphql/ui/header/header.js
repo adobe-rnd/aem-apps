@@ -25,17 +25,17 @@ export const headerStyle = await loadStyle(import.meta.url);
 
 const DIVIDER = html`<span class="divider" aria-hidden="true"></span>`;
 
-// The gear at the end of the bar opens the site picker.
-function renderSite({ org, site, onChangeSite }) {
+// Like da.live browse's Site Settings: icon and label, ahead of New. Opens the site picker.
+function renderSiteButton({ org, site, onChangeSite }) {
   const key = `${org}/${site}`;
   return html`
-    <button type="button" class="nx-action-btn-icon change-site" title="Change site (${key})"
-      aria-label="Change site, ${key}" aria-haspopup="dialog"
-      @click=${onChangeSite}>${icon({ name: 'settings' })}</button>`;
+    <button type="button" class="nx-action-btn-quiet toolbar-btn site-btn"
+      title="Change site (${key})" aria-label="Change site, ${key}" aria-haspopup="dialog"
+      @click=${onChangeSite}>${icon({ name: 'settings' })}<span class="label">${key}</span></button>`;
 }
 
 // An endpoint's bar, as the Schema Editor's: back to the list, the endpoint as the title and its
-// `status`, `search` centered as on the list, then `end` and the site gear.
+// `status`, then, as on the list, `search` centered, the site and `end` (Discard and Save).
 export function renderHeader({
   org, site, endpoint, onChangeSite, status, search, end,
 }) {
@@ -49,21 +49,10 @@ export function renderHeader({
       </div>
       <div class="group group-center">${search ?? nothing}</div>
       <div class="group group-end">
-        ${end ?? nothing}
-        ${site ? html`
-          ${end ? html`<span class="divider site-divider" aria-hidden="true"></span>` : nothing}
-          ${renderSite({ org, site, onChangeSite })}` : nothing}
+        ${site ? renderSiteButton({ org, site, onChangeSite }) : nothing}
+        ${end ? html`${site ? DIVIDER : nothing}${end}` : nothing}
       </div>
     </header>`;
-}
-
-// Like da.live browse's Site Settings: icon and label, ahead of New. Opens the site picker.
-function renderSiteButton({ org, site, onChangeSite }) {
-  const key = `${org}/${site}`;
-  return html`
-    <button type="button" class="nx-action-btn-quiet toolbar-btn site-btn"
-      title="Change site (${key})" aria-label="Change site, ${key}" aria-haspopup="dialog"
-      @click=${onChangeSite}>${icon({ name: 'settings' })}<span class="label">${key}</span></button>`;
 }
 
 // The endpoint list's bar, as da.live browse: the title, `search` centered, then `sort`, the

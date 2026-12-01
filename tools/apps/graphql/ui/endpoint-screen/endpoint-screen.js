@@ -243,7 +243,7 @@ class EndpointScreen extends LitElement {
       onChangeSite: () => this.dispatchEvent(new Event('change-site')),
       status: loaded ? this.renderStatus() : undefined,
       search: loaded ? this.renderSearch() : undefined,
-      end: loaded ? this.renderActions() : undefined,
+      end: loaded && this.site.canWrite ? this.renderActions() : undefined,
     });
   }
 
