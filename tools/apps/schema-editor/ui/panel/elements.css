@@ -1,3 +1,8 @@
+.panel > .hint {
+  font-size: var(--s2-component-m-regular-font-size);
+  line-height: var(--s2-component-m-regular-line-height);
+}
+
 .palette-section {
   display: grid;
   gap: 4px;

@@ -144,7 +144,7 @@ class SeAddPicker extends LitElement {
     return html`
       <div class="picker" role="dialog" aria-label="Add an element"
         @keydown=${(e) => this._onKeydown(e, items, activeKey)}>
-        <nx-search placeholder="Search elements" label="Search elements" .value=${this._query}
+        <nx-search size="m" placeholder="Search elements" label="Search elements" .value=${this._query}
           @input=${(e) => { this._query = e.target.value ?? ''; }}
           @search-submit=${() => active && this._pick(active)}></nx-search>
         <div class="list">

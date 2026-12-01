@@ -109,7 +109,7 @@ class SeElements extends PanelView {
     });
     return html`
       <div class="panel">
-        <nx-search placeholder="Search elements" label="Search elements" .value=${this._query}
+        <nx-search size="m" placeholder="Search elements" label="Search elements" .value=${this._query}
           @input=${(e) => { this._query = e.target.value ?? ''; }}></nx-search>
         <p class="hint">Drag an element onto the ${this.page.mode === 'components' ? 'component' : 'schema'} to add it.</p>
         <p class="sr-only" id="palette-target" aria-live="polite">${this._targetHint(target)}</p>
