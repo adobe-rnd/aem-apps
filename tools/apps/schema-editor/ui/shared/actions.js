@@ -171,9 +171,12 @@ export function editComponent(store, { nodeId, defId }) {
   if (id) store.revealDef(id);
 }
 
+/** Adds a component and opens it, its name in Properties in focus to set up next. */
 export function newComponent(store) {
   const result = store.dispatch(addDef, {});
-  if (result.ok) store.revealDef(result.result.defId);
+  if (!result.ok) return result;
+  store.revealDef(result.result.defId);
+  store.bus.panelRequest.emit({ view: 'properties', open: true, focus: 'defName' });
   return result;
 }
 

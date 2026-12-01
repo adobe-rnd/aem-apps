@@ -110,7 +110,7 @@ export function component(ctx) {
     if (e.key === 'Escape') ctx.view.set('nameDraft', undefined);
   };
   return section('component', 'Component', html`
-    <se-input label="Component name" .value=${draft} required
+    <se-input label="Component name" .value=${draft} required data-field="defName"
       description="Used in the schema file as $defs/${def.name}."
       .error=${error ?? ''}
       @input=${(e) => ctx.view.set('nameDraft', e.target.value)}
