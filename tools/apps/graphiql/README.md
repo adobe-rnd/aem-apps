@@ -14,7 +14,7 @@ Without an endpoint, the first endpoint of the site opens; without a site, a sit
   endpoint in `/{org}/{site}/.da/graphql/endpoints/{name}/`. It reads them from DA, or from the
   source bus for Helix 6 sites.
 - Shows a da.live canvas, like the GraphQL Endpoints app: a bar with "GraphQL Endpoint", the
-  endpoint and, at its end, the site (`org/site` with a gear) that opens the site picker. The
+  endpoint and, at its end, the site (its name with a globe) that opens the site picker. The
   endpoint is a menu that switches to another endpoint of the site.
 - Renders [GraphiQL](https://github.com/graphql/graphiql) 3 for the selected endpoint. GraphiQL,
   React 18 and graphql-js load from unpkg and esm.sh; GraphiQL 3 is the last release with a UMD

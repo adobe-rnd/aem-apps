@@ -23,14 +23,14 @@ import '../endpoint-menu/endpoint-menu.js';
 // canvas style (ui/shared/canvas/).
 export const headerStyle = await loadStyle(import.meta.url);
 
-// Like the GraphQL Endpoints app's site button: icon and label at the end of the bar. Opens the
-// site picker.
+// Like the GraphQL Endpoints app's site button: the site's name with a globe (its org in the
+// tooltip), at the end of the bar. Opens the site picker.
 function renderSiteButton({ org, site, onChangeSite }) {
   const key = `${org}/${site}`;
   return html`
     <button type="button" class="nx-action-btn-quiet toolbar-btn site-btn"
       title="Change site (${key})" aria-label="Change site, ${key}" aria-haspopup="dialog"
-      @click=${onChangeSite}>${icon({ name: 'settings' })}<span class="label">${key}</span></button>`;
+      @click=${onChangeSite}>${icon({ name: 'globe' })}<span class="label">${site}</span></button>`;
 }
 
 // As the GraphQL Endpoints app's endpoint bar: "GraphQL Endpoint" and the endpoint, which switches
