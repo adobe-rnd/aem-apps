@@ -21,7 +21,7 @@ import { endpointDeleted } from '../utils/messages.js';
 import { core } from '../../adapters/index.js';
 import { icon } from '../utils/icons.js';
 import { canvasStyle } from '../shared/canvas/canvas.js';
-import { headerStyle, renderHeader } from '../header/header.js';
+import { headerStyle, renderBrowseHeader } from '../header/header.js';
 import { listStyle } from '../shared/list/list.js';
 import { inlineAlertStyle, renderReadOnlyAlert } from '../shared/inline-alert/inline-alert.js';
 import { DEFAULT_ENDPOINT_SORT, filterEndpoints, sortEndpoints } from './helpers/endpoints.js';
@@ -115,17 +115,18 @@ class EndpointsScreen extends LitElement {
     showToast({ text: endpointDeleted(name) });
   }
 
-  renderControls() {
-    if (!this.site.endpoints.length) return nothing;
+  // Centered in the bar, as the da.live browse search; there once there is a list.
+  renderSearch() {
     return html`
-      <div class="tools">
-        <nx-search size="m" placeholder="Search endpoints" label="Search endpoints"
-          .value=${this._query} @input=${({ target }) => { this._query = target.value ?? ''; }}>
-        </nx-search>
-        <gql-sort-menu .options=${SORT_OPTIONS} .sort=${this._sort}
-          @sort-change=${({ detail }) => this.setSort(detail)}></gql-sort-menu>
-        <span class="divider" aria-hidden="true"></span>
-      </div>`;
+      <nx-search variant="field" size="m" placeholder="Search endpoints" label="Search endpoints"
+        .value=${this._query} @input=${({ target }) => { this._query = target.value ?? ''; }}>
+      </nx-search>`;
+  }
+
+  renderSort() {
+    return html`
+      <gql-sort-menu .options=${SORT_OPTIONS} .sort=${this._sort}
+        @sort-change=${({ detail }) => this.setSort(detail)}></gql-sort-menu>`;
   }
 
   renderEmpty() {
@@ -164,19 +165,21 @@ class EndpointsScreen extends LitElement {
 
   render() {
     const { org, site, canWrite } = this.site;
-    const header = renderHeader({
+    const hasList = this.site.endpoints.length > 0;
+    const header = renderBrowseHeader({
       org,
       site,
       onChangeSite: () => this.dispatchEvent(new Event('change-site')),
+      search: hasList ? this.renderSearch() : undefined,
+      sort: hasList ? this.renderSort() : undefined,
       end: html`
-        ${this.renderControls()}
         <button type="button" class="nx-btn-accent new-btn" ?disabled=${this._busy || !canWrite}
           @click=${this.handleNew}>New</button>`,
     });
     return html`
       ${header}
       <div class="content">
-        <section class="page">
+        <section class="browse">
           ${canWrite ? nothing : renderReadOnlyAlert()}
           ${this.renderList()}
         </section>

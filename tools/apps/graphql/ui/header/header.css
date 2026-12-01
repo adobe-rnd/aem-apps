@@ -1,15 +1,3 @@
-/* Without a center group the controls take the room. */
-.bar:not(.centered) {
-  .group-start {
-    flex: 0 1 auto;
-  }
-
-  .group-end {
-    flex: 1 1000 auto;
-    min-width: auto;
-  }
-}
-
 .group-start .trail {
   flex: 0 1 auto;
   min-width: 48px;
@@ -74,60 +62,8 @@ a.crumb-label {
   }
 }
 
-/* The list's search and sort sit in the end group on a wide bar, and get a row of their own
- * when narrow. */
-.tools {
-  display: contents;
-}
-
-/* A narrow bar keeps the current crumb and the link back. A bar without a center group takes two
- * rows: crumb, New and the site gear on top; search and sort under. */
+/* A narrow bar keeps the current crumb and the link back. */
 @container (width < 640px) {
-  .bar:not(.centered) {
-    flex-wrap: wrap;
-    row-gap: 0;
-    height: auto;
-
-    .group-start,
-    .group-end {
-      height: 48px;
-    }
-
-    .group-start {
-      flex: 1 1 0;
-    }
-
-    .group-end {
-      display: contents;
-    }
-
-    .tools {
-      display: flex;
-      order: 1;
-      flex: 1 0 100%;
-      align-items: center;
-      gap: 4px;
-      padding-block-end: 8px;
-
-      /* Lines the search icon up with the icon buttons above. */
-      padding-inline-start: 7px;
-    }
-
-    .tools .divider {
-      display: none;
-    }
-
-    /* The bar's own gap spaces the divider here. */
-    .site-divider {
-      margin: 0;
-    }
-
-    nx-search {
-      flex: 1 1 auto;
-      min-width: 0;
-    }
-  }
-
   /* A linked crumb stays as the way back to the list. */
   .crumb:not(:last-child, :has(a)) {
     display: none;
@@ -136,5 +72,98 @@ a.crumb-label {
   .crumb:has(a)::before,
   .crumb:not(:has(a)) + .crumb:last-child::before {
     display: none;
+  }
+}
+
+/* The endpoint list's bar, as da.live browse: title | search | controls, the outer columns equal
+ * so the search stays centered (the controls' column grows if they need more room), and no
+ * bottom border over the full-width list. */
+.browse-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 360px) minmax(max-content, 1fr);
+  border-block-end: 0;
+
+  .title {
+    overflow: hidden;
+    min-width: 48px;
+    margin: 0;
+    padding: 4px 6px;
+    font-size: var(--s2-component-l-bold-font-size, 16px);
+    font-weight: 700;
+    line-height: 20px;
+    color: var(--s2-gray-900);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .group-center {
+    justify-content: center;
+  }
+
+  .group-center nx-search {
+    flex: 1 1 auto;
+  }
+
+  .group-end .divider {
+    height: 16px;
+    margin: 0 4px;
+  }
+}
+
+.toolbar-btn {
+  white-space: nowrap;
+}
+
+.site-btn .label {
+  overflow: hidden;
+  max-width: 24ch;
+  text-overflow: ellipsis;
+}
+
+/* Narrower: Sort and the site are their icons (labels stay for screen readers). */
+@container (width < 800px) {
+  .toolbar-btn .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .toolbar-btn {
+    width: 32px;
+    padding: 7px;
+    border-radius: var(--s2-corner-radius-400);
+  }
+}
+
+/* Narrow: the search takes a row of its own under the title and controls. */
+@container (width < 640px) {
+  .browse-bar {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-areas: 'start end' 'search search';
+    height: auto;
+
+    .group-start {
+      grid-area: start;
+    }
+
+    .group-end {
+      grid-area: end;
+    }
+
+    .group-start,
+    .group-end {
+      height: 48px;
+    }
+
+    .group-center {
+      grid-area: search;
+    }
+
+    .group-center:not(:empty) {
+      padding-block-end: 8px;
+    }
   }
 }

@@ -23,6 +23,8 @@ import { icon } from '../utils/icons.js';
 // controls. Screens adopt `headerStyle` after the canvas style (ui/shared/canvas/).
 export const headerStyle = await loadStyle(import.meta.url);
 
+const DIVIDER = html`<span class="divider" aria-hidden="true"></span>`;
+
 // The gear at the end of the bar opens the site picker.
 function renderSite({ org, site, onChangeSite }) {
   const key = `${org}/${site}`;
@@ -48,13 +50,12 @@ function renderTrail({ org, site, endpoint }) {
     </nav>`;
 }
 
-// `center` and `end` fill the bar's center and end groups; a bar without `center` gives the
-// end group the free space, so its controls (search, sort) can grow.
+// `center` and `end` fill the bar's center and end groups.
 export function renderHeader({
   org, site, endpoint, onChangeSite, center, end,
 }) {
   return html`
-    <header class="bar ${center ? 'centered' : ''} ${endpoint ? '' : 'root'}">
+    <header class="bar">
       <h1 class="sr-only">${endpoint ?? 'GraphQL endpoints'}</h1>
       <div class="group group-start">${renderTrail({ org, site, endpoint })}</div>
       ${center ? html`<div class="group group-center">${center}</div>` : nothing}
@@ -63,6 +64,32 @@ export function renderHeader({
         ${site ? html`
           ${end ? html`<span class="divider site-divider" aria-hidden="true"></span>` : nothing}
           ${renderSite({ org, site, onChangeSite })}` : nothing}
+      </div>
+    </header>`;
+}
+
+// Like da.live browse's Site Settings: icon and label, ahead of New. Opens the site picker.
+function renderSiteButton({ org, site, onChangeSite }) {
+  const key = `${org}/${site}`;
+  return html`
+    <button type="button" class="nx-action-btn-quiet toolbar-btn site-btn"
+      title="Change site (${key})" aria-label="Change site, ${key}" aria-haspopup="dialog"
+      @click=${onChangeSite}>${icon({ name: 'settings' })}<span class="label">${key}</span></button>`;
+}
+
+// The endpoint list's bar, as da.live browse: the title, `search` centered, then `sort`, the
+// site and `end` (New).
+export function renderBrowseHeader({
+  org, site, onChangeSite, search, sort, end,
+}) {
+  return html`
+    <header class="bar browse-bar">
+      <div class="group group-start"><h1 class="title">Endpoints</h1></div>
+      <div class="group group-center">${search ?? nothing}</div>
+      <div class="group group-end">
+        ${sort ? html`${sort}${DIVIDER}` : nothing}
+        ${site ? renderSiteButton({ org, site, onChangeSite }) : nothing}
+        ${end ? html`${site ? DIVIDER : nothing}${end}` : nothing}
       </div>
     </header>`;
 }

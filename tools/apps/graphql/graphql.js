@@ -23,7 +23,7 @@ import { core, loadServiceUrl } from './adapters/index.js';
 import { buildHash, isSameRoute, toRoute } from './ui/utils/route.js';
 import { messageStyle, renderLoading, renderMessage } from './ui/shared/message/message.js';
 import { canvasStyle } from './ui/shared/canvas/canvas.js';
-import { headerStyle, renderHeader } from './ui/header/header.js';
+import { headerStyle, renderBrowseHeader, renderHeader } from './ui/header/header.js';
 
 import 'https://da.live/nx2/public/sl/components.js';
 
@@ -213,9 +213,12 @@ class Graphql extends LitElement {
 
   renderMain() {
     if (this._site?.found && !this._site.error) return this.renderScreen();
-    const { org, site } = this._route ?? {};
+    const { org, site, endpoint } = this._route ?? {};
+    const onChangeSite = () => this.handleChangeSite();
     return html`
-      ${renderHeader({ org, site, onChangeSite: () => this.handleChangeSite() })}
+      ${endpoint
+    ? renderHeader({ org, site, onChangeSite })
+    : renderBrowseHeader({ org, site, onChangeSite })}
       <div class="content">${this.renderState()}</div>`;
   }
 

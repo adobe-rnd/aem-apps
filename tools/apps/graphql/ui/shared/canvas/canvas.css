@@ -96,6 +96,20 @@
   overflow: auto;
 }
 
+/* The endpoint list spans the canvas, as da.live browse. */
+.browse {
+  container-type: inline-size;
+  box-sizing: border-box;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  padding-block-end: 48px;
+
+  > .inline-alert {
+    margin: 16px 16px 0;
+  }
+}
+
 .page {
   container-type: inline-size;
   box-sizing: border-box;

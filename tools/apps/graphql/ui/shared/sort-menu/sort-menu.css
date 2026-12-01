@@ -34,9 +34,21 @@
   }
 }
 
-/* A narrow canvas keeps the icon; the button's label still names the sort. */
-@container (width < 640px) {
-  .sort-btn .label {
-    display: none;
+/* As the browse bar's toolbar buttons (ui/header/): narrower, Sort is its icon (the label
+ * stays for screen readers). */
+@container (width < 800px) {
+  .toolbar-btn .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .toolbar-btn {
+    width: 32px;
+    padding: 7px;
+    border-radius: var(--s2-corner-radius-400);
   }
 }

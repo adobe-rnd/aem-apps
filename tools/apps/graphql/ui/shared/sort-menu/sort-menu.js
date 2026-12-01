@@ -87,7 +87,7 @@ class SortMenu extends LitElement {
   render() {
     const current = this.options.find((option) => isSameSort(option, this.sort))?.label ?? '';
     return html`
-      <button type="button" class="nx-action-btn-quiet sort-btn" title="Sorted by ${current}"
+      <button type="button" class="nx-action-btn-quiet toolbar-btn sort-btn" title="Sorted by ${current}"
         aria-label="Sort: ${current}" aria-haspopup="dialog"
         aria-expanded=${this._open ? 'true' : 'false'} @click=${this.toggle}>
         ${icon({ name: 'sort' })}<span class="label">Sort</span>
