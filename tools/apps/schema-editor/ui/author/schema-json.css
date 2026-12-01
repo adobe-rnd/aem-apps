@@ -30,7 +30,8 @@
   gap: 6px;
   min-width: 0;
   margin: 0;
-  font-size: var(--s2-body-size-xs);
+  font-size: var(--s2-component-m-regular-font-size);
+  line-height: var(--s2-component-m-regular-line-height);
 }
 
 .status.is-error {
