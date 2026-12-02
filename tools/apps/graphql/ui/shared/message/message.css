@@ -18,12 +18,3 @@
     margin: 0 0 var(--s2-spacing-200);
   }
 }
-
-.loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s2-spacing-200);
-  padding-block: var(--s2-spacing-800);
-  color: var(--s2-gray-700);
-}

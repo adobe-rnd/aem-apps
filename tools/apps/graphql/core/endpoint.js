@@ -16,6 +16,10 @@
 export const ENDPOINT_NAME_MIN_LENGTH = 3;
 export const ENDPOINT_NAME_MAX_LENGTH = 32;
 const ENDPOINT_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
+// The name field's hint, and its error for a malformed name; errors stay this short so they
+// replace the hint on one line.
+export const ENDPOINT_NAME_RULE = `Use ${ENDPOINT_NAME_MIN_LENGTH}–${ENDPOINT_NAME_MAX_LENGTH} `
+  + 'lowercase letters, numbers, or hyphens, starting with a letter.';
 
 export function createConfig({ name, schemas = [] }) {
   const ids = schemas.filter((id) => typeof id === 'string' && id);
@@ -33,13 +37,11 @@ export const getEndpointUrl = ({
 
 export function validateEndpointName({ name, existing = [] }) {
   if (!name) return 'An endpoint name is required.';
-  if (!ENDPOINT_NAME_PATTERN.test(name)) {
-    return 'The endpoint name must start with a letter and contain only lowercase letters, numbers, or hyphens.';
+  if (!ENDPOINT_NAME_PATTERN.test(name)
+    || name.length < ENDPOINT_NAME_MIN_LENGTH || name.length > ENDPOINT_NAME_MAX_LENGTH) {
+    return ENDPOINT_NAME_RULE;
   }
-  if (name.length < ENDPOINT_NAME_MIN_LENGTH || name.length > ENDPOINT_NAME_MAX_LENGTH) {
-    return `The endpoint name must be ${ENDPOINT_NAME_MIN_LENGTH}–${ENDPOINT_NAME_MAX_LENGTH} characters long.`;
-  }
-  if (existing.includes(name)) return `An endpoint named "${name}" already exists.`;
+  if (existing.includes(name)) return 'An endpoint with this name already exists.';
   return undefined;
 }
 

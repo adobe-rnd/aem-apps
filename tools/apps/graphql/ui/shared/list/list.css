@@ -166,3 +166,30 @@
   gap: 8px;
   margin-top: 8px;
 }
+
+/* As the Schema Editor list while it loads: shimmering bars in place of rows. */
+.skeleton {
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--s2-gray-100), var(--s2-gray-75), var(--s2-gray-100));
+  background-size: 200% 100%;
+  animation: skeleton 1.2s ease-in-out infinite;
+}
+
+@keyframes skeleton {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+}
+
+.row-skeleton {
+  grid-column: 1 / -1;
+  height: 20px;
+  margin: 17px 16px;
+}
+
+.rows[aria-busy='true'] .row:hover {
+  background: none;
+}

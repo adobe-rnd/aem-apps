@@ -27,11 +27,6 @@ export function renderMessage({
     <section class="message" role=${role ?? nothing}>
       <h2>${heading}</h2>
       <p>${text}</p>
-      <sl-button class="primary outline" @click=${onAction}>${action}</sl-button>
+      <button type="button" class="nx-btn-accent" @click=${onAction}>${action}</button>
     </section>`;
 }
-
-export const renderLoading = (text) => html`
-  <div class="loading" role="status">
-    <span class="nx-loading-spinner" aria-hidden="true"></span>${text}
-  </div>`;

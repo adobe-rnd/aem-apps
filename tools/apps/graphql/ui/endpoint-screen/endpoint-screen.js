@@ -17,17 +17,18 @@
 import { html, LitElement, nothing } from 'da-lit';
 import { loadStyle } from 'https://da.live/nx2/utils/utils.js';
 import { showToast, VARIANT_ERROR } from 'https://da.live/nx2/blocks/shared/toast/toast.js';
+import 'https://da.live/nx2/blocks/shared/search/search.js';
+import 'https://da.live/nx2/blocks/shared/switch/switch.js';
 import { core } from '../../adapters/index.js';
 import { getSchemaEditorHref } from '../utils/route.js';
 import { endpointSaved } from '../utils/messages.js';
 import {
   createDraft, getSaveBlocker, getSaveState, isDirty, selectSchemas,
 } from './helpers/draft.js';
-import { getAddableOptions, getSchemaOptions } from '../schemas-panel/helpers/options.js';
+import { getIncludedOptions, getSchemaOptions } from '../schemas-panel/helpers/options.js';
 import { canvasStyle } from '../shared/canvas/canvas.js';
 import { headerStyle, renderHeader } from '../header/header.js';
 import { inlineAlertStyle, renderReadOnlyAlert } from '../shared/inline-alert/inline-alert.js';
-import { messageStyle, renderLoading } from '../shared/message/message.js';
 import '../schemas-panel/schemas-panel.js';
 
 const [buttonStyle, style] = await Promise.all([
@@ -42,9 +43,10 @@ const HOLD_SHIFT_TITLE = 'No unsaved changes. Hold Shift to resave';
 // Pointer events carry Shift too, for when the canvas frame doesn't have the keyboard focus.
 const SHIFT_EVENTS = ['keydown', 'keyup', 'pointermove', 'blur'];
 
-// One endpoint's screen; `isNew` starts an unsaved endpoint called `name`. The bar holds
-// Add schemas and the save actions; the schemas scroll under it.
-// Emits `change-site`, `endpoints-change` (after creating) and `route-change`.
+// One endpoint's screen; `isNew` starts an unsaved endpoint called `name`. The bar holds the
+// schemas' search and filter (All first) and the save actions; the schemas scroll under it.
+// Emits `change-site`, `endpoints-change` (after creating) and `route-change`. The endpoint loads
+// alongside the site (`site.loading`); the screen shows its loading state until both are in.
 class EndpointScreen extends LitElement {
   static properties = {
     site: { attribute: false },
@@ -55,17 +57,21 @@ class EndpointScreen extends LitElement {
     _schemas: { state: true },
     _busy: { state: true },
     _shift: { state: true },
+    _filter: { state: true },
+    _query: { state: true },
   };
 
   constructor() {
     super();
     this._shift = false;
+    this._filter = 'all';
+    this._query = '';
   }
 
   connectedCallback() {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [
-      buttonStyle, canvasStyle, headerStyle, inlineAlertStyle, messageStyle, style,
+      buttonStyle, canvasStyle, headerStyle, inlineAlertStyle, style,
     ];
     SHIFT_EVENTS.forEach((type) => window.addEventListener(type, this.trackShift));
   }
@@ -85,13 +91,22 @@ class EndpointScreen extends LitElement {
       draft: this._draft,
       blocker: this.blocker,
       dirty: this.dirty,
-      busy: !!this._busy,
+      busy: this.busy,
       shift: this._shift,
     });
   }
 
   get dirty() {
     return isDirty({ draft: this._draft, config: this._config });
+  }
+
+  // Saving locks the screen; only Save stays focusable, in its pending state.
+  get busy() {
+    return !!this._busy;
+  }
+
+  get ready() {
+    return !!this._draft && !this.site.loading;
   }
 
   get blocker() {
@@ -108,7 +123,9 @@ class EndpointScreen extends LitElement {
       ? this._sdlModule.buildSdl({ schemaIds: draft.schemas, schemas: this._schemas })
       : undefined;
     this._options = draft
-      ? getSchemaOptions({ draft, schemas: this._schemas })
+      ? getSchemaOptions({
+        draft, schemas: this._schemas, saved: draft.isNew ? undefined : this._config?.schemas,
+      })
       : [];
   }
 
@@ -128,12 +145,15 @@ class EndpointScreen extends LitElement {
     this._key = key;
     this._config = undefined;
     this._draft = undefined;
+    this._filter = 'all';
+    this._query = '';
     const [result, loaded, sdlModule] = await Promise.all([
       this.isNew ? {} : core.loadEndpoint({ org, site, name: this.name }),
       core.loadSchemas({ org, site }),
       import('../../core/sdl.js'),
     ]);
-    if (key !== this._key) return;
+    // A site that turns out missing or failing replaces the screen, which then reports nothing.
+    if (key !== this._key || !this.isConnected) return;
     const failed = [result, loaded].find(({ error }) => error);
     if (failed) {
       showToast({ text: failed.error, variant: VARIANT_ERROR });
@@ -168,13 +188,10 @@ class EndpointScreen extends LitElement {
     const draft = this._draft;
     if (!canWrite || !this.saveState.canSave) return;
     this._busy = true;
-    // The schemas are reloaded with the save, so a failed save previews the current schemas.
-    const [result, loaded] = await Promise.all([
-      core.saveEndpoint({ org, site, config: draft }),
-      core.loadSchemas({ org, site }),
-    ]);
+    // Saving reloads the schemas, so the preview follows them even when the save fails.
+    const result = await core.saveEndpoint({ org, site, config: draft });
     this._busy = undefined;
-    this._schemas = loaded.schemas ?? this._schemas;
+    this._schemas = result.schemas ?? this._schemas;
     if (result.error) {
       showToast({ text: result.error, variant: VARIANT_ERROR });
       return;
@@ -187,24 +204,14 @@ class EndpointScreen extends LitElement {
     this._config = config;
     this._draft = createDraft({ config });
     showToast({ text: endpointSaved(config.name) });
-    this.navigate({ org, site });
-  }
-
-  // Add schemas, then, after a divider, the save buttons. Hidden while the site has no schemas.
-  renderAdd() {
-    if (!this._options?.length) return nothing;
-    const none = !getAddableOptions(this._options).length;
-    return html`
-      <button type="button" class="nx-action-btn add" ?disabled=${!!this._busy || none}
-        title=${none ? 'All schemas of this site are in the endpoint' : nothing}
-        @click=${() => this.shadowRoot.querySelector('gql-schemas-panel').add()}>Add schemas</button>
-      <span class="divider" aria-hidden="true"></span>`;
+    // A new endpoint stays open as a saved one.
+    if (draft.isNew) this.navigate({ org, site, endpoint: config.name });
   }
 
   renderActions() {
     const draft = this._draft;
     if (!this.site.canWrite) return nothing;
-    const busy = !!this._busy;
+    const { busy } = this;
     const {
       canSave, pending, resave, hint,
     } = this.saveState;
@@ -212,13 +219,17 @@ class EndpointScreen extends LitElement {
     if (resave) saveTitle = RESAVE_TITLE;
     else if (!pending && !busy) saveTitle = HOLD_SHIFT_TITLE;
     return html`
-      ${this.renderAdd()}
       ${hint ? html`<span class="hint" title=${hint}>${hint}</span>` : nothing}
       <button type="button" class="nx-action-btn discard" ?disabled=${!pending || busy}
         @click=${this.discard}>${draft.isNew ? 'Cancel' : 'Discard'}</button>
-      <button type="button" class="nx-btn-accent save" ?disabled=${!canSave}
-        title=${saveTitle}
-        @click=${this.save}>${busy ? 'Saving…' : 'Save'}</button>`;
+      <button type="button" class="nx-btn-accent save" ?disabled=${!canSave && !busy}
+        title=${saveTitle} aria-disabled=${busy ? 'true' : nothing}
+        aria-busy=${busy ? 'true' : nothing}
+        @click=${this.save}><span class="save-label">Save</span>${busy ? html`
+          <svg class="spinner" role="progressbar" aria-label="Saving" viewBox="0 0 18 18">
+            <circle class="track" cx="9" cy="9" r="8"></circle>
+            <circle class="arc" cx="9" cy="9" r="8" pathLength="100"></circle>
+          </svg>` : nothing}</button>`;
   }
 
   // As the Schema Editor's: a dot and "Unsaved changes" beside the title.
@@ -230,16 +241,39 @@ class EndpointScreen extends LitElement {
         <span class="status-text">Unsaved changes</span>` : nothing}</span>`;
   }
 
+  // As browse's "Group by type": off shows all schemas. Its count follows the check boxes;
+  // read-only shows the endpoint's schemas only.
+  renderFilter() {
+    if (!this.site.canWrite) return nothing;
+    const count = getIncludedOptions(this._options).length;
+    return html`
+      <nx-switch label="Included only (${count})" .checked=${this._filter === 'included'}
+        @change=${({ detail }) => { this._filter = detail.checked ? 'included' : 'all'; }}>
+      </nx-switch>`;
+  }
+
+  // Centered in the bar, as on the endpoint list; there once the site has schemas.
+  renderSearch() {
+    if (!this._options?.length) return undefined;
+    return html`
+      <nx-search variant="field" size="m" placeholder="Search schemas" label="Search schemas"
+        .value=${this._query}
+        @input=${({ target }) => { this._query = target.value ?? ''; }}></nx-search>`;
+  }
+
   renderBar() {
     const { org, site } = this.site;
-    const loaded = !!this._draft;
+    const loaded = this.ready;
     return renderHeader({
       org,
       site,
       endpoint: this.name,
       onChangeSite: () => this.dispatchEvent(new Event('change-site')),
       status: loaded ? this.renderStatus() : undefined,
+      search: loaded ? this.renderSearch() : undefined,
+      controls: loaded && this._options.length ? this.renderFilter() : undefined,
       end: loaded && this.site.canWrite ? this.renderActions() : undefined,
+      locked: this.busy,
     });
   }
 
@@ -247,9 +281,12 @@ class EndpointScreen extends LitElement {
     const { canWrite } = this.site;
     return html`
       <gql-schemas-panel .options=${this._options}
-        ?busy=${!!this._busy} ?readonly=${!canWrite}
+        ?readonly=${!canWrite}
+        filter=${this._filter} query=${this._query}
         schemaEditorHref=${getSchemaEditorHref({ ...this.site, origin: 'https://da.live' })}
-        @schemas-select=${this.handleSelect}></gql-schemas-panel>`;
+        @schemas-select=${this.handleSelect}
+        @filter-change=${({ detail }) => { this._filter = detail.value; }}>
+      </gql-schemas-panel>`;
   }
 
   handleSelect({ detail }) {
@@ -257,18 +294,23 @@ class EndpointScreen extends LitElement {
   }
 
   renderContent() {
-    if (!this._draft) return renderLoading('Loading endpoint…');
+    if (!this.ready) {
+      const readonly = !this.site.loading && !this.site.canWrite;
+      return html`
+        ${readonly ? renderReadOnlyAlert() : nothing}
+        <gql-schemas-panel loading ?readonly=${readonly}></gql-schemas-panel>`;
+    }
     return html`
-      <section class="browse" aria-label="Schemas">
-        ${this.site.canWrite ? nothing : renderReadOnlyAlert()}
-        ${this.renderPanel()}
-      </section>`;
+      ${this.site.canWrite ? nothing : renderReadOnlyAlert()}
+      ${this.renderPanel()}`;
   }
 
   render() {
     return html`
       ${this.renderBar()}
-      <div class="content">${this.renderContent()}</div>
+      <div class="content" ?inert=${this.busy}>
+        <section class="browse" aria-label="Schemas">${this.renderContent()}</section>
+      </div>
       <gql-confirm></gql-confirm>`;
   }
 }

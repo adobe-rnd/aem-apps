@@ -25,7 +25,6 @@ const FILES = {
   globe: 's2-icon-globegrid-20-n',
   info: 's2-icon-infocircle-20-n',
   more: 's2-icon-more-20-n',
-  openIn: 's2-icon-openin-20-n',
   sortDown: 's2-icon-sortdown-20-n',
   sortUp: 's2-icon-sortup-20-n',
 };

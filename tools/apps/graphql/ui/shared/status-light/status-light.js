@@ -20,7 +20,7 @@ import { loadStyle } from 'https://da.live/nx2/utils/utils.js';
 // Spectrum 2 status light: https://spectrum.adobe.com/page/status-light/
 export const statusLightStyle = await loadStyle(import.meta.url);
 
-// variant: notice or negative.
+// variant: positive, or neutral (gray) by default.
 export function renderStatusLight({ variant, label, title }) {
   return html`<span class="status-light ${variant}" title=${title ?? nothing}>${label}</span>`;
 }

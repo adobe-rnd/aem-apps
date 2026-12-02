@@ -24,22 +24,8 @@
     }
   }
 
-  &.negative {
-    border-color: var(--s2-red-800);
-
-    .inline-alert-icon {
-      color: var(--s2-red-900);
-    }
-  }
-
-  p,
-  ul {
+  p {
     margin: 0;
-  }
-
-  ul {
-    margin-top: var(--s2-spacing-75);
-    padding-inline-start: 20px;
   }
 }
 

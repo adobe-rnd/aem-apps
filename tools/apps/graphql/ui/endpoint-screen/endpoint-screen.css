@@ -2,8 +2,7 @@
 .group-end {
   gap: 8px;
 
-  /* Add schemas, Discard and Cancel share Save's pill shape, in the neutral action color. */
-  .add,
+  /* Discard and Cancel share Save's pill shape, in the neutral action color. */
   .discard {
     border-radius: var(--s2-corner-radius-800);
     font-weight: var(--s2-component-m-bold-font-weight);
@@ -20,11 +19,100 @@
     white-space: nowrap;
   }
 
+  /* Beside the search it filters; the auto margin keeps the site and actions at the end. */
+  nx-switch {
+    flex: none;
+    margin-inline: 8px auto;
+    white-space: nowrap;
+  }
+
+  /* S2 pending (React Spectrum S2 Button isPending): focusable, hover off; after 1s it takes
+     the disabled fill and an indeterminate ProgressCircle takes the label's place. */
+  .save {
+    position: relative;
+  }
+
   /* S2 disabled accent: a neutral fill instead of a washed-out blue. */
   .save:disabled {
     opacity: 1;
     color: var(--s2-gray-400);
     background: var(--s2-gray-100);
+  }
+
+  .save[aria-busy='true'] {
+    cursor: default;
+    animation: pending-fill 0s 1s forwards;
+
+    &:hover {
+      background: var(--s2-blue-900);
+    }
+
+    .save-label {
+      animation: pending-hide 0s 1s forwards;
+    }
+  }
+
+  .spinner {
+    position: absolute;
+    inset: 0;
+    width: 18px;
+    height: 18px;
+    margin: auto;
+    fill: none;
+    stroke-width: 2px;
+    visibility: hidden;
+    animation: pending-show 0s 1s forwards;
+  }
+
+  .track {
+    stroke: var(--s2-gray-300);
+  }
+
+  .arc {
+    stroke: var(--s2-blue-900);
+    stroke-dasharray: 100 200;
+    stroke-linecap: round;
+    transform-origin: center;
+    rotate: -90deg;
+    animation:
+      progress-rotate 1s cubic-bezier(0.6, 0.1, 0.3, 0.9) infinite,
+      progress-dash 1s cubic-bezier(0.25, 0.1, 0.25, 1.3) infinite;
+  }
+}
+
+@keyframes pending-fill {
+  to {
+    color: var(--s2-gray-400);
+    background: var(--s2-gray-100);
+  }
+}
+
+@keyframes pending-hide {
+  to {
+    visibility: hidden;
+  }
+}
+
+@keyframes pending-show {
+  to {
+    visibility: visible;
+  }
+}
+
+@keyframes progress-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes progress-dash {
+  0%,
+  100% {
+    stroke-dashoffset: 75;
+  }
+
+  30% {
+    stroke-dashoffset: 20;
   }
 }
 

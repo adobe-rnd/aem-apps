@@ -16,7 +16,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createConfig, getEndpointPath, getEndpointUrl, isValidEndpointName,
+  createConfig, ENDPOINT_NAME_RULE, getEndpointPath, getEndpointUrl, isValidEndpointName,
   NO_SCHEMAS_MESSAGE, parseConfig, serializeEndpoint, validateConfig, validateEndpointName,
 } from '../../../../../tools/apps/graphql/core/endpoint.js';
 
@@ -49,11 +49,11 @@ describe('config', () => {
     assert.equal(typeof validateEndpointName({ name: 'a'.repeat(64) }), 'string');
     assert.ok(validateEndpointName({ name: 'dup', existing: ['dup'] }).includes('already exists'));
     assert.equal(validateEndpointName({ name: 'global' }), undefined);
-    assert.equal(validateEndpointName({ name: 'ab' }), 'The endpoint name must be 3–32 characters long.');
+    assert.equal(validateEndpointName({ name: 'ab' }), ENDPOINT_NAME_RULE);
     assert.equal(validateEndpointName({ name: 'web' }), undefined);
     assert.equal(validateEndpointName({ name: 'abcd' }), undefined);
     assert.equal(validateEndpointName({ name: 'a'.repeat(32) }), undefined);
-    assert.equal(validateEndpointName({ name: 'a'.repeat(33) }), 'The endpoint name must be 3–32 characters long.');
+    assert.equal(validateEndpointName({ name: 'a'.repeat(33) }), ENDPOINT_NAME_RULE);
     assert.deepEqual([isValidEndpointName('main'), isValidEndpointName('ab'), isValidEndpointName(3)], [true, false, false]);
   });
 

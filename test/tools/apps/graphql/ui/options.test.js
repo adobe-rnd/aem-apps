@@ -17,7 +17,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDraft } from '../../../../../tools/apps/graphql/ui/endpoint-screen/helpers/draft.js';
 import {
-  filterSchemaOptions, getAddableOptions, getIncludedOptions, getSchemaOptions, getSchemaStatus,
+  canToggle, filterSchemaOptions, getIncludedOptions, getSchemaChange, getSchemaOptions,
+  getSchemaStatus, SCHEMA_FILTERS,
   sortSchemaOptions,
 } from '../../../../../tools/apps/graphql/ui/schemas-panel/helpers/options.js';
 
@@ -47,7 +48,7 @@ describe('schema options', () => {
         id: 'broken', title: undefined, selected: false, usable: false, issues: ['Bad JSON.'],
       },
       {
-        id: 'gone', selected: true, usable: false, missing: true, issues: ['This schema no longer exists.'],
+        id: 'gone', selected: true, usable: false, missing: true, issues: [],
       },
     ]);
   });
@@ -60,16 +61,33 @@ describe('schema options', () => {
     assert.deepEqual(statuses, [['article', undefined], ['broken', 'invalid'], ['gone', 'missing']]);
   });
 
-  it('splits options into the endpoint\'s schemas and the schemas to add', () => {
+  it('filters options by whether the endpoint has them', () => {
     const draft = { ...createDraft(), schemas: ['article', 'gone'] };
     const schemas = [
-      loaded('article'), loaded('product'), loaded('page'),
+      loaded('article'), loaded('product'),
       { id: 'broken', valid: false, issues: ['Bad JSON.'] },
     ];
     const options = getSchemaOptions({ draft, schemas });
-    const ids = (list) => list.map(({ id }) => id);
-    assert.deepEqual(ids(getIncludedOptions(options)), ['article', 'gone']);
-    assert.deepEqual(ids(getAddableOptions(options)), ['product', 'page', 'broken']);
+    const ids = (filter) => options.filter(SCHEMA_FILTERS[filter]).map(({ id }) => id);
+    assert.deepEqual(ids('included'), ['article', 'gone']);
+    assert.deepEqual(ids('all'), ['article', 'product', 'broken', 'gone']);
+    assert.deepEqual(ids('included'), getIncludedOptions(options).map(({ id }) => id));
+  });
+
+  it('marks the schemas that saving adds or removes', () => {
+    const draft = { ...createDraft(), schemas: ['article', 'product'] };
+    const schemas = [loaded('article'), loaded('product'), loaded('page')];
+    const changes = getSchemaOptions({ draft, schemas, saved: ['article', 'page'] })
+      .map((option) => [option.id, getSchemaChange(option)]);
+    assert.deepEqual(changes, [['article', undefined], ['product', 'add'], ['page', 'remove']]);
+    const fresh = getSchemaOptions({ draft, schemas }).map(getSchemaChange);
+    assert.deepEqual(fresh, [undefined, undefined, undefined]);
+  });
+
+  it('only lets usable schemas be included, but any be removed', () => {
+    assert.equal(canToggle({ selected: false, usable: true }), true);
+    assert.equal(canToggle({ selected: false, usable: false }), false);
+    assert.equal(canToggle({ selected: true, usable: false, missing: true }), true);
   });
 
   it('filters schema options by id or title', () => {
@@ -142,6 +160,33 @@ describe('schema options', () => {
     assert.deepEqual(ids('id', 'descending'), ['product', 'page', 'news', 'Faq', 'event', 'article']);
     assert.deepEqual(ids('title', 'descending'), ['page', 'news', 'Faq', 'product', 'article', 'event']);
     assert.equal(options[0].id, 'page');
+  });
+
+  it('sorts schemas by status: unusable, then unsaved changes, then the rest', () => {
+    const options = [
+      {
+        id: 'b', usable: true, selected: true, saved: true,
+      },
+      {
+        id: 'a', usable: true, selected: true, saved: false,
+      },
+      {
+        id: 'c', usable: false, selected: false, saved: false,
+      },
+      {
+        id: 'd', usable: false, selected: true, missing: true, saved: true,
+      },
+      {
+        id: 'e', usable: true, selected: false, saved: true,
+      },
+      {
+        id: 'f', usable: true, selected: false, saved: false,
+      },
+    ];
+    const ids = (direction) => sortSchemaOptions({ options, key: 'status', direction })
+      .map(({ id }) => id);
+    assert.deepEqual(ids(), ['d', 'c', 'a', 'e', 'b', 'f']);
+    assert.deepEqual(ids('descending'), ['b', 'f', 'e', 'a', 'c', 'd']);
   });
 
   it('derives the status of a schema row', () => {

@@ -17,7 +17,7 @@
 import { html, LitElement, nothing } from 'da-lit';
 import { loadStyle } from 'https://da.live/nx2/utils/utils.js';
 import {
-  ENDPOINT_NAME_MAX_LENGTH, ENDPOINT_NAME_MIN_LENGTH, validateEndpointName,
+  ENDPOINT_NAME_MAX_LENGTH, ENDPOINT_NAME_MIN_LENGTH, ENDPOINT_NAME_RULE, validateEndpointName,
 } from '../../core/endpoint.js';
 
 const [formStyle, style] = await Promise.all([
@@ -26,9 +26,6 @@ const [formStyle, style] = await Promise.all([
 ]);
 
 const EL_NAME = 'gql-new-endpoint-dialog';
-
-const NAME_HINT = `Use ${ENDPOINT_NAME_MIN_LENGTH}–${ENDPOINT_NAME_MAX_LENGTH} lowercase letters, `
-  + 'numbers, or hyphens, starting with a letter.';
 
 // ask({ existing }) resolves a valid new endpoint name, or undefined when the dialog is closed.
 class NewEndpointDialog extends LitElement {
@@ -88,7 +85,7 @@ class NewEndpointDialog extends LitElement {
               aria-invalid=${error ? 'true' : 'false'} aria-describedby="endpoint-name-help"
               .value=${this._name} @input=${this.handleInput} />
             <p id="endpoint-name-help" class=${error ? 'nx-input-error-msg' : 'field-hint'}
-              role=${error ? 'alert' : nothing}>${error ?? NAME_HINT}</p>
+              role=${error ? 'alert' : nothing}>${error ?? ENDPOINT_NAME_RULE}</p>
           </div>
           <button type="submit" hidden></button>
         </form>

@@ -17,11 +17,12 @@
 import { html, LitElement, nothing } from 'da-lit';
 import { loadStyle } from 'https://da.live/nx2/utils/utils.js';
 import {
-  getAddableOptions, getIncludedOptions, getSchemaStatus, sortSchemaOptions,
+  canToggle, filterSchemaOptions, getSchemaChange, getSchemaStatus,
+  SCHEMA_FILTERS, sortSchemaOptions,
 } from './helpers/options.js';
-import { SCHEMA_STATUSES } from '../utils/messages.js';
+import { SCHEMA_CHANGES } from '../utils/messages.js';
 import { icon } from '../utils/icons.js';
-import { listStyle, renderSortHeading } from '../shared/list/list.js';
+import { listStyle, renderSkeletonRows, renderSortHeading } from '../shared/list/list.js';
 import { renderStatusLight, statusLightStyle } from '../shared/status-light/status-light.js';
 
 const [buttonStyle, formStyle, style] = await Promise.all([
@@ -34,36 +35,51 @@ const EL_NAME = 'gql-schemas-panel';
 
 const DEFAULT_SORT = { key: 'title', direction: 'ascending' };
 
-function renderStatus(option) {
+// What is wrong with a schema that can't be used, as the Schema Editor list words it.
+function alertOf(option) {
   const kind = getSchemaStatus(option);
-  if (!kind) return nothing;
-  const { variant, label, title } = SCHEMA_STATUSES[kind];
-  const issues = kind === 'invalid' && option.issues.join('\n');
-  return renderStatusLight({ variant, label, title: issues || title });
+  if (kind === 'missing') return { kind, label: 'Schema not found' };
+  if (kind !== 'invalid') return null;
+  const count = option.issues.length || 1;
+  return { kind, label: `${count} ${count === 1 ? 'error' : 'errors'}` };
 }
 
-const INTRO = html`
-  <p class="intro">The Structured Content schemas whose content this endpoint can query.</p>`;
+// The search matches a row's alert as shown, e.g. "errors" or "not found".
+const statusLabel = (option) => alertOf(option)?.label;
 
-// The endpoint's schemas as saving writes them. `add()` opens a dialog to pick more (the
-// header's Add schemas calls it). As on da.live browse, checking rows shows an action bar to
-// remove them; removed schemas leave the list (Discard brings them back). `readonly` hides the
-// changes.
-// Emits `schemas-select` with { ids, selected }.
+// What saving changes for this schema, until it's saved.
+function renderChange(option) {
+  const change = getSchemaChange(option);
+  if (!change) return nothing;
+  return renderStatusLight(SCHEMA_CHANGES[change]);
+}
+
+// All of the site's schemas in one list: a check box per schema says whether the endpoint has
+// it, and Save writes that. The screen's bar holds the search (`query`) and the `filter`
+// (a SCHEMA_FILTERS key) that pick what the list shows.
+// Schemas checked or unchecked stay in the list until the search or filter changes, so they
+// don't jump away. Unsaved changes are marked per schema. Invalid schemas can't be added, only
+// removed. `readonly` lists only the endpoint's schemas, without check boxes. `loading` shows
+// placeholder rows while the endpoint and its schemas load.
+// Emits `schemas-select` with { ids, selected } and `filter-change` with { value }.
 class SchemasPanel extends LitElement {
   static properties = {
     options: { attribute: false },
-    busy: { type: Boolean },
     readonly: { type: Boolean },
+    loading: { type: Boolean },
     schemaEditorHref: { type: String },
+    filter: { type: String },
+    query: { type: String },
     _sort: { state: true },
-    _checked: { state: true },
   };
 
   constructor() {
     super();
+    this.options = [];
+    this.filter = 'all';
+    this.query = '';
     this._sort = DEFAULT_SORT;
-    this._checked = new Set();
+    this._kept = new Set();
   }
 
   connectedCallback() {
@@ -73,107 +89,124 @@ class SchemasPanel extends LitElement {
     ];
   }
 
-  // Saving or a site change drops schemas from the list; drop their checks too.
   willUpdate(changed) {
-    if (!changed.has('options') && !changed.has('readonly')) return;
-    const ids = new Set(this.readonly ? [] : this.included.map(({ id }) => id));
-    const kept = [...this._checked].filter((id) => ids.has(id));
-    if (kept.length !== this._checked.size) this._checked = new Set(kept);
+    if (changed.has('filter') || changed.has('query')) this._kept = new Set();
   }
 
-  get checked() {
-    return this.included.filter(({ id }) => this._checked.has(id));
-  }
-
-  check(ids, checked) {
-    const next = new Set(this._checked);
-    ids.forEach((id) => (checked ? next.add(id) : next.delete(id)));
-    this._checked = next;
-  }
-
-  clearChecks() {
-    this._checked = new Set();
-  }
-
-  get included() {
-    return getIncludedOptions(this.options);
+  // Read-only shows the endpoint's schemas, with no filter to change.
+  get shown() {
+    return this.readonly ? 'included' : this.filter;
   }
 
   get visible() {
-    return sortSchemaOptions({ options: this.included, ...this._sort });
+    const test = SCHEMA_FILTERS[this.shown] ?? SCHEMA_FILTERS.all;
+    const shown = this.options.filter((option) => test(option) || this._kept.has(option.id));
+    const matches = filterSchemaOptions({ options: shown, query: this.query, statusLabel });
+    return sortSchemaOptions({ options: matches, ...this._sort });
   }
 
-  select({ ids, selected }) {
+  setFilter(value) {
+    this.dispatchEvent(new CustomEvent('filter-change', { detail: { value } }));
+  }
+
+  select(ids, selected) {
+    if (!ids.length) return;
+    ids.forEach((id) => this._kept.add(id));
     const detail = { ids, selected };
     this.dispatchEvent(new CustomEvent('schemas-select', { detail, bubbles: true, composed: true }));
   }
 
-  async add() {
-    await import('../add-schemas-dialog/add-schemas-dialog.js');
-    const dialog = this.shadowRoot.querySelector('gql-add-schemas-dialog');
-    const ids = await dialog.ask({ options: getAddableOptions(this.options) });
-    if (ids?.length) this.select({ ids, selected: true });
+  renderIntro() {
+    const text = this.readonly
+      ? 'Structured Content schemas available through this endpoint.'
+      : 'Select the Structured Content schemas to make available through this endpoint.';
+    return html`<p class="intro">${text}</p>`;
   }
 
-  // Only for the empty state; otherwise Add schemas is in the header.
-  renderAdd() {
-    if (this.readonly) return nothing;
+  // As the Schema Editor list's alert: a red triangle with what is wrong and, for an invalid
+  // schema, the way to the Schema Editor.
+  renderAlert(option) {
+    const alert = alertOf(option);
+    if (!alert) return nothing;
     return html`
-      <button type="button" class="nx-action-btn add" ?disabled=${this.busy}
-        @click=${this.add}>Add schemas</button>`;
-  }
-
-  // Invalid schemas link to the Schema Editor.
-  renderEditorLink(option) {
-    if (getSchemaStatus(option) !== 'invalid') return nothing;
-    return html`
-      <a class="nx-action-btn-quiet nx-action-btn-icon" href=${this.schemaEditorHref}
-        target="_blank" rel="noopener" title="Open in Schema Editor"
-        aria-label="Open ${option.id} in Schema Editor">${icon({ name: 'openIn' })}</a>`;
+      <span class="row-alert">
+        ${icon({ name: 'alert' })}<span>${alert.label}</span>
+        ${alert.kind === 'invalid' ? html`<span aria-hidden="true">·</span>
+          <a class="alert-open" href=${this.schemaEditorHref} target="_blank" rel="noopener">
+            Open in Schema Editor</a>` : nothing}
+      </span>`;
   }
 
   renderCheckbox(option) {
+    const title = option.title || option.id;
     return html`
       <span class="nx-checkbox">
-        <input type="checkbox" .checked=${this._checked.has(option.id)} ?disabled=${this.busy}
-          @change=${({ target }) => this.check([option.id], target.checked)} />
+        <input type="checkbox" aria-label="Include ${title}" .checked=${option.selected}
+          ?disabled=${!canToggle(option)}
+          @change=${({ target }) => this.select([option.id], target.checked)} />
       </span>`;
   }
 
+  // Includes, or removes, every schema shown that can be. Not on Included, where it would only
+  // remove them all; its slot is kept so the columns line up.
   renderSelectAll(visible) {
     if (this.readonly) return nothing;
-    const all = visible.every(({ id }) => this._checked.has(id));
-    const some = visible.some(({ id }) => this._checked.has(id));
+    if (this.loading || this.shown === 'included') return html`<span></span>`;
+    const toggleable = visible.filter(canToggle);
+    const all = !!toggleable.length && toggleable.every(({ selected }) => selected);
+    const some = toggleable.some(({ selected }) => selected);
+    const ids = toggleable.filter(({ selected }) => selected === all).map(({ id }) => id);
     return html`
       <span class="nx-checkbox ${some && !all ? 'indeterminate' : ''}">
-        <input type="checkbox" aria-label="Select all schemas" ?disabled=${this.busy}
+        <input type="checkbox" aria-label=${all ? 'Remove all shown schemas' : 'Include all shown schemas'}
+          ?disabled=${!toggleable.length}
           .checked=${all} .indeterminate=${some && !all}
-          @change=${() => this.check(visible.map(({ id }) => id), !all)} />
+          @change=${() => this.select(ids, !all)} />
       </span>`;
   }
 
-  // Invalid and not found schemas show their status after the title.
   renderRow(option) {
     const title = option.title || option.id;
-    const checked = this._checked.has(option.id);
+    const editable = !this.readonly && canToggle(option);
     const cells = html`
       ${this.readonly ? nothing : this.renderCheckbox(option)}
-      <span class="row-name">
-        <span class="row-title" title=${title}>${title}</span>${renderStatus(option)}
-      </span>
-      <span class="row-text muted" title=${option.id}>${option.id}</span>`;
+      <span class="row-title" title=${title}>${title}</span>
+      <span class="row-text muted" title=${option.id}>${option.id}</span>
+      <span class="row-status">${this.renderAlert(option)}${renderChange(option)}</span>`;
+    const classes = ['row', option.selected ? 'included' : '', editable ? '' : 'locked'].join(' ');
     return html`
-      <li class="row ${checked ? 'checked' : ''}">
-        ${this.readonly
-    ? html`<div class="row-link">${cells}</div>`
-    : html`<label class="row-link">${cells}</label>`}
-        <span class="row-actions">${this.renderEditorLink(option)}</span>
+      <li class=${classes}>
+        ${editable
+    ? html`<label class="row-link">${cells}</label>`
+    : html`<div class="row-link">${cells}</div>`}
       </li>`;
+  }
+
+  renderEmpty() {
+    if (this.query) return html`<p class="no-match">No schemas match “${this.query}”.</p>`;
+    if (this.shown === 'included') {
+      return html`
+        <div class="empty">
+          <h2>No schemas included</h2>
+          <p>Select schemas to make their content available through this endpoint. Changes
+            apply when you save.</p>
+          <div class="empty-actions">
+            <button type="button" class="nx-action-btn"
+              @click=${() => this.setFilter('all')}>
+              Show all schemas</button>
+          </div>
+        </div>`;
+    }
+    return nothing;
   }
 
   renderList(visible) {
     const heading = (key, label) => renderSortHeading({
-      key, label, sort: this._sort, onSort: (sort) => { this._sort = sort; },
+      key,
+      label,
+      sort: this._sort,
+      disabled: this.loading,
+      onSort: (sort) => { this._sort = sort; },
     });
     return html`
       <div class="list ${this.readonly ? '' : 'selectable'}">
@@ -181,50 +214,17 @@ class SchemasPanel extends LitElement {
           ${this.renderSelectAll(visible)}
           ${heading('title', 'Title')}
           ${heading('id', 'ID')}
-          <span></span>
+          ${heading('status', 'Status')}
         </div>
-        <ul class="rows" aria-label="Schemas">${visible.map((option) => this.renderRow(option))}</ul>
+        <ul class="rows" aria-busy=${this.loading ? 'true' : nothing}
+          aria-label=${this.loading ? 'Loading schemas' : 'Schemas'}>
+          ${this.loading ? renderSkeletonRows() : visible.map((option) => this.renderRow(option))}
+        </ul>
       </div>`;
-  }
-
-  removeChecked() {
-    const ids = this.checked.map(({ id }) => id);
-    this.clearChecks();
-    if (ids.length) this.select({ ids, selected: false });
-  }
-
-  // As on da.live browse: the count and clear on the left, the actions on the right.
-  renderActionBar() {
-    const { checked } = this;
-    if (this.readonly || !checked.length) return nothing;
-    const noun = checked.length === 1 ? 'schema' : 'schemas';
-    return html`
-      <div class="action-bar">
-        <div class="action-bar-start">
-          <button type="button" class="action-bar-clear" title="Unselect schemas"
-            aria-label="Unselect schemas" @click=${this.clearChecks}>${icon({ name: 'close' })}</button>
-          <span role="status" aria-live="polite">${checked.length} ${noun} selected</span>
-        </div>
-        <div class="action-bar-end" role="toolbar" aria-label="Selected schemas">
-          <button type="button" ?disabled=${this.busy} @click=${this.removeChecked}>
-            ${icon({ name: 'delete' })}<span>Remove</span></button>
-        </div>
-      </div>`;
-  }
-
-  renderContent() {
-    if (!this.included.length) {
-      return html`
-        <div class="empty">
-          <h2>No schemas yet</h2>
-          <p>Add at least one schema. Its content becomes queryable when you save.</p>
-          <div class="empty-actions">${this.renderAdd()}</div>
-        </div>`;
-    }
-    return this.renderList(this.visible);
   }
 
   render() {
+    if (this.loading) return html`${this.renderIntro()}${this.renderList([])}`;
     if (!this.options.length) {
       return html`
         <div class="empty">
@@ -234,11 +234,10 @@ class SchemasPanel extends LitElement {
             first.</p>
         </div>`;
     }
+    const { visible } = this;
     return html`
-      ${this.included.length ? INTRO : nothing}
-      ${this.renderContent()}
-      ${this.renderActionBar()}
-      <gql-add-schemas-dialog></gql-add-schemas-dialog>`;
+      ${this.renderIntro()}
+      ${visible.length ? this.renderList(visible) : this.renderEmpty()}`;
   }
 }
 

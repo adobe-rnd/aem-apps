@@ -17,7 +17,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   pascal, singular, toFieldName, toTypeName,
-} from '../../../../../tools/apps/graphql/core/sdl.js';
+} from '../../../../../tools/apps/graphql/core/naming.js';
 
 describe('graphql naming', () => {
   it('pascal-cases kebab, camel and spaced values', () => {

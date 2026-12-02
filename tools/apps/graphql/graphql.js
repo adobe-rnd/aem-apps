@@ -21,11 +21,9 @@ import { getColorScheme, setConfig } from 'https://da.live/nx2/scripts/nx.js';
 import { showToast, VARIANT_ERROR } from 'https://da.live/nx2/blocks/shared/toast/toast.js';
 import { core, loadServiceUrl, shellUrl } from './adapters/index.js';
 import { buildHash, isSameRoute, toRoute } from './ui/utils/route.js';
-import { messageStyle, renderLoading, renderMessage } from './ui/shared/message/message.js';
+import { messageStyle, renderMessage } from './ui/shared/message/message.js';
 import { canvasStyle } from './ui/shared/canvas/canvas.js';
 import { headerStyle, renderBrowseHeader, renderHeader } from './ui/header/header.js';
-
-import 'https://da.live/nx2/public/sl/components.js';
 
 const EL_NAME = 'graphql-app';
 
@@ -41,17 +39,10 @@ const setHash = ({ route, replace }) => {
   else window.history.pushState(null, '', url);
 };
 
-const screenFor = (route) => (route.endpoint ? 'endpoint-screen' : 'endpoints-screen');
-
 const showLoadError = () => showToast({
   text: 'Part of the app could not be loaded. Reload the page to try again.',
   variant: VARIANT_ERROR,
 });
-
-const loadScreen = (route) => {
-  const screen = screenFor(route);
-  return import(`./ui/${screen}/${screen}.js`).catch(showLoadError);
-};
 
 const isSameSite = (a, b) => a?.org === b?.org && a?.site === b?.site;
 
@@ -75,7 +66,10 @@ class Graphql extends LitElement {
       if (staleHash) setHash({ route, replace: true });
       this.openRoute(route);
     });
-    const onBeforeUnload = (event) => { if (this.endpointScreen?.dirty) event.preventDefault(); };
+    // Unsaved changes, or a save or delete still in progress.
+    const onBeforeUnload = (event) => {
+      if (this.screen?.dirty || this.screen?.busy) event.preventDefault();
+    };
     window.addEventListener('beforeunload', onBeforeUnload);
     this._teardown = () => {
       unsubscribeHash();
@@ -88,8 +82,8 @@ class Graphql extends LitElement {
     this._teardown?.();
   }
 
-  get endpointScreen() {
-    return this.shadowRoot.querySelector('gql-endpoint-screen');
+  get screen() {
+    return this.shadowRoot.querySelector('gql-endpoint-screen, gql-endpoints-screen');
   }
 
   async openRoute(route, { isNew, confirmed } = {}) {
@@ -99,9 +93,14 @@ class Graphql extends LitElement {
       this._isNew = isNew;
       return;
     }
-    if (!confirmed && this.endpointScreen?.dirty) {
+    // A save or delete in progress holds the screen, as its controls are locked.
+    if (this.screen?.busy) {
       setHash({ route: current, replace: true });
-      if (!await this.endpointScreen.confirmLeave() || this._route !== current) return;
+      return;
+    }
+    if (!confirmed && this.screen?.dirty) {
+      setHash({ route: current, replace: true });
+      if (!await this.screen.confirmLeave() || this._route !== current) return;
       setHash({ route });
     }
     this._opened = true;
@@ -113,10 +112,12 @@ class Graphql extends LitElement {
       this.handleChangeSite();
       return;
     }
-    await Promise.all([this._site ? undefined : this.loadSite(route), loadScreen(route)]);
+    if (!this._site) await this.loadSite(route);
   }
 
+  // Until it loads, the site is { org, site, loading: true }: the screen shows its loading state.
   async loadSite(route) {
+    this._site = { org: route.org, site: route.site, loading: true };
     const [loaded, serviceUrl] = await Promise.all([
       core.listEndpoints(route),
       loadServiceUrl(route),
@@ -179,10 +180,7 @@ class Graphql extends LitElement {
       text: html`<strong>${org}/${site}</strong> could not be loaded. Check your connection and
         access, then try again.`,
       action: 'Try again',
-      onAction: () => {
-        this._site = undefined;
-        this.loadSite(this._route);
-      },
+      onAction: () => this.loadSite(this._route),
       role: 'alert',
     });
   }
@@ -207,13 +205,14 @@ class Graphql extends LitElement {
   // The shell's own states, shown in the same canvas as the screens.
   renderState() {
     if (!this._route?.site) return this.renderNoSite();
-    if (!this._site) return renderLoading('Loading endpoints…');
-    if (this._site.error) return this.renderSiteError();
+    if (this._site?.error) return this.renderSiteError();
     return this.renderSiteMissing();
   }
 
   renderMain() {
-    if (this._site?.found && !this._site.error) return this.renderScreen();
+    // A screen shows its own loading state, so the page keeps its layout until it fills in.
+    const loaded = this._site;
+    if (loaded && !loaded.error && (loaded.loading || loaded.found)) return this.renderScreen();
     const { org, site, endpoint } = this._route ?? {};
     const onChangeSite = () => this.handleChangeSite();
     return html`
@@ -243,10 +242,15 @@ class Graphql extends LitElement {
 customElements.define(EL_NAME, Graphql);
 
 document.documentElement.style.colorScheme = getColorScheme() === 'dark-scheme' ? 'dark' : 'light';
-// nx2 components (nx-search's icons) read `codeBase` once, on first load, to build `<use href>`
-// URLs, which must be same-origin: point it at the app's `ui/`, whose img/icons/ has those icons.
-// The screens load after this.
+// nx2 components (nx-search's and nx-menu's icons) read `codeBase` once, on first load, to build
+// `<use href>` URLs, which must be same-origin: point it at the app's `ui/`, whose img/icons/ has
+// those icons. Anything that loads them (the lists below, the screens) must load after this.
 await setConfig({ codeBase: new URL('ui', import.meta.url).href });
 // The adapters fetch through the DA SDK, so wait for the shell's handshake before loading data.
-await DA_SDK;
+// Both screens are ready before the first route, so either can show its loading state at once.
+await Promise.all([
+  DA_SDK,
+  import('./ui/endpoints-screen/endpoints-screen.js'),
+  import('./ui/endpoint-screen/endpoint-screen.js'),
+]);
 document.body.append(document.createElement(EL_NAME));

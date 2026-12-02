@@ -12,13 +12,15 @@ GraphQL engine or a script could do the same.
 | --- | --- | --- |
 | `operations.js` | `createGraphqlCore`: list, load, save and delete endpoints | a store |
 | `sdl.js` | `buildSdl`, `generateSdl`: JSON Schemas → Content AI SDL | graphql-js |
+| `naming.js` | GraphQL type and field names for schema ids and keys | nothing |
+| `limits.js` | checking an SDL against Content AI's limits (used by `sdl.js`) | graphql-js |
 | `endpoint.js` | endpoint names and URLs, the endpoint document format | nothing |
 | `schemas.js` | parsing schema documents, validity and readable issues | nothing |
 | `codeblock.js` | reading and writing the code blocks of DA documents | nothing |
 
-Everything except `createGraphqlCore` is a pure function. `sdl.js` imports
-graphql-js from `tools/deps/graphql/`; `operations.js` loads it only when it
-generates SDL.
+Everything except `createGraphqlCore` is a pure function. `sdl.js` and
+`limits.js` import graphql-js from `tools/deps/graphql/`; `operations.js`
+loads it only when it generates SDL.
 
 ## Quick start
 
@@ -155,7 +157,7 @@ export function createDaAdminStore({ token }) {
 | `listEndpoints({ org, site })` | `{ endpoints, found, canWrite }` |
 | `loadSchemas({ org, site })` | `{ schemas: [{ id, status, schema?, valid, issues }] }` |
 | `loadEndpoint({ org, site, name })` | `{ config }` |
-| `saveEndpoint({ org, site, config })` | `{ config, sdl, warnings }` |
+| `saveEndpoint({ org, site, config })` | `{ config, sdl, warnings, schemas }` |
 | `deleteEndpoint({ org, site, name })` | `{ ok: true }` |
 
 - The verb says what reaches the store: `save*` and `delete*` write, while
@@ -171,7 +173,9 @@ export function createDaAdminStore({ token }) {
   publishes it so the engine serves it. Nothing is written if generation
   fails. If publishing fails, the document stays written and `saveEndpoint`
   returns `publish-failed`; saving again retries. To avoid replacing an
-  endpoint, check `listEndpoints` first.
+  endpoint, check `listEndpoints` first. Once the schemas are loaded, the
+  result, failed or not, has them as `schemas` (as `loadSchemas` returns
+  them), so a caller needn't load them again.
 - `deleteEndpoint` unpublishes the endpoint so the engine stops serving it,
   then removes its document; a missing or unpublished endpoint counts as
   deleted. If unpublishing fails, nothing is removed and it returns
@@ -247,7 +251,8 @@ Where the importing code runs decides how it can reach the core:
   and `/tools/deps/graphql/`, or a shared home for the core.
 
 A copy must keep `core/` and `tools/deps/graphql/` at the same relative
-positions, because `sdl.js` imports `../../../deps/graphql/dist/index.js`.
+positions, because `sdl.js` and `limits.js` import
+`../../../deps/graphql/dist/index.js`.
 
 ## Changing the core
 

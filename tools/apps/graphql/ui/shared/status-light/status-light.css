@@ -22,16 +22,4 @@
   &.positive::before {
     background: var(--s2-green-800);
   }
-
-  &.notice::before {
-    background: var(--s2-yellow-400);
-  }
-
-  &.negative {
-    color: var(--s2-red-900);
-
-    &::before {
-      background: var(--s2-red-900);
-    }
-  }
 }

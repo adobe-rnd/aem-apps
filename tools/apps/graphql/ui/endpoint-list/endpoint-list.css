@@ -18,6 +18,11 @@
   padding-inline-end: 20px;
 }
 
+/* The screen's empty state, under the headings. */
+.list-empty {
+  grid-column: 1 / -1;
+}
+
 code {
   font-family: var(--gql-code-font-family);
   font-size: var(--s2-body-size-xs);

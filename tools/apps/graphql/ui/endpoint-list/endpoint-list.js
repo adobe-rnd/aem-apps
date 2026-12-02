@@ -20,7 +20,7 @@ import { showToast, VARIANT_ERROR } from 'https://da.live/nx2/blocks/shared/toas
 import { getEndpointPath, getEndpointUrl } from '../../core/endpoint.js';
 import { buildHash, getGraphiqlHref } from '../utils/route.js';
 import { icon } from '../utils/icons.js';
-import { listStyle, renderSortHeading } from '../shared/list/list.js';
+import { listStyle, renderSkeletonRows, renderSortHeading } from '../shared/list/list.js';
 import 'https://da.live/nx2/blocks/shared/menu/menu.js';
 
 const [buttonStyle, style] = await Promise.all([
@@ -46,6 +46,9 @@ async function copyEndpoint(href) {
 
 // Renders `endpoints` as given (the screen filters and sorts them). The Name heading emits
 // `sort-change`; a row's Delete emits `endpoint-delete` for the screen to confirm.
+// `loading` shows placeholder rows while the site's endpoints load; `readonly` drops Delete.
+// Without endpoints, the slotted content (the screen's empty state) shows under the headings, so
+// the list keeps its layout from loading to empty.
 class EndpointList extends LitElement {
   static properties = {
     org: { type: String },
@@ -53,9 +56,14 @@ class EndpointList extends LitElement {
     endpoints: { attribute: false },
     serviceUrl: { type: String },
     sort: { attribute: false },
-    busy: { type: Boolean },
-    readOnly: { type: Boolean },
+    readonly: { type: Boolean },
+    loading: { type: Boolean },
   };
+
+  constructor() {
+    super();
+    this.endpoints = [];
+  }
 
   connectedCallback() {
     super.connectedCallback();
@@ -64,7 +72,7 @@ class EndpointList extends LitElement {
 
   get menuItems() {
     const items = this.serviceUrl ? [COPY, GRAPHIQL] : [GRAPHIQL];
-    return this.readOnly ? items : [...items, DELETE];
+    return this.readonly ? items : [...items, DELETE];
   }
 
   hrefOf(endpoint) {
@@ -89,7 +97,7 @@ class EndpointList extends LitElement {
       window.open(this.graphiqlHrefOf(endpoint), '_blank', 'noopener');
     } else if (id === COPY.id) {
       copyEndpoint(this.urlOf(endpoint));
-    } else if (id === DELETE.id && !this.busy) {
+    } else if (id === DELETE.id) {
       this.dispatchEvent(new CustomEvent('endpoint-delete', { detail: { endpoint } }));
     }
   }
@@ -118,7 +126,7 @@ class EndpointList extends LitElement {
       key: 'name',
       label: 'Name',
       sort: this.sort,
-      disabled: this.busy,
+      disabled: this.loading || !this.endpoints.length,
       onSort: (sort) => this.dispatchEvent(new CustomEvent('sort-change', { detail: sort })),
     });
     return html`
@@ -127,9 +135,11 @@ class EndpointList extends LitElement {
           ${nameHeading}
           <span aria-hidden="true">Endpoint</span>
         </div>
-        <ul class="rows" aria-label="Endpoints">
-          ${this.endpoints.map((endpoint) => this.renderRow(endpoint))}
+        <ul class="rows" aria-busy=${this.loading ? 'true' : nothing}
+          aria-label=${this.loading ? 'Loading endpoints' : 'Endpoints'}>
+          ${this.loading ? renderSkeletonRows() : this.endpoints.map((endpoint) => this.renderRow(endpoint))}
         </ul>
+        ${this.loading || this.endpoints.length ? nothing : html`<div class="list-empty"><slot></slot></div>`}
       </div>`;
   }
 }

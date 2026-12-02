@@ -15,33 +15,47 @@
  */
 import { compareText, matchKeywords } from '../../utils/list.js';
 
-// Site schemas plus selected ids that no longer exist, so they can be removed.
-export function getSchemaOptions({ draft, schemas = [] }) {
+// Site schemas plus selected ids that no longer exist, so they can be removed. `saved`, the
+// saved endpoint's ids, marks each option `saved`, so the list can show unsaved changes.
+export function getSchemaOptions({ draft, schemas = [], saved }) {
   const selected = new Set(draft.schemas);
+  const savedIds = saved && new Set(saved);
   const known = new Set(schemas.map(({ id }) => id));
-  const rows = schemas.map((entry) => ({
+  const withSaved = (option) => (savedIds ? { ...option, saved: savedIds.has(option.id) } : option);
+  const rows = schemas.map((entry) => withSaved({
     id: entry.id,
     title: entry.schema?.title,
     selected: selected.has(entry.id),
     usable: !!entry.valid,
     issues: entry.issues ?? [],
   }));
-  const missing = [...selected].filter((id) => !known.has(id)).map((id) => ({
+  const missing = [...selected].filter((id) => !known.has(id)).map((id) => withSaved({
     id,
     selected: true,
     usable: false,
     missing: true,
-    issues: ['This schema no longer exists.'],
+    issues: [],
   }));
   return [...rows, ...missing];
 }
 
-// The endpoint's schemas as saving will write them: removed schemas leave the list.
+// The endpoint's schemas as saving will write them.
 export const getIncludedOptions = (options = []) => options.filter((option) => option.selected);
 
-// The schemas that the Add schemas dialog lists, removed ones included.
-export const getAddableOptions = (options = []) => options
-  .filter((option) => !option.selected && !option.missing);
+// What the list shows: all schemas or the endpoint's.
+export const SCHEMA_FILTERS = {
+  all: () => true,
+  included: (option) => option.selected,
+};
+
+// 'add' or 'remove' when saving changes whether the endpoint has the schema.
+export function getSchemaChange({ selected, saved }) {
+  if (saved === undefined || selected === saved) return undefined;
+  return selected ? 'add' : 'remove';
+}
+
+// A schema can be included unless it can't be used; one that's included can always be removed.
+export const canToggle = (option) => option.selected || option.usable;
 
 // Only a schema that cannot be used has a status.
 export function getSchemaStatus({ usable, missing }) {
@@ -59,13 +73,21 @@ export function filterSchemaOptions({ options = [], query = '', statusLabel }) {
   });
 }
 
+// Ascending, by status: schemas that can't be used, then unsaved changes, then the rest.
+const STATUS_RANK = { missing: 0, invalid: 1 };
+const CHANGE_RANK = { add: 0, remove: 1 };
+const statusRank = (option) => (STATUS_RANK[getSchemaStatus(option)] ?? 2) * 3
+  + (CHANGE_RANK[getSchemaChange(option)] ?? 2);
+
 const COMPARE = {
   id: (a, b) => compareText(a.id, b.id),
   title: (a, b) => compareText(a.title || a.id, b.title || b.id),
+  status: (a, b) => statusRank(a) - statusRank(b),
 };
 
-// Ties sort by id.
+// Ties sort by title, then id, ascending.
 export function sortSchemaOptions({ options = [], key = 'title', direction = 'ascending' }) {
   const sign = direction === 'descending' ? -1 : 1;
-  return [...options].sort((a, b) => sign * COMPARE[key](a, b) || COMPARE.id(a, b));
+  return [...options].sort((a, b) => sign * COMPARE[key](a, b)
+    || COMPARE.title(a, b) || COMPARE.id(a, b));
 }

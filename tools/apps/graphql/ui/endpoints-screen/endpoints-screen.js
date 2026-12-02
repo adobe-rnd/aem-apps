@@ -39,7 +39,8 @@ const SORT_OPTIONS = [
 
 const countEndpoints = (count) => `${count} ${count === 1 ? 'endpoint' : 'endpoints'}`;
 
-// The endpoint list screen. `site` is { org, site, endpoints, canWrite, serviceUrl? }.
+// The endpoint list screen. `site` is { org, site, endpoints, canWrite, serviceUrl? }, or
+// { org, site, loading: true } while it loads. A delete locks the screen (`busy`) until it ends.
 // Emits `change-site`, `endpoints-change` (after a delete) and `route-change` (to a new endpoint).
 class EndpointsScreen extends LitElement {
   static properties = {
@@ -64,6 +65,10 @@ class EndpointsScreen extends LitElement {
     ];
   }
 
+  get busy() {
+    return !!this._busy;
+  }
+
   get visibleEndpoints() {
     const endpoints = filterEndpoints({ endpoints: this.site.endpoints, query: this._query });
     return sortEndpoints({ endpoints, sort: this._sort });
@@ -79,7 +84,7 @@ class EndpointsScreen extends LitElement {
 
   // Naming only starts an unsaved endpoint screen; nothing is saved until the user saves it.
   async handleNew() {
-    if (this._busy || !this.site.canWrite) return;
+    if (this.busy || !this.site.canWrite) return;
     await import('../new-endpoint-dialog/new-endpoint-dialog.js');
     const dialog = this.shadowRoot.querySelector('gql-new-endpoint-dialog');
     const name = await dialog.ask({ existing: this.site.endpoints });
@@ -90,7 +95,7 @@ class EndpointsScreen extends LitElement {
   }
 
   async handleDelete(name) {
-    if (this._busy || !this.site.canWrite) return;
+    if (this.busy || !this.site.canWrite) return;
     await import('../shared/confirm/confirm.js');
     const confirmed = await this.shadowRoot.querySelector('gql-confirm').ask({
       title: 'Delete endpoint?',
@@ -100,7 +105,7 @@ class EndpointsScreen extends LitElement {
       confirmLabel: 'Delete',
       negative: true,
     });
-    if (!confirmed || this._busy) return;
+    if (!confirmed || this.busy) return;
     this._busy = true;
     const { org, site } = this.site;
     const result = await core.deleteEndpoint({ org, site, name });
@@ -122,59 +127,59 @@ class EndpointsScreen extends LitElement {
       </nx-search>`;
   }
 
+  // No button here: the header's New creates an endpoint.
   renderEmpty() {
-    const { canWrite } = this.site;
+    if (this.site.endpoints.length) {
+      return html`<div class="empty"><p>No endpoints match "${this._query}".</p></div>`;
+    }
     return html`
       <div class="empty">
         ${icon({ name: 'code', className: 'empty-icon' })}
         <h2>No endpoints yet</h2>
-        <p>Endpoints serve the site's structured content through a GraphQL schema generated from
-          its content schemas.</p>
-        ${canWrite ? html`
-          <div class="empty-actions">
-            <button type="button" class="nx-form-btn-primary" ?disabled=${this._busy}
-              @click=${this.handleNew}>New endpoint</button>
-          </div>` : nothing}
+        <p>Create an endpoint to query this site's content with GraphQL.</p>
       </div>`;
   }
 
+  // The list stays, its headings included, whether it has endpoints, matches or none.
   renderList() {
-    if (!this.site.endpoints.length) return this.renderEmpty();
-    const endpoints = this.visibleEndpoints;
-    if (!endpoints.length) {
-      return html`<div class="empty"><p>No endpoints match "${this._query}".</p></div>`;
-    }
     const {
       org, site, canWrite, serviceUrl,
     } = this.site;
+    const endpoints = this.visibleEndpoints;
     return html`
       <gql-endpoint-list org=${org} site=${site} .endpoints=${endpoints}
-        .serviceUrl=${serviceUrl} .sort=${this._sort}
-        ?busy=${!!this._busy} ?readOnly=${!canWrite}
+        .serviceUrl=${serviceUrl} .sort=${this._sort} ?readonly=${!canWrite}
         @sort-change=${({ detail }) => this.setSort(detail)}
         @endpoint-delete=${({ detail }) => this.handleDelete(detail.endpoint)}>
+        ${endpoints.length ? nothing : this.renderEmpty()}
       </gql-endpoint-list>`;
   }
 
+  renderContent() {
+    if (this.site.loading) return html`<gql-endpoint-list loading></gql-endpoint-list>`;
+    return html`
+      ${this.site.canWrite ? nothing : renderReadOnlyAlert()}
+      ${this.renderList()}`;
+  }
+
   render() {
-    const { org, site, canWrite } = this.site;
-    const hasList = this.site.endpoints.length > 0;
+    const {
+      org, site, canWrite, loading,
+    } = this.site;
     const header = renderBrowseHeader({
       org,
       site,
       onChangeSite: () => this.dispatchEvent(new Event('change-site')),
-      search: hasList ? this.renderSearch() : undefined,
+      search: this.site.endpoints?.length ? this.renderSearch() : undefined,
       end: html`
-        <button type="button" class="nx-btn-accent new-btn" ?disabled=${this._busy || !canWrite}
-          @click=${this.handleNew}>New</button>`,
+        <button type="button" class="nx-btn-accent new-btn"
+          ?disabled=${loading || this.busy || !canWrite} @click=${this.handleNew}>New</button>`,
+      locked: this.busy,
     });
     return html`
       ${header}
-      <div class="content">
-        <section class="browse">
-          ${canWrite ? nothing : renderReadOnlyAlert()}
-          ${this.renderList()}
-        </section>
+      <div class="content" ?inert=${this.busy}>
+        <section class="browse">${this.renderContent()}</section>
       </div>
       <p class="sr-only" role="status">${this._sortStatus}</p>
       <gql-new-endpoint-dialog></gql-new-endpoint-dialog>

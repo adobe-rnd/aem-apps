@@ -16,7 +16,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  compareText, isSameSort, matchKeywords, toggleSort,
+  compareText, matchKeywords, toggleSort,
 } from '../../../../../tools/apps/graphql/ui/utils/list.js';
 
 describe('toggleSort', () => {
@@ -28,14 +28,6 @@ describe('toggleSort', () => {
   it('reverses the sorted column', () => {
     assert.deepEqual(toggleSort({ key: 'id', direction: 'ascending' }, 'id'), { key: 'id', direction: 'descending' });
     assert.deepEqual(toggleSort({ key: 'id', direction: 'descending' }, 'id'), { key: 'id', direction: 'ascending' });
-  });
-});
-
-describe('isSameSort', () => {
-  it('compares key and direction only', () => {
-    assert.equal(isSameSort({ key: 'name', direction: 'ascending', label: 'A' }, { key: 'name', direction: 'ascending' }), true);
-    assert.equal(isSameSort({ key: 'name', direction: 'ascending' }, { key: 'name', direction: 'descending' }), false);
-    assert.equal(isSameSort(undefined, { key: 'name', direction: 'ascending' }), false);
   });
 });
 

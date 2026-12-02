@@ -58,7 +58,9 @@ describe('listEndpoints', () => {
         [`${ENDPOINTS}/single.html`]: configDoc(['product']),
       },
     });
-    assert.deepEqual(await core.listEndpoints(args), { endpoints: ['blog', 'main'], found: true, canWrite: true });
+    assert.deepEqual(await core.listEndpoints(args), {
+      endpoints: ['blog', 'main'], found: true, canWrite: true,
+    });
   });
 
   it('treats an empty site as not found', async () => {
@@ -77,7 +79,9 @@ describe('listEndpoints', () => {
     const store = createMemoryStore({ files: { [`${SCHEMAS}/product.html`]: schemaDoc('Product') } });
     const list = async ({ path }) => (path === SITE ? { items: [] } : store.list({ path }));
     const core = createGraphqlCore({ store: { ...store, list } });
-    const expected = { endpoints: [], found: true, canWrite: true };
+    const expected = {
+      endpoints: [], found: true, canWrite: true,
+    };
     assert.deepEqual(await core.listEndpoints(args), expected);
   });
 
@@ -86,8 +90,24 @@ describe('listEndpoints', () => {
       files: { [`${SITE}/index.html`]: 'x' },
       fail: failOn('list', ENDPOINTS, 404),
     });
-    const expected = { endpoints: [], found: true, canWrite: true };
+    const expected = {
+      endpoints: [], found: true, canWrite: true,
+    };
     assert.deepEqual(await core.listEndpoints(args), expected);
+  });
+
+  it('lists only endpoints that can be opened', async () => {
+    const { core } = setup({
+      files: {
+        [`${ENDPOINTS}/main/endpoint.html`]: configDoc(['product']),
+        [`${ENDPOINTS}/empty/notes.txt`]: 'x',
+        [`${ENDPOINTS}/broken/endpoint.html`]: wrapCodeblocks(['{', 'type Query']),
+        [`${ENDPOINTS}/locked/endpoint.html`]: configDoc(['product']),
+      },
+      fail: failOn('read', `${ENDPOINTS}/locked/endpoint.html`),
+    });
+    const { endpoints } = await core.listEndpoints(args);
+    assert.deepEqual(endpoints, ['main']);
   });
 
   it('reports a site or folder that cannot be listed', async () => {
@@ -222,15 +242,17 @@ describe('saveEndpoint', () => {
 
   it('reports a document that could not be written, without publishing', async () => {
     const { store, core } = setup({ files, fail: failOn('write', `${ENDPOINTS}/main/endpoint.html`) });
-    assert.deepEqual(await core.saveEndpoint({ ...args, config }), {
-      code: 'save-failed', error: 'Could not save the endpoint.', status: 500,
-    });
+    const { schemas, ...result } = await core.saveEndpoint({ ...args, config });
+    assert.deepEqual(result, { code: 'save-failed', error: 'Could not save the endpoint.', status: 500 });
+    assert.deepEqual(schemas.map(({ id }) => id), ['product']);
     assert.deepEqual(callsTo(store, 'publish'), []);
   });
 
   it('reports a saved document that could not be published', async () => {
     const { store, core } = setup({ files, fail: failOn('publish', `${ENDPOINTS}/main/endpoint.html`, 403) });
-    assert.deepEqual(await core.saveEndpoint({ ...args, config }), {
+    const { schemas, ...result } = await core.saveEndpoint({ ...args, config });
+    assert.deepEqual(schemas.map(({ id }) => id), ['product']);
+    assert.deepEqual(result, {
       code: 'publish-failed',
       error: 'The endpoint was saved but could not be published. Save again to retry.',
       status: 403,

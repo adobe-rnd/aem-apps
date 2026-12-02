@@ -13,18 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// Status light props per schemas-panel/helpers/options.js getSchemaStatus.
-export const SCHEMA_STATUSES = {
-  invalid: {
-    variant: 'negative',
-    label: 'Invalid',
-    title: 'This schema cannot be used in GraphQL. Fix it in the Schema Editor.',
-  },
-  missing: {
-    variant: 'negative',
-    label: 'Not found',
-    title: 'This schema no longer exists. Remove it from the endpoint.',
-  },
+// Status light props per schemas-panel/helpers/options.js getSchemaChange: unsaved changes.
+export const SCHEMA_CHANGES = {
+  add: { variant: 'positive', label: 'Will be added', title: 'Saving adds this schema' },
+  remove: { variant: 'neutral', label: 'Will be removed', title: 'Saving removes this schema' },
 };
 
 export const READ_ONLY = {

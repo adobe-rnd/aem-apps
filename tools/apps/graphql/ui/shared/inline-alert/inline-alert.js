@@ -24,17 +24,12 @@ export const inlineAlertStyle = await loadStyle(import.meta.url);
 
 const ICONS = {
   informative: { name: 'info', label: 'Information' },
-  negative: { name: 'alert', label: 'Error' },
 };
 
-const renderIcon = (variant) => icon({ ...ICONS[variant], className: 'inline-alert-icon' });
-
-export function renderInlineAlert({
-  variant, heading, content = nothing, className = '', role = 'status',
-}) {
+function renderInlineAlert({ variant, heading, content = nothing }) {
   return html`
-    <div class="inline-alert ${variant} ${className}" role=${role}>
-      ${renderIcon(variant)}
+    <div class="inline-alert ${variant}" role="status">
+      ${icon({ ...ICONS[variant], className: 'inline-alert-icon' })}
       <p class="inline-alert-heading">${heading}</p>
       <div class="inline-alert-content">${content}</div>
     </div>`;

@@ -37,3 +37,7 @@ export function renderSortHeading({
       <span class="sort-icon">${arrow || nothing}</span>
     </button>`;
 }
+
+// As the Schema Editor list while it loads: placeholder rows under the list's own headings.
+export const renderSkeletonRows = () => [0, 1, 2, 3].map(() => html`
+  <li class="row"><span class="skeleton row-skeleton"></span></li>`);

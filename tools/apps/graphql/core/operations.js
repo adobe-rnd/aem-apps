@@ -47,6 +47,25 @@ export function createGraphqlCore({ store, loadValidator, now = () => new Date()
     return result.error ? result : { items: result.items.filter((item) => item.ext === 'html') };
   }
 
+  async function loadEndpoint({ org, site, name }) {
+    const result = await store.read({ path: endpointPath({ org, site, name }) });
+    if (result.status === 404) {
+      return { code: 'not-found', error: `Endpoint "${name}" was not found.`, status: 404 };
+    }
+    if (result.error) {
+      return { code: 'load-failed', error: `Could not load endpoint "${name}".`, status: result.status };
+    }
+    const parsed = parseConfig({ text: unwrapCodeblock(result.text) ?? '', name });
+    return parsed.error ? { code: 'invalid-config', ...parsed } : parsed;
+  }
+
+  // Only endpoints whose document opens are listed: a folder without a readable, valid
+  // endpoint.html (e.g. one saved in an older format) can't be opened, so it isn't shown.
+  async function openableEndpoints({ org, site, names }) {
+    const loaded = await Promise.all(names.map((name) => loadEndpoint({ org, site, name })));
+    return names.filter((name, i) => !loaded[i].code);
+  }
+
   // DA lists a missing site as empty and hlx6 lists no dot folders, so any content means found.
   // Without `permissions` the site is writable.
   async function listEndpoints({ org, site }) {
@@ -58,9 +77,10 @@ export function createGraphqlCore({ store, loadValidator, now = () => new Date()
     const failed = listed.find(({ error }) => error);
     if (failed) return { code: 'load-failed', error: `Could not load ${org}/${site}.`, status: failed.status };
     const [siteList, endpointList, schemaList] = listed;
-    const endpoints = endpointNames(endpointList.items);
-    const found = [siteList.items, endpoints, schemaList.items].some((items) => items.length > 0);
+    const names = endpointNames(endpointList.items);
+    const found = [siteList.items, names, schemaList.items].some((items) => items.length > 0);
     const { permissions } = siteList;
+    const endpoints = await openableEndpoints({ org, site, names });
     return { endpoints, found, canWrite: found && (!permissions || permissions.includes('write')) };
   }
 
@@ -89,19 +109,7 @@ export function createGraphqlCore({ store, loadValidator, now = () => new Date()
     return { schemas: annotateSchemas({ schemas, validate: validator.validate }) };
   }
 
-  async function loadEndpoint({ org, site, name }) {
-    const result = await store.read({ path: endpointPath({ org, site, name }) });
-    if (result.status === 404) {
-      return { code: 'not-found', error: `Endpoint "${name}" was not found.`, status: 404 };
-    }
-    if (result.error) {
-      return { code: 'load-failed', error: `Could not load endpoint "${name}".`, status: result.status };
-    }
-    const parsed = parseConfig({ text: unwrapCodeblock(result.text) ?? '', name });
-    return parsed.error ? { code: 'invalid-config', ...parsed } : parsed;
-  }
-
-  async function generateSdl({ org, site, config }) {
+  async function generateEndpointSdl({ org, site, config }) {
     const invalid = validateConfig(config);
     if (invalid) return { code: 'invalid-config', error: invalid };
     const [loaded, { buildSdl }] = await Promise.all([loadSchemas({ org, site }), loadSdl()]);
@@ -110,25 +118,32 @@ export function createGraphqlCore({ store, loadValidator, now = () => new Date()
     const { sdl, warnings, errors } = buildSdl({ schemaIds: config.schemas, schemas });
     if (errors.length) {
       return {
-        code: 'generation-failed', error: 'The GraphQL schema could not be generated.', errors, warnings,
+        code: 'generation-failed',
+        error: 'The GraphQL schema could not be generated.',
+        errors,
+        warnings,
+        schemas,
       };
     }
-    return { sdl, warnings };
+    return { sdl, warnings, schemas };
   }
 
   // The only way an endpoint is written: its config and SDL are code blocks of one document,
   // published so the engine serves it. Missing or invalid schemas are skipped with warnings.
-  // If a schema can't be read or none is usable, nothing is written.
+  // If a schema can't be read or none is usable, nothing is written. Once they are loaded, the
+  // result has the `schemas` the SDL was generated from, saved or not.
   async function saveEndpoint({ org, site, config: draft }) {
     const config = createConfig(draft);
-    const generated = await generateSdl({ org, site, config });
+    const generated = await generateEndpointSdl({ org, site, config });
     if (generated.error) return generated;
-    const { sdl, warnings } = generated;
+    const { sdl, warnings, schemas } = generated;
     const blocks = serializeEndpoint({ config, generatedAt: now().toISOString(), sdl });
     const path = endpointPath({ org, site, name: config.name });
     const result = await store.write({ path, text: wrapCodeblocks(blocks) });
     if (result.error) {
-      return { code: 'save-failed', error: 'Could not save the endpoint.', status: result.status };
+      return {
+        code: 'save-failed', error: 'Could not save the endpoint.', status: result.status, schemas,
+      };
     }
     const published = await store.publish({ path });
     if (published.error) {
@@ -136,9 +151,12 @@ export function createGraphqlCore({ store, loadValidator, now = () => new Date()
         code: 'publish-failed',
         error: 'The endpoint was saved but could not be published. Save again to retry.',
         status: published.status,
+        schemas,
       };
     }
-    return { config, sdl, warnings };
+    return {
+      config, sdl, warnings, schemas,
+    };
   }
 
   // A missing endpoint counts as deleted.

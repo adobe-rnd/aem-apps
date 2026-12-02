@@ -20,6 +20,11 @@
   text-decoration: none;
 }
 
+/* Inert while saving: the link looks disabled, as the buttons beside it. */
+[inert] .back {
+  color: var(--s2-gray-400);
+}
+
 /* As da.live browse: title | search | controls, the outer columns equal so the search stays
  * centered (the controls' column grows if they need more room). No bottom border. */
 .centered-bar {
@@ -100,4 +105,13 @@
       padding-block-end: 8px;
     }
   }
+}
+
+/* The controls and site, in the end group's flex row, locked together while saving. */
+.lockable {
+  display: contents;
+}
+
+:where(.lockable) > * {
+  flex: none;
 }

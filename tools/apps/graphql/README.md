@@ -39,17 +39,27 @@ later.
   it in [GraphiQL](../graphiql/README.md) (from `?ref=graphiql` until it is on
   main), or deletes it.
 - An endpoint's bar, as the schema editor's, has a link back to the list, the
-  endpoint name, the unsaved status, then, as the list's, the site, Add schemas
-  and Discard and Save, with dividers between them. It has no search: the Add
-  schemas dialog has one.
+  endpoint name, the unsaved status, then the schemas' search in the middle,
+  an Included only switch beside it (off by default) and, as the list's, the site
+  and Discard and Save, with dividers between them.
+- Under it, one list holds all of the site's schemas. A schema's check box says
+  whether the endpoint has it; outside Included, the head's check box does so
+  for every schema shown. Checked or unchecked
+  schemas stay until the search or filter changes. The Status column shows
+  what is wrong with a schema, and Will be added or Will be removed until saved.
+  Sorting by Status lists schemas that can't be used first, then unsaved
+  changes. Invalid schemas can't be added, only removed.
 - Under 800px, the site shows only its icon. Under 640px, the list's bar
   takes two rows: the title and controls over the search. List rows show only
   the name and the menu.
 - New opens a dialog for the name, then an unsaved endpoint screen
   at `#/{org}/{site}/graphql/endpoints/{name}`. Cancel replaces the hash with
-  `#/{org}/{site}/graphql/endpoints`, and so do saving and deleting an endpoint.
+  `#/{org}/{site}/graphql/endpoints`, and so does deleting an endpoint.
 - Saving writes the config and a new SDL from the current schemas as one
-  document, publishes it so the engine serves it, then returns to the list.
+  document, publishes it so the engine serves it, then stays on the endpoint.
+  While it saves, the screen, its bar included, is locked (inert), navigation
+  is held and leaving the page asks first; Save stays focusable in Spectrum's
+  pending state, a progress circle after 1s.
   If publishing fails, the document stays saved and the changes stay unsaved;
   save again to retry.
 - A saved endpoint without unsaved changes has a disabled Save; holding Shift
@@ -57,20 +67,16 @@ later.
   then saves and publishes the document again, and notifies the reindex
   service, as Save does.
 - Deleting unpublishes the endpoint, so the engine stops serving it, then
-  removes its document. If unpublishing fails, the endpoint is kept; delete
-  again to retry.
-- An endpoint's screen lists only the schemas the endpoint serves, from which
-  saving generates its GraphQL schema. As in the da.live browse view, you
-  select rows with their checkboxes, and a bar at the bottom shows the actions
-  for them: Remove. The list always shows the schemas that saving writes: a
-  removed schema leaves the list, and Discard brings it back. Add
-  schemas opens a dialog that lists the other schemas of the site, with its own
-  search; you select one or more and add them in one step. Invalid schemas show
-  in the dialog but you cannot select them.
-- The list marks schemas that are invalid or not found after their title, and
-  links invalid schemas to the schema editor. The dialog search matches titles,
-  IDs and the Invalid status; with several space-separated keywords, it lists
-  schemas matching any of them.
+  removes its document. While it deletes, the list is locked (inert) and
+  navigation is held, as while saving. If unpublishing fails, the endpoint is
+  kept; delete again to retry.
+- While the site loads, each screen shows its own bar and placeholder rows, so
+  the page keeps its layout; an endpoint loads alongside the site.
+- As in the Schema Editor list, the Status column flags a schema that is
+  invalid or not found with a red triangle and its error count, or Schema not
+  found; an invalid schema also links to the Schema Editor. The search
+  matches titles, IDs and the status as shown (as "errors" or "not found"); with several
+  space-separated keywords, it lists schemas matching any of them.
 - Users without write permission on the site see the app as view only.
 - The app asks for confirmation before it discards unsaved changes, whether on
   a hash change or on page unload.
@@ -246,10 +252,12 @@ and `ui/utils/` holds helper modules.
 
 ```
 graphql.html                iframe page: import map, nx2 styles, DA SDK
-graphql.js                  graphql-app: hash router, site loading, lazy screens, site picker
+graphql.js                  graphql-app: hash router, site loading, screens, site picker
 core/                       portable business logic, see core/README.md
   operations.js             createGraphqlCore: the workflows over a store
   sdl.js                    JSON Schema → SDL with graphql-js
+  naming.js                 GraphQL type and field names, Content AI's reserved names
+  limits.js                 Content AI's SDL size and index limits
   endpoint.js               endpoint config, SDL and URL formats, name rules
   schemas.js                schema documents, validity and readable issues
   codeblock.js              codeblock document format
@@ -268,19 +276,18 @@ ui/                         custom elements, UI helpers and icons
   new-endpoint-dialog/      asks for a new endpoint's name
   header/                   the list's and an endpoint's bar templates
   endpoint-list/            list rows, endpoint URLs, row menu
-  schemas-panel/            the endpoint's schemas, bulk remove, Add schemas
+  schemas-panel/            all schemas: search, filter, include, status
     helpers/options.js      schema rows: filter, sort, schema status
   shared/                   generic components with no GraphQL knowledge
     canvas/                 canvas layout and bar chrome (groups, divider)
     list/                   list styles and sort headings, as in the schema editor
-    sort-menu/              the bar's Sort popover
     site-picker/            choose / change the org and site
     confirm/                promise-based confirmation dialog
     inline-alert/ status-light/ message/
   utils/
     route.js                hash ⇄ route, schema editor link
     list.js                 sort toggling, text comparison, keyword matching
-    messages.js             user-facing wording: status labels, toasts
+    messages.js             user-facing wording: change labels, toasts
     icons.js                S2 icons from ui/img/icons/ as <svg><use>
   img/icons/                S2 icons, also nx2's `codeBase` icons (nx-search's
                             search and close, nx-menu's item icons)
@@ -303,7 +310,9 @@ ui/                         custom elements, UI helpers and icons
   listings and the DA config (`{ org, site, endpoints, found, canWrite,
   serviceUrl }`, or `{ error }`) and
   passes it to the screen for the route. Before leaving a screen with unsaved
-  changes it asks `gql-endpoint-screen.confirmLeave()`.
+  changes it asks `gql-endpoint-screen.confirmLeave()`; while a screen is
+  `busy` (saving or deleting) it holds routes and the browser asks before
+  unloading.
 - Schema documents are read and validated only by the endpoint screen.
 - Screens render their own bar with `renderHeader` and emit `route-change`
   (`{ route, replace, isNew }`), `endpoints-change` (`{ endpoints }`) and

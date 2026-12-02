@@ -16,8 +16,6 @@
 
 // Sorting and searching lists. A sort is { key, direction: 'ascending' | 'descending' }.
 
-export const isSameSort = (a, b) => a?.key === b?.key && a?.direction === b?.direction;
-
 // A sortable heading's click: reverses its own column, or sorts another one ascending.
 export function toggleSort(sort, key) {
   if (sort?.key !== key) return { key, direction: 'ascending' };

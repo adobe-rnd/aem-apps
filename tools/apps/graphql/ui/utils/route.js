@@ -15,7 +15,7 @@
  */
 import { isValidEndpointName } from '../../core/endpoint.js';
 
-export const ENDPOINTS_SECTION = 'graphql/endpoints';
+const ENDPOINTS_SECTION = 'graphql/endpoints';
 
 const SECTION = ENDPOINTS_SECTION.split('/');
 
