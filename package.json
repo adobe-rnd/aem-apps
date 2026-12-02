@@ -28,7 +28,7 @@
   },
   "homepage": "https://github.com/adobe/aem-boilerplate#readme",
   "devDependencies": {
-    "@adobe/da-sc-sdk": "0.7.0",
+    "@adobe/da-sc-sdk": "file:../../adobe/da-sc-sdk",
     "@babel/eslint-parser": "7.29.7",
     "esbuild": "0.28.2",
     "eslint": "8.57.1",
