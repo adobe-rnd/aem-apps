@@ -365,14 +365,25 @@ class SeCanvas extends LitElement {
       scope,
       seen,
       locked: lockedScope(scope) || isReadOnlyRole(role),
-      partOf: open.def ?? asset ?? partOf,
+      partOf: open.def ?? (isReadOnlyRole(role) ? METADATA_LOCK : asset) ?? partOf,
       note,
       // The top of a document schema has its metadata and data only: nothing goes between.
       fixed: role === 'document',
     };
     if (owner.kind === 'object' || asset) return this._renderGroupBody(owner, fields, level, ctx);
     if (owner.kind === 'array') return this._renderListBody(owner, level, ctx);
+    if (open.def) return this._renderFieldBody(owner, level, ctx);
     return nothing;
+  }
+
+  /** A use of a component that is a single field, like a Choice: that field, locked. */
+  _renderFieldBody(node, level, ctx) {
+    return html`
+      <div role="group" class="children" data-locked>
+        ${ctx.note}
+        <div class="slot" role="none">${this._renderCard(node, node, 0, level + 1, ctx)}</div>
+      </div>
+    `;
   }
 
   _renderGroupBody(node, children, level, ctx) {

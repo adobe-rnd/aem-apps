@@ -29,9 +29,11 @@ class SeConfirm extends LitElement {
     heading: { type: String },
     message: { attribute: false },
     details: { attribute: false },
+    example: { attribute: false },
     confirmLabel: { type: String },
     cancelLabel: { type: String },
     destructive: { type: Boolean },
+    wide: { type: Boolean },
   };
 
   connectedCallback() {
@@ -54,16 +56,19 @@ class SeConfirm extends LitElement {
 
   render() {
     return html`
-      <nx-dialog .title=${this.heading ?? ''} @close=${() => this.resolve(false)}>
+      <nx-dialog class=${this.wide ? 'is-wide' : ''} .title=${this.heading ?? ''}
+        @close=${() => this.resolve(false)}>
         <form id="confirm" @submit=${this._submit}>
           ${this.message ? html`<p class="message">${this.message}</p>` : nothing}
           ${this.details?.length ? html`
             <ul class="details">${this.details.map((item) => html`<li>${item}</li>`)}</ul>
           ` : nothing}
+          ${this.example ?? nothing}
         </form>
-        <button type="button" slot="actions" class="nx-form-btn-secondary"
-          @click=${() => { this.resolve(false); this.onCancel?.(); }}
-          >${this.cancelLabel ?? 'Cancel'}</button>
+        ${this.cancelLabel === null ? nothing : html`
+          <button type="button" slot="actions" class="nx-form-btn-secondary"
+            @click=${() => { this.resolve(false); this.onCancel?.(); }}
+            >${this.cancelLabel ?? 'Cancel'}</button>`}
         <button type="submit" form="confirm" slot="actions" autofocus
           class="nx-form-btn-primary ${this.destructive ? 'is-destructive' : ''}"
           @click=${this._submit}>${this.confirmLabel ?? 'OK'}</button>
@@ -76,24 +81,34 @@ if (!customElements.get('se-confirm')) customElements.define('se-confirm', SeCon
 
 /**
  * Resolves whether the user confirmed. `details` lists what the confirmation is about under
- * the message. `onCancel` runs when the cancel button (`cancelLabel`) is chosen, not when the
- * dialog is just closed.
+ * the message; `example` is any template shown after them. `onCancel` runs when the cancel
+ * button (`cancelLabel`) is chosen, not when the dialog is just closed; a `cancelLabel` of null
+ * leaves the button out, for a notice. `wide` gives room for a side-by-side `example`. Aborting
+ * `signal` closes the dialog, as not confirmed.
  */
 export function confirmDialog({
-  title, message, details, confirmLabel, cancelLabel, onCancel, destructive = false,
+  title, message, details, example, confirmLabel, cancelLabel, onCancel, destructive = false,
+  wide = false, signal,
 }) {
   return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve(false);
+      return;
+    }
     const el = document.createElement('se-confirm');
     Object.assign(el, {
       heading: title,
       message,
       details,
+      example,
       confirmLabel,
       cancelLabel,
       onCancel,
       destructive,
+      wide,
       onResolve: resolve,
     });
+    signal?.addEventListener('abort', () => el.resolve(false), { once: true });
     document.body.append(el);
   });
 }

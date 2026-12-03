@@ -200,7 +200,7 @@ describe('schema model parse/serialize', () => {
     const reparsed = parseSchema(serializeSchema(model), { name: 'x' });
     const normalize = (m) => stripIds(JSON.parse(JSON.stringify(m)));
     const lockKeys = (node) => {
-      if (node.key) Object.assign(node, { keyLocked: true, keyManual: true });
+      if (node.key) Object.assign(node, { keyLocked: true, keyManual: true, savedKey: node.key });
       (node.children ?? []).forEach(lockKeys);
       if (node.item) lockKeys(node.item);
     };

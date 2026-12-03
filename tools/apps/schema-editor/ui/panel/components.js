@@ -88,7 +88,7 @@ class SeComponents extends PanelView {
   _renderName(def) {
     if (this._renaming !== def.id) {
       return html`
-        <button type="button" class="def-main"
+        <button type="button" class="row-btn def-main"
           @click=${() => editComponent(this.store, { defId: def.id })}
           aria-current=${this._shown(def) ? 'true' : nothing}>
           ${this._renderSummary(def)}

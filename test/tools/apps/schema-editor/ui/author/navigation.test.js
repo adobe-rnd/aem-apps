@@ -122,6 +122,21 @@ describe('canvas navigation', () => {
     expect(rows[1].container).to.equal(false);
   });
 
+  it('opens a use of a single-field component, like a Choice, to that field', () => {
+    const kinds = parseSchema({
+      type: 'object',
+      title: 'Dealer',
+      properties: { kind: { $ref: '#/$defs/kind' } },
+      $defs: { kind: { type: 'string', title: 'Kind', enum: ['retail', 'online'] } },
+    }, { name: 'dealer' });
+    const use = kinds.root.children[0];
+    const field = defNamed(kinds, 'kind').node;
+    const rows = visibleRows(kinds, kinds.root);
+    const keys = [kinds.root.id, use.id, rowKey(use.id, field.id)];
+    expect(rows.map((row) => row.key)).to.deep.equal(keys);
+    expect(rows[2].container).to.equal(false);
+  });
+
   it('moves between rows by key', () => {
     const rows = visibleRows(model, model.root);
     const venue = byKey(model, 'venue');

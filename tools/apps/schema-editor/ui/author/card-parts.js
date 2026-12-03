@@ -28,10 +28,11 @@ export const METADATA_LOCK = Object.freeze({ kind: 'metadata' });
 
 /**
  * What a locked row is part of, `partOf` being a component or an asset node, or
- * `METADATA_LOCK`: "the Contact component", "every Image", "the metadata Adobe defines".
+ * `METADATA_LOCK`: "the Contact component", "every Image",
+ * "the metadata the specification defines".
  */
 export function partOfText(partOf) {
-  if (partOf.kind === 'metadata') return 'the metadata Adobe defines';
+  if (partOf.kind === 'metadata') return 'the metadata the specification defines';
   return partOf.kind === 'shared'
     ? `every ${elementFor(partOf)?.label ?? 'asset'}` : `the ${partOf.name} component`;
 }
@@ -112,7 +113,7 @@ export function renderBlockedNote(def) {
 
 /** The head's tooltip on a component use or locked row: where to edit it, if anywhere. */
 export function headTitle(open, partOf) {
-  if (partOf?.kind === 'metadata') return 'Every document stores its schema name and title here. Adobe defines it, so it can\'t be changed.';
+  if (partOf?.kind === 'metadata') return 'Every document stores its schema name and title here. The specification defines it, so it can\'t be changed.';
   if (partOf?.kind === 'shared') return `Part of ${partOfText(partOf)}, so it can't be changed here.`;
   if (partOf) return `Part of ${partOfText(partOf)}. Double-click to edit it on the Components page.`;
   if (open?.def) return `Uses the ${open.def.name} component. Double-click to edit it on the Components page.`;

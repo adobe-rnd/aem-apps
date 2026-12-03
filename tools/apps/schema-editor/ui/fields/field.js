@@ -22,33 +22,46 @@ export const fieldStyles = await loadStyle(import.meta.url);
 // The id of a field's message, unique within its shadow root.
 const MESSAGE_ID = 'message';
 
-/** A field's help text or, while it is invalid, its error in its place (Spectrum). */
-export function fieldMessages({ error, description }) {
+/**
+ * A field's help text or, in its place, its error (Spectrum) or else its warning, so an issue
+ * shows at the input it is about.
+ */
+export function fieldMessages({ error, warning, description }) {
   if (error) return html`<p class="form-field-error" id=${MESSAGE_ID}>${error}</p>`;
+  if (warning) return html`<p class="form-field-warning" id=${MESSAGE_ID}>${warning}</p>`;
   return description
     ? html`<p class="form-field-description" id=${MESSAGE_ID}>${description}</p>`
     : nothing;
 }
 
 /** The control's `aria-describedby`: the message `fieldMessages` renders, if any. */
-export const describedBy = ({ error, description }) => (
-  error || description ? MESSAGE_ID : nothing);
+export const describedBy = ({ error, warning, description }) => (
+  error || warning || description ? MESSAGE_ID : nothing);
+
+/** The field's state class: an error wins over a warning; both show the alert icon. */
+export const stateClass = ({ error, warning }) => {
+  if (error) return ' has-error';
+  return warning ? ' has-warning' : '';
+};
 
 /** The control's `aria-invalid`. */
 export const invalid = ({ error }) => (error ? 'true' : nothing);
 
 /**
  * Base of the labelled fields, on nx2's form styles (`.nx-form-field`, `.nx-input`). A field may
- * set `static stylesheet` (adopted after the shared one) and renders its control through
+ * set `static stylesheets` (adopted after the shared ones) and renders its control through
  * `renderField`, with `id="control"` so the label names it and
  * `aria-describedby=${describedBy(this)} aria-invalid=${invalid(this)}` for its message.
  */
 export class SeField extends LitElement {
+  static stylesheets = [];
+
   static properties = {
     value: { type: String },
     label: { type: String },
     description: { type: String },
     error: { type: String },
+    warning: { type: String },
     required: { type: Boolean },
     disabled: { type: Boolean, reflect: true },
     /** Optional `(text) => text` applied as the user types, keeping the caret in place. */
@@ -57,8 +70,7 @@ export class SeField extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    const own = this.constructor.stylesheet;
-    this.shadowRoot.adoptedStyleSheets = own ? [form, fieldStyles, own] : [form, fieldStyles];
+    this.shadowRoot.adoptedStyleSheets = [form, fieldStyles, ...this.constructor.stylesheets];
   }
 
   focus() {
@@ -85,17 +97,18 @@ export class SeField extends LitElement {
       }
     }
     this.value = control.value;
-    this.dispatchEvent(new event.constructor(event.type, event));
+    // A composed event (`input`) already reaches the host's listeners; re-sending doubles it.
+    if (!event.composed) this.dispatchEvent(new event.constructor(event.type, event));
   }
 
   renderAlert() {
-    return this.error ? icon('alert', 'form-field-icon') : nothing;
+    return this.error || this.warning ? icon('alert', 'form-field-icon') : nothing;
   }
 
   renderField(control) {
     const required = this.required ? html`<span class="form-required">*</span>` : nothing;
     return html`
-      <div class="nx-form-field form-field${this.error ? ' has-error' : ''}">
+      <div class="nx-form-field form-field${stateClass(this)}">
         ${this.label ? html`<label for="control">${this.label}${required}</label>` : nothing}
         ${control}
         ${fieldMessages(this)}

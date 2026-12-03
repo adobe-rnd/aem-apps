@@ -67,7 +67,8 @@ export const allOpen = (rows) => rows
   .every((row) => !row.container || !row.parentKey || row.expanded);
 
 /**
- * What a row opens to: a container's fields, a use's component fields, or an asset's fields. A
+ * What a row opens to: a container's fields, a use's component fields (or the component itself,
+ * when it is a single field), or an asset's fields. A
  * use of a component in `seen` (those the row already shows under) does not open again, so cycles
  * stay finite.
  *
@@ -90,7 +91,8 @@ export function opening(model, node, scope, seen) {
   if (!def || seen.has(def.id)) return null;
   return {
     owner: def.node,
-    fields: fieldsOf(def.node),
+    // A component that is a single field, like a Choice, opens to that field.
+    fields: isContainer(def.node) ? fieldsOf(def.node) : [def.node],
     scope: rowKey(scope, node.id),
     seen: new Set([...seen, def.id]),
     def,

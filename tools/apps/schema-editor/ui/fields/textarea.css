@@ -12,13 +12,53 @@ textarea.form-control {
 }
 
 /* Reserve room for the alert icon (18px) at its 12px inline-end inset. */
-.form-field.has-error .form-control {
+.form-field:is(.has-error, .has-warning) .form-control {
   padding-right: 38px;
 }
 
-.form-field.has-error .form-field-icon {
+.form-field:is(.has-error, .has-warning) .form-field-icon {
   /* Align the alert with the first text line (base rule keeps translateY(-50%)),
      rather than the vertical center of the multi-line box. */
   top: 18px;
   inset-inline-end: 12px;
+}
+
+/* Code: a highlighted <pre> under a textarea with transparent text, both with the same box
+   and font so the caret and selection line up with the coloured text (as the Preview). */
+.is-code {
+  position: relative;
+}
+
+.is-code .code-layer,
+.is-code textarea.form-control {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 12px;
+  font-family: var(--se-code-font-family, monospace);
+  font-size: var(--s2-body-size-xs);
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 2;
+}
+
+.is-code .code-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: var(--s2-corner-radius-500);
+  color: var(--s2-gray-900);
+  background: var(--s2-gray-75);
+  pointer-events: none;
+}
+
+.is-code textarea.form-control {
+  overflow: auto;
+  color: transparent;
+  caret-color: var(--s2-gray-900);
+  background: transparent;
+}
+
+.form-field:is(.has-error, .has-warning) .is-code .code-layer {
+  padding-right: 38px;
 }

@@ -51,7 +51,7 @@ describe('schema model SDK bridge', () => {
     expect(checkValue({ kind: 'number', maximum: 3 }, 5)).to.be.a('string');
     const image = createNode('image');
     expect(checkValue(image, { src: './media_a.png' })).to.equal(null);
-    expect(checkValue(image, { src: 'nope' })).to.match(/^Source: /);
+    expect(checkValue(image, { src: 5 })).to.match(/^Source: /);
     expect(checkValue({ ...image, requiredProperties: ['alt'] }, { src: './media_a.png' }))
       .to.match(/^Alt text: /);
   });

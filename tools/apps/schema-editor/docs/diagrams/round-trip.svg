@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 960 448" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="round-trip-title round-trip-desc" id="round-trip-root">
         <title id="round-trip-title">Schema round trip</title>
-        <desc id="round-trip-desc">Two storage paths. Helix 6: the .json file is read and checked with the SDK's isDocumentSchema, its metadata repaired if needed, and the whole document schema (metadata and data) becomes the authoring model, which is serialized and saved as is. Legacy, before Helix 6: the JSON Schema of the data is unwrapped from the .html document's pre and code elements, parsed into the authoring model and wrapped back on save. On both paths the SC SDK checks the JSON and the editor's own checks run on every edit.</desc>
+        <desc id="round-trip-desc">Two storage paths. Helix 6: the .json file is read and checked with the SDK's validateSchema, its metadata repaired if needed, and the whole document schema (metadata and data) becomes the authoring model, which is serialized and saved as is. Legacy, before Helix 6: the JSON Schema of the data is unwrapped from the .html document's pre and code elements, parsed into the authoring model and wrapped back on save. On both paths the SC SDK checks the JSON and the editor's own checks run on every edit.</desc>
         <defs>
       <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
       #round-trip-root { --color-paper:   #f5f5f5;
@@ -46,7 +46,7 @@
         <rect x="384" y="64" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.40"/>
         <text x="398" y="73" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DOC</text>
         <text x="480" y="88" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Document schema</text>
-        <text x="480" y="103" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">isDocumentSchema · metadata + data</text>
+        <text x="480" y="103" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">validateSchema · metadata + data</text>
         <rect x="696" y="56" width="208" height="56" rx="6" fill="#f5f5f5"/>
         <rect x="696" y="56" width="208" height="56" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.08"/>
         <rect x="704" y="64" width="38" height="12" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.50"/>

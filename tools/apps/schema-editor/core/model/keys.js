@@ -15,10 +15,9 @@
  */
 // Naming rules for property keys, schema file names and component (`$defs`) names, and
 // helpers that derive valid, unique names from titles. The key rules come from the SC schema
-// spec (R9, R10); the SDK doesn't enforce them, so the editor's lint does.
+// spec (R9); the SDK only warns about them, so the editor's lint checks them too.
 
 export const KEY_PATTERN = /^[A-Za-z][A-Za-z0-9-]*$/;
-export const RESERVED_KEYS = Object.freeze(['metadata', 'section-metadata']);
 const SCHEMA_NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 // Names go into `#/$defs/<name>` pointers; excluding `~` and `/` avoids escaping.
 export const DEF_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_-]*$/;
@@ -45,7 +44,6 @@ export function deriveKey(title, siblingKeys = []) {
   });
   let key = parts.join('') || 'field';
   if (/^[0-9]/.test(key)) key = `field${key.charAt(0).toUpperCase()}${key.slice(1)}`;
-  if (RESERVED_KEYS.includes(key)) key = `${key}Field`;
   return uniquify(key, siblingKeys);
 }
 

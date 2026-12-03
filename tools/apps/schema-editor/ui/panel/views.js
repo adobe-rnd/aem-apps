@@ -15,8 +15,7 @@
  */
 // The tool panel views in tab order, each loaded when its tab first opens and given `.store`.
 // A view may implement `applyRequest(request)` for the rest of a `panelRequest` that shows it.
-// `hiddenIn` lists the modes whose panel leaves the view out: the Code page edits JSON text,
-// so it has no elements to add, pick or inspect, only Issues.
+// `hiddenIn` lists the modes whose panel leaves the view out.
 
 const view = (id, label, tag, load, { hiddenIn = [] } = {}) => Object.freeze({
   id, label, tag, load, hiddenIn,
@@ -26,14 +25,10 @@ const VIEWS = Object.freeze([
   // First on the Components page, where it picks the component shown. Build has that page
   // one header tab away instead.
   view('components', 'Components', 'se-components', () => import('./components.js'), {
-    hiddenIn: ['build', 'schema'],
+    hiddenIn: ['build'],
   }),
-  view('elements', 'Elements', 'se-elements', () => import('./elements.js'), {
-    hiddenIn: ['schema'],
-  }),
-  view('properties', 'Properties', 'se-properties', () => import('./properties.js'), {
-    hiddenIn: ['schema'],
-  }),
+  view('elements', 'Elements', 'se-elements', () => import('./elements.js')),
+  view('properties', 'Properties', 'se-properties', () => import('./properties.js')),
   view('issues', 'Issues', 'se-issues', () => import('./issues.js')),
 ]);
 

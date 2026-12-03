@@ -77,7 +77,7 @@ export function pattern(ctx) {
     ${ctx.node.pattern ? html`
       <se-input label="Try it" .value=${sample} placeholder="Sample value"
         @input=${(e) => ctx.view.set('patternSample', e.target.value)}></se-input>
-      <p class="tester is-${result.state}" aria-live="polite">${result.message}</p>
+      <p class="hint tester is-${result.state}" aria-live="polite">${result.message}</p>
     ` : nothing}
   `);
 }

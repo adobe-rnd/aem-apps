@@ -23,7 +23,31 @@ import { sharedProperties } from './shared.js';
 import { walk } from './query.js';
 
 // Inspector fields that show an SDK issue next to the keyword it is about.
-const ISSUE_FIELDS = Object.freeze({ 'invalid-pattern': 'pattern' });
+const ISSUE_FIELDS = Object.freeze({
+  'invalid-pattern': 'pattern',
+  'unsupported-adjacent-keywords': 'advanced',
+});
+
+// SDK issues the editor handles itself: a data schema not wrapped in a document schema is
+// upgraded when it opens on a document site (core/session/store.js), and is a data model
+// elsewhere. Keys and labels are linted in lint.js, which tells saved ones from new ones.
+const HANDLED = new Set(['missing-document-schema', 'invalid-key', 'missing-title']);
+
+const isError = (issue) => (issue.severity ?? 'error') === 'error';
+
+/**
+ * Whether `json` is a document schema, `{ metadata, data }`: the SDK warns about any other
+ * schema (`missing-document-schema`).
+ */
+export function isDocumentSchema(json) {
+  if (json === null || typeof json !== 'object' || Array.isArray(json)) return false;
+  try {
+    return !validateSchema({ schema: json }).schemaIssues
+      .some(({ reason }) => reason === 'missing-document-schema');
+  } catch {
+    return false;
+  }
+}
 
 /** The SDK's issues with the model's schema, in the editor's issue shape. */
 export function schemaIssues(model) {
@@ -45,9 +69,9 @@ export function schemaIssues(model) {
     while (pointer && !byPointer.has(pointer)) pointer = pointer.slice(0, pointer.lastIndexOf('/'));
     return byPointer.get(pointer) ?? model.root.id;
   };
-  return (result.schemaIssues ?? []).map((issue) => ({
+  return (result.schemaIssues ?? []).filter(({ reason }) => !HANDLED.has(reason)).map((issue) => ({
     code: `sdk-${issue.reason}`,
-    severity: 'error',
+    severity: issue.severity ?? 'error',
     message: issue.message,
     nodeId: nodeFor(issue.schemaPath),
     schemaPath: issue.schemaPath ?? '',
@@ -89,7 +113,7 @@ export function testPattern(pattern, sample) {
   } catch (e) {
     return { state: 'invalid', message: e.message };
   }
-  const [issue] = result.schemaIssues ?? [];
+  const issue = (result.schemaIssues ?? []).find(isError);
   if (issue) return { state: 'invalid', message: issue.message };
   if (!sample) return { state: 'empty', message: 'Type a sample to try the pattern.' };
   return Object.keys(result.errors ?? {}).length

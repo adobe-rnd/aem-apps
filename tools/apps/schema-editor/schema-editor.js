@@ -16,11 +16,13 @@
 import { LitElement, html, nothing } from 'da-lit';
 import { repository, chat, shellUrl } from './adapters/index.js';
 import { SchemaStore } from './core/session/store.js';
+import { upgradeOutline } from './core/model/document.js';
 import {
   SCREENS, parseRoute, routeHash, sameRoute,
 } from './core/routes.js';
 import { buttons, shared, loadStyle } from './ui/shared/styles.js';
 import { confirmDialog } from './ui/shared/confirm.js';
+import './ui/shared/upgrade-outline.js';
 import { toast } from './ui/shared/toast.js';
 import { getNx2 } from './ui/shared/nx.js';
 
@@ -87,6 +89,7 @@ class SeApp extends LitElement {
       return;
     }
     if (sameRoute(latest, this._route)) return;
+    this._closeUpgradeNotice();
     this._navigation += 1;
     const navigation = this._navigation;
     let route = latest;
@@ -144,8 +147,32 @@ class SeApp extends LitElement {
     const showIssues = this._issuesFor === name;
     this._issuesFor = null;
     store.load().then(() => {
+      if (store.upgraded && this._store === store) this._noticeUpgrade(store.model);
       if (showIssues) store.bus.panelRequest.emit({ view: 'issues', open: true });
     });
+  }
+
+  /** Tells the author that the schema opened upgraded to a document schema (store `upgraded`). */
+  _noticeUpgrade(model) {
+    this._upgradeNotice = new AbortController();
+    confirmDialog({
+      title: 'Schema upgraded to the latest specification',
+      message: 'The schema specification now requires the Metadata and Data root properties, '
+        + 'which align the schema with the structure of the delivered content. They have been '
+        + 'added automatically, and all existing fields are preserved unchanged in Data.',
+      example: html`
+        <se-upgrade-outline .outline=${upgradeOutline(model)}></se-upgrade-outline>
+        <p class="message">The upgrade is applied with the next save.</p>`,
+      confirmLabel: 'Got it',
+      cancelLabel: null,
+      wide: true,
+      signal: this._upgradeNotice.signal,
+    });
+  }
+
+  _closeUpgradeNotice() {
+    this._upgradeNotice?.abort();
+    this._upgradeNotice = null;
   }
 
   _openIssues = ({ detail: name }) => {
@@ -154,6 +181,7 @@ class SeApp extends LitElement {
   };
 
   _closeSession() {
+    this._closeUpgradeNotice();
     this._sessionSubs?.forEach((unsubscribe) => unsubscribe());
     this._sessionSubs = null;
     this._store = null;
@@ -194,10 +222,11 @@ class SeApp extends LitElement {
   }
 
   _renderAuthor() {
+    const open = this._panelOpen;
     return html`
-      <div class="author-layout ${this._panelOpen ? 'panel-open' : ''}">
-        <se-author .store=${this._store} .panelOpen=${this._panelOpen}></se-author>
-        <se-tool-panel .store=${this._store} ?hidden=${!this._panelOpen}></se-tool-panel>
+      <div class="author-layout ${open ? 'panel-open' : ''}">
+        <se-author .store=${this._store} .panelOpen=${open}></se-author>
+        <se-tool-panel .store=${this._store} ?hidden=${!open}></se-tool-panel>
       </div>
     `;
   }

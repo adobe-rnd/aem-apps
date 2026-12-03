@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// What the Properties Code view shows for a node, as saved. Pure, so it is unit-tested.
+// What the Properties Preview view shows for a node, as saved. Pure, so it is unit-tested.
 
 import { serializeNode, defNameResolver, stringifySchema } from '../../core/model/serialize.js';
 import { getDef } from '../../core/model/query.js';

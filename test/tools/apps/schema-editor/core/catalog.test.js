@@ -17,7 +17,7 @@ import { describe, it } from 'node:test';
 import { expect } from '../expect.js';
 import { memoryRepository } from '../fixtures.js';
 import {
-  SchemaCatalog, summarize, filterItems, sortItems, toggleSort, parseImport,
+  SchemaCatalog, summarize, filterItems, sortItems, toggleSort, parseImport, importNotice,
 } from '../../../../../tools/apps/schema-editor/core/catalog.js';
 import { toDocumentSchema } from '../../../../../tools/deps/da-sc-sdk/dist/index.js';
 
@@ -48,22 +48,31 @@ describe('schema catalog', () => {
   });
 
   it('summarizes a document schema by the fields of its data', () => {
-    const document = toDocumentSchema({ name: 'person', schema: PERSON });
+    const document = toDocumentSchema({ schema: PERSON });
     expect(summarize(document, 'person', { document: true })).to.include({
-      title: 'Person', fields: 3, components: 1, errors: 0,
+      title: 'Person', fields: 3, components: 1, errors: 0, upgrade: false,
     });
   });
 
+  it('summarizes an older data schema of a document site as needing an upgrade', () => {
+    expect(summarize(PERSON, 'person', { document: true })).to.include({
+      title: 'Person', fields: 3, errors: 0, upgrade: true,
+    });
+    expect(summarize(PERSON, 'person')).to.include({ upgrade: false });
+  });
+
   it('summarizes a copied document schema without the errors of its old metadata', () => {
-    const document = toDocumentSchema({ name: 'person', schema: PERSON });
+    const document = toDocumentSchema({ schema: PERSON });
     expect(summarize(document, 'people', { document: true })).to.include({ errors: 0 });
   });
 
   it('imports a document schema into a legacy site as its data schema', async () => {
     const repository = memoryRepository();
     const catalog = new SchemaCatalog({ org: 'o', site: 's', repository });
-    const document = toDocumentSchema({ name: 'person', schema: PERSON });
+    const document = toDocumentSchema({ schema: PERSON });
+    document.properties.data.title = 'Data';
     await catalog.create({ name: 'people', json: parseImport(JSON.stringify(document)).json });
+    expect(repository.store.people.title).to.equal('Person');
     expect(repository.store.people.properties).to.deep.equal(PERSON.properties);
     expect(repository.store.people.properties.metadata).to.equal(undefined);
   });
@@ -131,10 +140,7 @@ describe('schema catalog', () => {
       required: ['metadata', 'data'],
       properties: {
         metadata: {
-          type: 'object',
-          title: 'Metadata',
-          required: ['schemaName'],
-          properties: { schemaName: { type: 'string', title: 'Schema name', enum: ['book'] } },
+          title: 'Metadata', $ref: 'https://headless.adobe.net/schemas/shared/metadata/versions/1.0.0',
         },
         data,
       },
@@ -154,9 +160,9 @@ describe('schema catalog', () => {
     const repository = { ...memoryRepository(), layout: async () => ({ document: true }) };
     const catalog = new SchemaCatalog({ org: 'o', site: 's', repository });
     expect(await catalog.create({ name: 'book', json })).to.deep.equal({ ok: true });
-    expect(repository.store.book).to.deep.equal(toDocumentSchema({
-      name: 'book', schema: { ...data, $defs: broken.$defs },
-    }));
+    const stored = toDocumentSchema({ schema: { ...data, $defs: broken.$defs } });
+    stored.properties.data.title = 'Data';
+    expect(repository.store.book).to.deep.equal(stored);
     const legacy = memoryRepository();
     await new SchemaCatalog({ org: 'o', site: 's', repository: legacy }).create({ name: 'book', json });
     expect(legacy.store.book).to.deep.equal({ ...data, $defs: broken.$defs });
@@ -177,6 +183,52 @@ describe('schema catalog', () => {
     expect(schema({ title: 'Event', date: '2026-01-01' }).error).to.match(/looks like content/);
     expect(schema({ type: 'event', name: 'Launch' }).error).to.match(/looks like content/);
     expect(schema({ properties: { size: 3 } }).error).to.match(/looks like content/);
+  });
+
+  it('parseImport needs an object or array root for a document site', () => {
+    const schema = (value) => parseImport(JSON.stringify(value), { document: true });
+    expect(schema({ type: 'array', items: { type: 'string' } }).error).to.equal(undefined);
+    expect(schema({ properties: { a: { type: 'string' } } }).error).to.match(/object or array root/);
+    expect(parseImport(JSON.stringify({ type: 'array', items: {} })).error).to.equal(undefined);
+  });
+
+  it('tells how an import changes to fit the site', () => {
+    const document = toDocumentSchema({ schema: PERSON });
+    const broken = { type: 'object', properties: { metadata: { type: 'object' }, data: PERSON } };
+    expect(importNotice(PERSON, { document: true })).to.deep.include({
+      confirm: 'Auto upgrade the schema to match the specifications',
+    });
+    expect(importNotice(PERSON, { document: true }).message).to.match(/"metadata" and "data" root properties are missing/);
+    expect(importNotice(broken, { document: true }).message).to.match(/must reference the shared metadata/);
+    expect(importNotice(document, { document: false }).message).to.match(/removes "metadata"/);
+    expect(importNotice(document, { document: true })).to.equal(null);
+    expect(importNotice(PERSON, { document: false })).to.equal(null);
+  });
+
+  it('keeps same-document refs to the root pointing at the fields across layouts', async () => {
+    const tree = {
+      type: 'object',
+      title: 'Node',
+      properties: {
+        name: { type: 'string', title: 'Name' },
+        alias: { $ref: '#/properties/name' },
+        children: { type: 'array', title: 'Children', items: { $ref: '#' } },
+        address: { $ref: '#/$defs/Address' },
+      },
+      $defs: PERSON.$defs,
+    };
+    const repository = { ...memoryRepository(), layout: async () => ({ document: true }) };
+    const catalog = new SchemaCatalog({ org: 'o', site: 's', repository });
+    await catalog.create({ name: 'tree', json: tree });
+    const { properties } = repository.store.tree.properties.data;
+    expect(properties.alias.$ref).to.equal('#/properties/data/properties/name');
+    expect(properties.children.items.$ref).to.equal('#/properties/data');
+    expect(properties.address.$ref).to.equal('#/$defs/Address');
+
+    const legacy = memoryRepository();
+    await new SchemaCatalog({ org: 'o', site: 's', repository: legacy })
+      .create({ name: 'tree', json: repository.store.tree });
+    expect(legacy.store.tree.properties).to.deep.equal(tree.properties);
   });
 
   it('creates a blank schema with the given title', async () => {
@@ -207,6 +259,20 @@ describe('schema catalog', () => {
     await catalog.remove({ name: 'person' });
     expect(repository.store.person).to.equal(undefined);
     expect((await catalog.summary({ name: 'person' })).error).to.equal('Not found');
+  });
+
+  it('duplicates on a document site as a document schema, or as is when it can\'t be upgraded', async () => {
+    const untyped = { title: 'Loose', properties: { name: { type: 'string' } } };
+    const base = memoryRepository({ person: PERSON, loose: untyped });
+    const repository = {
+      ...base,
+      read: async (args) => ({ ...(await base.read(args)), document: true }),
+    };
+    const catalog = new SchemaCatalog({ org: 'o', site: 's', repository });
+    await catalog.duplicate({ from: 'person', name: 'person-copy' });
+    expect(repository.store['person-copy'].properties.data.properties.name).to.not.equal(undefined);
+    await catalog.duplicate({ from: 'loose', name: 'loose-copy' });
+    expect(repository.store['loose-copy']).to.deep.equal(untyped);
   });
 
   it('gives the ping message and writes nothing where the site\'s storage is unknown', async () => {

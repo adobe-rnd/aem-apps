@@ -35,7 +35,7 @@ class SeNumber extends SeField {
     step: { type: Number },
   };
 
-  static stylesheet = style;
+  static stylesheets = [style];
 
   constructor() {
     super();
@@ -77,6 +77,19 @@ class SeNumber extends SeField {
 
   _emit(type) {
     this.dispatchEvent(new Event(type, { bubbles: true, composed: true }));
+  }
+
+  /**
+   * Unfinished text such as "-" or "1e" reads as "" from a number input; passing that on would
+   * clear the value and the text being typed. It waits for a number, and leaving restores it.
+   */
+  _onEdit(e) {
+    if (!e.target.validity.badInput) {
+      this.relay(e);
+      return;
+    }
+    e.stopPropagation();
+    if (e.type === 'change') e.target.value = this.value ?? '';
   }
 
   /** Steps the value; false when it is already at the min or max. */
@@ -159,8 +172,8 @@ class SeNumber extends SeField {
           ?disabled=${this.disabled}
           aria-describedby=${describedBy(this)}
           aria-invalid=${invalid(this)}
-          @input=${this.relay}
-          @change=${this.relay}
+          @input=${this._onEdit}
+          @change=${this._onEdit}
           @keydown=${this._onKeydown}
           @wheel=${this._onWheel}
         />

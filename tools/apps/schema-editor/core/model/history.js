@@ -52,6 +52,12 @@ export function createHistory({ limit = 200, coalesceMs = 1000, now = () => Date
       return { model: entry.after, label: entry.label };
     },
 
+    /** Ends typing coalescing, so the next edit starts its own step (e.g. after a save). */
+    seal() {
+      const top = undoStack[undoStack.length - 1];
+      if (top) top.coalesceKey = undefined;
+    },
+
     clear() {
       undoStack = [];
       redoStack = [];

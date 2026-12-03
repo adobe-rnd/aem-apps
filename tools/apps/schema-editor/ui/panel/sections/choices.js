@@ -148,12 +148,13 @@ export function choices(ctx) {
             @input=${(e) => ctx.update(renameChoice(ctx.node, index, e.target.value))}>
           ${ctx.node.default === choice ? html`<span class="chip">Default</span>` : nothing}
           <button type="button" class="nx-action-btn-quiet nx-action-btn-icon"
-            aria-label="Remove ${choice}" title="Remove"
-            @click=${() => remove(ctx, index)}>${icon('close')}</button>
+            aria-label="Delete ${choice}" title="Delete"
+            @click=${() => remove(ctx, index)}>${icon('delete')}</button>
         </li>
       `)}
     </ol>
     ${ctx.error('enum') ? html`<p class="error-text">${ctx.error('enum')}</p>` : nothing}
+    ${ctx.warning('enum') ? html`<p class="warning-text">${ctx.warning('enum')}</p>` : nothing}
     <p class="hint" id="choices-hint">Drag or Alt+↑ / Alt+↓ reorders. ${modKey()}Z undoes.</p>
     ${ctx.view.get('pasting') ? renderPaste(ctx) : html`
       <div class="row-actions">

@@ -14,27 +14,18 @@
  * limitations under the License.
  */
 import { html, nothing } from 'da-lit';
-import { countIssues, issuePointer } from '../../core/model/lint.js';
+import { countIssues } from '../../core/model/lint.js';
 import { isBreaking } from '../../core/model/compat.js';
 import { findNode, breadcrumb } from '../../core/model/query.js';
 import { icon, severityIcon } from '../shared/icons.js';
 import { nodeIcon } from '../author/card-info.js';
 import { SEVERITY_NAME, plural, severityCount } from '../shared/format.js';
 import { loadStyle } from '../shared/styles.js';
-import { BusController } from '../shared/bus-controller.js';
 import { PanelView } from './panel-view.js';
 
 const style = await loadStyle(import.meta.url);
 
-// The key of the group of the Code page's text; node ids are strings.
-const TEXT = Symbol('text');
-
 function newGroup(model, issue) {
-  if (issue.text) {
-    return {
-      key: TEXT, nodeId: null, text: issue.text, label: 'Schema JSON', icon: 'code', node: null,
-    };
-  }
   const entry = issue.nodeId ? findNode(model, issue.nodeId) : null;
   if (!entry) {
     return {
@@ -51,9 +42,8 @@ function newGroup(model, issue) {
 }
 
 /**
- * Groups issues by node, keeping the linter's order; unknown nodes form one "Schema" group, and
- * the Code page's text (issues with `text`) one "Schema JSON" group. A node's group has its
- * `pointer` in the schema and its `trail` of labels instead of a `label`.
+ * Groups issues by node, keeping the linter's order; unknown nodes form one "Schema" group. A
+ * node's group has its `pointer` in the schema and its `trail` of labels instead of a `label`.
  */
 function groupIssues(model, issues) {
   const groups = new Map();
@@ -66,19 +56,14 @@ function groupIssues(model, issues) {
 }
 
 /**
- * Problems found by the linter, the SDK and in the Code page's text, grouped by element. On
- * the Code page they point to their line in the text, and clicking one goes there. Breaking
- * changes come first, in their own section: they aren't faults to fix, but what saving risks.
+ * Problems found by the linter and the SDK, grouped by element; clicking a group reveals its
+ * element. Breaking changes come first, in their own section: they aren't faults to fix, but
+ * what saving risks.
  */
 class SeIssues extends PanelView {
   static sheets = [style];
 
   static properties = {
-    /**
-     * The Code page's text, when it differs from the schema's. Only a re-render trigger: the
-     * lines `textAt` finds move with the text while the model and issues stay the same.
-     */
-    jsonDraft: { state: true },
     /** The summary chip picked to show only its issues: 'breaking', a severity, or null. */
     _filter: { state: true },
     /** The filter tag that takes the tab stop. */
@@ -87,60 +72,25 @@ class SeIssues extends PanelView {
 
   constructor() {
     super();
-    this.jsonDraft = null;
     this._filter = null;
     this._activeTag = null;
-    this._draftSubscription = new BusController(this, (bus) => [
-      bus.modelState.subscribe((state) => { this.jsonDraft = state.jsonDraft ?? null; }),
-    ]);
   }
 
-  get _onSchemaPage() {
-    return this.page.mode === 'schema';
-  }
-
-  /** Where `target` (an issue, or a group's `pointer`) is in the Code page's text, or null. */
-  _textAt({ text, pointer }) {
-    if (text) return text;
-    return this._onSchemaPage ? this.store.textAt(pointer) : null;
-  }
-
+  /** Revealing picks Build or Components, whichever shows the element. */
   _reveal(group) {
-    const at = this._textAt(group);
-    if (!group.nodeId && !at) return;
-    // On the Code page Issues is only the fallback view; pick it so the list stays in front.
-    this.store.bus.panelRequest.emit({ view: 'issues' });
-    if (at) this.store.revealText(at);
-    // Revealing picks Build or Components, whichever shows the element.
-    else this.store.select(group.nodeId, { reveal: true });
+    if (group.nodeId) this.store.select(group.nodeId, { reveal: true });
   }
 
-  /** An element by its place in the JSON on the Code page, elsewhere by its labels. */
   _renderLabel(group) {
     if (!group.trail) return html`<span class="group-label">${group.label}</span>`;
-    if (this._onSchemaPage) {
-      if (!group.pointer) return html`<span class="group-label">/</span>`;
-      // Long pointers wrap before a slash, between their tokens.
-      const tokens = group.pointer.split('/').slice(1).map((token) => html`<wbr>/${token}`);
-      return html`<span class="group-label">${tokens}</span>`;
-    }
     const parents = group.trail.slice(0, -1).map((label) => `${label} › `).join('');
     return html`<span class="group-label"><span class="trail">${parents}</span>${group.trail.at(-1)}</span>`;
   }
 
+  /** The group's label already locates its element; only a path past it adds anything. */
   _renderLocation(issue, group) {
-    const at = this._textAt({ text: issue.text, pointer: issuePointer(issue) });
-    if (!at?.line) {
-      // The group's label already locates its element; only a path past it adds anything.
-      const path = issue.schemaPath !== group.pointer ? issue.schemaPath : '';
-      return path ? html`<span class="path">${path}</span>` : nothing;
-    }
-    const label = `Line ${at.line}, column ${at.column}`;
-    if (!this._onSchemaPage) return html`<span class="path">${label}</span>`;
-    return html`
-      <button type="button" class="path is-link" title="Go to this place in the JSON"
-        @click=${() => this.store.revealText(at)}>${label}</button>
-    `;
+    const path = issue.schemaPath !== group.pointer ? issue.schemaPath : '';
+    return path ? html`<span class="path">${path}</span>` : nothing;
   }
 
   _renderIssue(issue, group) {
@@ -159,11 +109,11 @@ class SeIssues extends PanelView {
   _renderGroups(issues) {
     return groupIssues(this.model, issues).map((group) => html`
       <section class="group">
-        <button type="button" class="group-head" ?disabled=${!group.nodeId && !group.text}
+        <button type="button" class="row-btn group-head" ?disabled=${!group.nodeId}
           aria-current=${group.nodeId && group.nodeId === this.selection ? 'true' : nothing}
           @click=${() => this._reveal(group)}>
           <span class="node-icon ${group.node?.kind === 'ref' ? 'is-ref' : ''}">
-            ${icon(group.icon ?? (group.node ? nodeIcon(group.node) : 'schema'))}</span>
+            ${icon(group.node ? nodeIcon(group.node) : 'schema')}</span>
           ${this._renderLabel(group)}
         </button>
         <ul class="list">${group.issues.map((issue) => this._renderIssue(issue, group))}</ul>

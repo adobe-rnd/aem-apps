@@ -65,12 +65,14 @@ function modelledKeywords(kind, variant) {
   return keys;
 }
 
-function collectExtras(json, modelled) {
+/** `node` keeping the keys of `json` the model doesn't (`modelled`) as its `extras`. */
+function withExtras(node, json, modelled) {
   const extras = {};
   Object.keys(json).forEach((key) => {
     if (!modelled.includes(key)) extras[key] = json[key];
   });
-  return Object.keys(extras).length ? extras : undefined;
+  if (Object.keys(extras).length) node.extras = extras;
+  return node;
 }
 
 function assign(target, json, keys) {
@@ -79,20 +81,24 @@ function assign(target, json, keys) {
   });
 }
 
+/** A saved field without a label: lint lets it be, as forms already show a fallback for it. */
+function markUntitled(node) {
+  if (!String(node.title ?? '').trim()) node.savedUntitled = true;
+}
+
 /** A `$ref` to a shared schema (an image, a file): a field whose shape the SDK owns. */
 function parseSharedRef(json, { name, version }) {
   const node = {
     id: createId(), kind: 'shared', variant: name, sharedVersion: version, title: '',
   };
   assign(node, json, SHARED_ANNOTATIONS);
+  markUntitled(node);
   const modelled = ['$ref', ...SHARED_ANNOTATIONS];
   if (Array.isArray(json.required)) {
     node.requiredProperties = [...json.required];
     modelled.push('required');
   }
-  const extras = collectExtras(json, modelled);
-  if (extras) node.extras = extras;
-  return node;
+  return withExtras(node, json, modelled);
 }
 
 function parseRef(json, ctx) {
@@ -112,9 +118,7 @@ function parseRef(json, ctx) {
     id: createId(), kind: 'ref', refDefId: defId, title: '',
   };
   assign(node, json, ['title', 'description']);
-  const extras = collectExtras(json, ['$ref', 'title', 'description']);
-  if (extras) node.extras = extras;
-  return node;
+  return withExtras(node, json, ['$ref', 'title', 'description']);
 }
 
 function parseNode(json, ctx) {
@@ -144,6 +148,7 @@ function parseNode(json, ctx) {
   if (variant) node.variant = variant;
 
   assign(node, json, ['title', 'description', 'default', 'readOnly']);
+  markUntitled(node);
   if (kind === 'string') {
     assign(node, json, ['minLength', 'maxLength', 'pattern']);
     if (variant === 'choice') node.enum = Array.isArray(json.enum) ? [...json.enum] : json.enum;
@@ -166,15 +171,14 @@ function parseNode(json, ctx) {
       key,
       keyLocked: true,
       keyManual: true,
+      savedKey: key,
       ...(required.includes(key) ? { required: true } : {}),
     }));
     const unknown = required.filter((key) => !Object.hasOwn(properties, key));
     if (unknown.length) node.requiredUnknown = unknown;
   }
 
-  const extras = collectExtras(json, modelled);
-  if (extras) node.extras = extras;
-  return node;
+  return withExtras(node, json, modelled);
 }
 
 /**

@@ -89,7 +89,9 @@ const VIEW_FIELDS = [
 export function sdkView(schema) {
   const data = skeleton(schema, schema.$defs ?? {});
   const engine = createEngine({ schema, document: { metadata: { schemaName: 'test' }, data } });
-  const { model, schemaIssues } = engine.getState();
+  const { model, schemaIssues: issues } = engine.getState();
+  // A data schema's only warning (missing-document-schema) doesn't change the form.
+  const schemaIssues = issues.filter(({ severity }) => severity === 'error');
   const view = Object.fromEntries(Object.entries(model?.byPointer ?? {}).map(([pointer, node]) => [
     pointer,
     Object.fromEntries(VIEW_FIELDS.filter((k) => node[k] !== undefined).map((k) => [k, node[k]])),

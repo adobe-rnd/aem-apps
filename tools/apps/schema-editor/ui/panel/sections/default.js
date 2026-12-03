@@ -27,6 +27,7 @@ function control(ctx) {
   const { node } = ctx;
   const value = node.default;
   const error = ctx.error('default');
+  const warning = ctx.warning('default');
   const set = (next) => ctx.update({ default: next });
 
   if (node.kind === 'boolean') {
@@ -39,6 +40,7 @@ function control(ctx) {
         { value: 'false', label: 'Off' },
       ],
       error,
+      warning,
       onChange: (v) => set(BOOLEAN_VALUES[v]),
     });
   }
@@ -47,7 +49,7 @@ function control(ctx) {
       <se-number label="Default value" placeholder="No default"
         .value=${value === undefined ? '' : String(value)}
         .step=${node.kind === 'integer' ? 1 : undefined}
-        .error=${error}
+        .error=${error} .warning=${warning}
         @input=${(e) => set(toNumber(e.target.value))}></se-number>
     `;
   }
@@ -60,6 +62,7 @@ function control(ctx) {
         ...(node.enum ?? []).map((choice) => ({ value: choice, label: choice })),
       ],
       error,
+      warning,
       onChange: (v) => set(v === '' ? undefined : v),
     });
   }
@@ -69,6 +72,7 @@ function control(ctx) {
       type: DATE_TYPES[node.variant],
       value,
       error,
+      warning,
       onInput: (v) => set(v || undefined),
     });
   }
@@ -77,10 +81,11 @@ function control(ctx) {
     const description = node.variant === 'rich-text'
       ? 'HTML or plain text. Plain text becomes paragraphs.' : nothing;
     return html`<se-textarea label="Default value" .value=${value ?? ''} .error=${error}
+      .warning=${warning}
       description=${description} @input=${onInput}></se-textarea>`;
   }
   return html`<se-input label="Default value" .value=${value ?? ''} placeholder="No default"
-    .error=${error} @input=${onInput}></se-input>`;
+    .error=${error} .warning=${warning} @input=${onInput}></se-input>`;
 }
 
 export function defaultValue(ctx) {

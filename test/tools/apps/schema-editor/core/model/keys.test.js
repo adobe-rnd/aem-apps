@@ -36,7 +36,7 @@ describe('schema model keys', () => {
     expect(deriveKey('2nd line')).to.equal('field2ndLine');
     expect(deriveKey('  !! ')).to.equal('field');
     expect(deriveKey('Title', ['title', 'title2'])).to.equal('title3');
-    expect(deriveKey('Metadata')).to.equal('metadataField');
+    expect(deriveKey('Metadata')).to.equal('metadata');
   });
 
   it('derives schema and component names', () => {

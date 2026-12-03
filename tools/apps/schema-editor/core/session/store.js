@@ -25,25 +25,17 @@ import { lint, countIssues, sortIssues } from '../model/lint.js';
 import { breakingChanges, isBreaking } from '../model/compat.js';
 import { createHistory } from '../model/history.js';
 import { CommandError, lockKeys } from '../model/commands.js';
-import { pointerLocator, textIssue } from '../json-text.js';
 import { findNode, getDef } from '../model/query.js';
-import { repairDocument } from '../model/document.js';
+import { repairDocument, schemaKind, toDocument } from '../model/document.js';
 import {
   MODES, pageFor, componentFor, selectionAfter,
 } from './modes.js';
 
-const REPAIRED = 'The metadata and title of this schema file were updated to match its name '
-  + 'and data. Save to keep the change.';
-
-const sameProblem = (a, b) => (a && b
-  ? a.error === b.error && a.line === b.line && a.column === b.column
-  : !a === !b);
+const REPAIRED = 'The metadata of this schema file was updated to match the specification. '
+  + 'Save to keep the change.';
 
 // eslint-disable-next-line import/prefer-default-export
 export class SchemaStore {
-  /** `textAt`'s pointer locator, for the text it was made for. */
-  #located = null;
-
   #history = createHistory();
 
   #lastSavedJson = null;
@@ -70,9 +62,12 @@ export class SchemaStore {
     this.model = null;
     /** Whether the site stores document schemas (Helix 6, core/model/document.js). */
     this.document = false;
+    /**
+     * Whether the loaded schema was an older data schema, opened upgraded to a document schema;
+     * the next save stores the upgrade.
+     */
+    this.upgraded = false;
     this.issues = [];
-    /** The Code page's text (see `setJsonDraft`), or null. */
-    this.jsonDraft = null;
     this.selection = null;
     this.editingDefId = null;
     this.mode = 'build';
@@ -115,10 +110,12 @@ export class SchemaStore {
       this.#emitModel();
       return false;
     }
+    this.upgraded = false;
+    if (this.document && schemaKind(result.json) !== 'document') return this.#openUpgraded(result.json);
     const options = { name: this.name, document: this.document };
     // A file copied or renamed outside the app, or made by other tools, can have other fixed
     // parts than the editor gives it: it opens repaired and unsaved, so a save keeps the fix.
-    const json = this.document ? repairDocument(result.json, this.name) : result.json;
+    const json = this.document ? repairDocument(result.json) : result.json;
     if (json === result.json) {
       this.open(parseSchema(json, options));
       return true;
@@ -127,6 +124,26 @@ export class SchemaStore {
       savedJson: stringifySchema(parseSchema(result.json, options)),
     });
     this.bus.toastRequest.emit({ message: REPAIRED });
+    return true;
+  }
+
+  /**
+   * Opens older schema `json` of a document site (a Helix 5 data schema) as a document schema,
+   * unsaved, so the next save stores the upgrade. One whose root isn't an object or an array
+   * can't be one: it opens as is, with the SDK's warning.
+   */
+  #openUpgraded(json) {
+    const stored = parseSchema(json, { name: this.name });
+    const upgraded = toDocument(json);
+    if (!upgraded) {
+      this.document = false;
+      this.open(stored);
+      return true;
+    }
+    this.upgraded = true;
+    this.open(parseSchema(upgraded, { name: this.name, document: true }), {
+      savedJson: stringifySchema(stored),
+    });
     return true;
   }
 
@@ -143,7 +160,6 @@ export class SchemaStore {
     this.missing = false;
     this.raw = undefined;
     this.#history.clear();
-    this.jsonDraft = null;
     this.#relint();
     this.editingDefId = null;
     this.componentId = null;
@@ -174,19 +190,23 @@ export class SchemaStore {
 
   undo() {
     const step = this.#history.undo();
-    if (step) this.#setModel(step.model);
+    if (step) this.#setModel(this.#withSavedKeys(step.model));
     return step;
   }
 
   redo() {
     const step = this.#history.redo();
-    if (step) this.#setModel(step.model);
+    if (step) this.#setModel(this.#withSavedKeys(step.model));
     return step;
+  }
+
+  /** History snapshots predate later saves; the keys saved documents use stay locked. */
+  #withSavedKeys(model) {
+    return this.#savedModel ? lockKeys(model, this.#savedModel) : model;
   }
 
   #setModel(model) {
     this.model = model;
-    if (this.jsonDraft && this.jsonDraft.json !== stringifySchema(model)) this.jsonDraft = null;
     this.#relint();
     if (this.selection && !findNode(model, this.selection)) this.selection = null;
     if (this.editingDefId && !getDef(model, this.editingDefId)) this.editingDefId = null;
@@ -198,47 +218,10 @@ export class SchemaStore {
     if (state === 'error' || (state === 'saved' && this.dirty)) this.#setSaveState({ state: 'idle' });
   }
 
-  /**
-   * Keeps the Code page's text while the schema is unchanged, so leaving the page loses
-   * nothing. `problem` (`{ error, line?, column? }`, see json-text.js) is why the text is not a
-   * valid schema, as the page reports it: an error issue until the text or the schema changes.
-   */
-  setJsonDraft({ text, problem = null }) {
-    if (!this.model) return;
-    const json = stringifySchema(this.model);
-    const before = this.jsonDraft;
-    this.jsonDraft = text === json && !problem ? null : { text, json, problem };
-    const newProblem = !sameProblem(problem, before?.problem);
-    // Issues are located in valid text (`textAt`), so they follow its lines as well.
-    const moved = !problem && text !== (before?.text ?? json);
-    if (newProblem) this.#relint();
-    if (newProblem || moved) this.#emitModel();
-  }
-
-  /**
-   * Where the Code page's text has `pointer` (or its nearest ancestor): `{ line, column }`, or
-   * null while the text is not a valid schema, as it may not hold the model's pointers.
-   */
-  textAt(pointer) {
-    if (!this.model || this.jsonDraft?.problem) return null;
-    const draft = this.jsonDraft?.text;
-    if (this.#located?.model !== this.model || this.#located.draft !== draft) {
-      const at = pointerLocator(draft ?? stringifySchema(this.model));
-      this.#located = { model: this.model, draft, at };
-    }
-    return this.#located.at(pointer);
-  }
-
-  #textIssues() {
-    const problem = this.jsonDraft?.problem;
-    return problem ? [textIssue(problem)] : [];
-  }
-
   #relint() {
-    this.issues = [
-      ...this.#textIssues(),
-      ...sortIssues([...lint(this.model), ...breakingChanges(this.#savedModel, this.model)]),
-    ];
+    this.issues = sortIssues([
+      ...lint(this.model), ...breakingChanges(this.#savedModel, this.model),
+    ]);
   }
 
   /**
@@ -253,12 +236,6 @@ export class SchemaStore {
     if (!entry || !reveal) return;
     this.#setPage(pageFor(this.model, nodeId, this.page));
     this.bus.revealRequest.emit({ nodeId, focus });
-  }
-
-  /** Shows the Code page with `at` (`{ line?, column? }` in its text) in view. */
-  revealText(at) {
-    this.setMode('schema');
-    this.bus.revealRequest.emit({ text: at });
   }
 
   revealDef(defId) {
@@ -300,9 +277,7 @@ export class SchemaStore {
     if (this.status !== 'ready') return { ok: false };
     const errors = countIssues(this.issues).error;
     if (errors) {
-      const error = `Fix ${errors} ${errors === 1 ? 'issue' : 'issues'} to save.`;
-      this.#setSaveState({ state: 'error', error });
-      return { ok: false, error };
+      return this.#saveFailed(`Fix ${errors} ${errors === 1 ? 'issue' : 'issues'} to save.`);
     }
 
     let result;
@@ -327,18 +302,20 @@ export class SchemaStore {
     const result = await this.repository.save({
       org, site, name, json,
     });
-    if (!result?.ok) {
-      const error = result?.error || 'The schema could not be saved.';
-      this.#setSaveState({ state: 'error', error });
-      return { ok: false, error };
-    }
+    if (!result?.ok) return this.#saveFailed(result?.error || 'The schema could not be saved.');
     this.#lastSavedJson = stringifySchema(saved);
     this.#savedModel = saved;
     this.model = lockKeys(this.model, saved);
+    this.#history.seal();
     this.#relint();
     this.#emitModel();
     this.#setSaveState({ state: this.dirty ? 'idle' : 'saved', savedAt: Date.now() });
     return { ok: true };
+  }
+
+  #saveFailed(error) {
+    this.#setSaveState({ state: 'error', error });
+    return { ok: false, error };
   }
 
   #setSaveState(saveState) {
@@ -354,7 +331,6 @@ export class SchemaStore {
       raw: this.raw,
       model: this.model,
       issues: this.issues,
-      jsonDraft: this.jsonDraft,
       counts: this.counts,
       dirty: this.dirty,
       canUndo: this.#history.canUndo,

@@ -35,7 +35,7 @@ function setup(options) {
 }
 
 // The storage switch with the legacy backend. The Helix 6 cases are in
-// ../adapters/storage.test.js, the migration check in storage-migration.test.js.
+// ../adapters/storage.test.js.
 describe('createStorage (legacy)', () => {
   afterEach(() => { delete globalThis.window; });
 

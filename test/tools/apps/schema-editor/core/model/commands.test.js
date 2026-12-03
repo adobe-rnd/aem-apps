@@ -32,11 +32,11 @@ import {
   detachRef,
   makeComponent,
   lockKeys,
-  replaceSchema,
   changeDataKind,
 } from '../../../../../../tools/apps/schema-editor/core/model/commands.js';
 import { createSchemaModel } from '../../../../../../tools/apps/schema-editor/core/model/document.js';
 import { findNode } from '../../../../../../tools/apps/schema-editor/core/model/query.js';
+import { lint } from '../../../../../../tools/apps/schema-editor/core/model/lint.js';
 import { COMPLETE_EXAMPLE } from './fixtures.js';
 
 const load = (json) => parseSchema(json, { name: 'test' });
@@ -126,6 +126,19 @@ describe('schema model commands', () => {
     expect(copy.key).to.equal('g2');
     expect(copy.children[0].id).to.not.equal(g.children[0].id);
     expect(next.root.children[3].id).to.equal(nodeId);
+  });
+
+  it('duplicates saved fields as new ones, held to the rules for new fields', () => {
+    const model = load({
+      type: 'object',
+      properties: { g: { type: 'object', title: 'G', properties: { display_value: { type: 'string' } } } },
+    });
+    const { model: next, nodeId } = duplicateNode(model, { nodeId: child(model, 'g').id });
+    const copied = findNode(next, nodeId).node.children[0];
+    expect(copied).to.not.have.any.keys('keyLocked', 'savedKey', 'savedUntitled');
+    const severities = lint(next).filter((i) => i.nodeId === copied.id)
+      .map((i) => `${i.code}:${i.severity}`);
+    expect(severities).to.have.members(['R9-invalid-key:error', 'R4-missing-title:error']);
   });
 
   it('syncs keys with titles until locked or edited', () => {
@@ -229,90 +242,6 @@ describe('lockKeys', () => {
   });
 });
 
-describe('replaceSchema', () => {
-  const SOURCE = {
-    type: 'object',
-    title: 'Person',
-    properties: {
-      name: { type: 'string', title: 'Name' },
-      home: { $ref: '#/$defs/Address' },
-      tags: { type: 'array', title: 'Tags', items: { type: 'string', title: 'Tag' } },
-    },
-    $defs: {
-      Address: { type: 'object', title: 'Address', properties: { city: { type: 'string', title: 'City' } } },
-    },
-  };
-  const edited = (change) => {
-    const json = structuredClone(SOURCE);
-    change(json);
-    return json;
-  };
-  const open = () => {
-    const model = parseSchema(SOURCE);
-    const node = createNode('text', { title: 'Draft', siblingKeys: ['name', 'home', 'tags'] });
-    return insertNode(model, { parentId: model.root.id, node }).model;
-  };
-  const byKey = (model, key) => model.root.children.find((node) => node.key === key);
-
-  it('keeps the identity and key locks of what stays, so selections survive', () => {
-    const model = open();
-    const draftKey = model.root.children[3].key;
-    const { model: next, label, coalesceKey } = replaceSchema(model, {
-      json: edited((json) => {
-        json.properties.name.title = 'Full name';
-        json.properties[draftKey] = { type: 'string', title: 'Draft' };
-        json.properties.born = { type: 'string', format: 'date', title: 'Born' };
-        json.$defs.Address.properties.zip = { type: 'string', title: 'Zip' };
-      }),
-    });
-    expect([label, coalesceKey]).to.deep.equal(['Edit JSON', 'schema-json']);
-    expect(next.root.id).to.equal(model.root.id);
-    expect(byKey(next, 'name')).to.include({ id: byKey(model, 'name').id, title: 'Full name', keyLocked: true });
-    expect(byKey(next, 'tags').item.id).to.equal(byKey(model, 'tags').item.id);
-    expect(byKey(next, draftKey)).to.include({ id: byKey(model, draftKey).id, keyLocked: false });
-    expect(byKey(next, 'born')).to.include({ keyLocked: false, keyManual: true });
-    const [address] = next.defs;
-    expect(address.id).to.equal(model.defs[0].id);
-    expect(address.node.children[0].id).to.equal(model.defs[0].node.children[0].id);
-    expect(byKey(next, 'home').refDefId).to.equal(address.id);
-  });
-
-  it('gives a renamed field or component a new identity', () => {
-    const model = open();
-    const { model: next } = replaceSchema(model, {
-      json: edited((json) => {
-        json.properties.fullName = json.properties.name;
-        delete json.properties.name;
-        json.$defs.Place = json.$defs.Address;
-        delete json.$defs.Address;
-        json.properties.home.$ref = '#/$defs/Place';
-      }),
-    });
-    expect(byKey(next, 'fullName')).to.include({ keyLocked: false });
-    expect(byKey(next, 'fullName').id).to.not.equal(byKey(model, 'name').id);
-    expect(next.defs[0].id).to.not.equal(model.defs[0].id);
-    expect(byKey(next, 'home').refDefId).to.equal(next.defs[0].id);
-  });
-
-  it('keeps a field that changes kind, but none of its old contents', () => {
-    const model = open();
-    const { model: next } = replaceSchema(model, {
-      json: edited((json) => {
-        json.properties.tags = { type: 'object', title: 'Tags', properties: { Tag: { type: 'string' } } };
-      }),
-    });
-    const before = byKey(model, 'tags');
-    const after = byKey(next, 'tags');
-    expect(after).to.include({ id: before.id, kind: 'object', keyLocked: true });
-    expect(after.children[0].id).to.not.equal(before.item.id);
-  });
-
-  it('is no edit when the JSON says the same', () => {
-    const model = parseSchema(SOURCE);
-    expect(replaceSchema(model, { json: structuredClone(SOURCE) }).model).to.equal(model);
-  });
-});
-
 describe('document schema commands (Helix 6)', () => {
   const blank = () => createSchemaModel({ name: 'article', title: 'Article', document: true });
   const parts = (model) => ({
@@ -326,27 +255,25 @@ describe('document schema commands (Helix 6)', () => {
     expect(model.document).to.equal(true);
     expect(model.root.children.map((c) => c.key)).to.deep.equal(['metadata', 'data']);
     const { metadata, data } = parts(model);
-    expect(metadata.children.map((c) => c.key)).to.deep.equal(['schemaName', 'title']);
-    expect(serializeSchema(model).properties.metadata.properties.schemaName.enum)
-      .to.deep.equal(['article']);
-    expect(data).to.include({ kind: 'object', title: 'Article' });
+    expect(metadata).to.include({ kind: 'shared', variant: 'metadata' });
+    expect(serializeSchema(model).properties.metadata).to.deep.equal({
+      title: 'Metadata', $ref: 'https://headless.adobe.net/schemas/shared/metadata/versions/1.0.0',
+    });
+    expect(model.root.title).to.equal('Article');
+    expect(data).to.include({ kind: 'object', title: 'Data' });
     expect(data.children).to.deep.equal([]);
   });
 
-  it('keeps the metadata as Adobe defines it', () => {
+  it('keeps the metadata as the specification defines it', () => {
     const model = blank();
     const { metadata, data } = parts(model);
-    const [schemaName] = metadata.children;
     const text = () => createNode('text', { title: 'X', siblingKeys: [] });
     refuses(() => removeNode(model, { nodeId: metadata.id }), /can't be removed/);
-    refuses(() => removeNode(model, { nodeId: schemaName.id }), /defined by Adobe/);
-    refuses(() => updateNode(model, { nodeId: metadata.id, patch: { title: 'Meta' } }), /defined by Adobe/);
-    refuses(() => updateNode(model, { nodeId: schemaName.id, patch: { key: 'name' } }), /defined by Adobe/);
-    refuses(() => changeElement(model, { nodeId: metadata.children[1].id, element: 'longtext' }), /defined by Adobe/);
-    refuses(() => insertNode(model, { parentId: metadata.id, node: text() }), /defined by Adobe/);
-    refuses(() => moveNode(model, { nodeId: schemaName.id, parentId: data.id, index: 0 }), /defined by Adobe/);
-    refuses(() => moveNode(model, { nodeId: metadata.id, parentId: model.root.id, index: 2 }), /can't be moved/);
-    refuses(() => duplicateNode(model, { nodeId: schemaName.id }), /defined by Adobe/);
+    refuses(() => updateNode(model, { nodeId: metadata.id, patch: { title: 'Meta' } }), /defined by the specification/);
+    refuses(() => changeElement(model, { nodeId: metadata.id, element: 'image' }), /defined by the specification/);
+    refuses(() => insertNode(model, { parentId: metadata.id, node: text() }), /defined by the specification/);
+    refuses(() => moveNode(model, { nodeId: metadata.id, parentId: data.id, index: 0 }), /can't be moved/);
+    refuses(() => duplicateNode(model, { nodeId: metadata.id }), /can't be duplicated/);
   });
 
   it('keeps data and the top fixed, but its fields editable', () => {
@@ -368,18 +295,15 @@ describe('document schema commands (Helix 6)', () => {
       .to.deep.equal(['metadata', 'data']);
   });
 
-  it('keeps the schema title and the data title the same, in one undo step', () => {
+  it('edits the schema title and the data title separately', () => {
     const titles = (model) => [model.root.title, child(model, 'data').title];
     const model = blank();
     const renamed = updateNode(model, { nodeId: model.root.id, patch: { title: 'Renamed' } });
-    expect(titles(renamed.model)).to.deep.equal(['Renamed', 'Renamed']);
+    expect(titles(renamed.model)).to.deep.equal(['Renamed', 'Data']);
     const data = child(model, 'data');
     const products = updateNode(model, { nodeId: data.id, patch: { title: 'Products' } }).model;
-    expect(titles(products)).to.deep.equal(['Products', 'Products']);
+    expect(titles(products)).to.deep.equal(['Article', 'Products']);
     expect(child(products, 'data').key).to.equal('data');
-    const untitled = updateNode(products, { nodeId: data.id, patch: { title: undefined } }).model;
-    expect(serializeSchema(untitled)).to.not.have.property('title');
-    expect(serializeSchema(untitled).properties.data).to.not.have.property('title');
   });
 
   it('switches data between a Group and a List of entries, keeping its fields', () => {
@@ -396,14 +320,5 @@ describe('document schema commands (Helix 6)', () => {
     expect(child(group, 'data').children.map((c) => c.key)).to.deep.equal(['lead']);
     expect(serializeSchema(group)).to.deep.equal(serializeSchema(filled));
     expect(() => changeDataKind(load(BASE), { kind: 'array' })).to.throw(CommandError);
-  });
-
-  it('keeps the document flag through a Code page edit', () => {
-    const model = blank();
-    const json = serializeSchema(model);
-    json.properties.data.properties.lead = { type: 'string', title: 'Lead' };
-    const { model: next } = replaceSchema(model, { json });
-    expect(next.document).to.equal(true);
-    expect(() => removeNode(next, { nodeId: child(next, 'data').id })).to.throw(CommandError);
   });
 });

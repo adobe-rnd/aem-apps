@@ -17,10 +17,12 @@ import { describe, it } from 'node:test';
 import { expect } from '../../expect.js';
 import { parseSchema } from '../../../../../../tools/apps/schema-editor/core/model/parse.js';
 import {
-  lint, countIssues, worstSeverity, issuePointer,
+  lint, countIssues, worstSeverity,
 } from '../../../../../../tools/apps/schema-editor/core/model/lint.js';
 import { createNode } from '../../../../../../tools/apps/schema-editor/core/model/elements.js';
-import { insertNode } from '../../../../../../tools/apps/schema-editor/core/model/commands.js';
+import {
+  insertNode, updateNode, duplicateNode,
+} from '../../../../../../tools/apps/schema-editor/core/model/commands.js';
 import { COMPLETE_EXAMPLE } from './fixtures.js';
 import { toDocumentSchema } from '../../../../../../tools/deps/da-sc-sdk/dist/index.js';
 
@@ -31,6 +33,21 @@ const wrap = (props, extra = {}) => ({
 const codes = (issues) => issues.map((i) => i.code);
 
 describe('schema model lint', () => {
+  it('names the unsupported keyword an issue is about, so it can be removed from it', () => {
+    const issues = lint(load(wrap({
+      tags: {
+        type: 'array',
+        title: 'Tags',
+        items: {
+          type: 'object', title: 'Tag', additionalProperties: false, properties: {},
+        },
+      },
+    })));
+    const issue = issues.find((i) => i.code === 'unsupported-keyword');
+    expect(issue).to.include({ field: 'advanced', keyword: 'additionalProperties' });
+    expect(issues.filter((i) => i.code !== 'unsupported-keyword' && 'keyword' in i)).to.deep.equal([]);
+  });
+
   it('R-2: the complete example has no errors or warnings', () => {
     const { error, warning } = countIssues(lint(load(COMPLETE_EXAMPLE)));
     expect({ error, warning }).to.deep.equal({ error: 0, warning: 0 });
@@ -68,14 +85,36 @@ describe('schema model lint', () => {
     ]);
   });
 
-  it('checks key format and reserved keys', () => {
+  it('checks key format, and allows metadata keys', () => {
     const model = load(wrap({ a: { type: 'string', title: 'A' }, b: { type: 'string', title: 'B' } }));
     const [a, b] = model.root.children;
     a.key = 'metadata';
     b.key = '1st';
     expect(lint(model).map((i) => [i.code, i.field])).to.deep.equal([
-      ['R10-reserved-key', 'key'], ['R9-invalid-key', 'key'],
+      ['R9-invalid-key', 'key'],
     ]);
+  });
+
+  it('warns about saved keys and labels that break the rules, and blocks new ones', () => {
+    const model = load(wrap({
+      display_value: { type: 'string' },
+      tags: { type: 'array', title: 'Tags', items: { type: 'string' } },
+    }));
+    expect(lint(model).map((i) => [i.code, i.severity, i.message])).to.deep.equal([
+      ['R9-invalid-key', 'warning', 'Keys should start with a letter and use only letters, digits or "-". Renaming it orphans saved content.'],
+      ['R4-missing-title', 'warning', 'Add a label. Until then, forms show its key.'],
+      ['R4-missing-title', 'warning', "Add a label. Until then, forms show the list's label."],
+    ]);
+
+    const [field] = model.root.children;
+    const renamed = updateNode(model, { nodeId: field.id, patch: { key: 'display_name' } }).model;
+    const edited = updateNode(renamed, { nodeId: field.id, patch: { title: '' } }).model;
+    expect(lint(edited).filter((i) => i.nodeId === field.id).map((i) => [i.code, i.severity]))
+      .to.deep.equal([['R9-invalid-key', 'error'], ['R4-missing-title', 'error']]);
+
+    const { model: copied, nodeId: copyId } = duplicateNode(model, { nodeId: field.id });
+    expect(lint(copied).filter((i) => i.nodeId === copyId).map((i) => [i.code, i.severity]))
+      .to.deep.equal([['R4-missing-title', 'error']]);
   });
 
   it('reports what makes a schema unusable, which the SDK accepts', () => {
@@ -94,21 +133,20 @@ describe('schema model lint', () => {
     })));
     expect(issues.filter((i) => i.severity === 'error').map((i) => [i.code, i.field]))
       .to.deep.equal([
-        ['R4-missing-title', 'title'],
         ['empty-group', undefined],
-        ['enum-blank', 'enum'],
         ['enum-duplicate', 'enum'],
         ['enum-empty', 'enum'],
         ['range-length', 'minLength'],
         ['negative-length', 'minItems'],
       ]);
     expect(issues.find((i) => i.code === 'integer-bounds')).to.include({ severity: 'warning', field: 'minimum' });
+    expect(issues.find((i) => i.code === 'enum-blank')).to.include({ severity: 'warning', field: 'enum' });
   });
 
   it('reports a top level that is not a Group or List, and references outside $defs', () => {
     expect(codes(lint(load({ type: 'string', title: 'R' })))).to.deep.equal(['R11-root-type']);
     const issues = lint(load(wrap({ a: { $ref: '#/properties/b' }, b: { type: 'string', title: 'B' } })));
-    expect(issues.map((i) => [i.code, i.severity])).to.deep.equal([['R8-non-defs-ref', 'warning']]);
+    expect(issues.map((i) => [i.code, i.severity])).to.deep.equal([['sdk-unsupported-ref', 'error']]);
   });
 
   it('checks component names, cycles and unused components', () => {
@@ -180,18 +218,11 @@ describe('issue helpers', () => {
     expect(worstSeverity([])).to.equal(null);
     expect(worstSeverity(undefined)).to.equal(null);
   });
-
-  it('points at the keyword an issue is about, else at its element', () => {
-    expect(issuePointer({ schemaPath: '/properties/a', field: 'pattern' })).to.equal('/properties/a/pattern');
-    expect(issuePointer({ schemaPath: '/properties/a', field: 'key' })).to.equal('/properties/a');
-    expect(issuePointer({ schemaPath: '/properties/a/items' })).to.equal('/properties/a/items');
-  });
 });
 
 describe('document schema lint (Helix 6)', () => {
   const doc = (mutate = () => {}) => {
     const json = toDocumentSchema({
-      name: 'article',
       schema: {
         $schema: 'https://json-schema.org/draft/2020-12/schema',
         type: 'object',
@@ -212,20 +243,14 @@ describe('document schema lint (Helix 6)', () => {
     expect(issues.map((i) => i.message)).to.deep.equal(['Add at least one field to the schema.']);
   });
 
-  it('flags metadata that is not Adobe\'s, or a schema without metadata and data', () => {
-    const renamed = doc((json) => { json.properties.metadata.properties.schemaName.enum = ['news']; });
+  it('flags metadata that is not the specification\'s, or a schema without metadata and data', () => {
+    const renamed = doc((json) => { json.properties.metadata.title = 'Meta'; });
     expect(codes(lint(renamed))).to.include('document-metadata');
-    const extra = doc((json) => { json.properties.metadata.properties.author = { type: 'string' }; });
-    expect(codes(lint(extra))).to.include('document-metadata');
+    const inline = doc((json) => {
+      json.properties.metadata = { type: 'object', properties: { author: { type: 'string' } } };
+    });
+    expect(codes(lint(inline))).to.include('document-shape');
     const shape = doc((json) => { delete json.properties.metadata; json.required = ['data']; });
     expect(codes(lint(shape))).to.include('document-shape');
-  });
-
-  it('flags a schema title that is not the data title', () => {
-    const renamed = lint(doc((json) => { json.title = 'Renamed'; }));
-    expect(renamed.map(({ code, severity, schemaPath }) => ({ code, severity, schemaPath })))
-      .to.deep.equal([{ code: 'document-title', severity: 'error', schemaPath: '' }]);
-    expect(renamed[0].message).to.match(/must be the same as the title of "data"/);
-    expect(codes(lint(doc((json) => { delete json.title; })))).to.include('document-title');
   });
 });

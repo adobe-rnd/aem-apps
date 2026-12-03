@@ -30,7 +30,7 @@ class SePicker extends SeField {
     placeholder: { type: String },
   };
 
-  static stylesheet = style;
+  static stylesheets = [style];
 
   constructor() {
     super();

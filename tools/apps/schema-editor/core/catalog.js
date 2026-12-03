@@ -21,8 +21,9 @@
 //   save({ org, site, name, json }) → { ok, error? }
 //   remove({ org, site, name }) → { ok, error? }
 //   layout({ org, site }) → { document?, error? }
-// `document`: the site stores document schemas, `{ metadata, data }` (Helix 6,
-// core/model/document.js); the model is then the whole file.
+// `document`: the site stores document schemas, `{ metadata, data }` (core/model/document.js);
+// the model is then the whole file. A Helix 5 site can still hold older data schemas, which
+// are upgraded when opened (core/session/store.js).
 
 import { parseSchema } from './model/parse.js';
 import { serializeSchema } from './model/serialize.js';
@@ -30,7 +31,8 @@ import { lint, countIssues } from './model/lint.js';
 import { walk } from './model/query.js';
 import { isPlainObject } from './model/json.js';
 import {
-  createSchemaModel, dataSchemaOf, documentRoles, isBrokenDocument, repairDocument, toDocument,
+  createSchemaModel, dataSchemaOf, documentRoles, isBrokenDocument, repairDocument, schemaKind,
+  toDocument,
 } from './model/document.js';
 import { parseSchemaText } from './json-text.js';
 
@@ -39,9 +41,15 @@ export const DEFAULT_SORT = Object.freeze({ property: 'modified', direction: 'de
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-/** Summarises a schema for its browse row; `document` as in `read`. Fixed parts aren't fields. */
+/**
+ * Summarises a schema for its browse row; `document` as in `read`. Fixed parts aren't fields. An
+ * older data schema on a document site is summarised as is, and needs an `upgrade`.
+ */
 export function summarize(json, name, { document = false } = {}) {
-  const model = parseSchema(document ? repairDocument(json, name) : json, { name, document });
+  const asDocument = document && schemaKind(json) === 'document';
+  const model = parseSchema(asDocument ? repairDocument(json) : json, {
+    name, document: asDocument,
+  });
   const roles = documentRoles(model);
   const fields = [...walk(model)]
     .filter(({ node, def }) => !def && node.key !== undefined && !roles.has(node.id)).length;
@@ -52,6 +60,7 @@ export function summarize(json, name, { document = false } = {}) {
     components: model.defs.length,
     errors: counts.error,
     warnings: counts.warning,
+    upgrade: document && !asDocument,
   };
 }
 
@@ -97,19 +106,25 @@ function looksLikeSchema(json) {
   return types.every((type) => SCHEMA_TYPES.has(type));
 }
 
+const OBJECT_ROOT_ERROR = 'This site\'s schemas describe documents, so the fields need an '
+  + 'object or array root: { "type": "object", "properties": { … } } or '
+  + '{ "type": "array", "items": { … } }.';
+
 /**
  * Parses a pasted / uploaded JSON Schema for "New schema › From JSON Schema": a data schema or
  * a document schema (a stored Helix 6 file, even one with a broken root, from its `data`).
- * `create` fits it to the site's layout.
+ * `create` fits it to the site's layout; on Helix 6 (`document`) its fields need an object or
+ * array root.
  */
-export function parseImport(text) {
+export function parseImport(text, { document = false } = {}) {
   const parsed = parseSchemaText(text);
   if (parsed.error) return { error: parsed.error };
   const { json } = parsed;
   if (isBrokenDocument(json) && !looksLikeSchema(dataSchemaOf(json))) {
     return {
       error: 'This file has "metadata" or "data" at its top, but its "data" is not the schema '
-        + 'of the fields. Paste a schema file, or the schema of the fields alone.',
+        + 'of the fields. Paste a schema file, or the schema of the fields alone. (A "metadata" '
+        + 'field at the top makes the file look like a document schema.)',
     };
   }
   if (!looksLikeSchema(dataSchemaOf(json))) {
@@ -118,7 +133,41 @@ export function parseImport(text) {
         + 'the fields, e.g. { "type": "object", "properties": { … } }.',
     };
   }
+  if (document && !toDocument(json)) return { error: OBJECT_ROOT_ERROR };
   return { json };
+}
+
+/**
+ * How `create` changes imported schema `json` to fit the site's layout (`document` on Helix 6):
+ * `{ message, confirm, done }`: what changes, what the author accepts to create it, and what
+ * changed; null when it is kept as is.
+ */
+export function importNotice(json, { document = false } = {}) {
+  const kind = schemaKind(json);
+  const upgrade = (problem) => ({
+    message: `The provided schema does not follow the specification: ${problem} Select the `
+      + 'upgrade option to proceed.',
+    confirm: 'Auto upgrade the schema to match the specifications',
+    done: 'Schema upgraded and created.',
+  });
+  if (document && kind === 'data') {
+    return upgrade('the mandatory "metadata" and "data" root properties are missing. Upgrading '
+      + 'moves its fields into "data" and adds the shared "metadata".');
+  }
+  if (document && kind === 'broken') {
+    return upgrade('the "metadata" root property must reference the shared metadata. Upgrading '
+      + 'replaces it and keeps the "data" properties.');
+  }
+  if (!document && kind !== 'data') {
+    return {
+      message: 'This site does not support the "metadata" and "data" root properties. '
+        + 'Converting keeps the "data" properties and removes "metadata". Select the convert '
+        + 'option to proceed.',
+      confirm: 'Convert the schema',
+      done: 'Schema converted and created.',
+    };
+  }
+  return null;
 }
 
 export class SchemaCatalog {
@@ -150,15 +199,16 @@ export class SchemaCatalog {
   }
 
   /**
-   * Creates a schema: blank (titled `title`), or from `json` (see `parseImport`). On Helix 6
-   * it is a document schema whose metadata names `name`; elsewhere a data schema.
+   * Creates a schema: blank (titled `title`), or from `json` (see `parseImport`). On a site
+   * that stores document schemas (`layout`) it is one; elsewhere a data schema.
    */
   async create({ name, title, json }) {
     const { document, error } = await this.layout();
     if (error) return { ok: false, error };
     let model;
     if (json) {
-      const schema = document ? toDocument(json, name) : dataSchemaOf(json);
+      const schema = document ? toDocument(json) : dataSchemaOf(json);
+      if (!schema) return { ok: false, error: OBJECT_ROOT_ERROR };
       model = parseSchema(schema, { name, document });
     } else {
       model = createSchemaModel({ name, title, document });
@@ -166,11 +216,11 @@ export class SchemaCatalog {
     return this.write(name, serializeSchema(model));
   }
 
-  /** Copies a schema; a document schema's metadata names the copy. */
+  /** Copies a schema; a document schema gets its fixed parts (if it can't, it's copied as is). */
   async duplicate({ from, name }) {
     const { json, document, error } = await this.read(from);
     if (error) return { ok: false, error };
-    return this.write(name, document ? toDocument(json, name) : json);
+    return this.write(name, (document && toDocument(json)) || json);
   }
 
   async remove({ name }) {

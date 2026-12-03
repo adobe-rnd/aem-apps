@@ -16,7 +16,7 @@
 import { LitElement, html } from 'da-lit';
 import { loadStyle } from '../shared/styles.js';
 import {
-  fieldMessages, fieldStyles, describedBy, invalid,
+  fieldMessages, fieldStyles, describedBy, invalid, stateClass,
 } from './field.js';
 
 const style = await loadStyle(import.meta.url);
@@ -26,6 +26,7 @@ class SeCheckbox extends LitElement {
     checked: { type: Boolean, reflect: true },
     description: { type: String },
     error: { type: String },
+    warning: { type: String },
     disabled: { type: Boolean, reflect: true },
   };
 
@@ -42,7 +43,7 @@ class SeCheckbox extends LitElement {
 
   render() {
     return html`
-      <label class="form-switch${this.error ? ' has-error' : ''}">
+      <label class="form-switch${stateClass(this)}">
         <input
           class="form-switch-input"
           type="checkbox"

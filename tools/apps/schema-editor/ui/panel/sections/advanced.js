@@ -21,7 +21,8 @@ import { icon } from '../../shared/icons.js';
 import { remove } from '../../shared/actions.js';
 import { section } from './controls.js';
 
-function removeExtra(ctx, keyword) {
+/** Drops unsupported keyword `keyword` from the node. */
+export function removeExtra(ctx, keyword) {
   const rest = { ...ctx.node.extras };
   delete rest[keyword];
   ctx.update({ extras: Object.keys(rest).length ? rest : undefined });

@@ -18,7 +18,6 @@
 // the editor only chooses which ones its palette offers (see `ELEMENTS`).
 
 import { getSharedSchema } from '../../../../deps/da-sc-sdk/dist/index.js';
-import { ELEMENTS } from './elements.js';
 
 const cache = new Map();
 
@@ -39,11 +38,22 @@ function sharedSchema(name, version) {
 
 export const sharedSchemaId = (name, version) => sharedSchema(name, version)?.$id;
 
-/** `{ name, version }` of the palette's shared schema whose `$id` is `ref`, or null. */
+const SHARED_PATH = /^\/schemas\/shared\/([^/]+)\/versions\/([^/]+)$/;
+
+/**
+ * `{ name, version }` of the shared schema whose `$id` is `ref`, or null when the SDK has none:
+ * an element's (an image, a file), or one the editor places itself (a document's metadata).
+ */
 export function sharedSchemaRef(ref) {
-  const el = Object.values(ELEMENTS)
-    .find(({ kind, variant, version }) => kind === 'shared' && sharedSchemaId(variant, version) === ref);
-  return el ? { name: el.variant, version: el.version } : null;
+  let match = null;
+  try {
+    match = SHARED_PATH.exec(new URL(ref).pathname);
+  } catch {
+    return null;
+  }
+  if (!match) return null;
+  const [, name, version] = match;
+  return sharedSchemaId(name, version) === ref ? { name, version } : null;
 }
 
 /** The SDK's shared schema of a `shared` node, or null. */

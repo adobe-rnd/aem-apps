@@ -40,4 +40,13 @@ describe('schema model history', () => {
     history.push(m[1], m[2]);
     expect(history.canRedo).to.equal(false);
   });
+
+  it('starts a new step after seal, even while typing', () => {
+    const history = createHistory({ now: () => 0 });
+    const m = [0, 1, 2].map((i) => ({ i }));
+    history.push(m[0], m[1], { coalesceKey: 'n:title' });
+    history.seal();
+    history.push(m[1], m[2], { coalesceKey: 'n:title' });
+    expect(history.undo().model).to.equal(m[1]);
+  });
 });

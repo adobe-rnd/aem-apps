@@ -16,12 +16,12 @@
 // A schema's issues: the SC SDK's (see sdk.js), then the editor's own, which never repeat an
 // SDK check. The editor adds what it needs to write the file (non-empty, distinct keys and
 // component names; the `required` entries it drops) and its authoring rules: the schema spec
-// rules the SDK doesn't enforce (labels, key format, reserved keys), checks that keep a schema
+// rules the SDK doesn't enforce (labels, key format), checks that keep a schema
 // usable (choices, ranges, empty groups, cycles) and hints. Errors block saving.
-// Issue: { code, severity, message, nodeId, schemaPath, defId?, field? }
+// Issue: { code, severity, message, nodeId, schemaPath, defId?, field?, keyword? }
 
 import { ELEMENTS, PRIMITIVE_KINDS, elementOf } from './elements.js';
-import { KEY_PATTERN, RESERVED_KEYS, DEF_NAME_PATTERN } from './keys.js';
+import { KEY_PATTERN, DEF_NAME_PATTERN } from './keys.js';
 import {
   walk, siblingKeys, cyclicDefs, refUsages,
 } from './query.js';
@@ -41,7 +41,6 @@ const MAX_DEPTH = 4;
 
 // Parts kept as-is that the SDK accepts; it reports the other reasons itself.
 const UNSUPPORTED_REASONS = {
-  'R8-non-defs-ref': ['warning', 'Reference doesn\'t point at a component.'],
   'R11-root-type': ['error', 'The schema must be a Group or a List.'],
 };
 
@@ -51,25 +50,29 @@ const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
 function lintKey(node, parent, report) {
   if (!node.key) {
     report('empty-key', 'error', 'Enter a key.', { field: 'key' });
-  } else if (RESERVED_KEYS.includes(node.key)) {
-    report('R10-reserved-key', 'error', `"${node.key}" is reserved.`, { field: 'key' });
   } else if (!KEY_PATTERN.test(node.key)) {
-    report('R9-invalid-key', 'error', 'Keys start with a letter and use letters, digits or "-".', { field: 'key' });
+    // Saved documents may already store content under a saved key, so it stays usable.
+    const saved = node.key === node.savedKey;
+    report('R9-invalid-key', saved ? 'warning' : 'error', saved
+      ? 'Keys should start with a letter and use only letters, digits or "-". Renaming it orphans saved content.'
+      : 'Keys start with a letter and use letters, digits or "-".', { field: 'key' });
   } else if (siblingKeys(parent, node.id).includes(node.key)) {
     report('dup-key', 'error', `Duplicate key "${node.key}".`, { field: 'key' });
   }
 }
 
-// The SDK keeps the dialect of a wrapped data schema on `data`.
-const DATA_KEYWORDS = ['$schema'];
+// The SDK keeps the dialect of a wrapped data schema on `data`, and closes a document's root.
+const ROLE_KEYWORDS = { data: ['$schema'], document: ['additionalProperties'] };
+
+// The SDK reports the keywords it doesn't allow next to a `$ref` (unsupported-adjacent-keywords).
+const REFERENCES = ['ref', 'shared'];
 
 function lintExtras(node, report, role) {
+  if (REFERENCES.includes(node.kind)) return;
   Object.keys(node.extras ?? {}).forEach((keyword) => {
-    if (role === 'data' && DATA_KEYWORDS.includes(keyword)) return;
-    const at = { field: 'advanced' };
-    if (node.kind === 'ref') {
-      report('ref-sibling', 'warning', `"${keyword}" is ignored next to a component reference.`, at);
-    } else if (node.kind === 'string' && STRING_EXCLUSIVE.includes(keyword)) {
+    if (ROLE_KEYWORDS[role]?.includes(keyword)) return;
+    const at = { field: 'advanced', keyword };
+    if (node.kind === 'string' && STRING_EXCLUSIVE.includes(keyword)) {
       const value = node.extras[keyword];
       if (keyword === 'format' && node.variant === 'text') {
         report('unsupported-format', 'warning', `Format "${value}" is not supported and has no effect.`, at);
@@ -136,7 +139,7 @@ function lintString(node, report) {
     report('enum-non-string', 'error', 'Choices must be text.', { field: 'enum' });
   }
   if (node.enum.some((v) => typeof v === 'string' && !v.trim())) {
-    report('enum-blank', 'error', 'Choices cannot be empty.', { field: 'enum' });
+    report('enum-blank', 'warning', 'A blank choice saves no value. Remove it, or make the field optional.', { field: 'enum' });
   }
   if (new Set(node.enum).size !== node.enum.length) {
     report('enum-duplicate', 'error', 'Choices must be unique.', { field: 'enum' });
@@ -161,7 +164,12 @@ function lintNode(entry, report, role) {
   if (node.kind === 'ref') return;
 
   if (!String(node.title ?? '').trim()) {
-    report('R4-missing-title', 'error', 'Label is required.', { field: 'title' });
+    if (node.savedUntitled) {
+      const fallback = entry.parent?.kind === 'array' ? 'the list\'s label' : 'its key';
+      report('R4-missing-title', 'warning', `Add a label. Until then, forms show ${fallback}.`, { field: 'title' });
+    } else {
+      report('R4-missing-title', 'error', 'Label is required.', { field: 'title' });
+    }
   }
   lintBounds(node, report);
   if (node.kind === 'string') lintString(node, report);
@@ -231,9 +239,15 @@ export function lint(model) {
   const issues = [...schemaIssues(model), ...documentIssues(model)];
   const roles = documentRoles(model);
   [...walk(model)].forEach((entry) => {
-    lintNode(entry, (code, severity, message, { field } = {}) => {
+    lintNode(entry, (code, severity, message, { field, keyword } = {}) => {
       issues.push({
-        code, severity, message, nodeId: entry.node.id, schemaPath: entry.pointer, field,
+        code,
+        severity,
+        message,
+        nodeId: entry.node.id,
+        schemaPath: entry.pointer,
+        field,
+        ...(keyword && { keyword }),
       });
     }, roles.get(entry.node.id) ?? null);
   });
@@ -252,17 +266,6 @@ export function countIssues(issues) {
     acc[severity] += 1;
     return acc;
   }, { error: 0, warning: 0, info: 0 });
-}
-
-// Issue fields that are keywords of the saved schema.
-const KEYWORD_FIELDS = new Set([
-  'title', 'pattern', 'enum', 'default',
-  'minLength', 'maxLength', 'minItems', 'maxItems', 'minimum', 'maximum',
-]);
-
-/** Where an issue is in the saved schema: the keyword its field names, else its `schemaPath`. */
-export function issuePointer({ schemaPath = '', field }) {
-  return KEYWORD_FIELDS.has(field) ? `${schemaPath}/${field}` : schemaPath;
 }
 
 export function issuesByNode(issues) {

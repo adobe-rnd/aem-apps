@@ -13,12 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// JSON text as template parts for a `<pre>`, each token in a `tok-<type>` span (coloured in
-// styles.css). Kept apart from json-tokens.js, which stays free of lit so it is unit-tested.
+// JSON text as template parts for a `<pre>`, each token in a `tok-<type>` span coloured by
+// `highlightStyles`. Kept apart from json-tokens.js, which stays free of lit so it is unit-tested.
 
 import { html } from 'da-lit';
+import { loadStyle } from './styles.js';
 import { jsonTokens } from './json-tokens.js';
 
-// eslint-disable-next-line import/prefer-default-export
+export const highlightStyles = await loadStyle(new URL('./json-highlight.css', import.meta.url).href);
+
 export const highlightJson = (json) => jsonTokens(json)
   .map(({ text, type }) => (type ? html`<span class="tok-${type}">${text}</span>` : text));

@@ -113,12 +113,17 @@ export class CanvasDropController {
     }
   }
 
+  /** Where `drag` would land under the pointer of `event`, and whether it can. */
+  _dropAt(event, drag) {
+    const { model } = this.host;
+    const target = targetFromPath(model, event.composedPath(), event.clientY);
+    return { model, target, verdict: canDrop(model, drag, target) };
+  }
+
   _onDragOver(event) {
     const drag = currentDrag();
     if (!drag) return;
-    const { model } = this.host;
-    const target = targetFromPath(model, event.composedPath(), event.clientY);
-    const verdict = canDrop(model, drag, target);
+    const { model, target, verdict } = this._dropAt(event, drag);
     if (verdict.ok || verdict.noop) {
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = drag.source === 'card' ? 'move' : 'copy';
@@ -144,9 +149,7 @@ export class CanvasDropController {
     const drag = currentDrag();
     if (!drag) return;
     event.preventDefault();
-    const { model } = this.host;
-    const target = targetFromPath(model, event.composedPath(), event.clientY);
-    const verdict = canDrop(model, drag, target);
+    const { target, verdict } = this._dropAt(event, drag);
     this._finish();
     if (verdict.ok) await this._drop(drag, target);
   }

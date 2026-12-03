@@ -48,17 +48,27 @@ const PATTERNS = {
 // A new document may only miss what the author has to fill in.
 const NEW_DOCUMENT_KEYWORDS = ['required', 'minItems'];
 
-const IMAGE = sharedSchemaId('image', '1.0.0');
-const FILE = sharedSchemaId('file', '1.0.0');
+const IMAGE = sharedSchemaId('image', '1.1.0');
+const FILE = sharedSchemaId('file', '1.1.0');
+const IMAGE_V1 = sharedSchemaId('image', '1.0.0');
 const SHARED_BASE = 'https://headless.adobe.net/schemas/shared';
 
 const errorsOf = (model) => lint(model).filter((i) => i.severity === 'error');
+
+/**
+ * The SDK's verdict without its warnings: these fixtures are data schemas, which the SDK only
+ * warns about (missing-document-schema).
+ */
+const sdkErrors = ({ schemaIssues, ...result }) => ({
+  ...result, schemaIssues: schemaIssues.filter(({ severity }) => severity === 'error'),
+});
 
 /** Asserts the model saves (no errors) and the SDK accepts its JSON; returns it. */
 function expectConformant(model, label = 'schema') {
   expect(errorsOf(model).map((i) => `${i.schemaPath} ${i.code}`), `${label}: lint`).to.deep.equal([]);
   const schema = serializeSchema(model);
-  expect(validateSchema({ schema }), `${label}: SDK`).to.deep.equal({ valid: true, schemaIssues: [] });
+  expect(sdkErrors(validateSchema({ schema })), `${label}: SDK`)
+    .to.deep.equal({ valid: true, schemaIssues: [] });
   const keywords = Object.values(newDocumentErrors(schema));
   expect(keywords.filter((k) => !NEW_DOCUMENT_KEYWORDS.includes(k)), `${label}: new document`)
     .to.deep.equal([]);
@@ -258,7 +268,7 @@ describe('SC SDK conformance', () => {
     });
 
     it('accepts a complete document', () => {
-      expect(validateData({ schema, data: EVENT_DATA }))
+      expect(sdkErrors(validateData({ schema, data: EVENT_DATA })))
         .to.deep.equal({ valid: true, errors: {}, schemaIssues: [] });
     });
 
@@ -480,7 +490,7 @@ describe('SC SDK conformance', () => {
       expect(lint(reopened)).to.deep.equal([]);
     });
 
-    it('keep keywords the SDK ignores', () => {
+    it('keep keywords the SDK rejects next to the reference, and report them once', () => {
       const json = {
         type: 'object',
         title: 'Root',
@@ -491,25 +501,25 @@ describe('SC SDK conformance', () => {
         },
       };
       const model = parseSchema(structuredClone(json), { name: 'r' });
-      expect(lint(model).map((i) => [i.code, i.severity])).to.deep.equal([
-        ['unsupported-keyword', 'warning'], ['ignored-keyword', 'info'], ['ignored-keyword', 'info'],
+      expect(lint(model).map((i) => [i.code, i.severity, i.field])).to.deep.equal([
+        ['sdk-unsupported-adjacent-keywords', 'error', 'advanced'],
       ]);
       expect(serializeSchema(model)).to.deep.equal(json);
-      expect(validateSchema({ schema: json }).valid).to.equal(true);
+      expect(validateSchema({ schema: json }).valid).to.equal(false);
     });
 
     const values = [
       ['image', {}, {
-        ok: [{ src: './media_a.png' }, { src: 'https://x/a.png', alt: 'A' }, {}, { src: '', alt: '' }],
-        bad: [{ src: 'a.png' }, { src: './a.png' }, { src: ' ./media_a.png ' }, { alt: 'A' }, { src: './media_a.png', caption: 'C' }, { src: './media_a.png', alt: 5 }, { src: 'ftp://x' }, 'text', ['./media_a.png']],
+        ok: [{ src: './media_a.png' }, { src: 'https://x/a.png', alt: 'A' }, { src: 'a.png' }, {}, { src: '', alt: '' }],
+        bad: [{ src: 5 }, { alt: 'A' }, { src: './media_a.png', caption: 'C' }, { src: './media_a.png', alt: 5 }, 'text', ['./media_a.png']],
       }],
       ['image', { requiredProperties: ['alt'] }, {
         ok: [{ src: './media_a.png', alt: 'A' }, {}],
         bad: [{ src: './media_a.png' }, { src: './media_a.png', alt: '' }],
       }],
       ['file', {}, {
-        ok: [{ src: './media_a.pdf' }, {}],
-        bad: [{ src: 'a.pdf' }, { src: './media_a.pdf', alt: 'A' }],
+        ok: [{ src: './media_a.pdf' }, { src: 'a.pdf' }, {}],
+        bad: [{ src: 5 }, { src: './media_a.pdf', alt: 'A' }],
       }],
     ];
     values.forEach(([element, settings, { ok, bad }]) => {
@@ -527,6 +537,19 @@ describe('SC SDK conformance', () => {
           expect(sdkAccepts, `SDK ${label}`).to.equal(accepted);
           expect(checkValue(node, value) === null, `editor ${label}`).to.equal(accepted);
         });
+      });
+    });
+
+    it('keep checking src like the SDK in a field of an older version', () => {
+      const schema = { type: 'object', title: 'R', properties: { value: { $ref: IMAGE_V1, title: 'Value' } } };
+      const model = parseSchema(structuredClone(schema), { name: 'r' });
+      const [node] = model.root.children;
+      expect(node.sharedVersion).to.equal('1.0.0');
+      expect(serializeSchema(model)).to.deep.equal(schema);
+      [[{ src: './media_a.png' }, true], [{ src: 'a.png' }, false]].forEach(([value, accepted]) => {
+        const { errors } = validateData({ schema, data: { value } });
+        expect(Object.keys(errors).length === 0, `SDK ${value.src}`).to.equal(accepted);
+        expect(checkValue(node, value) === null, `editor ${value.src}`).to.equal(accepted);
       });
     });
 
@@ -594,14 +617,15 @@ describe('SC SDK conformance', () => {
       [{ $ref: IMAGE, title: 'X', required: ['caption'] }, 'unsupported-adjacent-keywords'],
       [{ $ref: FILE, title: 'X', required: ['alt'] }, 'unsupported-adjacent-keywords'],
       [{ $ref: IMAGE, title: 'X', type: 'object' }, null],
+      // A saved field without a label is a warning in both.
+      [{ type: 'string' }, null],
+      [{ $ref: IMAGE }, null],
       // The SDK accepts these schemas; the editor's rules don't, and a default must be valid.
-      [{ type: 'string' }, null, 'R4-missing-title'],
-      [{ $ref: IMAGE }, null, 'R4-missing-title'],
       [{ type: 'object', title: 'X', properties: {} }, null, 'empty-group'],
       [{
         type: 'string', title: 'X', format: 'date', default: '2026-02-30',
       }, null, 'default-invalid'],
-      [{ $ref: IMAGE, title: 'X', default: { src: 'hero.png' } }, null, 'default-invalid'],
+      [{ $ref: IMAGE_V1, title: 'X', default: { src: 'hero.png' } }, null, 'default-invalid'],
     ];
 
     cases.forEach(([fragment, reason, own]) => {
@@ -609,7 +633,8 @@ describe('SC SDK conformance', () => {
         const json = wrap(fragment);
         const model = parseSchema(structuredClone(json), { name: 'imported' });
         expect(serializeSchema(model)).to.deep.equal(json);
-        const reasons = validateSchema({ schema: json }).schemaIssues.map((i) => i.reason);
+        const { schemaIssues } = sdkErrors(validateSchema({ schema: json }));
+        const reasons = schemaIssues.map((i) => i.reason);
         expect(reasons).to.deep.equal(reason ? [reason] : []);
         const expected = [reason && `sdk-${reason}`, own].filter(Boolean);
         expect(errorsOf(model).map((i) => i.code)).to.deep.equal(expected);

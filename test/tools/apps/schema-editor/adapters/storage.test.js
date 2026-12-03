@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
 import { STORAGE_UNKNOWN, createStorage } from '../../../../../tools/apps/schema-editor/adapters/storage.js';
 import { toDocumentSchema } from '../../../../../tools/deps/da-sc-sdk/dist/index.js';
-import { createFakeSdk, status } from './helpers/fake-sdk.js';
+import { createFakeSdk, json, status } from './helpers/fake-sdk.js';
 
 // The storage switch on Helix 6 and with an unknown backend. These tests use the switch's own
 // loaders and don't need the legacy modules, so that they also run without the legacy code
@@ -27,7 +27,7 @@ const BUS = 'https://api.aem.live/acme/sites/web';
 const JSON_DOC = '/.da/forms/schemas/article.json';
 const SITE = { org: 'acme', site: 'web' };
 const ARTICLE = { type: 'object', title: 'Article', properties: {} };
-const DOC = toDocumentSchema({ name: 'article', schema: ARTICLE });
+const DOC = toDocumentSchema({ schema: ARTICLE });
 const FILE = JSON.stringify(DOC, null, 2);
 const UNKNOWN = {
   error: 'The storage of this site is not known. Try again later. Your changes are not saved.',
@@ -105,14 +105,18 @@ describe('createStorage (Helix 6)', () => {
     assert.deepEqual(sent(requests), [`POST ${BUS}/source${JSON_DOC}`]);
   });
 
-  it('gives the ping message while the migration check doesn\'t load, and loads it again', async () => {
-    let loadMigrationCheck = failedImport;
-    const loaders = { loadMigrationCheck: () => loadMigrationCheck() };
-    const { storage, requests } = setup({ loaders });
-    assert.deepEqual(await storage.read({ ...SITE, name: 'article' }), UNKNOWN);
-    assert.equal(requests().length, 0);
-    loadMigrationCheck = async () => ({});
-    assert.deepEqual((await storage.read({ ...SITE, name: 'article' })).json, DOC);
+  it('ignores the .html files of a Helix 6 site: not listed, and read as not found', async () => {
+    const { storage, requests } = setup({
+      routes: {
+        [`GET ${BUS}/source/.da/forms/schemas/`]: json([{ name: 'book.html', 'content-type': 'text/html' }]),
+        [`GET ${BUS}/source/`]: json([{ name: 'index.html', 'content-type': 'text/html' }]),
+      },
+    });
+    assert.deepEqual(await storage.list(SITE), { items: [] });
+    const read = await storage.read({ ...SITE, name: 'book' });
+    assert.equal(read.error, 'Not found');
+    assert.equal(read.status, 404);
+    assert.ok(sent(requests).every((request) => !request.endsWith('.html')));
   });
 
   it('keeps a Helix 6 site working when the legacy backend doesn\'t load', async () => {

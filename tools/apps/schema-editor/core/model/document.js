@@ -13,17 +13,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// Document schemas: on Helix 6 a schema file describes the whole document, `{ metadata, data }`.
+// Document schemas: a schema file describes the whole document, `{ metadata, data }`.
 // The model is that file as is (`model.document`); its root and `metadata` are fixed, the author
-// designs `data`. The SDK builds the metadata definition, so the editor never writes it by hand.
+// designs `data`. `metadata` references the SDK's shared metadata schema, so the editor never
+// defines it by hand.
 
-import {
-  isDocumentSchema, toDocumentSchema, fromDocumentSchema,
-} from '../../../../deps/da-sc-sdk/dist/index.js';
+import { toDocumentSchema } from '../../../../deps/da-sc-sdk/dist/index.js';
+import { isDocumentSchema as isDocument } from './sdk.js';
 import { createModel } from './elements.js';
 import { parseSchema } from './parse.js';
 import { serializeSchema, serializeNode } from './serialize.js';
-import { walk } from './query.js';
+import { walk, labelOf, getDef } from './query.js';
+import { sharedProperties } from './shared.js';
 import { isPlainObject } from './json.js';
 
 export const METADATA_KEY = 'metadata';
@@ -31,41 +32,77 @@ export const DATA_KEY = 'data';
 
 const METADATA_POINTER = `/properties/${METADATA_KEY}`;
 const DATA_POINTER = `/properties/${DATA_KEY}`;
+const METADATA_TITLE = 'Metadata';
+const DATA_TITLE = 'Data';
+
+/** The fixed `metadata` of document schema `json`: its metadata schema, titled "Metadata". */
+const metadataOf = (json) => ({ title: METADATA_TITLE, $ref: json.properties[METADATA_KEY].$ref });
 
 /**
- * Whether `json` has the root of a document schema but isn't one (e.g. `metadata` not required,
- * or no `data`): `metadata` at the root, which no data schema has (it is reserved), or only a
- * required `data`.
+ * Whether `json` has the root of a document schema but isn't one (e.g. `metadata` defined
+ * inline, or no `data`): `metadata` at the root, where only a document schema has it, or
+ * only a required `data`.
  */
 export function isBrokenDocument(json) {
-  if (!isPlainObject(json?.properties) || isDocumentSchema(json)) return false;
+  if (!isPlainObject(json?.properties) || isDocument(json)) return false;
   const keys = Object.keys(json.properties);
   if (keys.includes(METADATA_KEY)) return true;
   return keys.length === 1 && keys[0] === DATA_KEY
     && Array.isArray(json.required) && json.required.includes(DATA_KEY);
 }
 
-/**
- * The data schema of `json`: a document schema unwrapped (the SDK's `fromDocumentSchema`), a
- * broken one (`isBrokenDocument`) the same way when its `data` is an object, else null; anything
- * else as is.
- */
-export function dataSchemaOf(json) {
-  if (isDocumentSchema(json)) return fromDocumentSchema(json)?.schema ?? json;
-  if (!isBrokenDocument(json)) return json;
-  const data = json.properties[DATA_KEY];
-  if (!isPlainObject(data)) return null;
-  return fromDocumentSchema({
-    ...json,
-    type: 'object',
-    required: [METADATA_KEY, DATA_KEY],
-    properties: { [METADATA_KEY]: {}, [DATA_KEY]: data },
-  })?.schema ?? null;
+/** `node` with every `$ref` that `move` returns a new pointer for rewritten. */
+function mapRefs(node, move) {
+  if (Array.isArray(node)) return node.map((item) => mapRefs(item, move));
+  if (!isPlainObject(node)) return node;
+  return Object.fromEntries(Object.entries(node).map(([key, value]) => {
+    if (key === '$ref' && typeof value === 'string') return [key, move(value) ?? value];
+    return [key, mapRefs(value, move)];
+  }));
 }
 
-/** The SDK's metadata definition of the documents of schema `name`. */
-export function metadataSchemaOf(name) {
-  return toDocumentSchema({ name, schema: {} })?.properties[METADATA_KEY] ?? null;
+const isDefsRef = (ref) => ref === '#/$defs' || ref.startsWith('#/$defs/');
+
+/**
+ * Same-document refs into the data schema's root (`#`, `#/properties/…`) where it lives in a
+ * document schema (`#/properties/data…`); `$defs` stays at the root, so its refs don't move.
+ */
+const intoData = (ref) => {
+  if (ref !== '#' && !ref.startsWith('#/')) return null;
+  return isDefsRef(ref) ? null : `#${DATA_POINTER}${ref.slice(1)}`;
+};
+
+/** The reverse of `intoData`: `#/properties/data…` back to the data schema's root. */
+const outOfData = (ref) => {
+  const prefix = `#${DATA_POINTER}`;
+  if (ref !== prefix && !ref.startsWith(`${prefix}/`)) return null;
+  return `#${ref.slice(prefix.length)}`;
+};
+
+/**
+ * `data` without a `type` next to its `$ref` when the component it references has that type
+ * (a data schema's root often says both); a different `type` stays, for the author to see.
+ */
+function withoutRedundantType(data, defs) {
+  const ref = typeof data.$ref === 'string' && data.$ref.startsWith('#/$defs/') ? data.$ref.slice(8) : null;
+  if (!ref || data.type === undefined || defs?.[ref]?.type !== data.type) return data;
+  const { type, ...rest } = data;
+  return rest;
+}
+
+/**
+ * Data schema `schema` wrapped by the SDK: the schema keeps its title, its `data` is titled
+ * "Data" (the author can rename it), and refs to its root follow it into `data` (`intoData`).
+ * A List `data` keeps the schema's title too: forms label its entries with it.
+ */
+function wrap(schema) {
+  const json = toDocumentSchema({ schema });
+  if (!json) return json;
+  const { title, ...data } = withoutRedundantType(json.properties[DATA_KEY], json.$defs);
+  const list = data.type === 'array' && typeof title === 'string' && title.trim();
+  json.properties[DATA_KEY] = mapRefs({ title: list ? title : DATA_TITLE, ...data }, intoData);
+  if (json.$defs) json.$defs = mapRefs(json.$defs, intoData);
+  return json;
 }
 
 function sameJson(a, b) {
@@ -82,42 +119,70 @@ function sameJson(a, b) {
 }
 
 /**
- * A document schema with the fixed parts the SDK gives it (`toDocumentSchema`): the metadata
- * naming `name`, and the data title as its title. `data`, `$defs` and the other root keys stay.
- * Returns `json` itself when nothing changes, and anything but a document schema as is.
+ * A document schema with the fixed part the SDK gives it: its metadata schema titled
+ * "Metadata". `data`, `$defs` and the other root keys stay. Returns `json` itself when nothing
+ * changes, and anything but a document schema as is.
  */
-export function repairDocument(json, name) {
-  if (!isDocumentSchema(json)) return json;
-  const { title } = isPlainObject(json.properties[DATA_KEY]) ? json.properties[DATA_KEY] : {};
-  const { title: previous, ...rest } = json;
-  let repaired = { ...json, title };
-  if (title === undefined) repaired = rest;
-  else if (previous === undefined) repaired = { title, ...rest };
-  repaired.properties = { ...json.properties, [METADATA_KEY]: metadataSchemaOf(name) };
+export function repairDocument(json) {
+  if (!isDocument(json)) return json;
+  const properties = { ...json.properties, [METADATA_KEY]: metadataOf(json) };
+  const repaired = { ...json, properties };
   return sameJson(repaired, json) ? json : repaired;
 }
 
 /**
- * `json` as the document schema of `name`: a document schema gets its fixed parts
- * (`repairDocument`); a data schema (`dataSchemaOf`) is wrapped by the SDK.
+ * What `json` is as a schema file: a `'document'` schema, a `'broken'` one (`isBrokenDocument`)
+ * or a `'data'` schema.
  */
-export function toDocument(json, name) {
-  if (!isDocumentSchema(json)) return toDocumentSchema({ name, schema: dataSchemaOf(json) });
-  return repairDocument(json, name);
+export function schemaKind(json) {
+  if (isDocument(json)) return 'document';
+  return isBrokenDocument(json) ? 'broken' : 'data';
 }
 
-/** The model of a new schema: on Helix 6 (`document`) the whole file, with an empty `data`. */
-export function createSchemaModel({ name, title, document = false }) {
-  const model = createModel({ name, title });
-  if (!document) return model;
-  return parseSchema(toDocumentSchema({ name, schema: serializeSchema(model) }), {
-    name, document: true,
+const ROOT_KEYWORDS = ['$schema', '$id', '$defs'];
+
+/**
+ * The data schema of `json`: the `data` of a document schema or a broken one
+ * (`isBrokenDocument`), with the root's `$schema`, `$id`, `$defs` and title, and its refs into
+ * `data` back at its root (`outOfData`). Null when that `data` isn't an object. Anything else
+ * as is.
+ */
+export function dataSchemaOf(json) {
+  if (!isDocument(json) && !isBrokenDocument(json)) return json;
+  const data = json.properties[DATA_KEY];
+  if (!isPlainObject(data)) return null;
+  const schema = Object.fromEntries(Object.entries(data)
+    .filter(([key]) => !ROOT_KEYWORDS.includes(key)));
+  [...ROOT_KEYWORDS, 'title'].forEach((key) => {
+    if (json[key] !== undefined) schema[key] = json[key];
   });
+  return mapRefs(schema, outOfData);
 }
 
 /**
- * The fixed nodes of a document model, by id: `document` (the root), `metadata`,
- * `metadata-field` (anything in it) and `data`. Empty for other models.
+ * `json` as a document schema: a document schema gets its fixed part (`repairDocument`); a
+ * data schema (`dataSchemaOf`) is wrapped (`wrap`). Null when the fields have no object or
+ * array root.
+ */
+export function toDocument(json) {
+  if (isDocument(json)) return repairDocument(json);
+  const schema = dataSchemaOf(json);
+  return schema && wrap(schema);
+}
+
+/**
+ * The model of a new schema: on Helix 6 (`document`) the whole file, titled `title`, with an
+ * empty `data` titled "Data".
+ */
+export function createSchemaModel({ name, title, document = false }) {
+  const model = createModel({ name, title });
+  if (!document) return model;
+  return parseSchema(wrap(serializeSchema(model)), { name, document: true });
+}
+
+/**
+ * The fixed nodes of a document model, by id: `document` (the root), `metadata` (a reference
+ * to the SDK's metadata schema) and `data`. Empty for other models.
  */
 export function documentRoles(model) {
   const roles = new Map();
@@ -126,7 +191,6 @@ export function documentRoles(model) {
     if (def) return;
     if (pointer === '') roles.set(node.id, 'document');
     else if (pointer === METADATA_POINTER) roles.set(node.id, 'metadata');
-    else if (pointer.startsWith(`${METADATA_POINTER}/`)) roles.set(node.id, 'metadata-field');
     else if (pointer === DATA_POINTER) roles.set(node.id, 'data');
   });
   return roles;
@@ -135,7 +199,7 @@ export function documentRoles(model) {
 export const documentRole = (model, nodeId) => documentRoles(model).get(nodeId) ?? null;
 
 /** Roles of the nodes the author can't change at all. */
-export const isReadOnlyRole = (role) => role === 'metadata' || role === 'metadata-field';
+export const isReadOnlyRole = (role) => role === 'metadata';
 
 /** Whether fields can be added to `role`'s node: not at the root or in the metadata. */
 export const takesFields = (role) => role === null || role === 'data';
@@ -147,46 +211,57 @@ export function dataNode(model) {
 }
 
 /**
+ * What an upgrade (`toDocument`) did, for its notice, as labels: the schema's root, the metadata
+ * it added with its fields, and the data it added holding the fields moved from the root (for a
+ * List, its entry).
+ */
+export function upgradeOutline(model) {
+  const metadata = model.root.children?.find((child) => child.key === METADATA_KEY);
+  const data = dataNode(model);
+  // A data that references a component shows the component's fields.
+  const shape = data?.kind === 'ref' ? getDef(model, data.refDefId)?.node : data;
+  const list = shape?.kind === 'array';
+  const fields = (list ? [shape.item] : shape?.children ?? []).filter(Boolean);
+  return {
+    root: labelOf(model, model.root),
+    metadata: {
+      label: labelOf(model, metadata),
+      fields: sharedProperties(metadata).map(({ key, title }) => title || key),
+    },
+    data: {
+      label: labelOf(model, data),
+      fields: fields.map((child) => labelOf(model, child)),
+    },
+  };
+}
+
+/**
  * The editor's own checks of a document model's fixed parts (the SDK checks the document
- * shape): the metadata must be the SDK's, naming this schema, and the document's title must be
- * the data title. The editor keeps both so (`repairDocument` on read, `updateNode` on edits);
- * only edits on the Code page can change them. The errors block saving.
+ * shape): the metadata must be the SDK's metadata schema titled "Metadata". The editor keeps it
+ * so (`repairDocument` on read) and no command changes it; the errors guard saving.
  */
 export function documentIssues(model) {
   if (!model?.document) return [];
   const metadata = model.root.children?.find((child) => child.key === METADATA_KEY);
   const json = serializeSchema(model);
-  if (!metadata || !isDocumentSchema(json)) {
+  if (!metadata || !isDocument(json)) {
     return [{
       code: 'document-shape',
       severity: 'error',
-      message: 'The schema file must have exactly two fields, "metadata" and "data". '
-        + 'Restore them on the Code page.',
+      message: 'The schema file must have exactly two fields, "metadata" and "data".',
       nodeId: model.root.id,
       schemaPath: '',
     }];
   }
   const issues = [];
-  if (!sameJson(serializeNode(metadata, () => undefined), metadataSchemaOf(model.name))) {
+  if (!sameJson(serializeNode(metadata, () => undefined), metadataOf(json))) {
     issues.push({
       code: 'document-metadata',
       severity: 'error',
-      message: `The metadata is defined by Adobe and must name this schema "${model.name}". `
-        + 'Restore it on the Code page.',
+      message: 'The metadata is defined by the specification and must only reference its schema, titled '
+        + `"${METADATA_TITLE}".`,
       nodeId: metadata.id,
       schemaPath: METADATA_POINTER,
-    });
-  }
-  const data = dataNode(model);
-  if (data && model.root.title !== data.title) {
-    issues.push({
-      code: 'document-title',
-      severity: 'error',
-      message: 'The schema title must be the same as the title of "data". '
-        + 'Edit either title to set both.',
-      nodeId: model.root.id,
-      schemaPath: '',
-      field: 'title',
     });
   }
   return issues;

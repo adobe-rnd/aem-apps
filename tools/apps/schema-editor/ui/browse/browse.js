@@ -139,7 +139,7 @@ class SeBrowse extends LitElement {
     this._items = items;
     this._error = null;
     this._status = 'ready';
-    this._loadSummaries(items.filter((item) => !item.blocked), loadId);
+    this._loadSummaries(items, loadId);
   }
 
   async _loadSummaries(items, loadId) {
@@ -175,18 +175,7 @@ class SeBrowse extends LitElement {
     }
   }
 
-  // A schema the app must not touch (e.g. an `.html` schema on Helix 6) only tells why.
-  _blocked(item) {
-    if (item.blocked) toast({ message: item.blocked, variant: 'warning' });
-    return !!item.blocked;
-  }
-
-  _onRowLink(event, item) {
-    if (this._blocked(item)) event.preventDefault();
-  }
-
   _onRowAction(item, id) {
-    if (this._blocked(item)) return;
     const actions = {
       duplicate: () => duplicateSchema(this._catalog, item, {
         title: this._titleOf(item), names: this._names, onCreated: (name) => this._open(name),
@@ -200,12 +189,17 @@ class SeBrowse extends LitElement {
     return this._summaries.get(item.name)?.title || item.name;
   }
 
-  /** What is wrong with an item, `{ severity, label }`, or null when nothing is. */
+  /**
+   * What is wrong with an item, `{ severity, label, action? }`, or null when nothing is; `action`
+   * names the popover's way to the schema.
+   */
   _alertOf(item) {
-    if (item.mark) return { severity: 'warning', label: item.mark };
     const summary = this._summaries.get(item.name);
     if (summary?.error) return { severity: 'error', label: "Can't read this schema" };
     if (summary?.errors) return { severity: 'error', label: plural(summary.errors, 'error') };
+    if (summary?.upgrade) {
+      return { severity: 'warning', label: 'Upgrade available', action: 'Open to upgrade' };
+    }
     if (summary?.warnings) {
       return { severity: 'warning', label: severityCount('warning', summary.warnings) };
     }
@@ -234,7 +228,7 @@ class SeBrowse extends LitElement {
     popover.show({ anchor, placement: 'below-end' });
   }
 
-  /** The alert's popover: what is wrong and, unless blocked, the way to the Issues tab. */
+  /** The alert's popover: what is wrong and the way to the Issues tab. */
   _renderAlertPopover() {
     const item = this._alertItem;
     const alert = item && this._alertOf(item);
@@ -247,8 +241,9 @@ class SeBrowse extends LitElement {
         ${alert ? html`
           <p class="alert-summary is-${alert.severity}">
             ${icon('alert')}<span>${alert.label}</span>
-            ${item.blocked ? nothing : html`<span aria-hidden="true">·</span>
-              <button type="button" class="alert-open" @click=${open}>Open issues</button>`}
+            <span aria-hidden="true">·</span>
+            <button type="button" class="alert-open" @click=${open}
+              >${alert.action ?? 'Open issues'}</button>
           </p>` : nothing}
       </nx-popover>
     `;
@@ -258,7 +253,7 @@ class SeBrowse extends LitElement {
     const href = routeHash({ org: this.org, site: this.site, name: item.name });
     return html`
       <li class="row">
-        <a class="row-link" href=${href} @click=${(e) => this._onRowLink(e, item)}>
+        <a class="row-link" href=${href}>
           <span class="row-title">${icon('schema')}<span class="row-text">${this._titleOf(item)}</span></span>
           <span class="row-name">${item.name}</span>
           <span class="row-modified">${formatDate(item.lastModified) || '—'}</span>
@@ -408,7 +403,7 @@ class SeBrowse extends LitElement {
    */
   _renderNew() {
     if (this._status === 'missing') return nothing;
-    // LEGACY(step 2): no storage is unknown after step 2 — see compatibility-and-retirement.md
+    // LEGACY(step 1): no storage is unknown after step 1 — see compatibility-and-retirement.md
     if (this._error?.storageUnknown) {
       return html`
         <button type="button" class="nx-btn-accent new-btn" aria-label="New schema" disabled>

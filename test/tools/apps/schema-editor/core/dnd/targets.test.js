@@ -153,7 +153,7 @@ describe('dnd targets', () => {
     let data;
 
     beforeEach(() => {
-      doc = parseSchema(toDocumentSchema({ name: 'article', schema: ARTICLE }), {
+      doc = parseSchema(toDocumentSchema({ schema: ARTICLE }), {
         name: 'article', document: true,
       });
       metadata = nodeByKey(doc, 'metadata');
@@ -171,17 +171,16 @@ describe('dnd targets', () => {
         .to.equal(false);
     });
 
-    it('never moves metadata, data or the metadata fields', () => {
+    it('never moves metadata or data', () => {
       const into = { parentId: data.id, index: 0 };
       expect(canDrop(doc, card(metadata.id), into).ok).to.equal(false);
-      expect(canDrop(doc, card(metadata.children[0].id), into).ok).to.equal(false);
       expect(canDrop(doc, card(data.id), { parentId: doc.root.id, index: 0 }).ok).to.equal(false);
     });
 
     it('inserts a click at the end of data when nothing in data is selected', () => {
       const end = { parentId: data.id, index: data.children.length };
       expect(insertionPoint(doc, null, doc.root)).to.deep.equal(end);
-      expect(insertionPoint(doc, metadata.children[0].id, doc.root)).to.deep.equal(end);
+      expect(insertionPoint(doc, metadata.id, doc.root)).to.deep.equal(end);
       expect(insertionPoint(doc, doc.root.id, doc.root)).to.deep.equal(end);
       expect(insertionPoint(doc, data.children[0].id, doc.root))
         .to.deep.equal({ parentId: data.id, index: 1 });

@@ -28,7 +28,7 @@ function nodeRow(ctx, child) {
   const label = labelOf(ctx.model, child) || 'Untitled';
   return html`
     <li class="node-row">
-      <button type="button" class="node-row-main" @click=${() => ctx.store.select(child.id, { reveal: true })}
+      <button type="button" class="row-btn node-row-main" @click=${() => ctx.store.select(child.id, { reveal: true })}
         aria-label="Edit ${label}">
         <span class="node-icon ${child.kind === 'ref' ? 'is-ref' : ''}">${icon(nodeIcon(child))}</span>
         <span class="node-row-text">

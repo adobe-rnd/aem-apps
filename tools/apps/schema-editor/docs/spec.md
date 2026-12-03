@@ -9,11 +9,11 @@ maps that subset onto its own model.
 
 ## The round trip
 
-![Round trip on two paths. Helix 6: the .json file, checked with isDocumentSchema, becomes the authoring model as a whole and is saved as is. Legacy: the JSON Schema in the .html document's code block becomes the model and is wrapped back on save. The SC SDK and the editor's own checks run on every edit](diagrams/round-trip.svg)
+![Round trip on two paths. Helix 6: the .json file, checked with the SDK's validateSchema, becomes the authoring model as a whole and is saved as is. Legacy: the JSON Schema in the .html document's code block becomes the model and is wrapped back on save. The SC SDK and the editor's own checks run on every edit](diagrams/round-trip.svg)
 
 | Step | Module | Guarantee |
 |---|---|---|
-| Read | `adapters/schemas.js`, `adapters/schema-json.js`, `adapters/legacy/schema-html.js` | Helix 6: reads the whole document schema, as stored; anything the SDK (`isDocumentSchema`) doesn't take for one is an error. Legacy: takes the JSON out of the document's single `<pre><code>`. Returns an error for anything that is not a schema. |
+| Read | `adapters/schemas.js`, `adapters/schema-json.js`, `adapters/legacy/schema-html.js` | Helix 6: reads the whole document schema, as stored; anything the SDK's `validateSchema` reports as `missing-document-schema` is an error. Legacy: takes the JSON out of the document's single `<pre><code>`; an older data schema there is read too, and upgraded when it opens. Returns an error for anything that is not a schema. |
 | Parse | `core/model/parse.js` | Never throws. Unknown keywords go to `extras` on their node. Nodes it can't model become `unsupported` and keep their `raw` JSON and a `reason`. |
 | Serialize | `core/model/serialize.js` | Writes `extras` and `raw` back unchanged. Ids are dropped. Key order is stable, so `stringifySchema` can detect unsaved changes. |
 | Save | `adapters/schemas.js`, `adapters/schema-json.js`, `adapters/legacy/schema-html.js` | Writes the same document shape it reads. Helix 6: writes the model's JSON as is, so the canvas, View JSON and the file always agree. Legacy: puts the JSON in the `<pre><code>`. |
@@ -30,38 +30,57 @@ it can't model, flags them, and saves them back untouched.
   root,                       // a Group or a List node (R11)
   defs: [{ id, name, node }], // components → $defs
   rootExtras: { $schema },    // $schema, $id, $vocabulary
-  document,                   // Helix 6: root is the document schema, see below
+  document,                   // root is the document schema, see below
 }
 ```
 
-### Helix 6 document schemas
+### Document schemas
 
-On Helix 6 the model is the whole stored file (`core/model/document.js`): the
-root Group holds two fixed fields, `metadata` and `data`, and nothing else.
+On Helix 6 and on legacy (Helix 5) sites the model is the whole stored file
+(`core/model/document.js`): the root Group holds two fixed fields, `metadata`
+and `data`, and nothing else. New schemas, copies and imports are document
+schemas on both.
 
-- `metadata` is defined by Adobe: the SDK's `toDocumentSchema` builds it, with
-  `schemaName` (an enum of the file name) and `title`. It is read-only: no
-  field can be added to, removed from, moved in or edited in it.
+- `metadata` is defined by the specification: a `$ref` to the SDK's shared metadata
+  schema (`schemaName`, `title`), titled "Metadata", as `toDocumentSchema`
+  builds it. It is read-only: nothing in it can be added, removed, moved or
+  edited.
 - `data` is the content schema the author designs. It can't be removed,
   renamed or moved, but it can switch between a Group and a List
   (`changeDataKind`), and its fields are fully editable.
 - No field can be added at the top. Components stay in the root `$defs`.
-- The schema's title is a copy of the data title, as `toDocumentSchema`
-  makes it: editing either title sets both, in one undo step.
-- A new schema starts with the metadata and an empty `data`. Create,
-  duplicate and import set `schemaName` to the file name in the model.
-  Import takes a schema file or a data schema. A file with `metadata` (or
+- The schema's title and the data title are separate. A new schema has the
+  title it was created with and an empty `data` titled "Data"; an imported
+  data schema keeps its title for the schema, and its `data` is titled
+  "Data". The author can rename either.
+- Import takes a schema file or a data schema. A file with `metadata` (or
   only a required `data`) at its top that isn't a document schema
   (`isBrokenDocument`) is imported from its `data`, or refused when `data`
   isn't a schema.
-- A stored file whose metadata or title isn't what the SDK gives it (copied
+- A stored file whose metadata isn't what the SDK gives it (copied
   or renamed outside the app, or made by another tool) opens repaired
   (`repairDocument`), with unsaved changes and a notice, so a save keeps the
   fix. `data`, `$defs` and the other root keys don't change.
+- A legacy site can still hold older data schemas, without `metadata` and
+  `data`. The SDK only warns about them (`missing-document-schema`), so the
+  browse list flags them "Upgrade available". One opens upgraded
+  (`toDocument`) with unsaved changes and a notice with one "Got it" button.
+  The notice shows a before → after outline of the field labels
+  (`upgradeOutline`, the first three, then "N more fields"). The next save
+  stores it as a document schema. A root List becomes a List `data`, so
+  documents keep their `data` array; it keeps the schema's title (forms
+  label its entries with it), where a Group `data` is titled "Data". A root that only references a component
+  (`"$ref": "#/$defs/Page"`) whose type is Group or List is wrapped the same
+  way: `data` keeps the reference, and the outline lists the component's
+  fields. One whose root is neither a Group nor a List can't be wrapped, and
+  opens as is. On Helix 6 a file that isn't a
+  document schema can't be read.
+- The editor's Issues don't list the SDK's `missing-document-schema`
+  warning: a document model never has it, and the upgrade handles the rest.
 - `core/model/commands.js` refuses every edit that breaks these rules; the
   canvas, card menus, keys, drag and drop and Properties don't offer them.
-  A Code page edit that breaks them is an error (`document-shape`,
-  `document-metadata`, `document-title`), which blocks saving.
+  The lint errors `document-shape` and `document-metadata` guard saving all
+  the same.
 
 ### Nodes
 
@@ -118,14 +137,15 @@ and add a new one.
 
 Image and File reference schemas the SC SDK owns, by their `$id`
 (`core/model/shared.js` reads them with the SDK's `getSharedSchema`; the
-palette element names the version):
+palette element names the version, so new fields get the newest one):
 
 ```
-https://headless.adobe.net/schemas/shared/{image|file}/versions/1.0.0
+https://headless.adobe.net/schemas/shared/{image|file}/versions/1.1.0
 ```
 
-- The value is an object: `src` (an http(s) URL or a path starting with `./`) and, for
-  Image, `alt`. The SDK fixes this shape; the editor never writes `type` or
+- Fields of an older version (1.0.0) open and save unchanged.
+- The value is an object: `src` (the URL or path of the asset; 1.0.0 only allows an
+  http(s) URL or a `./media` path) and, for Image, `alt`. The SDK fixes this shape; the editor never writes `type` or
   `properties` next to the `$ref`.
 - Only `title`, `description`, `readOnly`, `default` and `required` sit next to
   it. `required` may list the optional properties of the shared schema
@@ -151,12 +171,23 @@ the model and by name only in JSON, so renaming a component is a single edit.
 
 - A key must be non-empty, unique among its siblings, start with a letter and
   use only letters, digits and hyphens (R9).
-- `metadata` and `section-metadata` are reserved (R10); a derived key becomes
-  `metadataField`.
 - A new field derives its key from its label.
 - Once saved, the key is locked (`lockKeys`) and no longer follows the label.
   Renaming a saved key would orphan the content already stored under it, so
   the author must confirm before unlocking it.
+- A saved key that breaks R9 (`display_value`) is a warning, not an error:
+  documents may already store content under it. Changing the key makes it an
+  error again. The node's `savedKey` tells the two apart.
+
+### Labels
+
+- Every field needs a label (R4). A new field without one is an error.
+- A saved field without a label is a warning, so live schemas stay
+  saveable: forms show its key, or the list's label for a list item. The
+  `savedUntitled` flag marks it until the label is edited.
+- The SDK reports the same two cases as `invalid-key` and `missing-title`
+  warnings; the editor hides them (`HANDLED` in `core/model/sdk.js`) since
+  `lint` reports them per node.
 
 ## Validation
 
@@ -167,16 +198,22 @@ the model and by name only in JSON, so renaming a component is a single edit.
 | `breakingChanges` (`core/model/compat.js`) | Every edit, once saved | Changes that content saved with the last saved schema may not survive (see below) |
 
 The SDK is the single source of truth for what is valid: the editor never
-re-implements its rules, and its own rules never repeat an SDK check.
+re-implements its rules, and its own rules never repeat an SDK check. Keys
+and labels are the exception: the editor checks them itself to tell saved
+fields from new ones (see Keys and Labels).
 
 Every issue has the same shape:
 
 ```js
-{ code, severity, message, nodeId, schemaPath, defId?, field? }
+{ code, severity, message, nodeId, schemaPath, defId?, field?, keyword? }
 ```
 
 - `severity` is `error`, `warning` or `info`. Errors block saving.
-- `field` points at the Properties control that shows the issue inline.
+- `field` points at the Properties control that shows the issue inline: an
+  error, or else a warning, in place of the control's help text. The other
+  issues show in the callout at the top of Properties.
+- `keyword` names the unsupported keyword (an extra) an issue is about; its
+  callout notice has a Remove button, the same as Advanced.
 - Breaking changes add `where`, the field's labels ("Author › Name"), for the save confirmation.
 
 ### Breaking changes
@@ -216,7 +253,8 @@ order, looser limits, new choices, Whole number to Number, and Choice or date to
   names the schema (`schemaName`, from the file name). The canvas, View JSON
   and the file show the same schema.
 - Legacy: one DA document. The JSON sits, pretty-printed, in the document's
-  single `<pre><code>` block.
+  single `<pre><code>` block. It is the same document schema, except for
+  older data schemas not saved since (see Document schemas).
 - The da.live form editor and the GraphQL app read these same files, so the
   paths and the shapes must not change.
 - The file name is the schema's id: `[a-z0-9-]`, unique per site.
@@ -238,22 +276,7 @@ The Author screen has three pages (`core/session/modes.js`):
   A row's ⋯ menu offers Add below, which adds after it in its Group. Every add menu (Add below,
   empty zones' Add/Choose, the inspector's Choose item) is the same searchable picker.
 - **Components** shows one component at a time as an editable tree.
-- **Code** (mode id `schema`) shows the whole schema as JSON text (`ui/author/schema-json.js`).
-  Text that parses to a JSON object replaces the model through `replaceSchema`
-  (`core/model/commands.js`), coalesced into one undo step per burst of typing.
-  `reconcile` (`core/model/reconcile.js`) keeps the old node ids, matching
-  defs by name, fields by key and array items by position, so the selection
-  survives. Text that doesn't parse (`core/json-text.js`) changes nothing and
-  is reported, with its line, after a pause or on blur. The store keeps that
-  text (`jsonDraft`, dropped once the model changes) and its problem as an
-  `invalid-json` error issue with a `text` location, so it is listed in Issues,
-  blocks saving, and `revealText` brings the caret back to it. On this page,
-  while the text is valid, Issues locates each issue in it (`store.textAt`
-  with `issuePointer`, via `pointerLocator` in `core/json-text.js`): the
-  keyword it is about, else its element's key. The line and column link
-  there, and so does the element, which Issues names by its pointer here and
-  by its labels (`breadcrumb`) elsewhere. The tool panel offers only Issues.
 
 The page decides which nodes are shown and what can be selected. When a
 selection is not shown on the current page, it moves to the nearest node that
-is. The Code page shows no nodes, so it keeps the selection for the other pages.
+is.

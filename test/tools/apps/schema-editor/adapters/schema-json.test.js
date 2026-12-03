@@ -27,9 +27,8 @@ import { insertNode } from '../../../../../tools/apps/schema-editor/core/model/c
 import {
   serializeSchema, stringifySchema,
 } from '../../../../../tools/apps/schema-editor/core/model/serialize.js';
-import {
-  isDocumentSchema, toDocumentSchema, validateSchema,
-} from '../../../../../tools/deps/da-sc-sdk/dist/index.js';
+import { isDocumentSchema } from '../../../../../tools/apps/schema-editor/core/model/sdk.js';
+import { toDocumentSchema, validateSchema } from '../../../../../tools/deps/da-sc-sdk/dist/index.js';
 import { createFakeSdk, status } from './helpers/fake-sdk.js';
 
 const SCHEMAS = 'https://api.aem.live/acme/sites/web/source/.da/forms/schemas';
@@ -61,7 +60,7 @@ const stored = (files, name) => JSON.parse(files.get(`${SCHEMAS}/${name}.json`))
 describe('jsonFormat', () => {
   it('stores the document schema as the editor has it and reads the file back as is', async () => {
     const { repository, files, requests } = setup();
-    const doc = toDocumentSchema({ name: 'article', schema: ARTICLE });
+    const doc = toDocumentSchema({ schema: ARTICLE });
     assert.deepEqual(await repository.save({ ...SITE, name: 'article', json: doc }), { ok: true });
     const text = files.get(`${SCHEMAS}/article.json`);
     assert.equal(text, JSON.stringify(doc, null, 2));
@@ -71,32 +70,31 @@ describe('jsonFormat', () => {
     assert.deepEqual(read, { json: doc, raw: text, document: true });
   });
 
-  it('names the schema in the model of a new schema, a duplicate and an import', async () => {
+  it('gives a new schema, a duplicate and an import the metadata the specification defines', async () => {
     const { repository, files } = setup();
     const catalog = new SchemaCatalog({ ...SITE, repository });
-    const schemaName = (name) => stored(files, name).properties.metadata.properties.schemaName;
+    const metadata = (name) => stored(files, name).properties.metadata;
+    const adobe = toDocumentSchema({ schema: { type: 'object' } }).properties.metadata;
 
     assert.deepEqual(await catalog.create({ name: 'blank', title: 'Blank' }), { ok: true });
     const blank = stored(files, 'blank');
     assert.equal(isDocumentSchema(blank), true);
     assert.deepEqual(Object.keys(blank.properties), ['metadata', 'data']);
-    assert.deepEqual(schemaName('blank').enum, ['blank']);
+    assert.deepEqual(metadata('blank'), adobe);
     assert.deepEqual(blank.properties.data.properties, {});
 
     await catalog.create({ name: 'article', title: 'Article', json: ARTICLE });
-    assert.deepEqual(schemaName('article').enum, ['article']);
+    assert.deepEqual(metadata('article'), adobe);
     assert.deepEqual(stored(files, 'article').properties.data.properties, ARTICLE.properties);
     assert.deepEqual(stored(files, 'article').$defs, ARTICLE.$defs);
 
     assert.deepEqual(await catalog.duplicate({ from: 'article', name: 'news' }), { ok: true });
-    assert.deepEqual(schemaName('news').enum, ['news']);
-    assert.deepEqual(stored(files, 'news').properties.data, stored(files, 'article').properties.data);
+    assert.deepEqual(stored(files, 'news'), stored(files, 'article'));
 
     const { json } = parseImport(files.get(`${SCHEMAS}/article.json`));
     assert.deepEqual(json, stored(files, 'article'));
     await catalog.create({ name: 'copy', json });
-    assert.deepEqual(schemaName('copy').enum, ['copy']);
-    assert.deepEqual(stored(files, 'copy').$defs, ARTICLE.$defs);
+    assert.deepEqual(stored(files, 'copy'), stored(files, 'article'));
     ['blank', 'article', 'news', 'copy'].forEach((name) => {
       assert.equal(validateSchema({ schema: stored(files, name) }).valid, true, name);
     });
@@ -123,7 +121,7 @@ describe('jsonFormat', () => {
 
   it('opens a document schema the SDK wrote without changing it', async () => {
     const { repository, files } = setup();
-    const doc = toDocumentSchema({ name: 'article', schema: ARTICLE });
+    const doc = toDocumentSchema({ schema: ARTICLE });
     files.set(`${SCHEMAS}/article.json`, JSON.stringify(doc, null, 2));
     const store = new SchemaStore({ ...SITE, name: 'article', repository });
     await store.load();

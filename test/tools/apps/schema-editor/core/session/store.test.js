@@ -22,9 +22,10 @@ import { createNode } from '../../../../../../tools/apps/schema-editor/core/mode
 import {
   insertNode, updateNode, removeNode, addDef, deleteDef,
 } from '../../../../../../tools/apps/schema-editor/core/model/commands.js';
-import { stringifySchema } from '../../../../../../tools/apps/schema-editor/core/model/serialize.js';
+import { upgradeOutline } from '../../../../../../tools/apps/schema-editor/core/model/document.js';
+import { findNode } from '../../../../../../tools/apps/schema-editor/core/model/query.js';
 import { PERSON } from '../../fixtures.js';
-import { toDocumentSchema } from '../../../../../../tools/deps/da-sc-sdk/dist/index.js';
+import { toDocumentSchema, validateSchema } from '../../../../../../tools/deps/da-sc-sdk/dist/index.js';
 
 const SCHEMA = {
   type: 'object',
@@ -88,27 +89,99 @@ describe('SchemaStore', () => {
   });
 
   it('opens a document schema with other metadata repaired, unsaved, and saves the fix', async () => {
-    const copied = toDocumentSchema({ name: 'other', schema: { ...SCHEMA, title: 'Data' } });
+    const copied = toDocumentSchema({ schema: { ...SCHEMA, title: 'Data' } });
     copied.title = 'Old';
+    copied.properties.metadata.title = 'Meta';
     const { store, saves, seen } = setup({ read: async () => ({ json: copied, document: true }) });
     expect(await store.load()).to.equal(true);
     expect(store.status).to.equal('ready');
     expect(store.counts.error).to.equal(0);
     expect(store.dirty).to.equal(true);
     expect(seen.toast.map(({ message }) => message)).to.deep.equal([
-      'The metadata and title of this schema file were updated to match its name and data. '
+      'The metadata of this schema file was updated to match the specification. '
         + 'Save to keep the change.',
     ]);
     expect(await store.save()).to.deep.equal({ ok: true });
     const [{ json }] = saves;
-    expect(json).to.deep.equal(toDocumentSchema({ name: 'page', schema: { ...SCHEMA, title: 'Data' } }));
+    const fixed = toDocumentSchema({ schema: { ...SCHEMA, title: 'Data' } });
+    fixed.title = 'Old';
+    expect(json).to.deep.equal(fixed);
+    expect(store.dirty).to.equal(false);
+  });
+
+  it('opens an older data schema of a document site upgraded, unsaved, and saves it', async () => {
+    const { store, saves, seen } = setup({ read: async () => ({ json: SCHEMA, document: true }) });
+    expect(await store.load()).to.equal(true);
+    expect(store.upgraded).to.equal(true);
+    expect(store.model.document).to.equal(true);
+    expect(store.counts.error).to.equal(0);
+    expect(store.dirty).to.equal(true);
+    expect(seen.toast).to.have.length(0);
+    expect(upgradeOutline(store.model)).to.deep.equal({
+      root: SCHEMA.title,
+      metadata: { label: 'Metadata', fields: ['Schema name', 'Title'] },
+      data: { label: 'Data', fields: ['A'] },
+    });
+    await store.save();
+    const [{ json }] = saves;
+    expect(json.properties.data.properties).to.deep.equal(SCHEMA.properties);
+    expect(json.properties.metadata.$ref).to.contain('/shared/metadata/');
+    expect(store.dirty).to.equal(false);
+  });
+
+  it('opens an older schema with a List root upgraded, with a List data', async () => {
+    const list = {
+      type: 'array',
+      title: 'Colors',
+      items: { type: 'object', title: 'Color', properties: { name: { type: 'string', title: 'Name' } } },
+    };
+    const { store, saves } = setup({ read: async () => ({ json: list, document: true }) });
+    await store.load();
+    expect(store.upgraded).to.equal(true);
+    expect(store.dirty).to.equal(true);
+    expect(upgradeOutline(store.model).data).to.deep.equal({ label: 'Colors', fields: ['Color'] });
+    await store.save();
+    const [{ json }] = saves;
+    expect(json.properties.data).to.deep.equal({ title: 'Colors', type: 'array', items: list.items });
+    expect(validateSchema({ schema: json }).schemaIssues).to.deep.equal([]);
+  });
+
+  it('opens an older schema whose root only references a component upgraded, keeping it', async () => {
+    const page = {
+      title: 'Page',
+      $ref: '#/$defs/Page',
+      type: 'object',
+      $defs: {
+        Page: { type: 'object', title: 'Page', properties: { name: { type: 'string', title: 'Name' } } },
+      },
+    };
+    const { store, saves } = setup({ read: async () => ({ json: page, document: true }) });
+    await store.load();
+    expect(store.upgraded).to.equal(true);
+    expect(store.counts.error).to.equal(0);
+    expect(store.counts.warning).to.equal(0);
+    expect(upgradeOutline(store.model).data).to.deep.equal({ label: 'Data', fields: ['Name'] });
+    await store.save();
+    const [{ json }] = saves;
+    expect(json.properties.data).to.deep.equal({ title: 'Data', $ref: '#/$defs/Page' });
+    expect(json.$defs).to.deep.equal(page.$defs);
+    expect(validateSchema({ schema: json }).schemaIssues).to.deep.equal([]);
+  });
+
+  it('opens an older schema whose root is neither a Group nor a List as is', async () => {
+    const text = { type: 'string', title: 'Text' };
+    const { store } = setup({ read: async () => ({ json: text, document: true }) });
+    await store.load();
+    expect(store.upgraded).to.equal(false);
+    expect(store.model.document).to.equal(undefined);
     expect(store.dirty).to.equal(false);
   });
 
   it('opens a document schema with the SDK\'s fixed parts as is', async () => {
-    const stored = toDocumentSchema({ name: 'page', schema: SCHEMA });
+    const stored = toDocumentSchema({ schema: SCHEMA });
     const { store, seen } = setup({ read: async () => ({ json: stored, document: true }) });
     await store.load();
+    expect(store.upgraded).to.equal(false);
     expect(store.dirty).to.equal(false);
     expect(seen.toast).to.have.length(0);
   });
@@ -163,6 +236,35 @@ describe('SchemaStore', () => {
     expect(seen.save.map((s) => s.state)).to.include.members(['saving', 'saved']);
     store.dispatch(updateNode, { nodeId: result.nodeId, patch: { title: 'Renamed' } });
     expect(store.model.root.children[1].key).to.equal('new');
+  });
+
+  it('keeps saved keys locked through undo and redo', async () => {
+    const { store } = setup();
+    await store.load();
+    const node = createNode('text', { title: 'Headline', siblingKeys: ['a'] });
+    store.dispatch(insertNode, { parentId: store.model.root.id, node });
+    store.dispatch(updateNode, { nodeId: store.model.root.id, patch: { title: 'Page' } });
+    await store.save();
+    const headline = () => findNode(store.model, node.id).node;
+    store.undo();
+    expect(headline()).to.include({ key: 'headline', keyLocked: true, savedKey: 'headline' });
+    store.undo();
+    store.redo();
+    expect(headline().keyLocked).to.equal(true);
+    store.dispatch(updateNode, { nodeId: node.id, patch: { title: 'Title' } });
+    expect(headline().key).to.equal('headline');
+  });
+
+  it('starts a new undo step when typing goes on after a save', async () => {
+    const { store } = setup();
+    await store.load();
+    const { id } = store.model.root;
+    store.dispatch(updateNode, { nodeId: id, patch: { title: 'One' } });
+    await store.save();
+    store.dispatch(updateNode, { nodeId: id, patch: { title: 'Two' } });
+    store.undo();
+    expect(store.model.root.title).to.equal('One');
+    expect(store.dirty).to.equal(false);
   });
 
   it('serializes concurrent saves', async () => {
@@ -335,79 +437,5 @@ describe('SchemaStore pages', () => {
     store.setMode('build');
     store.dispatch(deleteDef, { defId: def.id });
     expect(store.page).to.deep.equal({ mode: 'build', componentId: null });
-  });
-});
-
-describe('SchemaStore Code page text', () => {
-  const PROBLEM = { error: 'Not valid JSON: Expected \',\'', line: 2, column: 5 };
-
-  async function loaded() {
-    const context = setup();
-    await context.store.load();
-    return context;
-  }
-
-  it('reports text that is not valid as an error, and blocks saving', async () => {
-    const { store, saves, seen } = await loaded();
-    store.dispatch(updateNode, { nodeId: store.model.root.id, patch: { title: 'Edited' } });
-    store.setJsonDraft({ text: '{\n  "a" 1\n}', problem: PROBLEM });
-    expect(store.issues[0]).to.deep.include({
-      code: 'invalid-json', severity: 'error', text: { line: 2, column: 5 },
-    });
-    expect(seen.model.at(-1).counts.error).to.equal(1);
-    const result = await store.save();
-    expect(result).to.deep.equal({ ok: false, error: 'Fix 1 issue to save.' });
-    expect(saves).to.have.length(0);
-  });
-
-  it('clears a failed save once the schema changes', async () => {
-    const { store } = await loaded();
-    store.setJsonDraft({ text: '{', problem: PROBLEM });
-    await store.save();
-    expect(store.saveState.state).to.equal('error');
-    store.dispatch(updateNode, { nodeId: store.model.root.id, patch: { title: 'Edited' } });
-    expect(store.saveState).to.deep.equal({ state: 'idle' });
-  });
-
-  it('keeps the text while the schema is unchanged, and broadcasts only a new problem', async () => {
-    const { store, seen } = await loaded();
-    const emitted = seen.model.length;
-    store.setJsonDraft({ text: '{', problem: PROBLEM });
-    store.setJsonDraft({ text: '{ ', problem: { ...PROBLEM } });
-    expect(store.jsonDraft.text).to.equal('{ ');
-    expect(seen.model).to.have.length(emitted + 1);
-    store.setJsonDraft({ text: '{ ' });
-    expect(store.issues.some((i) => i.text)).to.equal(false);
-    store.setJsonDraft({ text: stringifySchema(store.model) });
-    expect(store.jsonDraft).to.equal(null);
-  });
-
-  it('drops the text once the schema changes, e.g. on undo', async () => {
-    const { store } = await loaded();
-    store.dispatch(updateNode, { nodeId: store.model.root.id, patch: { title: 'Edited' } });
-    store.setJsonDraft({ text: '{', problem: PROBLEM });
-    store.undo();
-    expect(store.jsonDraft).to.equal(null);
-    expect(store.issues.some((i) => i.text)).to.equal(false);
-  });
-
-  it('reveals a place in the text on the Code page', async () => {
-    const { store, bus } = await loaded();
-    const reveals = [];
-    bus.revealRequest.subscribe((r) => reveals.push(r));
-    store.revealText({ line: 2, column: 5 });
-    expect(store.mode).to.equal('schema');
-    expect(reveals).to.deep.equal([{ text: { line: 2, column: 5 } }]);
-  });
-
-  it('locates pointers in the text while it is valid, broadcasting when its lines move', async () => {
-    const { store, seen } = await loaded();
-    expect(store.textAt('/properties/a')).to.deep.equal({ line: 5, column: 5 });
-    const emitted = seen.model.length;
-    store.setJsonDraft({ text: `\n\n${stringifySchema(store.model)}` });
-    expect(seen.model).to.have.length(emitted + 1);
-    expect(store.textAt('/properties/a')).to.deep.equal({ line: 7, column: 5 });
-    store.setJsonDraft({ text: '{', problem: PROBLEM });
-    expect(store.textAt('/properties/a')).to.equal(null);
   });
 });

@@ -30,11 +30,11 @@ describe('createRum', () => {
     rum('sc-legacy-backend', '/acme/web');
     rum('sc-legacy-backend', '/acme/web');
     rum('sc-legacy-backend', '/acme/blog');
-    rum('sc-legacy-html', '/acme/web');
+    rum('sc-other', '/acme/web');
     assert.deepEqual(sent, [
       ['sc-legacy-backend', { source: 'schema-editor', target: '/acme/web' }],
       ['sc-legacy-backend', { source: 'schema-editor', target: '/acme/blog' }],
-      ['sc-legacy-html', { source: 'schema-editor', target: '/acme/web' }],
+      ['sc-other', { source: 'schema-editor', target: '/acme/web' }],
     ]);
   });
 

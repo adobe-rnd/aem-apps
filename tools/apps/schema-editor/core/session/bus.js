@@ -40,23 +40,17 @@ export function createChannel({ replay = false } = {}) {
 
 export function createSchemaBus() {
   return Object.freeze({
-    /**
-     * { status, error, model, issues, jsonDraft, counts, dirty, canUndo, canRedo, … } (store
-     * `#emitModel`); `jsonDraft` is the Code page's text when it differs (`setJsonDraft`).
-     */
+    /** { status, error, model, issues, counts, dirty, canUndo, canRedo, … } (store `#emitModel`) */
     modelState: createChannel({ replay: true }),
     /** { nodeId, editingDefId } */
     selectionState: createChannel({ replay: true }),
     /** { state: 'idle'|'saving'|'saved'|'error', error?, savedAt? } */
     saveState: createChannel({ replay: true }),
-    /** { mode: 'build'|'components'|'schema', componentId } — the page shown ('schema' is Code) */
+    /** { mode: 'build'|'components', componentId } — the page shown */
     pageState: createChannel({ replay: true }),
     /** { active, source: 'palette'|'card', payload } while dragging */
     dragState: createChannel(),
-    /**
-     * { nodeId, focus? } — scroll a card into view and focus it (unless `focus` is false);
-     * { text: { line?, column? } } — the same for a place in the Code page's text
-     */
+    /** { nodeId, focus? } — scroll a card into view and focus it (unless `focus` is false) */
     revealRequest: createChannel(),
     /** { message, variant? } — user feedback, shown by the app */
     toastRequest: createChannel(),

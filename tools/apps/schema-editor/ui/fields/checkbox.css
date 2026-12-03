@@ -51,6 +51,10 @@
   outline-color: var(--s2-red-800);
 }
 
+.form-switch.has-warning .form-switch-track {
+  outline-color: var(--s2-orange-800);
+}
+
 .form-switch:hover .form-switch-track {
   background: var(--s2-gray-500);
 }

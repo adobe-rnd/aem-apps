@@ -26,7 +26,6 @@ describe('inspector sections of a document schema (Helix 6)', () => {
 
   it('only explains the metadata, which is read-only', () => {
     expect(sections(metadata)).to.deep.equal(['metadata']);
-    expect(sections(metadata.children[0])).to.deep.equal(['metadata']);
   });
 
   it('lets data change what it holds, but not be reused or made optional', () => {

@@ -19,6 +19,8 @@
 
 // The JSON is inside one `<pre><code>` block. The da.live form editor and the GraphQL app read
 // the same documents, so the shape must not change.
+// New and saved schemas are document schemas (`document`), as on Helix 6. Older data schemas
+// still parse; the editor upgrades one when it opens it (core/session/store.js).
 
 const ENTITIES = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0',
@@ -61,6 +63,7 @@ export function unwrapSchemaHtml(html) {
 /** The `.html` schema document format of the schema repository (adapters/schemas.js). */
 export const htmlFormat = Object.freeze({
   ext: 'html',
+  document: true,
   serialize: wrapSchemaHtml,
   parse: unwrapSchemaHtml,
 });

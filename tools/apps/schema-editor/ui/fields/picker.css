@@ -23,7 +23,7 @@ select.form-control {
 }
 
 /* Reserve room for the alert icon ahead of the disclosure chevron. */
-.form-field.has-error .form-control {
+.form-field:is(.has-error, .has-warning) .form-control {
   padding-right: 52px;
 }
 
@@ -42,6 +42,6 @@ select.form-control {
   color: var(--s2-gray-400);
 }
 
-.form-field.has-error .form-field-icon {
+.form-field:is(.has-error, .has-warning) .form-field-icon {
   inset-inline-end: 30px;
 }

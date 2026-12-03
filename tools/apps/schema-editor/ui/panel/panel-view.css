@@ -76,6 +76,33 @@
   list-style: none;
 }
 
+/* A row that is a button: a component, a field or an issue's element. */
+.row-btn {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  border: none;
+  border-radius: 8px;
+  font: inherit;
+  text-align: start;
+  color: var(--s2-gray-900);
+  background: transparent;
+  cursor: pointer;
+}
+
+.row-btn:disabled {
+  cursor: default;
+}
+
+.row-btn:focus-visible {
+  outline: 2px solid var(--s2-blue-800);
+  outline-offset: -2px;
+}
+
+.row-btn:hover:not(:disabled) {
+  background: var(--s2-gray-100);
+}
+
 /* A bare icon at the S2 icons' native 20px, as on the canvas. */
 .node-icon {
   display: grid;

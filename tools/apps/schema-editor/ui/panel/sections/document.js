@@ -40,11 +40,11 @@ export function data(ctx) {
   `);
 }
 
-/** `metadata` and its fields: read-only. */
+/** `metadata`, the SDK's metadata schema: read-only. */
 export function metadata() {
   return section('metadata', 'Metadata', html`
     <p class="notice is-info">${icon('lock')}
-      <span>Every document stores the name of its schema and its title here. Adobe defines
-        the metadata, so it can't be changed.</span></p>
+      <span>Every document stores the name of its schema and its title here. The metadata
+        is defined by the specification, so it can't be changed.</span></p>
   `);
 }

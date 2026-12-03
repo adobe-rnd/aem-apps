@@ -4,7 +4,5 @@ export {
   validateSchema,
   validateData,
   getSharedSchema,
-  isDocumentSchema,
   toDocumentSchema,
-  fromDocumentSchema,
 } from '@adobe/da-sc-sdk';

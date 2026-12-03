@@ -115,6 +115,13 @@
   border-color: var(--s2-red-800);
 }
 
+/* Warning: the same, in notice orange. */
+.form-field.has-warning .form-number-buttons,
+.form-field.has-warning .form-number-step-up,
+.form-field.has-warning .form-number-wrap input {
+  border-color: var(--s2-orange-800);
+}
+
 /* Disabled. */
 :host([disabled]) .form-number-buttons,
 :host([disabled]) .form-number-step-up,
@@ -131,10 +138,10 @@
   background: var(--s2-gray-50);
 }
 
-.form-field.has-error .form-number-wrap input {
+.form-field:is(.has-error, .has-warning) .form-number-wrap input {
   padding-right: 30px;
 }
 
-.form-field.has-error .form-field-icon {
+.form-field:is(.has-error, .has-warning) .form-field-icon {
   inset-inline-end: 34px;
 }

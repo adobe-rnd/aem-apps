@@ -20,10 +20,11 @@ replaces them with the routes below.
 Lists the site's schemas in columns: title, name and last modified.
 Search and **New** sit in the top bar (the same 48px bar as the editor, as on
 the da.live browse page); click a row to open it; its menu duplicates or deletes it.
-The site's name, with a globe, opens the site dialog to switch to another site. On a phone-width canvas search moves to a second row of the bar; in the editor, the Build/Components/Code switch does the same.
+The site's name, with a globe, opens the site dialog to switch to another site. On a phone-width canvas search moves to a second row of the bar; in the editor, the Build/Components switch does the same.
 Clicking the Title, Name or Modified heading sorts by it, newest/Z-A first, and again reverses it.
 A row with errors or warnings shows an alert icon. Clicking it shows the count ("3 errors") with an **Open issues** button that opens the schema on its Issues tab.
 **New** starts a schema from blank or from pasted JSON.
+When a pasted schema has to change to fit the site (a data schema on a document site becomes the "Data" group next to the shared "Metadata"; a document's inline "metadata" is replaced by the shared one; on a data site only a document's "data" is kept), the dialog explains the change and **Create** stays disabled until its checkbox is ticked; a toast confirms the change afterwards. On a document site the root must be an object. A pasted data schema can't have a `metadata` field at its top, because that makes it look like a document schema; nested `metadata` fields are fine.
 
 ### Author (`#/{org}/{site}/schemas/{name}`)
 
@@ -58,20 +59,6 @@ A row with errors or warnings shows an alert icon. Clicking it shows the count (
   component**. Opening a component from anywhere (the panel, an issue in an unused
   component) shows it here; switching here with a use selected in Build
   shows its component, otherwise the last one shown.
-- **Code**: the whole schema as JSON text, to edit by hand or paste into.
-  Valid text applies as you type (one undo step per burst, so the header's
-  Undo works here too); fields keep their identity by key, so the selection
-  and Build's state survive. Invalid text is reported after a short pause or
-  on leaving the editor, with the line marked, and listed in Issues as a
-  **Schema JSON** issue that blocks saving (clicking it returns to the line);
-  the schema keeps its last valid version until it is fixed, and the text
-  waits for you if you switch pages without changing anything else. Here
-  Issues names each element by its place in the JSON
-  (`/$defs/Card/properties/title`) and gives every issue's line and column
-  in the text; clicking either jumps to that line, flashes it and puts the caret there.
-  Enter keeps the indent; **Format** reindents
-  it and the copy button copies it. The panel shows only Issues, and clicking
-  one opens its page.
 - **Tool panel** (right): 320–400px wide, following the window; below 720px it
   overlays the canvas, under the header so Save and Undo stay in reach. A schema
   opens on Elements.
@@ -97,8 +84,8 @@ A row with errors or warnings shows an alert icon. Clicking it shows the count (
     Components page; not offered in Build, which has the Components page.
   - **Issues**: everything the editor or the SC SDK flags, grouped by element
     and named by its labels (`Card › Title`).
-- **Build / Components / Code**: the header's pages. The whole file's JSON is the
-  schema's own Properties › Code (click the title to select it), and editable on Code.
+- **Build / Components**: the header's pages. The whole file's JSON, read-only, is the
+  schema's own Properties › Preview (click the title to select it).
 - Undo / redo (⌘Z / ⇧⌘Z) and Save (⌘S). Saving is blocked while there are issues
   (warnings and notes don't block it).
 - The header and the tool panel use the da.live canvas chrome: a fixed 48px bar
@@ -143,26 +130,21 @@ until a retry succeeds; the editor doesn't open the schema, so it can't save.
 
 On a Helix 6 site, the editor shows the stored file as it is: the canvas has
 the two fixed top fields `metadata` and `data` (`core/model/document.js`).
-`metadata` is defined by Adobe and read-only; it names the schema after its
-file. The author designs the content inside `data`, which can be a Group or a
-List. A new schema starts with the metadata and an empty `data`. The schema's
-title follows the data title. A file with other metadata (for example copied or
+`metadata` is defined by the specification and read-only: a reference to the SDK's shared
+metadata schema. The author designs the content inside `data`, which can be a
+Group or a List. A new schema starts with the metadata and an empty `data`
+titled "Data"; the schema title and the data title can differ. A file with
+other metadata (for example copied or
 renamed outside the app) opens with its metadata fixed and unsaved changes.
 
-On a Helix 6 site, the app doesn't read or write an `.html` schema. The list
-shows it with the mark "Must be migrated", and opening, saving, duplicating,
-copying or deleting it shows "This content uses the old HTML format. The SC
-team must migrate it to JSON before you can open it." instead
-(`adapters/legacy/migration-check.js`). A schema opened by its link is missing
-only if neither file is there (`404`); when the `.html` file can't be checked,
-the app says so and doesn't offer to create it. The app never converts it; the
-SC team migrates the files.
+On a Helix 6 site, only `.json` files are schemas. Other files in the schemas
+folder, such as `.html` files, are neither listed nor read: a schema without a
+`.json` file doesn't exist.
 
 The app sends RUM events (`adapters/rum.js`, with `/tools/deps/rum.js`) that
 tell when the legacy code is still used: `sc-legacy-backend` when the switch
-selects the legacy backend (target `/{org}/{site}`), and `sc-legacy-html` when
-the migration check finds an `.html` schema (target: its path). Each is sent
-one time for each target and page load.
+selects the legacy backend (target `/{org}/{site}`). It is sent one time for
+each site and page load.
 
 Legacy code lives in `legacy/` folders, and its tests in
 `test/tools/apps/schema-editor/legacy/`. Only `storage.js` and other legacy

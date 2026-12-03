@@ -24,16 +24,13 @@ import {
 import {
   crossesComponent, findNode, getDef, isDescendant, refUsages, siblingKeys, wouldCreateCycle,
 } from './query.js';
-import { parseSchema } from './parse.js';
-import { stringifySchema } from './serialize.js';
-import { reconcile } from './reconcile.js';
 import {
   dataNode, documentRole, isReadOnlyRole, takesFields,
 } from './document.js';
 
 export class CommandError extends Error {}
 
-const FIELD_ONLY = ['key', 'keyLocked', 'keyManual', 'required'];
+const FIELD_ONLY = ['key', 'keyLocked', 'keyManual', 'savedKey', 'required'];
 
 function omit(obj, keys) {
   const out = { ...obj };
@@ -80,7 +77,7 @@ function requireEntry(model, id) {
   return entry;
 }
 
-const READ_ONLY = 'The metadata is defined by Adobe and can\'t be changed.';
+const READ_ONLY = 'The metadata is defined by the specification and can\'t be changed.';
 
 /** Refuses edits to the read-only parts of a document schema (its metadata). */
 function assertEditable(model, nodeId) {
@@ -91,7 +88,6 @@ function assertEditable(model, nodeId) {
 function assertLoose(model, entry, verb) {
   const role = documentRole(model, entry.node.id);
   if (!role) return;
-  if (role === 'metadata-field') throw new CommandError(READ_ONLY);
   throw new CommandError(`"${entry.node.key}" is part of every document; it can't be ${verb}.`);
 }
 
@@ -110,13 +106,22 @@ function cloneWithNewIds(node) {
   return copy;
 }
 
+/** A copy no saved document has used yet: every field in it is new. */
+function unsavedCopy(node) {
+  if (!node) return node;
+  const copy = omit(node, ['savedKey', 'savedUntitled', 'keyLocked']);
+  if (node.children) copy.children = node.children.map(unsavedCopy);
+  if (node.item) copy.item = unsavedCopy(node.item);
+  return copy;
+}
+
 /** Shapes a node for its new slot: Group children need a unique key, list items have none. */
 function fitToParent(node, parent) {
   if (parent.kind === 'array') return omit(node, FIELD_ONLY);
   const taken = siblingKeys(parent, node.id);
   if (node.key && !taken.includes(node.key)) return node;
   const key = deriveKey(node.key || node.title || node.kind, taken);
-  return { ...node, key, keyLocked: false };
+  return { ...omit(node, ['savedKey']), key, keyLocked: false };
 }
 
 function insertInto(model, parentId, index, node, { replace = false } = {}) {
@@ -189,7 +194,11 @@ export function duplicateNode(model, { nodeId }) {
   const entry = requireEntry(model, nodeId);
   if (entry.parent?.kind !== 'object') throw new CommandError('Only Group fields can be duplicated');
   assertLoose(model, entry, 'duplicated');
-  const copy = { ...cloneWithNewIds(entry.node), keyLocked: false, keyManual: false };
+  const copy = {
+    ...unsavedCopy(cloneWithNewIds(entry.node)),
+    keyLocked: false,
+    keyManual: false,
+  };
   copy.key = deriveKey(copy.title || copy.key, siblingKeys(entry.parent));
   const { model: next } = insertInto(model, entry.parent.id, entry.index + 1, copy);
   return { model: next, label: `Duplicate ${entry.node.title || 'field'}`, nodeId: copy.id };
@@ -216,6 +225,7 @@ export function updateNode(model, { nodeId, patch }) {
     else next[field] = value;
   });
   if ('key' in patch) next.keyManual = true;
+  if ('title' in patch) delete next.savedUntitled;
   if ('title' in patch && parentIsGroup && role !== 'data' && !next.keyManual && !next.keyLocked) {
     next.key = deriveKey(next.title, siblingKeys(entry.parent, nodeId));
   }
@@ -224,14 +234,7 @@ export function updateNode(model, { nodeId, patch }) {
     delete next.default;
   }
   if (!parentIsGroup) next = omit(next, FIELD_ONLY);
-  let updated = replaceNode(model, nodeId, () => next);
-  // The document's title is a copy of the data title (SDK `toDocumentSchema`): one edit sets both.
-  const twin = { document: dataNode(model), data: model.root }[role];
-  if (twin && 'title' in patch) {
-    updated = replaceNode(updated, twin.id, (node) => (
-      next.title === undefined ? omit(node, ['title']) : { ...node, title: next.title }
-    ));
-  }
+  const updated = replaceNode(model, nodeId, () => next);
   const fields = Object.keys(patch).sort().join(',');
   return {
     model: updated,
@@ -340,16 +343,6 @@ export function makeComponent(model, { nodeId, name }) {
   };
 }
 
-/**
- * Replaces the whole schema with `json`, the file edited as text; what stays in place keeps its
- * identity (see reconcile.js). Typing merges into one step; an edit that changes nothing is none.
- */
-export function replaceSchema(model, { json }) {
-  const next = reconcile(model, parseSchema(json, { name: model.name, document: model.document }));
-  if (stringifySchema(next) === stringifySchema(model)) return { model, label: 'Edit JSON' };
-  return { model: next, label: 'Edit JSON', coalesceKey: 'schema-json' };
-}
-
 const DATA_FIELDS = [...FIELD_ONLY, 'title', 'description', 'readOnly', 'extras'];
 
 function pick(obj, keys) {
@@ -387,23 +380,28 @@ export function changeDataKind(model, { kind }) {
   };
 }
 
-function keyedIds(node, ids) {
-  if (!node) return ids;
-  if (node.key !== undefined) ids.add(node.id);
-  node.children?.forEach((child) => keyedIds(child, ids));
-  return keyedIds(node.item, ids);
+function keyedIds(node, keys) {
+  if (!node) return keys;
+  if (node.key !== undefined) keys.set(node.id, node.key);
+  node.children?.forEach((child) => keyedIds(child, keys));
+  return keyedIds(node.item, keys);
 }
 
-function lockNodeKeys(node, ids) {
+function lockNodeKeys(node, keys) {
   if (!node) return node;
   let next = node;
-  if (ids.has(node.id) && !node.keyLocked) next = { ...next, keyLocked: true };
+  if (keys.has(node.id)) {
+    const savedKey = keys.get(node.id);
+    if (!node.keyLocked || node.savedKey !== savedKey) {
+      next = { ...next, keyLocked: true, savedKey };
+    }
+  }
   if (node.children) {
-    const children = node.children.map((child) => lockNodeKeys(child, ids));
+    const children = node.children.map((child) => lockNodeKeys(child, keys));
     if (children.some((c, i) => c !== node.children[i])) next = { ...next, children };
   }
   if (node.item) {
-    const item = lockNodeKeys(node.item, ids);
+    const item = lockNodeKeys(node.item, keys);
     if (item !== node.item) next = { ...next, item };
   }
   return next;
@@ -414,12 +412,12 @@ function lockNodeKeys(node, ids) {
  * following their label. `model` may have moved on while saving; fields added since stay free.
  */
 export function lockKeys(model, saved = model) {
-  const ids = new Set();
-  keyedIds(saved.root, ids);
-  saved.defs.forEach((def) => keyedIds(def.node, ids));
-  const root = lockNodeKeys(model.root, ids);
+  const keys = new Map();
+  keyedIds(saved.root, keys);
+  saved.defs.forEach((def) => keyedIds(def.node, keys));
+  const root = lockNodeKeys(model.root, keys);
   const defs = model.defs.map((def) => {
-    const node = lockNodeKeys(def.node, ids);
+    const node = lockNodeKeys(def.node, keys);
     return node === def.node ? def : { ...def, node };
   });
   return { ...model, root, defs };

@@ -17,6 +17,7 @@
 // Schema intents on the browse screen: a catalog call plus its follow-up UX (dialog,
 // confirmation, toast), and the menus that offer them. Keeps <se-browse> to listing.
 
+import { importNotice } from '../../core/catalog.js';
 import { deriveSchemaName } from '../../core/model/keys.js';
 import { confirmDialog } from '../shared/confirm.js';
 import { iconFile } from '../shared/icons.js';
@@ -45,16 +46,26 @@ export const ROW_ITEMS = [
 ];
 
 /** Asks for a title and name (and, `fromJson`, the schema to import), then creates it. */
-export function createSchema(catalog, { names, fromJson, onCreated }) {
+/** Imports tell the author how the schema changes to fit the site's layout, before and after. */
+export async function createSchema(catalog, { names, fromJson, onCreated }) {
+  const { document, error } = fromJson ? await catalog.layout() : {};
+  if (error) {
+    toast({ message: `Couldn't start the import: ${error}`, variant: 'negative' });
+    return;
+  }
   schemaDialog({
     title: fromJson ? 'New schema from JSON Schema' : 'New schema',
     confirmLabel: 'Create',
     busyLabel: 'Creating…',
     existingNames: names,
     withJson: fromJson,
+    document,
     onSubmit: async ({ title, name, json }) => {
       const result = await catalog.create({ name, title, json });
-      if (result.ok) onCreated(name);
+      if (!result.ok) return result;
+      const notice = json && importNotice(json, { document });
+      if (notice) toast({ message: notice.done, variant: 'positive' });
+      onCreated(name);
       return result;
     },
   });

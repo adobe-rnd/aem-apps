@@ -29,6 +29,16 @@ function put(out, key, value) {
   if (value !== undefined) out[key] = value;
 }
 
+function putText(out, node) {
+  if (hasText(node.title)) out.title = node.title;
+  if (hasText(node.description)) out.description = node.description;
+}
+
+function putValueKeywords(out, node) {
+  put(out, 'default', node.default);
+  if (typeof node.readOnly === 'boolean') out.readOnly = node.readOnly;
+}
+
 function serializeStringKeywords(out, node) {
   const { variant } = node;
   if (FORMAT_VARIANTS.includes(variant)) out.format = variant;
@@ -55,23 +65,19 @@ export function serializeNode(node, defName) {
   const out = {};
   if (node.kind === 'ref') {
     out.$ref = defRef(defName(node.refDefId) ?? '');
-    if (hasText(node.title)) out.title = node.title;
-    if (hasText(node.description)) out.description = node.description;
+    putText(out, node);
     return appendExtras(out, node.extras);
   }
   if (node.kind === 'shared') {
     out.$ref = sharedSchemaId(node.variant, node.sharedVersion);
-    if (hasText(node.title)) out.title = node.title;
-    if (hasText(node.description)) out.description = node.description;
+    putText(out, node);
     if (Array.isArray(node.requiredProperties)) out.required = [...node.requiredProperties];
-    put(out, 'default', node.default);
-    if (typeof node.readOnly === 'boolean') out.readOnly = node.readOnly;
+    putValueKeywords(out, node);
     return appendExtras(out, node.extras);
   }
 
   if (!node.missingType) out.type = node.kind;
-  if (hasText(node.title)) out.title = node.title;
-  if (hasText(node.description)) out.description = node.description;
+  putText(out, node);
   if (node.kind === 'string') serializeStringKeywords(out, node);
   if (node.kind === 'number' || node.kind === 'integer') {
     put(out, 'minimum', node.minimum);
@@ -81,8 +87,7 @@ export function serializeNode(node, defName) {
     put(out, 'minItems', node.minItems);
     put(out, 'maxItems', node.maxItems);
   }
-  put(out, 'default', node.default);
-  if (typeof node.readOnly === 'boolean') out.readOnly = node.readOnly;
+  putValueKeywords(out, node);
 
   if (node.kind === 'object') {
     const children = node.children ?? [];

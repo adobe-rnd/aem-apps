@@ -42,6 +42,7 @@ export function textField(ctx, field, label, opts = {}) {
       description=${opts.description ?? nothing}
       ?required=${!!opts.required}
       .error=${ctx.error(field)}
+      .warning=${ctx.warning(field)}
       @input=${(e) => ctx.update({ [field]: (opts.parse ?? blankToUndefined)(e.target.value) })}>
     </se-input>
   `;
@@ -52,6 +53,7 @@ export function textareaField(ctx, field, label, opts = {}) {
     <se-textarea label=${label} .value=${ctx.node[field] ?? ''}
       description=${opts.description ?? nothing}
       .error=${ctx.error(field)}
+      .warning=${ctx.warning(field)}
       @input=${(e) => ctx.update({ [field]: blankToUndefined(e.target.value) })}>
     </se-textarea>
   `;
@@ -64,6 +66,7 @@ export function numberField(ctx, field, label, opts = {}) {
       .min=${opts.min} .step=${opts.step}
       placeholder=${opts.placeholder ?? 'None'}
       .error=${ctx.error(field)}
+      .warning=${ctx.warning(field)}
       @input=${(e) => ctx.update({ [field]: toNumber(e.target.value) })}>
     </se-number>
   `;
@@ -75,25 +78,27 @@ export function switchField(ctx, field, label, opts = {}) {
     <se-checkbox .checked=${!!ctx.node[field]}
       description=${opts.description ?? nothing}
       .error=${ctx.error(field)}
+      .warning=${ctx.warning(field)}
       @change=${(e) => ctx.update({ [field]: e.target.checked || undefined })}>${label}</se-checkbox>
   `;
 }
 
 export function picker({
-  label, options, value, onChange, description, error,
+  label, options, value, onChange, description, error, warning,
 }) {
   return html`
     <se-picker label=${label} .value=${value} .options=${options}
-      description=${description ?? nothing} .error=${error ?? ''}
+      description=${description ?? nothing} .error=${error ?? ''} .warning=${warning ?? ''}
       @change=${(e) => onChange(e.detail.value)}></se-picker>
   `;
 }
 
 export function dateField(ctx, {
-  label, type, value, onInput, error,
+  label, type, value, onInput, error, warning,
 }) {
   return html`
     <se-date label=${label} type=${type} .value=${value ?? ''} .error=${error ?? ''}
+      .warning=${warning ?? ''}
       @input=${(e) => onInput(e.currentTarget.value)}></se-date>
   `;
 }

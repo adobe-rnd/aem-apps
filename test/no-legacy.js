@@ -16,8 +16,8 @@
 // LEGACY(step 2): `npm run test:no-legacy` runs the tests on a copy of the repository without
 // its `legacy/` folders, as retirement step 2 leaves it (Helix 6 compatibility rule L7). With
 // `--step=1` (`npm run test:no-legacy-step1`) it deletes only the files marked `LEGACY(step 1)`
-// in them, as step 1 leaves it: the Helix 6 code and its migration check must not need the
-// legacy backend. If a test fails here, Helix 6 code uses legacy code. The copy is a
+// in them, as step 1 leaves it: the Helix 6 code must not need the legacy backend. If a test
+// fails here, Helix 6 code uses legacy code. The copy is a
 // `.no-legacy-*` folder of the repository, deleted after the run. Retirement step 2 deletes this
 // script — see compatibility-and-retirement.md
 import { execFileSync, spawnSync } from 'node:child_process';

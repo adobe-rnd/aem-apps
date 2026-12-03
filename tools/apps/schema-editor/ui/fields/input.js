@@ -25,7 +25,7 @@ class SeInput extends SeField {
     placeholder: { type: String },
   };
 
-  static stylesheet = style;
+  static stylesheets = [style];
 
   render() {
     return this.renderField(html`

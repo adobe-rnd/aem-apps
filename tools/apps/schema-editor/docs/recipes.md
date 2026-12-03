@@ -41,7 +41,9 @@ first: the editor must not write anything the SDK rejects.
    `(ctx) => section(id, label, template)`.
    - Build it from the controls in `controls.js`.
    - `ctx.update(patch)` dispatches `updateNode` and gives you undo.
-   - `ctx.error(field)` shows that field's error inline.
+   - `ctx.error(field)` and `ctx.warning(field)` show that field's issue
+     inline (`.error` / `.warning` on the control). Issues no section shows
+     stay in the callout at the top.
 2. **Register it** in `SECTIONS` (`sections/index.js`) and list its id in the
    elements that show it.
 3. **Don't validate in the control.** Values are applied and the SDK flags

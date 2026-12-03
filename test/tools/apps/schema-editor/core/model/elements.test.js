@@ -49,7 +49,7 @@ describe('schema model elements', () => {
 
   it('creates assets as shared schema fields', () => {
     const image = createNode('image', { siblingKeys: [] });
-    expect(image).to.include({ kind: 'shared', variant: 'image', sharedVersion: '1.0.0' });
+    expect(image).to.include({ kind: 'shared', variant: 'image', sharedVersion: '1.1.0' });
   });
 
   it('lets only the text elements switch, among themselves', () => {
@@ -67,7 +67,8 @@ describe('schema model elements', () => {
     const sections = paletteBySection();
     expect(sections.map((s) => s.id)).to.deep.equal(['basic', 'datetime', 'assets', 'structure']);
     const count = sections.reduce((n, s) => n + s.elements.length, 0);
-    expect(count).to.equal(Object.keys(ELEMENTS).length);
+    expect(count).to.equal(Object.keys(ELEMENTS).length - 1);
+    expect(sections.flatMap((s) => s.elements.map((el) => el.id))).to.not.include('metadata');
   });
 
   it('creates unique ids', () => {

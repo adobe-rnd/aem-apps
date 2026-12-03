@@ -114,13 +114,17 @@ export function insertComponent(store, defId, target) {
   return place(store, at, (keys) => createRefNode(def, { siblingKeys: keys }), def.name);
 }
 
+/** `result` of a command, revealing `nodeId` (default: the node it made) when it succeeded. */
+function reveal(store, result, nodeId = result.result?.nodeId) {
+  if (result.ok) store.select(nodeId, { reveal: true });
+  return result;
+}
+
 export async function moveTo(store, nodeId, target) {
   const label = labelOf(store.model, getNode(store.model, nodeId));
   const { ok, replace } = await confirmReplace(store, target, label, nodeId);
   if (!ok) return { ok: false };
-  const result = store.dispatch(moveNode, { nodeId, ...target, replace });
-  if (result.ok) store.select(nodeId, { reveal: true });
-  return result;
+  return reveal(store, store.dispatch(moveNode, { nodeId, ...target, replace }), nodeId);
 }
 
 /** Moves a Group field one position up (-1) or down (+1) among its siblings. */
@@ -131,14 +135,11 @@ export function moveBy(store, nodeId, delta) {
   if (index < 0 || index >= entry.parent.children.length) return { ok: false };
   const target = delta > 0 ? index + 1 : index;
   const result = store.dispatch(moveNode, { nodeId, parentId: entry.parent.id, index: target });
-  if (result.ok) store.select(nodeId, { reveal: true });
-  return result;
+  return reveal(store, result, nodeId);
 }
 
 export function duplicate(store, nodeId) {
-  const result = store.dispatch(duplicateNode, { nodeId });
-  if (result.ok) store.select(result.result.nodeId, { reveal: true });
-  return result;
+  return reveal(store, store.dispatch(duplicateNode, { nodeId }));
 }
 
 export function remove(store, nodeId) {

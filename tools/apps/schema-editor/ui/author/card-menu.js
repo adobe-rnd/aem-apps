@@ -32,7 +32,7 @@ export function cardMenuItems(node, parent, { fixed = false } = {}) {
   // Grouped by intent: inspect, create, arrange, component, then the destructive one last.
   const items = [
     { id: 'properties', label: 'Properties', icon: 'properties' },
-    { id: 'json', label: 'View code', icon: 'code' },
+    { id: 'json', label: 'Preview', icon: 'code' },
   ];
   if (fixed) return items;
   if (inGroup) {

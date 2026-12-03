@@ -18,7 +18,8 @@ import {
   buttons, shared, form, loadStyle,
 } from '../shared/styles.js';
 import { deriveSchemaName, normalizeSchemaName, validateSchemaName } from '../../core/model/keys.js';
-import { parseImport } from '../../core/catalog.js';
+import { importNotice, parseImport } from '../../core/catalog.js';
+import { icon } from '../shared/icons.js';
 import '../fields/input.js';
 import '../fields/textarea.js';
 import { getNx2 } from '../shared/nx.js';
@@ -42,6 +43,7 @@ class SeDialog extends LitElement {
     busyLabel: { type: String },
     withTitle: { type: Boolean },
     withJson: { type: Boolean },
+    document: { type: Boolean },
     existingNames: { attribute: false },
     initialName: { type: String },
     _title: { state: true },
@@ -53,6 +55,7 @@ class SeDialog extends LitElement {
     _submitted: { state: true },
     _busy: { state: true },
     _error: { state: true },
+    _accepted: { state: true },
   };
 
   connectedCallback() {
@@ -73,11 +76,22 @@ class SeDialog extends LitElement {
   get _jsonResult() {
     if (!this.withJson) return {};
     if (!this._json?.trim()) return { error: 'Paste the JSON Schema to start from.' };
-    return parseImport(this._json);
+    return parseImport(this._json, { document: this.document });
+  }
+
+  /** How the pasted schema changes to fit the site, once it parses. */
+  get _notice() {
+    const { json } = this._jsonResult;
+    return json ? importNotice(json, { document: this.document }) : null;
+  }
+
+  /** Whether the author accepted the change `_notice` describes; a different change asks again. */
+  get _noticeAccepted() {
+    return !this._notice || this._accepted === this._notice.message;
   }
 
   get _valid() {
-    return !this._nameError && !this._jsonResult.error;
+    return !this._nameError && !this._jsonResult.error && this._noticeAccepted;
   }
 
   _setTitle(title) {
@@ -87,7 +101,7 @@ class SeDialog extends LitElement {
 
   _onJson(text) {
     this._json = text;
-    const { json } = parseImport(text);
+    const { json } = parseImport(text, { document: this.document });
     if (json?.title && !this._title) this._setTitle(String(json.title));
   }
 
@@ -124,6 +138,25 @@ class SeDialog extends LitElement {
     else this._submitted = true;
   }
 
+  _renderNotice({ message, confirm }) {
+    const missing = this._submitted && !this._noticeAccepted;
+    return html`
+      <div class="notice" role="group" aria-labelledby="notice-message">
+        ${icon('info')}
+        <div class="notice-body">
+          <p id="notice-message">${message}</p>
+          <label class="nx-checkbox">
+            <input type="checkbox" required aria-invalid=${missing ? 'true' : 'false'}
+              .checked=${this._accepted === message}
+              @change=${(e) => { this._accepted = e.target.checked ? message : undefined; }}>
+            ${confirm}
+          </label>
+        </div>
+      </div>
+      ${missing ? html`<p class="error-text" role="alert">Accept the change to create the schema.</p>` : nothing}
+    `;
+  }
+
   render() {
     const showNameError = this._submitted || this._nameTouched;
     const jsonError = this._submitted || this._jsonTouched ? this._jsonResult.error : '';
@@ -132,7 +165,7 @@ class SeDialog extends LitElement {
         ?busy=${this._busy} @close=${this._close}>
         <form id="schema-form" @submit=${this._submit} @keydown=${this._onKeydown} novalidate>
           ${this.withJson ? html`
-            <se-textarea class="json" label="JSON Schema" required
+            <se-textarea class="json" label="JSON Schema" required code
               description="Paste a valid JSON Schema definition. Sample content data is not supported."
               placeholder=${JSON_PLACEHOLDER}
               .value=${this._json ?? ''} .error=${jsonError || ''}
@@ -152,6 +185,7 @@ class SeDialog extends LitElement {
             .value=${this._name ?? ''} .error=${showNameError ? this._nameError ?? '' : ''}
             @input=${(e) => { this._name = e.target.value; this._nameEdited = true; }}
             @focusout=${() => { if (this._nameEdited) this._nameTouched = true; }}></se-input>
+          ${this.withJson && this._notice ? this._renderNotice(this._notice) : nothing}
           ${this._error ? html`<p class="error-text" role="alert">${this._error}</p>` : nothing}
         </form>
         <button type="button" slot="actions" class="nx-form-btn-secondary"
@@ -179,6 +213,7 @@ export function schemaDialog({
   onSubmit,
   withTitle = true,
   withJson = false,
+  document: documentLayout = false,
   initialName,
 }) {
   const el = document.createElement('se-dialog');
@@ -190,6 +225,7 @@ export function schemaDialog({
     onSubmit,
     withTitle,
     withJson,
+    document: documentLayout,
     initialName,
   });
   document.body.append(el);

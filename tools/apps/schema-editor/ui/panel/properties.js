@@ -15,6 +15,7 @@
  */
 import { html, nothing } from 'da-lit';
 import { updateNode } from '../../core/model/commands.js';
+import { removeExtra } from './sections/advanced.js';
 import { documentRole } from '../../core/model/document.js';
 import {
   findNode, labelOf, breadcrumb, refUsages,
@@ -28,6 +29,7 @@ import { sectionsFor } from './inspector.js';
 import { SECTIONS } from './sections/index.js';
 import { PanelView } from './panel-view.js';
 import { renderNodeJson } from './node-json.js';
+import { highlightStyles } from '../shared/json-highlight.js';
 import { getNx2 } from '../shared/nx.js';
 
 await import(`${getNx2()}/blocks/shared/segmented-btn/segmented.js`);
@@ -40,12 +42,12 @@ const VIEWS = [
     value: 'settings', label: 'Show settings', icon: iconHref('properties'), iconOnly: true,
   },
   {
-    value: 'json', label: 'Show code', icon: iconHref('code'), iconOnly: true,
+    value: 'json', label: 'Show preview', icon: iconHref('code'), iconOnly: true,
   },
 ];
 
 /**
- * The inspector: the selected node as Settings (laid out by `sectionsFor`) or Code. Owns the
+ * The inspector: the selected node as Settings (laid out by `sectionsFor`) or Preview. Owns the
  * sections' context, per-node UI state and the issue callout.
  */
 class SeProperties extends PanelView {
@@ -53,7 +55,7 @@ class SeProperties extends PanelView {
     _tab: { state: true },
   };
 
-  static sheets = [fieldStyles, style];
+  static sheets = [fieldStyles, highlightStyles, style];
 
   constructor() {
     super();
@@ -98,6 +100,14 @@ class SeProperties extends PanelView {
       view: this._viewFor(node.id),
       error(field) {
         const issue = issues.find((i) => i.field === field && i.severity === 'error');
+        if (!issue) return '';
+        consumed.add(issue);
+        return issue.message;
+      },
+      // A field shows its error in place of its warning; the warning waits for the fix.
+      warning(field) {
+        if (issues.some((i) => i.field === field && i.severity === 'error')) return '';
+        const issue = issues.find((i) => i.field === field && i.severity === 'warning');
         if (!issue) return '';
         consumed.add(issue);
         return issue.message;
@@ -157,12 +167,19 @@ class SeProperties extends PanelView {
   _renderCallout(ctx) {
     const rest = ctx.issues.filter((issue) => !ctx.consumed.has(issue));
     if (!rest.length) return nothing;
+    // An unsupported keyword has no input of its own: its notice removes it.
+    const extras = ctx.node.extras ?? {};
+    const removable = (issue) => issue.keyword && Object.hasOwn(extras, issue.keyword);
     return html`
       <ul class="list callout" aria-label="Issues">
         ${rest.map((issue) => html`
           <li class="notice is-${issue.severity}">
             ${severityIcon(issue.severity)}
             <span class="notice-text">${issue.message}</span>
+            ${removable(issue) ? html`
+              <button type="button" class="nx-action-btn-quiet notice-action"
+                aria-label="Remove ${issue.keyword}"
+                @click=${() => removeExtra(ctx, issue.keyword)}>Remove</button>` : nothing}
           </li>
         `)}
       </ul>

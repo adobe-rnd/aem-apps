@@ -16,7 +16,7 @@
 // Schemas stored as Helix 6 `.json` files: the document schema of the SDK, which describes the
 // whole file, `{ metadata, data }`. The core edits that file as is (`document`), so what the
 // editor shows is what is stored.
-import { isDocumentSchema } from '../../../deps/da-sc-sdk/dist/index.js';
+import { isDocumentSchema } from '../core/model/sdk.js';
 
 /** Returns `{ json, raw }`, or `{ raw?, error }` when the file is not a document schema. */
 function parse(text) {
@@ -32,7 +32,7 @@ function parse(text) {
   return { json, raw: text };
 }
 
-// The model already names the schema in its metadata (core/model/document.js).
+// The model is the whole document schema (core/model/document.js).
 const serialize = (json) => JSON.stringify(json, null, 2);
 
 /** The `.json` schema file format of the schema repository (adapters/schemas.js). */

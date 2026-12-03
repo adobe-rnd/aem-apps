@@ -75,6 +75,7 @@ function keyField(ctx) {
         ?disabled=${locked}
         description=${keyHint(node)}
         .error=${clash ?? ctx.error('key')}
+        .warning=${ctx.warning('key')}
         @input=${(e) => setKey(e.target.value)}
         @keydown=${onKeydown}></se-input>
       ${locked ? html`

@@ -25,7 +25,10 @@ describe('bundled SC SDK', () => {
     const bundled = bundle.validateSchema;
     const invalid = { type: 'object', properties: { a: { type: 'null' } } };
 
-    expect(bundled({ schema: COMPLETE_EXAMPLE })).to.deep.equal({ valid: true, schemaIssues: [] });
+    const example = bundled({ schema: COMPLETE_EXAMPLE });
+    expect(example.valid).to.equal(true);
+    expect(example.schemaIssues.map(({ reason, severity }) => [reason, severity]))
+      .to.deep.equal([['missing-document-schema', 'warning']]);
     expect(bundled({ schema: invalid }).valid).to.equal(false);
     [COMPLETE_EXAMPLE, invalid].forEach((schema) => {
       expect(bundled({ schema })).to.deep.equal(validateSchema({ schema }));
