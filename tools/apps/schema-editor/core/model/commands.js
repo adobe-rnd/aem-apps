@@ -22,8 +22,10 @@ import {
   deriveKey, deriveDefName, keyClash, validateDefName,
 } from './keys.js';
 import {
+  DEFS_KEYWORD, LEGACY_DEFS_KEYWORD,
   crossesComponent, findNode, getDef, isDescendant, refUsages, siblingKeys, wouldCreateCycle,
 } from './query.js';
+import { isPlainObject } from './json.js';
 import {
   dataNode, documentRole, isReadOnlyRole, takesFields,
 } from './document.js';
@@ -290,13 +292,64 @@ function detachedCopy(model, refNode) {
   return { ...copy, ...fields, id: refNode.id };
 }
 
+const LEGACY_REF_PREFIX = `#/${LEGACY_DEFS_KEYWORD}/`;
+// Keywords holding values, not schemas: a `$ref` key in them is data.
+const DATA_KEYWORDS = ['const', 'default', 'enum', 'examples'];
+
+/** Kept-as-is `json` with its `$ref`s into `definitions` pointing into `$defs`. */
+function retargetLegacyRefs(json) {
+  if (Array.isArray(json)) {
+    const items = json.map(retargetLegacyRefs);
+    return items.some((item, i) => item !== json[i]) ? items : json;
+  }
+  if (!isPlainObject(json)) return json;
+  let changed = false;
+  const out = {};
+  Object.entries(json).forEach(([key, value]) => {
+    let next = value;
+    if (key === '$ref' && typeof value === 'string' && value.startsWith(LEGACY_REF_PREFIX)) {
+      next = `#/${DEFS_KEYWORD}/${value.slice(LEGACY_REF_PREFIX.length)}`;
+    } else if (!DATA_KEYWORDS.includes(key)) {
+      next = retargetLegacyRefs(value);
+    }
+    if (next !== value) changed = true;
+    out[key] = next;
+  });
+  return changed ? out : json;
+}
+
+function retargetNodeRefs(node) {
+  if (!node) return node;
+  const next = { ...node };
+  let changed = false;
+  const set = (key, value) => {
+    if (value === node[key]) return;
+    next[key] = value;
+    changed = true;
+  };
+  if (node.kind === 'object' && node.children) {
+    const children = node.children.map(retargetNodeRefs);
+    if (children.some((child, i) => child !== node.children[i])) set('children', children);
+  }
+  if (node.kind === 'array' && node.item) set('item', retargetNodeRefs(node.item));
+  if (node.extras) set('extras', retargetLegacyRefs(node.extras));
+  if (node.kind === 'unsupported') set('raw', retargetLegacyRefs(node.raw));
+  return changed ? next : node;
+}
+
 /**
- * Saves the components of an older schema under `$defs`, not `definitions`: each reference to
- * one follows, as references point to components by id.
+ * Saves the components of an older schema under `$defs`, not `definitions`. References the
+ * editor models follow, as they point to components by id; those in parts kept as-is (such as
+ * an `additionalProperties` schema) are rewritten.
  */
 export function updateDefsKeyword(model) {
   if (!model.defsKeyword) return { model, label: '' };
   const { defsKeyword, ...next } = model;
+  next.root = retargetNodeRefs(model.root);
+  next.defs = model.defs.map((def) => {
+    const node = retargetNodeRefs(def.node);
+    return node === def.node ? def : { ...def, node };
+  });
   return { model: next, label: 'Update components to $defs' };
 }
 

@@ -337,4 +337,23 @@ describe('document schema commands (Helix 6)', () => {
     expect(lint(model)).to.deep.equal([]);
     expect(updateDefsKeyword(model).model).to.equal(model);
   });
+
+  it('updates "definitions" references in parts kept as-is, but not in values', () => {
+    const ref = { $ref: '#/definitions/Address' };
+    const legacy = load({
+      ...LEGACY_DEFINITIONS,
+      properties: {
+        ...LEGACY_DEFINITIONS.properties,
+        byName: {
+          type: 'object', title: 'By name', additionalProperties: ref, default: ref,
+        },
+        either: { title: 'Either', anyOf: [ref, { type: 'string' }] },
+      },
+    });
+    const json = serializeSchema(updateDefsKeyword(legacy).model);
+    expect(json.properties.byName.additionalProperties).to.deep.equal({ $ref: '#/$defs/Address' });
+    expect(json.properties.byName.default).to.deep.equal(ref);
+    expect(json.properties.either.anyOf[0]).to.deep.equal({ $ref: '#/$defs/Address' });
+    expect(JSON.stringify(json).match(/#\/definitions\//g)).to.have.length(1);
+  });
 });
