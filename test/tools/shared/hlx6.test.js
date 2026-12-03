@@ -135,6 +135,34 @@ describe('pacedAemApiFetch', () => {
     return { fetchFn, starts };
   }
 
+  // Sends each URL once the one before it has started, and answers by URL.
+  // Requests that wait for the pace together may start in any order, so
+  // these tests queue each one while the one before it runs.
+  async function inTurn(urls, answers) {
+    const started = {};
+    const order = [];
+    const waiting = {};
+    const fetchFn = async (url) => {
+      started[url] = Date.now();
+      order.push(url);
+      waiting[url]?.();
+      return answers[url]();
+    };
+    // Settled as sent, so a rejection isn't left unhandled while the next one waits.
+    const settle = (promise) => promise.then(
+      (value) => ({ status: 'fulfilled', value }),
+      (reason) => ({ status: 'rejected', reason }),
+    );
+    const sent = [];
+    for (let i = 0; i < urls.length; i += 1) {
+      const start = new Promise((resolve) => { waiting[urls[i]] = resolve; });
+      sent.push(settle(shared.pacedAemApiFetch(fetchFn, urls[i], {})));
+      // eslint-disable-next-line no-await-in-loop
+      await start;
+    }
+    return { results: await Promise.all(sent), started, order };
+  }
+
   it('starts at most one request every 125 ms, also after an idle period', async () => {
     const { fetchFn, starts } = recorder();
     await Promise.all(Array.from({ length: 6 }, () => shared.pacedAemApiFetch(fetchFn, 'u', {})));
@@ -175,27 +203,29 @@ describe('pacedAemApiFetch', () => {
     // A 429 without CORS headers looks like a network error. daFetch answers
     // a failed fetch with new Response(null, { status: 500, statusText }),
     // type 'default'; plain fetch throws.
-    const { fetchFn, starts } = recorder((url, opts, count) => {
-      if (count === 1) throw new TypeError('Failed to fetch');
-      if (count === 2) return new Response(null, { status: 500, statusText: 'Failed to fetch' });
-      return new Response(null, { status: 201 });
+    const { results: [thrown, made, sent], started, order } = await inTurn(['a', 'b', 'c'], {
+      a: () => { throw new TypeError('Failed to fetch'); },
+      b: () => new Response(null, { status: 500, statusText: 'Failed to fetch' }),
+      c: () => new Response(null, { status: 201 }),
     });
-    const [thrown, made, sent] = await Promise.allSettled(['a', 'b', 'c'].map((url) => shared.pacedAemApiFetch(fetchFn, url, {})));
     assert.equal(thrown.status, 'rejected');
     assert.equal(made.value.status, 500);
     assert.equal(sent.value.status, 201);
-    assert.equal(starts.length, 3);
-    const gaps = starts.slice(1).map((start, index) => start - starts[index]);
+    // Each started once: neither network error was retried.
+    assert.deepEqual(order, ['a', 'b', 'c']);
+    // b waited out a's thrown error, and c b's 500 from daFetch.
+    const gaps = [started.b - started.a, started.c - started.b];
     assert.ok(gaps.every((gap) => gap >= 950), `gaps ${gaps}`);
   });
 
   it('neither retries nor pauses for a 500 from the server', async () => {
-    const { fetchFn, starts } = recorder((url, opts, count) => (count === 1
-      ? { status: 500, ok: false, type: 'cors' }
-      : new Response(null, { status: 201 })));
-    const answers = await Promise.all(['a', 'b'].map((url) => shared.pacedAemApiFetch(fetchFn, url, {})));
-    assert.deepEqual(answers.map((resp) => resp.status), [500, 201]);
-    assert.ok(starts[1] - starts[0] < 500, `waited ${starts[1] - starts[0]} ms`);
+    const { results: [failed, sent], started, order } = await inTurn(['a', 'b'], {
+      a: () => ({ status: 500, ok: false, type: 'cors' }),
+      b: () => new Response(null, { status: 201 }),
+    });
+    assert.deepEqual([failed.value.status, sent.value.status], [500, 201]);
+    assert.deepEqual(order, ['a', 'b']);
+    assert.ok(started.b - started.a < 500, `waited ${started.b - started.a} ms`);
   });
 });
 
