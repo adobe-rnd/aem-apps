@@ -64,3 +64,60 @@ describe('Helix 6 in the worker setup view', () => {
     assert.equal(model.readSetup({ ok: false, status: 0, data: {} }).hlx6, false);
   });
 });
+
+// The production worker sends neither `hlx6` nor `site-roles` yet, and names basic_author.
+const OLD_DENIAL = 'You need at least the basic_author role on the Edge Delivery Services site.';
+const AUTHOR_DENIAL = 'You need at least the author role on the Edge Delivery Services site.';
+
+describe('Helix 6 permission guidance', () => {
+  it("takes the worker's site-roles mode and warns about an open DA org only off Helix 6", () => {
+    assert.equal(model.permissionsModeOf({ permissionsMode: 'site-roles' }), 'site-roles');
+    assert.equal(model.readSetup(answer({ hlx6: true, permissionsMode: 'site-roles' })).permissionsMode, 'site-roles');
+    // A Helix 6 site has no DA permissions sheet, whatever an older worker says.
+    assert.equal(model.permissionsNotice('open', true), null);
+    assert.equal(model.permissionsNotice('site-roles', true), null);
+    assert.equal(model.permissionsNotice('site-roles'), null);
+    // Legacy, as before.
+    assert.match(model.permissionsNotice('open'), /no permissions sheet/);
+    assert.match(model.permissionsNotice('open', false), /no permissions sheet/);
+  });
+
+  it('names the author role for a refused Helix 6 setup, in the worker\'s words once it knows Helix 6', () => {
+    const refused = (data) => ({ ok: false, status: 403, data: { code: 'preview-write-required', ...data } });
+    const pinged = (data) => model.readSetup(refused(data), { hlx6: true }).registration.error;
+    assert.equal(pinged({ error: OLD_DENIAL }), AUTHOR_DENIAL);
+    assert.equal(pinged({}), AUTHOR_DENIAL);
+    const own = 'You need at least the author role on the site.';
+    assert.equal(model.readSetup(refused({ error: own, hlx6: true })).registration.error, own);
+    // Legacy, as before.
+    assert.equal(model.readSetup(refused({ error: OLD_DENIAL })).registration.error, OLD_DENIAL);
+  });
+
+  it('saveErrorText names the Helix 6 role and leaves DA out of the size limit', () => {
+    const denied = (data) => ({ status: 403, data: { code: 'preview-write-required', ...data } });
+    assert.equal(model.saveErrorText(denied({ error: OLD_DENIAL }), 'rules', { hlx6: true }), AUTHOR_DENIAL);
+    const own = 'You need at least the author role on the site.';
+    assert.equal(model.saveErrorText(denied({ error: own, hlx6: true }), 'registration', { hlx6: true }), own);
+    // Legacy: no text of its own, so the app shows its basic_author message, as before.
+    assert.equal(model.saveErrorText(denied({ error: OLD_DENIAL }), 'rules'), null);
+
+    const tooLarge = { status: 413, data: { error: 'The DA config of org/site would exceed 2 MiB. Remove rows or tabs first.', code: 'config-too-large' } };
+    const text = model.saveErrorText(tooLarge, 'rules', { hlx6: true });
+    assert.match(text, /site's config too large\. Nothing was saved\. Remove unused rows or tabs/);
+    assert.doesNotMatch(text, /DA|MiB/);
+    assert.match(model.saveErrorText(tooLarge, 'rules'), /larger than DA allows \(2 MiB\)/);
+  });
+
+  it('saveErrorText names the Helix 6 roles, not DA, when a save needs config write', () => {
+    const denied = (data) => ({ status: 403, data: { code: 'config-write-required', ...data } });
+    const old = 'Changing the workflow config of org/site requires DA config write access.';
+    assert.equal(
+      model.saveErrorText(denied({ error: old }), 'rules', { hlx6: true }),
+      'You need the admin or config_admin role on this site to change its setup.',
+    );
+    const own = 'Changing the registration of org/site requires the admin or config_admin role.';
+    assert.equal(model.saveErrorText(denied({ error: own, hlx6: true }), 'registration', { hlx6: true }), own);
+    // Legacy: the worker's text, as before.
+    assert.equal(model.saveErrorText(denied({ error: old }), 'rules'), null);
+  });
+});

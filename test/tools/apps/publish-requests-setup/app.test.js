@@ -137,3 +137,105 @@ describe('setup app access', () => {
     assert.match(body, /<code>\/tools\/apps\/publish-requests-inbox\/publish-requests-inbox<\/code>/);
   });
 });
+
+// The production worker sends neither `hlx6` nor `site-roles` yet, and names basic_author: the
+// app's own admin ping decides, as these tests' `hlx6: true` reads say.
+const HLX6_READ = { ...READ, hlx6: true };
+const OLD_DENIAL = 'You need at least the basic_author role on the Edge Delivery Services site.';
+const refused = (code, error, status = 403) => ({ ok: false, status, data: { code, error } });
+
+describe('setup app permission guidance on Helix 6', () => {
+  it('names the author role for a refused setup, even from a worker that names basic_author', async () => {
+    const app = await loaded({ siteRead: HLX6_READ, setup: refused('preview-write-required', OLD_DENIAL) });
+    const registration = app.renderRegistration();
+    [app._workflowError, registration].forEach((text) => {
+      assert.match(text, /You need at least the author role on the Edge Delivery Services site\./);
+      assert.doesNotMatch(text, /basic_author/);
+      assert.match(text, /href=https:\/\/www\.aem\.live\/docs\/roles-permissions /);
+    });
+
+    const legacy = await loaded({ setup: refused('preview-write-required', OLD_DENIAL) });
+    [legacy._workflowError, legacy.renderRegistration()].forEach((text) => {
+      assert.match(text, /You need at least the <code>basic_author<\/code> role/);
+      assert.match(text, /authentication-setup-authoring#admin-roles/);
+    });
+  });
+
+  it('names the author role and leaves DA out of a refused save', async () => {
+    const save = async (siteRead, answer) => {
+      const app = await loaded({ siteRead, save: answer });
+      await app.saveWorkflowTabs('rules', { tabs: {} }, 'Saved.');
+      return app._message.text;
+    };
+    const denied = refused('preview-write-required', OLD_DENIAL);
+    assert.equal(await save(HLX6_READ, denied), 'You need at least the author role on the Edge Delivery Services site.');
+    assert.match(await save(READ, denied), /<code>basic_author<\/code>/);
+
+    const tooLarge = refused('config-too-large', 'The DA config of org/site would exceed 2 MiB. Remove rows or tabs first.', 413);
+    const text = await save(HLX6_READ, tooLarge);
+    assert.match(text, /site's config too large\. Nothing was saved\./);
+    assert.doesNotMatch(text, /DA|MiB/);
+    assert.match(await save(READ, tooLarge), /larger than DA allows \(2 MiB\)/);
+  });
+
+  it('names the site roles, not DA, when a save needs config write', async () => {
+    const denied = refused('config-write-required', 'Changing the workflow config of org/site requires DA config write access.');
+    const app = await loaded({ siteRead: HLX6_READ, save: denied });
+    await app.saveWorkflowTabs('rules', { tabs: {} }, 'Saved.');
+    assert.equal(app._message.text, 'You need the admin or config_admin role on this site to change its setup.');
+    assert.equal(app._readOnly, true);
+    assert.match(app.renderSections(), /You need the <code>admin<\/code> or <code>config_admin<\/code> role on this site/);
+
+    const legacy = await loaded({ save: denied });
+    await legacy.saveWorkflowTabs('rules', { tabs: {} }, 'Saved.');
+    assert.equal(legacy._message.text, 'Changing the workflow config of org/site requires DA config write access.');
+    assert.match(legacy.renderSections(), /You need config admin rights for this site/);
+  });
+
+  it('asks for site roles instead of DA path permissions when installing', async () => {
+    const app = await loaded({ siteRead: HLX6_READ });
+    app.openSection('install');
+    const hint = app.renderInstallBody();
+    assert.match(hint, /no separate permission for <code>\/\.da\/publish-workflow-requests\.json<\/code>/);
+    assert.match(hint, /requesters and approvers of earlier steps need the <code>author<\/code> role/);
+    assert.match(hint, /final approvers, who publish, need <code>publish<\/code>/);
+    assert.match(hint, /whole site until path permissions are available/);
+    assert.match(hint, /href=https:\/\/tools\.aem\.live\/tools\/user-admin\/index\.html\?org=org&site=site /);
+    assert.doesNotMatch(hint, /da\.live\/config\/permissions|Experience Workspace permissions/);
+
+    const legacy = await loaded();
+    legacy.openSection('install');
+    const legacyHint = legacy.renderInstallBody();
+    assert.match(legacyHint, /Authors and approvers also need write access to <code>\/\.da\/publish-workflow-requests\.json<\/code>/);
+    assert.match(legacyHint, /href=https:\/\/da\.live\/config\/permissions#\/org\/site /);
+    assert.doesNotMatch(legacyHint, /user-admin/);
+  });
+
+  it('shows who may change the setup instead of the DA warning', async () => {
+    // An older worker still reports the DA org as open.
+    const open = (await loaded({ siteRead: HLX6_READ, setup: setupAnswer({ permissionsMode: 'open' }) })).renderSections();
+    assert.doesNotMatch(open, /Anyone can change|Set up DA permissions|DA org/);
+    assert.match(open, /Changing this setup needs the <code>admin<\/code> or <code>config_admin<\/code> role on this site/);
+    // A worker that knows Helix 6; the admin ping had failed.
+    const aware = (await loaded({
+      siteRead: DA_DENIED, setup: setupAnswer({ hlx6: true, permissionsMode: 'site-roles' }),
+    })).renderSections();
+    assert.match(aware, /Changing this setup needs the <code>admin<\/code> or <code>config_admin<\/code> role/);
+    // Read-only: one note, naming the roles.
+    const readOnly = (await loaded({
+      siteRead: HLX6_READ, setup: setupAnswer({ canEdit: false }),
+    })).renderSections();
+    assert.match(readOnly, /You need the <code>admin<\/code> or <code>config_admin<\/code> role on this site to change its setup\. Ask a site admin\./);
+    assert.doesNotMatch(readOnly, /config admin rights|Changing this setup needs/);
+  });
+
+  it('keeps the DA warning and the read-only note for legacy sites', async () => {
+    const open = (await loaded({ setup: setupAnswer({ permissionsMode: 'open' }) })).renderSections();
+    assert.match(open, /Anyone can change this site's config, including these settings: the DA org has no permissions sheet\./);
+    assert.match(open, /Set up DA permissions/);
+    assert.doesNotMatch(open, /config_admin/);
+    const readOnly = (await loaded({ setup: setupAnswer({ canEdit: false }) })).renderSections();
+    assert.match(readOnly, /You need config admin rights for this site to change its setup\. Ask a config admin\./);
+    assert.doesNotMatch(readOnly, /config_admin/);
+  });
+});
