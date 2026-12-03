@@ -18,7 +18,7 @@ nx-dialog.is-wide {
   --form-textarea-min-height: 200px;
 }
 
-/* How a pasted schema changes to fit the site, which the author accepts before creating it. */
+/* What the author is told about a pasted schema: its upgrade, or a warning. */
 .notice {
   display: flex;
   align-items: flex-start;
@@ -35,20 +35,24 @@ nx-dialog.is-wide {
   margin-top: 1px;
 }
 
+.notice.is-warning {
+  background: var(--s2-orange-100);
+}
+
+.notice.is-warning .icon {
+  color: var(--s2-orange-900);
+}
+
 .notice-body {
   display: grid;
-  gap: 8px;
+  gap: 4px;
 }
 
 .notice-body p {
   margin: 0;
 }
 
-.notice .nx-checkbox {
+.notice-title {
   font-weight: 700;
-}
-
-/* NX masks with a root-relative icon URL that this app's origin doesn't serve. */
-.notice .nx-checkbox input:checked::after {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M7.864 15.734a.75.75 0 0 1-.576-.27l-3.747-4.498a.75.75 0 1 1 1.152-.96l3.153 3.786 7.44-9.469a.75.75 0 1 1 1.18.926l-8.012 10.198a.75.75 0 0 1-.59.287Z'/%3E%3C/svg%3E");
+  color: var(--s2-gray-900);
 }

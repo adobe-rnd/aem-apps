@@ -23,7 +23,9 @@
 //   layout({ org, site }) → { document?, error? }
 // `document`: the site stores document schemas, `{ metadata, data }` (core/model/document.js);
 // the model is then the whole file. A Helix 5 site can still hold older data schemas, which
-// are upgraded when opened (core/session/store.js).
+// are upgraded when opened (core/session/store.js), unless the site opts out
+// (`sc.disableSchemaUpgrade`, adapters/storage.js): its repository then gives `document` only
+// for document schemas.
 
 import { parseSchema } from './model/parse.js';
 import { serializeSchema } from './model/serialize.js';
@@ -32,7 +34,7 @@ import { walk } from './model/query.js';
 import { isPlainObject } from './model/json.js';
 import {
   createSchemaModel, dataSchemaOf, documentRoles, isBrokenDocument, repairDocument, schemaKind,
-  toDocument,
+  toDocument, upgradeOutline,
 } from './model/document.js';
 import { parseSchemaText } from './json-text.js';
 
@@ -106,9 +108,8 @@ function looksLikeSchema(json) {
   return types.every((type) => SCHEMA_TYPES.has(type));
 }
 
-const OBJECT_ROOT_ERROR = 'This site\'s schemas describe documents, so the fields need an '
-  + 'object or array root: { "type": "object", "properties": { … } } or '
-  + '{ "type": "array", "items": { … } }.';
+const OBJECT_ROOT_ERROR = 'The top level of this schema isn\'t a Group or a List. On this site, '
+  + 'a schema\'s fields must be inside one.';
 
 /**
  * Parses a pasted / uploaded JSON Schema for "New schema › From JSON Schema": a data schema or
@@ -122,15 +123,14 @@ export function parseImport(text, { document = false } = {}) {
   const { json } = parsed;
   if (isBrokenDocument(json) && !looksLikeSchema(dataSchemaOf(json))) {
     return {
-      error: 'This file has "metadata" or "data" at its top, but its "data" is not the schema '
-        + 'of the fields. Paste a schema file, or the schema of the fields alone. (A "metadata" '
-        + 'field at the top makes the file look like a document schema.)',
+      error: 'This file has Metadata or Data at its top level, but its Data doesn\'t describe '
+        + 'any fields. Paste a complete schema, or only the schema of the fields.',
     };
   }
   if (!looksLikeSchema(dataSchemaOf(json))) {
     return {
-      error: 'This looks like content, not a JSON Schema. Paste the schema that describes '
-        + 'the fields, e.g. { "type": "object", "properties": { … } }.',
+      error: 'This looks like content, not a schema. Paste the JSON Schema that describes '
+        + 'the fields.',
     };
   }
   if (document && !toDocument(json)) return { error: OBJECT_ROOT_ERROR };
@@ -138,33 +138,40 @@ export function parseImport(text, { document = false } = {}) {
 }
 
 /**
- * How `create` changes imported schema `json` to fit the site's layout (`document` on Helix 6):
- * `{ message, confirm, done }`: what changes, what the author accepts to create it, and what
- * changed; null when it is kept as is.
+ * What the author is told about importing schema `json` on the site (`document` where it
+ * stores document schemas), or null when there is nothing to tell:
+ * `{ variant, title, message, outline?, done? }`. Where upgrades are on, an older schema is
+ * always upgraded: `outline` is what the upgrade changes (`upgradeOutline`, for a data schema)
+ * and `done` the toast once created. Where they are turned off, a schema with "metadata" and
+ * "data" is created as it is, with a warning.
  */
 export function importNotice(json, { document = false } = {}) {
   const kind = schemaKind(json);
-  const upgrade = (problem) => ({
-    message: `The provided schema does not follow the specification: ${problem} Select the `
-      + 'upgrade option to proceed.',
-    confirm: 'Auto upgrade the schema to match the specifications',
-    done: 'Schema upgraded and created.',
-  });
-  if (document && kind === 'data') {
-    return upgrade('the mandatory "metadata" and "data" root properties are missing. Upgrading '
-      + 'moves its fields into "data" and adds the shared "metadata".');
-  }
-  if (document && kind === 'broken') {
-    return upgrade('the "metadata" root property must reference the shared metadata. Upgrading '
-      + 'replaces it and keeps the "data" properties.');
+  if (document && kind !== 'document') {
+    const upgraded = kind === 'data' && toDocument(json);
+    return {
+      variant: 'info',
+      title: 'This schema will be upgraded to the latest specification',
+      message: kind === 'data'
+        ? 'The schema specification now requires the Metadata and Data root properties, which '
+          + 'align the schema with the structure of the delivered content. They are added '
+          + 'automatically, and all existing fields are preserved unchanged in Data.'
+        : 'The schema specification requires the Metadata root property to use the shared '
+          + 'metadata. It is replaced automatically, and all fields in Data are preserved '
+          + 'unchanged.',
+      outline: upgraded ? upgradeOutline(parseSchema(upgraded, { document: true })) : null,
+      done: 'Schema upgraded to the latest specification and created.',
+    };
   }
   if (!document && kind !== 'data') {
     return {
-      message: 'This site does not support the "metadata" and "data" root properties. '
-        + 'Converting keeps the "data" properties and removes "metadata". Select the convert '
-        + 'option to proceed.',
-      confirm: 'Convert the schema',
-      done: 'Schema converted and created.',
+      variant: 'warning',
+      title: 'Schema upgrades are turned off for this site',
+      message: kind === 'document'
+        ? 'This schema already follows the latest specification, with the Metadata and Data '
+          + 'root properties. It is created as it is.'
+        : 'This schema has Metadata and Data root properties that don\'t follow the latest '
+          + 'specification. It is created as it is, with Metadata and Data as regular fields.',
     };
   }
   return null;
@@ -200,16 +207,18 @@ export class SchemaCatalog {
 
   /**
    * Creates a schema: blank (titled `title`), or from `json` (see `parseImport`). On a site
-   * that stores document schemas (`layout`) it is one; elsewhere a data schema.
+   * that stores document schemas (`layout`) it is one; elsewhere a new schema is a data schema,
+   * and an import is kept as it is (`importNotice`).
    */
   async create({ name, title, json }) {
     const { document, error } = await this.layout();
     if (error) return { ok: false, error };
     let model;
     if (json) {
-      const schema = document ? toDocument(json) : dataSchemaOf(json);
+      const asDocument = document || schemaKind(json) === 'document';
+      const schema = asDocument ? toDocument(json) : json;
       if (!schema) return { ok: false, error: OBJECT_ROOT_ERROR };
-      model = parseSchema(schema, { name, document });
+      model = parseSchema(schema, { name, document: asDocument });
     } else {
       model = createSchemaModel({ name, title, document });
     }

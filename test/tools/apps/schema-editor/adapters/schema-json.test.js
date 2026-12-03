@@ -140,7 +140,14 @@ describe('jsonFormat', () => {
   it('fails a file that is not JSON or not a document schema, with its text', () => {
     assert.match(jsonFormat.parse('{').error, /not valid JSON/);
     assert.equal(jsonFormat.parse('{').raw, '{');
-    assert.match(jsonFormat.parse(JSON.stringify(ARTICLE)).error, /no metadata and data schema/);
-    assert.match(jsonFormat.parse('null').error, /no metadata and data schema/);
+    const older = /only supports schemas with the shared Metadata/;
+    assert.match(jsonFormat.parse(JSON.stringify(ARTICLE)).error, older);
+    assert.match(jsonFormat.parse('null').error, older);
+    const plainMetadata = {
+      type: 'object',
+      required: ['metadata', 'data'],
+      properties: { metadata: { type: 'object', properties: {} }, data: ARTICLE },
+    };
+    assert.match(jsonFormat.parse(JSON.stringify(plainMetadata)).error, older);
   });
 });

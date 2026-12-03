@@ -64,7 +64,7 @@ export async function createSchema(catalog, { names, fromJson, onCreated }) {
       const result = await catalog.create({ name, title, json });
       if (!result.ok) return result;
       const notice = json && importNotice(json, { document });
-      if (notice) toast({ message: notice.done, variant: 'positive' });
+      if (notice?.done) toast({ message: notice.done, variant: 'positive' });
       onCreated(name);
       return result;
     },

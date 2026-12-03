@@ -13,7 +13,7 @@ maps that subset onto its own model.
 
 | Step | Module | Guarantee |
 |---|---|---|
-| Read | `adapters/schemas.js`, `adapters/schema-json.js`, `adapters/legacy/schema-html.js` | Helix 6: reads the whole document schema, as stored; anything the SDK's `validateSchema` reports as `missing-document-schema` is an error. Legacy: takes the JSON out of the document's single `<pre><code>`; an older data schema there is read too, and upgraded when it opens. Returns an error for anything that is not a schema. |
+| Read | `adapters/schemas.js`, `adapters/schema-json.js`, `adapters/legacy/schema-html.js` | Helix 6: reads the whole document schema, as stored; anything the SDK's `validateSchema` reports as `missing-document-schema` (an older data schema, or one whose `metadata` isn't the shared metadata) is an error, and the schema doesn't open. Legacy: takes the JSON out of the document's single `<pre><code>`; an older data schema there is read too, and upgraded when it opens (unless the site sets `sc.disableSchemaUpgrade`). Returns an error for anything that is not a schema. |
 | Parse | `core/model/parse.js` | Never throws. Unknown keywords go to `extras` on their node. Nodes it can't model become `unsupported` and keep their `raw` JSON and a `reason`. |
 | Serialize | `core/model/serialize.js` | Writes `extras` and `raw` back unchanged. Ids are dropped. Key order is stable, so `stringifySchema` can detect unsaved changes. |
 | Save | `adapters/schemas.js`, `adapters/schema-json.js`, `adapters/legacy/schema-html.js` | Writes the same document shape it reads. Helix 6: writes the model's JSON as is, so the canvas, View JSON and the file always agree. Legacy: puts the JSON in the `<pre><code>`. |
@@ -39,7 +39,7 @@ it can't model, flags them, and saves them back untouched.
 On Helix 6 and on legacy (Helix 5) sites the model is the whole stored file
 (`core/model/document.js`): the root Group holds two fixed fields, `metadata`
 and `data`, and nothing else. New schemas, copies and imports are document
-schemas on both.
+schemas on both, unless a legacy site opts out of the upgrade (below).
 
 - `metadata` is defined by the specification: a `$ref` to the SDK's shared metadata
   schema (`schemaName`, `title`), titled "Metadata", as `toDocumentSchema`
@@ -56,13 +56,18 @@ schemas on both.
 - Import takes a schema file or a data schema. A file with `metadata` (or
   only a required `data`) at its top that isn't a document schema
   (`isBrokenDocument`) is imported from its `data`, or refused when `data`
-  isn't a schema.
-- A stored file whose metadata isn't what the SDK gives it (copied
+  isn't a schema. An import that isn't a document schema is always upgraded,
+  without an opt-out: the dialog says so (`importNotice`) and, for a data
+  schema, shows the same before → after outline as the upgrade notice below.
+- A stored file whose fixed parts aren't what the SDK gives it (copied
   or renamed outside the app, or made by another tool) opens repaired
   (`repairDocument`), with unsaved changes and a notice, so a save keeps the
-  fix. `data`, `$defs` and the other root keys don't change.
-- A legacy site can still hold older data schemas, without `metadata` and
-  `data`. The SDK only warns about them (`missing-document-schema`), so the
+  fix: `metadata` is the SDK's, the root `required` lists `metadata` and
+  `data`, and a root `additionalProperties` is `false`. An imported document
+  schema gets the same fixes. `data`, `$defs` and the other root keys don't
+  change.
+- A legacy site can still hold older data schemas from the previous editor,
+  without `metadata` and `data`. The SDK only warns about them (`missing-document-schema`), so the
   browse list flags them "Upgrade available". One opens upgraded
   (`toDocument`) with unsaved changes and a notice with one "Got it" button.
   The notice shows a before → after outline of the field labels
@@ -73,8 +78,21 @@ schemas on both.
   (`"$ref": "#/$defs/Page"`) whose type is Group or List is wrapped the same
   way: `data` keeps the reference, and the outline lists the component's
   fields. One whose root is neither a Group nor a List can't be wrapped, and
-  opens as is. On Helix 6 a file that isn't a
-  document schema can't be read.
+  opens as is. A schema whose `metadata` isn't the shared metadata
+  (`schemaKind` `broken`) opens with it replaced, its `data` unchanged, and a
+  notice that says so, without an outline. On Helix 6 only document schemas
+  open: a file in any other shape can't be read (above).
+- A legacy site opts out of the upgrade with `sc.disableSchemaUpgrade` set to
+  `true` in the `flags` sheet of its org or site DA config (the site
+  overriding the org; `adapters/storage.js`). Its repository then gives
+  `document` only for document schemas, and `layout` none: data schemas open
+  and save as they are, without the badge, and new schemas, copies of data
+  schemas and imports are data schemas. An imported schema is kept as it is:
+  one with `metadata` and `data` gets a warning that upgrades are turned off
+  (`importNotice`). Document schemas stay document schemas. Without
+  the flag the upgrade is on; while the config can't be read (other than
+  404), nothing is upgraded. A Helix 6 site ignores the flag and doesn't read
+  it: it only opens document schemas, and its imports are always upgraded.
 - The editor's Issues don't list the SDK's `missing-document-schema`
   warning: a document model never has it, and the upgrade handles the rest.
 - `core/model/commands.js` refuses every edit that breaks these rules; the
@@ -151,7 +169,8 @@ https://headless.adobe.net/schemas/shared/{image|file}/versions/1.1.0
   it. `required` may list the optional properties of the shared schema
   (Image: `alt`) to make them required; Properties shows it as "Require alt text".
 - Other keywords are kept as extras; the SDK decides which it ignores and
-  which it rejects.
+  which it rejects. Each rejected keyword is its own error, with a Remove
+  button (`core/model/sdk.js`).
 - An unknown shared schema or version stays unsupported and is kept as-is;
   the SDK reports it.
 - A default is kept and checked, but not edited in Properties.
@@ -213,7 +232,9 @@ Every issue has the same shape:
   error, or else a warning, in place of the control's help text. The other
   issues show in the callout at the top of Properties.
 - `keyword` names the unsupported keyword (an extra) an issue is about; its
-  callout notice has a Remove button, the same as Advanced.
+  callout notice has a Remove button. Properties has no other place for
+  extras: the ones the editor keeps on purpose (`$schema` on `data`,
+  `additionalProperties` on a document's root) have no issue and aren't shown.
 - Breaking changes add `where`, the field's labels ("Author › Name"), for the save confirmation.
 
 ### Breaking changes

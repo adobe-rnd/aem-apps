@@ -66,15 +66,22 @@ describe('schema catalog', () => {
     expect(summarize(document, 'people', { document: true })).to.include({ errors: 0 });
   });
 
-  it('imports a document schema into a legacy site as its data schema', async () => {
+  it('imports a document schema without the root rules with them', async () => {
+    const repository = { ...memoryRepository(), layout: async () => ({ document: true }) };
+    const catalog = new SchemaCatalog({ org: 'o', site: 's', repository });
+    const { required, ...open } = toDocumentSchema({ schema: PERSON });
+    await catalog.create({ name: 'people', json: { ...open, additionalProperties: true } });
+    expect(repository.store.people.required).to.deep.equal(required);
+    expect(repository.store.people.additionalProperties).to.equal(false);
+  });
+
+  it('keeps an imported document schema as it is where upgrades are turned off', async () => {
     const repository = memoryRepository();
     const catalog = new SchemaCatalog({ org: 'o', site: 's', repository });
     const document = toDocumentSchema({ schema: PERSON });
     document.properties.data.title = 'Data';
     await catalog.create({ name: 'people', json: parseImport(JSON.stringify(document)).json });
-    expect(repository.store.people.title).to.equal('Person');
-    expect(repository.store.people.properties).to.deep.equal(PERSON.properties);
-    expect(repository.store.people.properties.metadata).to.equal(undefined);
+    expect(repository.store.people).to.deep.equal(document);
   });
 
   it('falls back to the name when the schema has no title', () => {
@@ -165,9 +172,10 @@ describe('schema catalog', () => {
     expect(repository.store.book).to.deep.equal(stored);
     const legacy = memoryRepository();
     await new SchemaCatalog({ org: 'o', site: 's', repository: legacy }).create({ name: 'book', json });
-    expect(legacy.store.book).to.deep.equal({ ...data, $defs: broken.$defs });
+    expect(legacy.store.book.properties.data).to.deep.equal(data);
+    expect(legacy.store.book.properties.metadata).to.deep.equal({ type: 'object', properties: {} });
 
-    const message = /"data" is not the schema of the fields/;
+    const message = /Data doesn.t describe any fields/;
     expect(parseImport(JSON.stringify({ properties: { metadata: {} } })).error).to.match(message);
     expect(parseImport(JSON.stringify({ properties: { metadata: {}, data: 'x' } })).error)
       .to.match(message);
@@ -188,19 +196,23 @@ describe('schema catalog', () => {
   it('parseImport needs an object or array root for a document site', () => {
     const schema = (value) => parseImport(JSON.stringify(value), { document: true });
     expect(schema({ type: 'array', items: { type: 'string' } }).error).to.equal(undefined);
-    expect(schema({ properties: { a: { type: 'string' } } }).error).to.match(/object or array root/);
+    expect(schema({ properties: { a: { type: 'string' } } }).error).to.match(/isn.t a Group or a List/);
     expect(parseImport(JSON.stringify({ type: 'array', items: {} })).error).to.equal(undefined);
   });
 
-  it('tells how an import changes to fit the site', () => {
+  it('tells how an import fits the site: always upgraded where upgrades are on', () => {
     const document = toDocumentSchema({ schema: PERSON });
     const broken = { type: 'object', properties: { metadata: { type: 'object' }, data: PERSON } };
-    expect(importNotice(PERSON, { document: true })).to.deep.include({
-      confirm: 'Auto upgrade the schema to match the specifications',
+    const upgrade = importNotice(PERSON, { document: true });
+    expect(upgrade).to.deep.include({
+      variant: 'info', title: 'This schema will be upgraded to the latest specification',
     });
-    expect(importNotice(PERSON, { document: true }).message).to.match(/"metadata" and "data" root properties are missing/);
-    expect(importNotice(broken, { document: true }).message).to.match(/must reference the shared metadata/);
-    expect(importNotice(document, { document: false }).message).to.match(/removes "metadata"/);
+    expect(upgrade.outline.data.fields).to.deep.equal(['Name', 'Address', 'Tags']);
+    expect(importNotice(broken, { document: true })).to.deep.include({ outline: null });
+    expect(importNotice(document, { document: false })).to.deep.include({
+      variant: 'warning', title: 'Schema upgrades are turned off for this site',
+    });
+    expect(importNotice(document, { document: false }).done).to.equal(undefined);
     expect(importNotice(document, { document: true })).to.equal(null);
     expect(importNotice(PERSON, { document: false })).to.equal(null);
   });
@@ -228,7 +240,7 @@ describe('schema catalog', () => {
     const legacy = memoryRepository();
     await new SchemaCatalog({ org: 'o', site: 's', repository: legacy })
       .create({ name: 'tree', json: repository.store.tree });
-    expect(legacy.store.tree.properties).to.deep.equal(tree.properties);
+    expect(legacy.store.tree).to.deep.equal(repository.store.tree);
   });
 
   it('creates a blank schema with the given title', async () => {

@@ -27,7 +27,11 @@ function parse(text) {
     return { raw: text, error: `The schema is not valid JSON: ${e.message}` };
   }
   if (!isDocumentSchema(json)) {
-    return { raw: text, error: 'The schema file has no metadata and data schema.' };
+    return {
+      raw: text,
+      error: 'This site only supports schemas with the shared Metadata and a Data group. '
+        + 'This file uses an older format.',
+    };
   }
   return { json, raw: text };
 }

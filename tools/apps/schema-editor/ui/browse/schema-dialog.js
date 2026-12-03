@@ -22,6 +22,7 @@ import { importNotice, parseImport } from '../../core/catalog.js';
 import { icon } from '../shared/icons.js';
 import '../fields/input.js';
 import '../fields/textarea.js';
+import '../shared/upgrade-outline.js';
 import { getNx2 } from '../shared/nx.js';
 
 await import(`${getNx2()}/blocks/shared/dialog/dialog.js`);
@@ -55,7 +56,6 @@ class SeDialog extends LitElement {
     _submitted: { state: true },
     _busy: { state: true },
     _error: { state: true },
-    _accepted: { state: true },
   };
 
   connectedCallback() {
@@ -79,19 +79,19 @@ class SeDialog extends LitElement {
     return parseImport(this._json, { document: this.document });
   }
 
-  /** How the pasted schema changes to fit the site, once it parses. */
+  /** What the author is told about the pasted schema once it parses, computed once per text. */
   get _notice() {
-    const { json } = this._jsonResult;
-    return json ? importNotice(json, { document: this.document }) : null;
-  }
-
-  /** Whether the author accepted the change `_notice` describes; a different change asks again. */
-  get _noticeAccepted() {
-    return !this._notice || this._accepted === this._notice.message;
+    const key = `${this.document}:${this._json}`;
+    if (this._noticeKey !== key) {
+      const { json } = this._jsonResult;
+      this._noticeKey = key;
+      this._noticeValue = json ? importNotice(json, { document: this.document }) : null;
+    }
+    return this._noticeValue;
   }
 
   get _valid() {
-    return !this._nameError && !this._jsonResult.error && this._noticeAccepted;
+    return !this._nameError && !this._jsonResult.error;
   }
 
   _setTitle(title) {
@@ -138,22 +138,18 @@ class SeDialog extends LitElement {
     else this._submitted = true;
   }
 
-  _renderNotice({ message, confirm }) {
-    const missing = this._submitted && !this._noticeAccepted;
+  _renderNotice({
+    variant, title, message, outline,
+  }) {
     return html`
-      <div class="notice" role="group" aria-labelledby="notice-message">
-        ${icon('info')}
+      <div class="notice is-${variant}" role="status">
+        ${icon(variant === 'warning' ? 'alert' : 'info')}
         <div class="notice-body">
-          <p id="notice-message">${message}</p>
-          <label class="nx-checkbox">
-            <input type="checkbox" required aria-invalid=${missing ? 'true' : 'false'}
-              .checked=${this._accepted === message}
-              @change=${(e) => { this._accepted = e.target.checked ? message : undefined; }}>
-            ${confirm}
-          </label>
+          <p class="notice-title">${title}</p>
+          <p>${message}</p>
         </div>
       </div>
-      ${missing ? html`<p class="error-text" role="alert">Accept the change to create the schema.</p>` : nothing}
+      ${outline ? html`<se-upgrade-outline .outline=${outline}></se-upgrade-outline>` : nothing}
     `;
   }
 

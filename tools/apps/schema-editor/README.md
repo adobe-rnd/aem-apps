@@ -22,9 +22,9 @@ Search and **New** sit in the top bar (the same 48px bar as the editor, as on
 the da.live browse page); click a row to open it; its menu duplicates or deletes it.
 The site's name, with a globe, opens the site dialog to switch to another site. On a phone-width canvas search moves to a second row of the bar; in the editor, the Build/Components switch does the same.
 Clicking the Title, Name or Modified heading sorts by it, newest/Z-A first, and again reverses it.
-A row with errors or warnings shows an alert icon. Clicking it shows the count ("3 errors") with an **Open issues** button that opens the schema on its Issues tab.
+A row with errors or warnings shows an alert icon. Clicking it shows the count ("3 errors") with an **Open issues** button that opens the schema on its Issues tab. An older schema shows "Upgrade available" with **Open to upgrade**, and a file that can't be read "Can't read this schema" with **See details**.
 **New** starts a schema from blank or from pasted JSON.
-When a pasted schema has to change to fit the site (a data schema on a document site becomes the "Data" group next to the shared "Metadata"; a document's inline "metadata" is replaced by the shared one; on a data site only a document's "data" is kept), the dialog explains the change and **Create** stays disabled until its checkbox is ticked; a toast confirms the change afterwards. On a document site the root must be an object. A pasted data schema can't have a `metadata` field at its top, because that makes it look like a document schema; nested `metadata` fields are fine.
+Where schemas are upgraded (Helix 6, or a legacy site without `sc.disableSchemaUpgrade`), a pasted older schema is upgraded on **Create**: the dialog says so and shows the same outline of the change as opening an older schema (the shared "Metadata" next to a "Data" group with its fields; an inline "metadata" is replaced by the shared one), and a toast confirms it afterwards. There, the fields must be inside a Group or a List at the schema's top. Where upgrades are turned off, a pasted schema is created as it is; one with "metadata" and "data" at its top gets a warning first. A pasted data schema can't have a `metadata` field at its top, because that makes it look like a document schema; nested `metadata` fields are fine.
 
 ### Author (`#/{org}/{site}/schemas/{name}`)
 
@@ -140,6 +140,19 @@ renamed outside the app) opens with its metadata fixed and unsaved changes.
 On a Helix 6 site, only `.json` files are schemas. Other files in the schemas
 folder, such as `.html` files, are neither listed nor read: a schema without a
 `.json` file doesn't exist.
+
+A legacy site can still hold older data schemas from the previous editor: the
+browse list flags them "Upgrade available", and one opens upgraded to a
+document schema, stored with the next save (see the
+[spec](docs/spec.md#document-schemas)). A site that
+keeps its data schemas sets `sc.disableSchemaUpgrade` to `true` in the `flags`
+sheet of its org or site DA config (the site overriding the org). Its data
+schemas then open and save as they are, and new schemas and imports are data
+schemas; its document schemas stay document schemas. Without the flag, the
+upgrade is on. While the config can't be read (other than `404`, for example
+`403`), nothing is upgraded. A Helix 6 site only opens document schemas: a
+file in any other shape can't be opened, and an import there is always
+upgraded, so the flag doesn't apply.
 
 The app sends RUM events (`adapters/rum.js`, with `/tools/deps/rum.js`) that
 tell when the legacy code is still used: `sc-legacy-backend` when the switch

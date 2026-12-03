@@ -195,7 +195,9 @@ class SeBrowse extends LitElement {
    */
   _alertOf(item) {
     const summary = this._summaries.get(item.name);
-    if (summary?.error) return { severity: 'error', label: "Can't read this schema" };
+    if (summary?.error) {
+      return { severity: 'error', label: "Can't read this schema", action: 'See details' };
+    }
     if (summary?.errors) return { severity: 'error', label: plural(summary.errors, 'error') };
     if (summary?.upgrade) {
       return { severity: 'warning', label: 'Upgrade available', action: 'Open to upgrade' };
