@@ -147,21 +147,26 @@ class SeApp extends LitElement {
     const showIssues = this._issuesFor === name;
     this._issuesFor = null;
     store.load().then(() => {
-      if (store.upgraded && this._store === store) this._noticeUpgrade(store.model);
+      if (store.upgraded && this._store === store) this._noticeUpgrade(store);
       if (showIssues) store.bus.panelRequest.emit({ view: 'issues', open: true });
     });
   }
 
   /** Tells the author that the schema opened upgraded to a document schema (store `upgraded`). */
-  _noticeUpgrade(model) {
+  _noticeUpgrade({ model, upgraded }) {
     this._upgradeNotice = new AbortController();
+    const data = upgraded === 'data';
     confirmDialog({
       title: 'Schema upgraded to the latest specification',
-      message: 'The schema specification now requires the Metadata and Data root properties, '
-        + 'which align the schema with the structure of the delivered content. They have been '
-        + 'added automatically, and all existing fields are preserved unchanged in Data.',
+      message: data
+        ? 'The schema specification now requires the Metadata and Data root properties, which '
+          + 'align the schema with the structure of the delivered content. They have been added '
+          + 'automatically, and all existing fields are preserved unchanged in Data.'
+        : 'The schema specification requires the Metadata root property to use the shared '
+          + 'metadata. It has been replaced automatically, and all fields in Data are preserved '
+          + 'unchanged.',
       example: html`
-        <se-upgrade-outline .outline=${upgradeOutline(model)}></se-upgrade-outline>
+        ${data ? html`<se-upgrade-outline .outline=${upgradeOutline(model)}></se-upgrade-outline>` : nothing}
         <p class="message">The upgrade is applied with the next save.</p>`,
       confirmLabel: 'Got it',
       cancelLabel: null,

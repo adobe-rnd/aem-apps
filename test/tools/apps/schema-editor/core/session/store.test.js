@@ -98,8 +98,7 @@ describe('SchemaStore', () => {
     expect(store.counts.error).to.equal(0);
     expect(store.dirty).to.equal(true);
     expect(seen.toast.map(({ message }) => message)).to.deep.equal([
-      'The metadata of this schema file was updated to match the specification. '
-        + 'Save to keep the change.',
+      'This schema file was updated to match the specification. Save to keep the change.',
     ]);
     expect(await store.save()).to.deep.equal({ ok: true });
     const [{ json }] = saves;
@@ -109,10 +108,24 @@ describe('SchemaStore', () => {
     expect(store.dirty).to.equal(false);
   });
 
+  it('opens a document schema with an open root repaired, unsaved, and saves the fix', async () => {
+    const { required, ...open } = toDocumentSchema({ schema: { ...SCHEMA, title: 'Data' } });
+    open.additionalProperties = true;
+    const { store, saves } = setup({ read: async () => ({ json: open, document: true }) });
+    expect(await store.load()).to.equal(true);
+    expect(store.counts.error).to.equal(0);
+    expect(store.dirty).to.equal(true);
+    await store.save();
+    const [{ json }] = saves;
+    expect(json.required).to.deep.equal(required);
+    expect(json.additionalProperties).to.equal(false);
+    expect(validateSchema({ schema: json }).schemaIssues).to.deep.equal([]);
+  });
+
   it('opens an older data schema of a document site upgraded, unsaved, and saves it', async () => {
     const { store, saves, seen } = setup({ read: async () => ({ json: SCHEMA, document: true }) });
     expect(await store.load()).to.equal(true);
-    expect(store.upgraded).to.equal(true);
+    expect(store.upgraded).to.equal('data');
     expect(store.model.document).to.equal(true);
     expect(store.counts.error).to.equal(0);
     expect(store.dirty).to.equal(true);
@@ -137,7 +150,7 @@ describe('SchemaStore', () => {
     };
     const { store, saves } = setup({ read: async () => ({ json: list, document: true }) });
     await store.load();
-    expect(store.upgraded).to.equal(true);
+    expect(store.upgraded).to.equal('data');
     expect(store.dirty).to.equal(true);
     expect(upgradeOutline(store.model).data).to.deep.equal({ label: 'Colors', fields: ['Color'] });
     await store.save();
@@ -157,7 +170,7 @@ describe('SchemaStore', () => {
     };
     const { store, saves } = setup({ read: async () => ({ json: page, document: true }) });
     await store.load();
-    expect(store.upgraded).to.equal(true);
+    expect(store.upgraded).to.equal('data');
     expect(store.counts.error).to.equal(0);
     expect(store.counts.warning).to.equal(0);
     expect(upgradeOutline(store.model).data).to.deep.equal({ label: 'Data', fields: ['Name'] });
@@ -183,7 +196,7 @@ describe('SchemaStore', () => {
     };
     const { store, saves } = setup({ read: async () => ({ json: offers, document: true }) });
     await store.load();
-    expect(store.upgraded).to.equal(true);
+    expect(store.upgraded).to.equal('data');
     expect(store.counts.error).to.equal(0);
     await store.save();
     const [{ json }] = saves;
@@ -192,6 +205,28 @@ describe('SchemaStore', () => {
     expect(json.properties.data).to.not.have.property('definitions');
     expect(validateSchema({ schema: json }).schemaIssues.filter((i) => i.severity === 'error'))
       .to.deep.equal([]);
+  });
+
+  it('opens a schema with other metadata upgraded to the shared metadata, keeping its data', async () => {
+    const data = { type: 'object', title: 'Data', properties: { title: { type: 'string', title: 'Title' } } };
+    const broken = {
+      type: 'object',
+      title: 'Article',
+      required: ['metadata', 'data'],
+      properties: {
+        metadata: { type: 'object', title: 'Metadata', properties: { author: { type: 'string' } } },
+        data,
+      },
+    };
+    const { store, saves } = setup({ read: async () => ({ json: broken, document: true }) });
+    expect(await store.load()).to.equal(true);
+    expect(store.upgraded).to.equal('broken');
+    expect(store.dirty).to.equal(true);
+    await store.save();
+    const [{ json }] = saves;
+    expect(json.properties.metadata.$ref).to.contain('/shared/metadata/');
+    expect(json.properties.data.properties).to.deep.equal(data.properties);
+    expect(validateSchema({ schema: json }).schemaIssues).to.deep.equal([]);
   });
 
   it('opens an older schema whose root is neither a Group nor a List as is', async () => {

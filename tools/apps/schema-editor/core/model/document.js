@@ -127,15 +127,21 @@ function sameJson(a, b) {
   return a === b;
 }
 
+const ROOT_REQUIRED = [METADATA_KEY, DATA_KEY];
+
 /**
- * A document schema with the fixed part the SDK gives it: its metadata schema titled
- * "Metadata". `data`, `$defs` and the other root keys stay. Returns `json` itself when nothing
+ * A document schema with the fixed parts the SDK gives it: its metadata schema titled
+ * "Metadata", a root that requires `metadata` and `data` and, when it says, allows no other
+ * properties. `data`, `$defs` and the other root keys stay. Returns `json` itself when nothing
  * changes, and anything but a document schema as is.
  */
 export function repairDocument(json) {
   if (!isDocument(json)) return json;
   const properties = { ...json.properties, [METADATA_KEY]: metadataOf(json) };
-  const repaired = { ...json, properties };
+  const listed = Array.isArray(json.required) ? json.required : [];
+  const required = [...listed, ...ROOT_REQUIRED.filter((key) => !listed.includes(key))];
+  const repaired = { ...json, properties, required };
+  if (json.additionalProperties !== undefined) repaired.additionalProperties = false;
   return sameJson(repaired, json) ? json : repaired;
 }
 
@@ -257,7 +263,7 @@ export function documentIssues(model) {
     return [{
       code: 'document-shape',
       severity: 'error',
-      message: 'The schema file must have exactly two fields, "metadata" and "data".',
+      message: 'The schema must have only Metadata and Data at its top level.',
       nodeId: model.root.id,
       schemaPath: '',
     }];

@@ -31,7 +31,7 @@ import {
   MODES, pageFor, componentFor, selectionAfter,
 } from './modes.js';
 
-const REPAIRED = 'The metadata of this schema file was updated to match the specification. '
+const REPAIRED = 'This schema file was updated to match the specification. '
   + 'Save to keep the change.';
 
 // eslint-disable-next-line import/prefer-default-export
@@ -63,8 +63,9 @@ export class SchemaStore {
     /** Whether the site stores document schemas (Helix 6, core/model/document.js). */
     this.document = false;
     /**
-     * Whether the loaded schema was an older data schema, opened upgraded to a document schema;
-     * the next save stores the upgrade.
+     * What the loaded schema was when it opened upgraded to a document schema, `false` if it
+     * wasn't: `'data'` for an older data schema, `'broken'` for one with other metadata
+     * (`schemaKind`). The next save stores the upgrade.
      */
     this.upgraded = false;
     this.issues = [];
@@ -128,9 +129,9 @@ export class SchemaStore {
   }
 
   /**
-   * Opens older schema `json` of a document site (a Helix 5 data schema) as a document schema,
-   * unsaved, so the next save stores the upgrade. One whose root isn't an object or an array
-   * can't be one: it opens as is, with the SDK's warning.
+   * Opens older schema `json` of a document site (a Helix 5 data schema, or one with other
+   * metadata) as a document schema, unsaved, so the next save stores the upgrade. One whose root
+   * isn't an object or an array can't be one: it opens as is, with the SDK's warning.
    */
   #openUpgraded(json) {
     const stored = parseSchema(json, { name: this.name });
@@ -140,7 +141,7 @@ export class SchemaStore {
       this.open(stored);
       return true;
     }
-    this.upgraded = true;
+    this.upgraded = schemaKind(json);
     this.open(parseSchema(upgraded, { name: this.name, document: true }), {
       savedJson: stringifySchema(stored),
     });
