@@ -61,11 +61,16 @@ function mapRefs(node, move) {
   }));
 }
 
-const isDefsRef = (ref) => ref === '#/$defs' || ref.startsWith('#/$defs/');
+// `definitions` is the draft-07 `$defs` of older schemas; both stay at a document schema's root.
+const DEFS_KEYWORDS = ['$defs', 'definitions'];
+
+const isDefsRef = (ref) => DEFS_KEYWORDS
+  .some((key) => ref === `#/${key}` || ref.startsWith(`#/${key}/`));
 
 /**
  * Same-document refs into the data schema's root (`#`, `#/properties/…`) where it lives in a
- * document schema (`#/properties/data…`); `$defs` stays at the root, so its refs don't move.
+ * document schema (`#/properties/data…`); `$defs` and `definitions` stay at the root, so their
+ * refs don't move.
  */
 const intoData = (ref) => {
   if (ref !== '#' && !ref.startsWith('#/')) return null;
@@ -80,12 +85,14 @@ const outOfData = (ref) => {
 };
 
 /**
- * `data` without a `type` next to its `$ref` when the component it references has that type
- * (a data schema's root often says both); a different `type` stays, for the author to see.
+ * `data` without a `type` next to its `$ref` when the component it references (in the root's
+ * `$defs` or `definitions`) has that type (a data schema's root often says both); a different
+ * `type` stays, for the author to see.
  */
-function withoutRedundantType(data, defs) {
-  const ref = typeof data.$ref === 'string' && data.$ref.startsWith('#/$defs/') ? data.$ref.slice(8) : null;
-  if (!ref || data.type === undefined || defs?.[ref]?.type !== data.type) return data;
+function withoutRedundantType(data, root) {
+  const ref = typeof data.$ref === 'string' ? data.$ref.match(/^#\/([^/]+)\/([^/]+)$/) : null;
+  const target = ref && DEFS_KEYWORDS.includes(ref[1]) ? root[ref[1]]?.[ref[2]] : undefined;
+  if (data.type === undefined || target?.type !== data.type) return data;
   const { type, ...rest } = data;
   return rest;
 }
@@ -98,10 +105,12 @@ function withoutRedundantType(data, defs) {
 function wrap(schema) {
   const json = toDocumentSchema({ schema });
   if (!json) return json;
-  const { title, ...data } = withoutRedundantType(json.properties[DATA_KEY], json.$defs);
+  const { title, ...data } = withoutRedundantType(json.properties[DATA_KEY], json);
   const list = data.type === 'array' && typeof title === 'string' && title.trim();
   json.properties[DATA_KEY] = mapRefs({ title: list ? title : DATA_TITLE, ...data }, intoData);
-  if (json.$defs) json.$defs = mapRefs(json.$defs, intoData);
+  DEFS_KEYWORDS.forEach((key) => {
+    if (json[key]) json[key] = mapRefs(json[key], intoData);
+  });
   return json;
 }
 
@@ -143,9 +152,9 @@ const ROOT_KEYWORDS = ['$schema', '$id', '$defs'];
 
 /**
  * The data schema of `json`: the `data` of a document schema or a broken one
- * (`isBrokenDocument`), with the root's `$schema`, `$id`, `$defs` and title, and its refs into
- * `data` back at its root (`outOfData`). Null when that `data` isn't an object. Anything else
- * as is.
+ * (`isBrokenDocument`), with the root's `$schema`, `$id`, `$defs`, `definitions` and title, and
+ * its refs into `data` back at its root (`outOfData`). Null when that `data` isn't an object.
+ * Anything else as is.
  */
 export function dataSchemaOf(json) {
   if (!isDocument(json) && !isBrokenDocument(json)) return json;
@@ -153,7 +162,7 @@ export function dataSchemaOf(json) {
   if (!isPlainObject(data)) return null;
   const schema = Object.fromEntries(Object.entries(data)
     .filter(([key]) => !ROOT_KEYWORDS.includes(key)));
-  [...ROOT_KEYWORDS, 'title'].forEach((key) => {
+  [...ROOT_KEYWORDS, 'definitions', 'title'].forEach((key) => {
     if (json[key] !== undefined) schema[key] = json[key];
   });
   return mapRefs(schema, outOfData);

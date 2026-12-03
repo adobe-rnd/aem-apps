@@ -168,6 +168,32 @@ describe('SchemaStore', () => {
     expect(validateSchema({ schema: json }).schemaIssues).to.deep.equal([]);
   });
 
+  it('opens an older schema with draft-07 definitions upgraded, keeping them at the root', async () => {
+    const definitions = {
+      Offer: { type: 'object', title: 'Offer', properties: { id: { type: 'string', title: 'Id' } } },
+    };
+    const offers = {
+      type: 'object',
+      title: 'Offers',
+      properties: {
+        main: { $ref: '#/definitions/Offer', description: 'The main offer' },
+        more: { type: 'array', title: 'More', items: { $ref: '#/definitions/Offer' } },
+      },
+      definitions,
+    };
+    const { store, saves } = setup({ read: async () => ({ json: offers, document: true }) });
+    await store.load();
+    expect(store.upgraded).to.equal(true);
+    expect(store.counts.error).to.equal(0);
+    await store.save();
+    const [{ json }] = saves;
+    expect(json.definitions).to.deep.equal(definitions);
+    expect(json.properties.data.properties).to.deep.equal(offers.properties);
+    expect(json.properties.data).to.not.have.property('definitions');
+    expect(validateSchema({ schema: json }).schemaIssues.filter((i) => i.severity === 'error'))
+      .to.deep.equal([]);
+  });
+
   it('opens an older schema whose root is neither a Group nor a List as is', async () => {
     const text = { type: 'string', title: 'Text' };
     const { store } = setup({ read: async () => ({ json: text, document: true }) });
