@@ -25,13 +25,49 @@ import { walk } from './query.js';
 // Inspector fields that show an SDK issue next to the keyword it is about.
 const ISSUE_FIELDS = Object.freeze({
   'invalid-pattern': 'pattern',
-  'unsupported-adjacent-keywords': 'advanced',
 });
+
+// The SDK lists the keywords not allowed next to a `$ref` in one issue; the editor reports each
+// on its own, so that its notice removes it.
+const ADJACENT_KEYWORDS = 'unsupported-adjacent-keywords';
 
 // SDK issues the editor handles itself: a data schema not wrapped in a document schema is
 // upgraded when it opens on a document site (core/session/store.js), and is a data model
 // elsewhere. Keys and labels are linted in lint.js, which tells saved ones from new ones.
 const HANDLED = new Set(['missing-document-schema', 'invalid-key', 'missing-title']);
+
+// The schema's top level as the SDK checks it, in the author's words (`invalid-document-schema`).
+const DOCUMENT_PROBLEMS = Object.freeze({
+  'root-type': () => 'The top level of the schema must be a Group.',
+  'root-keyword': ({ keyword }) => `The top level of the schema can't have the setting "${keyword}".`,
+  'extra-property': ({ key }) => `Only Metadata and Data can be at the top level. Move "${key}" into Data.`,
+  required: () => 'Metadata and Data must both be required.',
+  'additional-properties': () => 'The top level of the schema can\'t allow other fields.',
+  'missing-data': () => 'The schema needs a Data group.',
+  'data-type': () => 'Data must be a Group or a List.',
+});
+
+// What each SDK issue means for the author, in their words: never the SDK's keywords or refs.
+const SDK_MESSAGES = Object.freeze({
+  'missing-type': () => 'Its field type is not set.',
+  'type-as-array': () => 'It allows more than one field type.',
+  'unsupported-type': () => 'Its field type is not supported.',
+  'unsupported-composition': () => 'It combines several alternative definitions, which is not supported.',
+  'external-ref': () => 'It uses a definition from outside this schema, which is not supported.',
+  'unresolved-ref': () => 'It uses a component that does not exist.',
+  'unsupported-ref': () => 'It points to a part of the schema that is not a component.',
+  'unsupported-adjacent-keywords': () => 'It has settings that a component or shared field can\'t have.',
+  'invalid-pattern': () => 'The pattern is not a valid regular expression.',
+  'unsupported-semantic-type': ({ type }) => (type === 'string'
+    ? 'Its text format is not supported. Use Long text or Rich text.'
+    : 'Only text fields can have a text format.'),
+  'invalid-document-schema': ({ problem, ...details }) => DOCUMENT_PROBLEMS[problem]?.(details),
+  'misplaced-metadata': () => 'The shared metadata can only be used as the schema\'s Metadata.',
+});
+
+/** What the SDK `issue` means for the author; the SDK's message for a reason not mapped here. */
+const messageOf = ({ reason, details, message }) => SDK_MESSAGES[reason]?.(details ?? {})
+  ?? message;
 
 const isError = (issue) => (issue.severity ?? 'error') === 'error';
 
@@ -69,14 +105,22 @@ export function schemaIssues(model) {
     while (pointer && !byPointer.has(pointer)) pointer = pointer.slice(0, pointer.lastIndexOf('/'));
     return byPointer.get(pointer) ?? model.root.id;
   };
-  return (result.schemaIssues ?? []).filter(({ reason }) => !HANDLED.has(reason)).map((issue) => ({
-    code: `sdk-${issue.reason}`,
-    severity: issue.severity ?? 'error',
-    message: issue.message,
-    nodeId: nodeFor(issue.schemaPath),
-    schemaPath: issue.schemaPath ?? '',
-    field: ISSUE_FIELDS[issue.reason],
-  }));
+  const issues = (result.schemaIssues ?? []).filter(({ reason }) => !HANDLED.has(reason));
+  return issues.flatMap((issue) => {
+    const mapped = {
+      code: `sdk-${issue.reason}`,
+      severity: issue.severity ?? 'error',
+      message: messageOf(issue),
+      nodeId: nodeFor(issue.schemaPath),
+      schemaPath: issue.schemaPath ?? '',
+      field: ISSUE_FIELDS[issue.reason],
+    };
+    const keywords = issue.reason === ADJACENT_KEYWORDS ? issue.details?.keywords ?? [] : [];
+    if (!keywords.length) return [mapped];
+    return keywords.map((keyword) => ({
+      ...mapped, keyword, message: `"${keyword}" is not allowed on this element.`,
+    }));
+  });
 }
 
 const VALUE = '/data/value';

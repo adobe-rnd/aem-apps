@@ -42,6 +42,10 @@ describe('schema model SDK bridge', () => {
       ['sdk-external-ref', ext.id],
     ]);
     expect(issues[0]).to.include({ severity: 'error', field: 'pattern' });
+    expect(issues.map((i) => i.message)).to.deep.equal([
+      'The pattern is not a valid regular expression.',
+      'It uses a definition from outside this schema, which is not supported.',
+    ]);
     expect(schemaIssues(parseSchema({ type: 'object', properties: {} }))).to.deep.equal([]);
   });
 

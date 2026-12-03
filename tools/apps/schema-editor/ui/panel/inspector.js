@@ -31,22 +31,22 @@ export function sectionsFor(entry, role = null) {
   if (!entry) return [];
   const { node, parent } = entry;
   if (isReadOnlyRole(role)) return ['metadata'];
-  if (node.kind === 'unsupported') return ['unsupported', 'advanced'];
+  if (node.kind === 'unsupported') return ['unsupported'];
   if (role === 'data') {
     // A component usage only switches between a Group and a List after it is detached.
-    if (node.kind === 'ref') return ['general', 'reference', 'advanced'];
+    if (node.kind === 'ref') return ['general', 'reference'];
     const [general, ...rest] = elementFor(node)?.sections ?? ['general'];
-    return [general, 'data', ...rest, 'advanced'];
+    return [general, 'data', ...rest];
   }
 
   const head = headOf(entry);
   const top = head ? [head] : [];
   const behavior = parent ? ['behavior'] : [];
-  if (node.kind === 'ref') return [...top, 'general', ...behavior, 'reference', 'advanced'];
+  if (node.kind === 'ref') return [...top, 'general', ...behavior, 'reference'];
 
   const [general, ...rest] = elementFor(node)?.sections ?? ['general'];
   const reuse = parent && (node.kind === 'object' || node.kind === 'array') ? ['reuse'] : [];
-  return [...top, general, ...behavior, ...rest, ...reuse, 'advanced'];
+  return [...top, general, ...behavior, ...rest, ...reuse];
 }
 
 /** Whether the node sits directly in a Group, i.e. has a key and can be required. */

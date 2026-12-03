@@ -44,7 +44,7 @@ describe('schema model lint', () => {
       },
     })));
     const issue = issues.find((i) => i.code === 'unsupported-keyword');
-    expect(issue).to.include({ field: 'advanced', keyword: 'additionalProperties' });
+    expect(issue).to.include({ keyword: 'additionalProperties' });
     expect(issues.filter((i) => i.code !== 'unsupported-keyword' && 'keyword' in i)).to.deep.equal([]);
   });
 
@@ -102,8 +102,8 @@ describe('schema model lint', () => {
     }));
     expect(lint(model).map((i) => [i.code, i.severity, i.message])).to.deep.equal([
       ['R9-invalid-key', 'warning', 'Keys should start with a letter and use only letters, digits or "-". Renaming it orphans saved content.'],
-      ['R4-missing-title', 'warning', 'Add a label. Until then, forms show its key.'],
-      ['R4-missing-title', 'warning', "Add a label. Until then, forms show the list's label."],
+      ['R4-missing-title', 'warning', "Label is missing. Forms display the field's key instead."],
+      ['R4-missing-title', 'warning', "Label is missing. Forms display the list's label instead."],
     ]);
 
     const [field] = model.root.children;

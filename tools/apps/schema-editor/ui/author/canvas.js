@@ -26,7 +26,7 @@ import {
   buttons, shared, form, loadStyle,
 } from '../shared/styles.js';
 import {
-  kindLabel, constraintChips, cardIcon, useCounts,
+  kindLabel, constraintChips, cardIcon, useCounts, unsupportedReason,
 } from './card-info.js';
 import { cardMenuItems } from './card-menu.js';
 import {
@@ -504,7 +504,8 @@ class SeCanvas extends LitElement {
         ${expanded ? this._renderBody(open, level, partOf, blocked
     ? renderBlockedNote(open.def) : nothing) : nothing}
         ${node.kind === 'unsupported' ? html`<p class="unsupported-note muted">
-          This part of the schema can't be edited visually. It is kept as is.</p>` : nothing}
+          ${unsupportedReason(node)} It can't be edited here and is kept unchanged when you
+          save.</p>` : nothing}
       </div>
     `;
   }

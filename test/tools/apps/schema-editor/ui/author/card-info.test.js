@@ -16,8 +16,18 @@
 import { describe, it } from 'node:test';
 import { expect } from '../../expect.js';
 import {
-  assetFields, cardIcon, compactChips, constraintChips,
+  assetFields, cardIcon, compactChips, constraintChips, kindLabel, unsupportedReason,
 } from '../../../../../../tools/apps/schema-editor/ui/author/card-info.js';
+
+describe('unsupported parts', () => {
+  it('explain why in plain words, never with a rule code', () => {
+    const root = { kind: 'unsupported', reason: 'R11-root-type' };
+    expect(kindLabel({}, root)).to.equal('Unsupported');
+    expect(unsupportedReason(root)).to.equal('The top level of a schema must be a Group or a List.');
+    expect(unsupportedReason({ kind: 'unsupported', reason: 'something-new' }))
+      .to.equal('Its definition is not one the editor supports.');
+  });
+});
 
 describe('card icon', () => {
   it('leads every card with its type icon', () => {

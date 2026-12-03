@@ -15,7 +15,6 @@
  */
 import { html, nothing } from 'da-lit';
 import { updateNode } from '../../core/model/commands.js';
-import { removeExtra } from './sections/advanced.js';
 import { documentRole } from '../../core/model/document.js';
 import {
   findNode, labelOf, breadcrumb, refUsages,
@@ -45,6 +44,13 @@ const VIEWS = [
     value: 'json', label: 'Show preview', icon: iconHref('code'), iconOnly: true,
   },
 ];
+
+/** Drops the keyword `keyword`, kept as-is on save, from the node. */
+function removeExtra(ctx, keyword) {
+  const rest = { ...ctx.node.extras };
+  delete rest[keyword];
+  ctx.update({ extras: Object.keys(rest).length ? rest : undefined });
+}
 
 /**
  * The inspector: the selected node as Settings (laid out by `sectionsFor`) or Preview. Owns the

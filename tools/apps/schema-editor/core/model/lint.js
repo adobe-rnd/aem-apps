@@ -41,7 +41,7 @@ const MAX_DEPTH = 4;
 
 // Parts kept as-is that the SDK accepts; it reports the other reasons itself.
 const UNSUPPORTED_REASONS = {
-  'R11-root-type': ['error', 'The schema must be a Group or a List.'],
+  'R11-root-type': ['error', 'The top level of a schema must be a Group or a List.'],
 };
 
 const isNonNegativeInt = (v) => Number.isInteger(v) && v >= 0;
@@ -71,7 +71,7 @@ function lintExtras(node, report, role) {
   if (REFERENCES.includes(node.kind)) return;
   Object.keys(node.extras ?? {}).forEach((keyword) => {
     if (ROLE_KEYWORDS[role]?.includes(keyword)) return;
-    const at = { field: 'advanced', keyword };
+    const at = { keyword };
     if (node.kind === 'string' && STRING_EXCLUSIVE.includes(keyword)) {
       const value = node.extras[keyword];
       if (keyword === 'format' && node.variant === 'text') {
@@ -128,7 +128,7 @@ function lintString(node, report) {
   if (node.variant !== 'choice') return;
   ['minLength', 'maxLength', 'pattern'].forEach((field) => {
     if (node[field] !== undefined) {
-      report('choice-constraint', 'info', `"${field}" also applies to a Choice but can't be edited here.`, { field: 'advanced' });
+      report('choice-constraint', 'info', `"${field}" also applies to a Choice but can't be edited here.`, {});
     }
   });
   if (!Array.isArray(node.enum) || !node.enum.length) {
@@ -157,7 +157,7 @@ function lintNode(entry, report, role) {
 
   if (node.kind === 'unsupported') {
     const [severity, message] = UNSUPPORTED_REASONS[node.reason] ?? [];
-    if (severity) report(node.reason, severity, `${message} It is kept as-is.`, { field: 'advanced' });
+    if (severity) report(node.reason, severity, `${message} It is kept unchanged when you save.`, {});
     return;
   }
   lintExtras(node, report, role);
@@ -165,8 +165,8 @@ function lintNode(entry, report, role) {
 
   if (!String(node.title ?? '').trim()) {
     if (node.savedUntitled) {
-      const fallback = entry.parent?.kind === 'array' ? 'the list\'s label' : 'its key';
-      report('R4-missing-title', 'warning', `Add a label. Until then, forms show ${fallback}.`, { field: 'title' });
+      const fallback = entry.parent?.kind === 'array' ? 'the list\'s label' : 'the field\'s key';
+      report('R4-missing-title', 'warning', `Label is missing. Forms display ${fallback} instead.`, { field: 'title' });
     } else {
       report('R4-missing-title', 'error', 'Label is required.', { field: 'title' });
     }

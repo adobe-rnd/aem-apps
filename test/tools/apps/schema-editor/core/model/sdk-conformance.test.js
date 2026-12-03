@@ -490,7 +490,7 @@ describe('SC SDK conformance', () => {
       expect(lint(reopened)).to.deep.equal([]);
     });
 
-    it('keep keywords the SDK rejects next to the reference, and report them once', () => {
+    it('keep keywords the SDK rejects next to the reference, and report each to remove', () => {
       const json = {
         type: 'object',
         title: 'Root',
@@ -501,9 +501,12 @@ describe('SC SDK conformance', () => {
         },
       };
       const model = parseSchema(structuredClone(json), { name: 'r' });
-      expect(lint(model).map((i) => [i.code, i.severity, i.field])).to.deep.equal([
-        ['sdk-unsupported-adjacent-keywords', 'error', 'advanced'],
+      expect(lint(model).map((i) => [i.code, i.severity, i.keyword, i.message])).to.deep.equal([
+        ['sdk-unsupported-adjacent-keywords', 'error', 'examples', '"examples" is not allowed on this element.'],
+        ['sdk-unsupported-adjacent-keywords', 'error', 'x-ui', '"x-ui" is not allowed on this element.'],
+        ['sdk-unsupported-adjacent-keywords', 'error', '$comment', '"$comment" is not allowed on this element.'],
       ]);
+      expect(Object.keys(model.root.children[0].extras)).to.have.members(['examples', 'x-ui', '$comment']);
       expect(serializeSchema(model)).to.deep.equal(json);
       expect(validateSchema({ schema: json }).valid).to.equal(false);
     });

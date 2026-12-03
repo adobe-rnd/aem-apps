@@ -53,14 +53,32 @@ export function nodeIcon(node) {
   return elementFor(node)?.icon ?? 'text';
 }
 
-/** "Text", "Choice (4)", "List of Date", "Component: Contact", "Unsupported: oneOf". */
+// Why the editor can't edit a part, in the author's words: never the parser's reason code.
+const UNSUPPORTED_REASONS = {
+  'R1-missing-type': 'Its field type is not set.',
+  'R2-unsupported-type': 'Its field type is not one the editor supports.',
+  'R3-type-array': 'It allows more than one field type.',
+  'R6-tuple-items': 'It is a list that sets a different field type for each position.',
+  'R8-external-ref': 'It uses a definition from outside this schema.',
+  'R8-non-defs-ref': 'It points to a part of the schema that is not a component.',
+  'R8-unresolved-ref': 'It uses a component that does not exist.',
+  'R11-root-type': 'The top level of a schema must be a Group or a List.',
+  'unsupported-composition': 'It combines several alternative definitions.',
+};
+
+/** Why an unsupported part can't be edited, as a sentence for the author. */
+export function unsupportedReason(node) {
+  return UNSUPPORTED_REASONS[node?.reason] ?? 'Its definition is not one the editor supports.';
+}
+
+/** "Text", "Choice (4)", "List of Date", "Component: Contact", "Unsupported". */
 export function kindLabel(model, node) {
   if (!node) return '';
   if (node.kind === 'ref') {
     const def = componentOf(model, node);
     return `Component: ${def ? def.name : 'missing'}`;
   }
-  if (node.kind === 'unsupported') return `Unsupported: ${node.reason ?? 'keyword'}`;
+  if (node.kind === 'unsupported') return 'Unsupported';
   const element = elementFor(node);
   if (node.kind === 'array') {
     if (!node.item) return 'List';

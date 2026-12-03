@@ -246,20 +246,3 @@
   color: var(--s2-gray-700);
 }
 
-/* Advanced */
-
-.advanced summary {
-  cursor: pointer;
-}
-
-.extras {
-  display: grid;
-  gap: 8px;
-}
-
-.extra {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
