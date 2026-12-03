@@ -20,12 +20,16 @@
 import { validateSchema, validateData } from '../../../../deps/da-sc-sdk/dist/index.js';
 import { serializeNode, serializeSchema } from './serialize.js';
 import { sharedProperties } from './shared.js';
-import { walk } from './query.js';
+import { walk, LEGACY_DEFS_KEYWORD } from './query.js';
 
 // Inspector fields that show an SDK issue next to the keyword it is about.
 const ISSUE_FIELDS = Object.freeze({
   'invalid-pattern': 'pattern',
 });
+
+// The editor reads the components of an older schema from `definitions`; a command updates them.
+const DEPRECATED_DEFINITIONS = 'deprecated-definitions';
+export const UPDATE_DEFS_ACTION = 'update-defs-keyword';
 
 // The SDK lists the keywords not allowed next to a `$ref` in one issue; the editor reports each
 // on its own, so that its notice removes it.
@@ -115,6 +119,13 @@ export function schemaIssues(model) {
       schemaPath: issue.schemaPath ?? '',
       field: ISSUE_FIELDS[issue.reason],
     };
+    if (issue.reason === DEPRECATED_DEFINITIONS && model.defsKeyword === LEGACY_DEFS_KEYWORD) {
+      return [{
+        ...mapped,
+        message: 'Components use "definitions", which is deprecated and may stop working. Select Update to replace it with "$defs".',
+        action: UPDATE_DEFS_ACTION,
+      }];
+    }
     const keywords = issue.reason === ADJACENT_KEYWORDS ? issue.details?.keywords ?? [] : [];
     if (!keywords.length) return [mapped];
     return keywords.map((keyword) => ({

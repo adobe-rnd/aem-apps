@@ -18,7 +18,7 @@ import { expect } from '../../expect.js';
 import { parseSchema } from '../../../../../../tools/apps/schema-editor/core/model/parse.js';
 import { serializeSchema, stringifySchema } from '../../../../../../tools/apps/schema-editor/core/model/serialize.js';
 import { createNode } from '../../../../../../tools/apps/schema-editor/core/model/elements.js';
-import { COMPLETE_EXAMPLE } from './fixtures.js';
+import { COMPLETE_EXAMPLE, LEGACY_DEFINITIONS } from './fixtures.js';
 
 const roundTrip = (json) => serializeSchema(parseSchema(json, { name: 'x' }));
 
@@ -223,5 +223,15 @@ describe('schema model parse/serialize', () => {
     expect(json.required).to.deep.equal(['name', 'age']);
     expect(JSON.stringify(serializeSchema(parseSchema(json, { name: 'x' }))))
       .to.equal(JSON.stringify(json));
+  });
+
+  it('reads draft-07 "definitions" as components, and saves them there until updated', () => {
+    const model = parseSchema(LEGACY_DEFINITIONS, { name: 'x' });
+    const [address] = model.defs;
+    expect(model.defsKeyword).to.equal('definitions');
+    expect(address.name).to.equal('Address');
+    expect(model.root.children.map((c) => c.refDefId)).to.deep.equal([address.id, address.id]);
+    expect(model.root.extras).to.equal(undefined);
+    expect(serializeSchema(model)).to.deep.equal(LEGACY_DEFINITIONS);
   });
 });

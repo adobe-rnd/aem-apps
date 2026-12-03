@@ -33,11 +33,12 @@ import {
   makeComponent,
   lockKeys,
   changeDataKind,
+  updateDefsKeyword,
 } from '../../../../../../tools/apps/schema-editor/core/model/commands.js';
 import { createSchemaModel } from '../../../../../../tools/apps/schema-editor/core/model/document.js';
 import { findNode } from '../../../../../../tools/apps/schema-editor/core/model/query.js';
 import { lint } from '../../../../../../tools/apps/schema-editor/core/model/lint.js';
-import { COMPLETE_EXAMPLE } from './fixtures.js';
+import { COMPLETE_EXAMPLE, LEGACY_DEFINITIONS } from './fixtures.js';
 
 const load = (json) => parseSchema(json, { name: 'test' });
 const child = (model, key, parent = model.root) => parent.children.find((c) => c.key === key);
@@ -320,5 +321,20 @@ describe('document schema commands (Helix 6)', () => {
     expect(child(group, 'data').children.map((c) => c.key)).to.deep.equal(['lead']);
     expect(serializeSchema(group)).to.deep.equal(serializeSchema(filled));
     expect(() => changeDataKind(load(BASE), { kind: 'array' })).to.throw(CommandError);
+  });
+
+  it('updates "definitions" to "$defs" with every reference, which the SDK warning offers', () => {
+    const legacy = load(LEGACY_DEFINITIONS);
+    expect(lint(legacy).map((i) => [i.code, i.severity, i.nodeId, i.action])).to.deep.equal([
+      ['sdk-deprecated-definitions', 'warning', legacy.root.id, 'update-defs-keyword'],
+    ]);
+    const { model } = updateDefsKeyword(legacy);
+    const json = serializeSchema(model);
+    expect(json.definitions).to.equal(undefined);
+    expect(Object.keys(json.$defs)).to.deep.equal(['Address']);
+    expect([json.properties.home.$ref, json.properties.work.$ref])
+      .to.deep.equal(['#/$defs/Address', '#/$defs/Address']);
+    expect(lint(model)).to.deep.equal([]);
+    expect(updateDefsKeyword(model).model).to.equal(model);
   });
 });

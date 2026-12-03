@@ -17,6 +17,16 @@
 
 import { encodePointerToken } from './pointer.js';
 
+export const DEFS_KEYWORD = '$defs';
+// The draft-07 name of `$defs`, which the SDK warns about (`deprecated-definitions`).
+export const LEGACY_DEFS_KEYWORD = 'definitions';
+
+/**
+ * The keyword the model's components are saved under: `$defs`, or `definitions` for an older
+ * schema that the author hasn't updated yet (`updateDefsKeyword` in commands.js).
+ */
+export const defsKeywordOf = (model) => model?.defsKeyword ?? DEFS_KEYWORD;
+
 function* walkNode(node, ctx) {
   if (!node) return;
   yield { node, ...ctx };
@@ -58,7 +68,7 @@ export function* walk(model) {
     index: 0,
     def,
     path: [],
-    pointer: `/$defs/${encodePointerToken(def.name)}`,
+    pointer: `/${defsKeywordOf(model)}/${encodePointerToken(def.name)}`,
   })]);
 }
 

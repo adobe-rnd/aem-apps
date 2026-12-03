@@ -290,6 +290,16 @@ function detachedCopy(model, refNode) {
   return { ...copy, ...fields, id: refNode.id };
 }
 
+/**
+ * Saves the components of an older schema under `$defs`, not `definitions`: each reference to
+ * one follows, as references point to components by id.
+ */
+export function updateDefsKeyword(model) {
+  if (!model.defsKeyword) return { model, label: '' };
+  const { defsKeyword, ...next } = model;
+  return { model: next, label: 'Update components to $defs' };
+}
+
 /** Replaces a component usage with an editable copy of the component. */
 export function detachRef(model, { nodeId }) {
   const { node } = requireEntry(model, nodeId);

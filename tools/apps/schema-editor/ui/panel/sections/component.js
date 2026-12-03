@@ -18,7 +18,7 @@
 import { html, nothing } from 'da-lit';
 import { detachRef, renameDef } from '../../../core/model/commands.js';
 import {
-  breadcrumb, getDef, refUsages, wouldCreateCycle,
+  breadcrumb, defsKeywordOf, getDef, refUsages, wouldCreateCycle,
 } from '../../../core/model/query.js';
 import { icon } from '../../shared/icons.js';
 import { usageLabel } from '../../shared/format.js';
@@ -111,7 +111,7 @@ export function component(ctx) {
   };
   return section('component', 'Component', html`
     <se-input label="Component name" .value=${draft} required data-field="defName"
-      description="Used in the schema file as $defs/${def.name}."
+      description="Used in the schema file as ${defsKeywordOf(model)}/${def.name}."
       .error=${error ?? ''}
       @input=${(e) => ctx.view.set('nameDraft', e.target.value)}
       @keydown=${onKey}

@@ -23,7 +23,7 @@
 import { ELEMENTS, PRIMITIVE_KINDS, elementOf } from './elements.js';
 import { KEY_PATTERN, DEF_NAME_PATTERN } from './keys.js';
 import {
-  walk, siblingKeys, cyclicDefs, refUsages,
+  walk, siblingKeys, cyclicDefs, refUsages, defsKeywordOf,
 } from './query.js';
 import { encodePointerToken } from './pointer.js';
 import { checkValue, schemaIssues } from './sdk.js';
@@ -211,7 +211,7 @@ function lintDefs(model, issues) {
       message,
       nodeId: def.node.id,
       defId: def.id,
-      schemaPath: `/$defs/${encodePointerToken(def.name)}`,
+      schemaPath: `/${defsKeywordOf(model)}/${encodePointerToken(def.name)}`,
       field,
     });
     if (!def.name) {

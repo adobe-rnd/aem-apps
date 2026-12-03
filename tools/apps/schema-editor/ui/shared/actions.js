@@ -19,6 +19,7 @@
 import { html } from 'da-lit';
 import {
   insertNode, moveNode, removeNode, duplicateNode, makeComponent, addDef, deleteDef,
+  updateDefsKeyword,
 } from '../../core/model/commands.js';
 import { createNode, createRefNode } from '../../core/model/elements.js';
 import {
@@ -198,6 +199,15 @@ export async function deleteComponent(store, defId) {
   }
   const result = store.dispatch(deleteDef, { defId });
   if (result.ok) store.bus.toastRequest.emit({ message: `Deleted "${def.name}". Press ${modKey()}Z to undo.` });
+  return result;
+}
+
+/** Saves an older schema's components under `$defs`, with every reference to them. */
+export function updateComponentsKeyword(store) {
+  const result = store.dispatch(updateDefsKeyword);
+  if (result.ok) {
+    store.bus.toastRequest.emit({ message: `Updated to "$defs". Save to keep it, or press ${modKey()}Z to undo.` });
+  }
   return result;
 }
 

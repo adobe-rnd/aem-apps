@@ -17,6 +17,8 @@ import { html, nothing } from 'da-lit';
 import { countIssues } from '../../core/model/lint.js';
 import { isBreaking } from '../../core/model/compat.js';
 import { findNode, breadcrumb } from '../../core/model/query.js';
+import { UPDATE_DEFS_ACTION } from '../../core/model/sdk.js';
+import { updateComponentsKeyword } from '../shared/actions.js';
 import { icon, severityIcon } from '../shared/icons.js';
 import { nodeIcon } from '../author/card-info.js';
 import { SEVERITY_NAME, plural, severityCount } from '../shared/format.js';
@@ -102,6 +104,9 @@ class SeIssues extends PanelView {
           <span>${issue.message}</span>
           ${this._renderLocation(issue, group)}
         </span>
+        ${issue.action === UPDATE_DEFS_ACTION ? html`
+          <button type="button" class="nx-action-btn-quiet issue-action"
+            @click=${() => updateComponentsKeyword(this.store)}>Update</button>` : nothing}
       </li>
     `;
   }

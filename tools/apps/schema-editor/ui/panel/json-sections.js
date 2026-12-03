@@ -16,7 +16,7 @@
 // What the Properties Preview view shows for a node, as saved. Pure, so it is unit-tested.
 
 import { serializeNode, defNameResolver, stringifySchema } from '../../core/model/serialize.js';
-import { getDef } from '../../core/model/query.js';
+import { getDef, defsKeywordOf } from '../../core/model/query.js';
 import { elementFor } from '../../core/model/elements.js';
 import { sharedSchemaOf } from '../../core/model/shared.js';
 
@@ -26,7 +26,7 @@ function componentSection(model, def) {
   return {
     title: `The ${def.name} component`,
     what: `${def.name} JSON`,
-    json: pretty(serializeNode(def.node, defNameResolver(model))),
+    json: pretty(serializeNode(def.node, defNameResolver(model), defsKeywordOf(model))),
   };
 }
 
@@ -48,7 +48,7 @@ export function jsonSections(model, node) {
   const own = model.defs.find((def) => def.node === node);
   if (own) return [componentSection(model, own)];
 
-  const json = pretty(serializeNode(node, defNameResolver(model)));
+  const json = pretty(serializeNode(node, defNameResolver(model), defsKeywordOf(model)));
   const def = node.kind === 'ref' ? getDef(model, node.refDefId) : null;
   const asset = sharedSchemaOf(node);
   if (!def && !asset) return [{ title: 'JSON of this element', what: 'JSON', json }];

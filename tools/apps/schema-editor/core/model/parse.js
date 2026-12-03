@@ -21,11 +21,11 @@ import { FORMAT_VARIANTS, SEMANTIC_VARIANTS, createId } from './elements.js';
 import { sharedSchemaRef } from './shared.js';
 import { decodePointerToken } from './pointer.js';
 import { isPlainObject } from './json.js';
+import { DEFS_KEYWORD, LEGACY_DEFS_KEYWORD } from './query.js';
 
 const TYPES = ['string', 'number', 'integer', 'boolean', 'object', 'array'];
 const COMPOSITION = ['allOf', 'anyOf', 'oneOf', 'not', 'if', 'then', 'else'];
 const ROOT_ONLY_KEYWORDS = Object.freeze(['$schema', '$id', '$vocabulary']);
-const DEFS_PREFIX = '#/$defs/';
 // Keywords next to a shared `$ref` that the inspector edits.
 const SHARED_ANNOTATIONS = Object.freeze(['title', 'description', 'readOnly', 'default']);
 
@@ -108,10 +108,11 @@ function parseRef(json, ctx) {
   if (typeof ref !== 'string' || !ref.startsWith('#')) {
     return unsupported(json, 'R8-external-ref');
   }
-  if (!ref.startsWith(DEFS_PREFIX) || ref.slice(DEFS_PREFIX.length).includes('/')) {
+  const { defsPrefix } = ctx;
+  if (!ref.startsWith(defsPrefix) || ref.slice(defsPrefix.length).includes('/')) {
     return unsupported(json, 'R8-non-defs-ref');
   }
-  const name = decodePointerToken(ref.slice(DEFS_PREFIX.length));
+  const name = decodePointerToken(ref.slice(defsPrefix.length));
   const defId = ctx.defIds.get(name);
   if (!defId) return unsupported(json, 'R8-unresolved-ref');
   const node = {
@@ -188,9 +189,12 @@ function parseNode(json, ctx) {
 // eslint-disable-next-line import/prefer-default-export
 export function parseSchema(json, { name = '', document = false } = {}) {
   const source = isPlainObject(json) ? json : {};
-  const rawDefs = isPlainObject(source.$defs) ? source.$defs : {};
+  // An older schema with only the draft-07 `definitions` keeps it until the author updates it.
+  const defsKeyword = source.$defs === undefined && isPlainObject(source[LEGACY_DEFS_KEYWORD])
+    ? LEGACY_DEFS_KEYWORD : DEFS_KEYWORD;
+  const rawDefs = isPlainObject(source[defsKeyword]) ? source[defsKeyword] : {};
   const defIds = new Map(Object.keys(rawDefs).map((defName) => [defName, createId()]));
-  const ctx = { defIds };
+  const ctx = { defIds, defsPrefix: `#/${defsKeyword}/` };
 
   const defs = Object.entries(rawDefs).map(([defName, defJson]) => ({
     id: defIds.get(defName),
@@ -202,8 +206,8 @@ export function parseSchema(json, { name = '', document = false } = {}) {
   const rootJson = {};
   Object.entries(source).forEach(([key, value]) => {
     if (ROOT_ONLY_KEYWORDS.includes(key)) rootExtras[key] = value;
-    // `$defs`, when an object, is parsed above.
-    else if (key !== '$defs' || !isPlainObject(value)) rootJson[key] = value;
+    // The components, when an object, are parsed above.
+    else if (key !== defsKeyword || !isPlainObject(value)) rootJson[key] = value;
   });
 
   let root;
@@ -219,6 +223,7 @@ export function parseSchema(json, { name = '', document = false } = {}) {
   const model = {
     version: 1, name, root, defs, rootExtras,
   };
+  if (defsKeyword !== DEFS_KEYWORD) model.defsKeyword = defsKeyword;
   if (document) model.document = true;
   return model;
 }

@@ -199,3 +199,20 @@ export const COMPLETE_EXAMPLE = {
     },
   },
 };
+
+// An older schema whose components are under the draft-07 `definitions`; two fields use one.
+export const LEGACY_DEFINITIONS = {
+  type: 'object',
+  title: 'Contact',
+  definitions: {
+    Address: {
+      type: 'object',
+      title: 'Address',
+      properties: { city: { type: 'string', title: 'City' } },
+    },
+  },
+  properties: {
+    home: { $ref: '#/definitions/Address', title: 'Home' },
+    work: { $ref: '#/definitions/Address', title: 'Work' },
+  },
+};

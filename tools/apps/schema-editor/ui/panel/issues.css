@@ -175,6 +175,11 @@
   overflow-wrap: anywhere;
 }
 
+.issue-action {
+  flex: none;
+  margin-block: -2px;
+}
+
 .path {
   overflow: hidden;
   font-size: var(--s2-component-s-regular-font-size);

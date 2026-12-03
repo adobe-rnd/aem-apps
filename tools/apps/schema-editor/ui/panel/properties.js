@@ -15,6 +15,8 @@
  */
 import { html, nothing } from 'da-lit';
 import { updateNode } from '../../core/model/commands.js';
+import { UPDATE_DEFS_ACTION } from '../../core/model/sdk.js';
+import { updateComponentsKeyword } from '../shared/actions.js';
 import { documentRole } from '../../core/model/document.js';
 import {
   findNode, labelOf, breadcrumb, refUsages,
@@ -186,6 +188,9 @@ class SeProperties extends PanelView {
               <button type="button" class="nx-action-btn-quiet notice-action"
                 aria-label="Remove ${issue.keyword}"
                 @click=${() => removeExtra(ctx, issue.keyword)}>Remove</button>` : nothing}
+            ${issue.action === UPDATE_DEFS_ACTION ? html`
+              <button type="button" class="nx-action-btn-quiet notice-action"
+                @click=${() => updateComponentsKeyword(ctx.store)}>Update</button>` : nothing}
           </li>
         `)}
       </ul>
