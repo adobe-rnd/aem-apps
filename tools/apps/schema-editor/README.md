@@ -194,7 +194,7 @@ extend the editor.
 - The Structured Content SDK, bundled with the app in `tools/deps/da-sc-sdk`
   from the pinned `@adobe/da-sc-sdk` devDependency. It is the single source of
   truth for what a schema and its data may be: the editor uses its
-  `validateSchema`, `validateData` and `getSharedSchema` and never re-implements
+  `validateSchema`, `validateData`, `getSharedSchema` and `toDocumentSchema` and never re-implements
   their rules. The editor adds only authoring rules the SDK doesn't have.
 - The DA app SDK: `https://da.live/nx/utils/sdk.js` (token, context).
 
