@@ -1,0 +1,68 @@
+/*
+ * Copyright 2026 Adobe Systems Incorporated
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+const failure = (resp) => ({ error: 'Request failed.', status: resp?.status });
+const done = (resp) => (resp?.ok ? { ok: true } : failure(resp));
+
+// The media type of a document follows its extension, as in nx2's `TYPE_MAP`.
+// LEGACY(step 1): `html`, the media type of the legacy `.html` schemas — see
+// compatibility-and-retirement.md
+const TYPES = { html: 'text/html', json: 'application/json' };
+const typeOf = (path) => TYPES[path.slice(path.lastIndexOf('.') + 1).toLowerCase()];
+
+/**
+ * Lists, reads, writes and removes the documents of absolute paths, `/{org}/{site}/...`, on one
+ * backend. The backend gives the URLs of a path (`locate`), the folder items of a listed page
+ * (`items`, DA's `{ name, ext?, path, lastModified? }`) and the request that uploads a document
+ * (`upload`).
+ */
+// eslint-disable-next-line import/prefer-default-export
+export function createDaSource(request, backend) {
+  // Every page of the folder, or only the first with `firstPage`.
+  async function listFrom(url, { path, firstPage }, continuationToken) {
+    const headers = continuationToken ? { 'da-continuation-token': continuationToken } : {};
+    const resp = await request(url, { headers });
+    const page = resp?.ok ? await resp.json().catch(() => undefined) : undefined;
+    if (!Array.isArray(page)) return failure(resp);
+    const items = backend.items(page, path);
+    const next = resp.headers.get('da-continuation-token');
+    if (!next || firstPage) return { items };
+    const rest = await listFrom(url, { path, firstPage }, next);
+    return rest.error ? rest : { items: [...items, ...rest.items] };
+  }
+
+  async function list(args) {
+    return listFrom((await backend.locate(args.path)).list, args);
+  }
+
+  async function read({ path }) {
+    const resp = await request((await backend.locate(path)).source);
+    const text = resp?.ok ? await resp.text().catch(() => undefined) : undefined;
+    return text === undefined ? failure(resp) : { text };
+  }
+
+  async function write({ path, text }) {
+    const { source } = await backend.locate(path);
+    return done(await request(source, backend.upload(text, typeOf(path))));
+  }
+
+  async function remove({ path }) {
+    return done(await request((await backend.locate(path)).source, { method: 'DELETE' }));
+  }
+
+  return {
+    list, read, write, remove,
+  };
+}

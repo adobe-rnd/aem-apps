@@ -1,0 +1,73 @@
+.message {
+  margin: 0;
+  max-width: 48ch;
+  line-height: 1.5;
+}
+
+nx-dialog.is-wide {
+  --nx-dialog-min-width: 680px;
+  --nx-dialog-max-width: 680px;
+}
+
+nx-dialog.is-wide .message {
+  max-width: none;
+}
+
+.details {
+  display: grid;
+  max-width: 52ch;
+  max-height: 40vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--s2-gray-200);
+  border-radius: 8px;
+  list-style: none;
+}
+
+.details li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.details li + li {
+  border-top: 1px solid var(--s2-gray-200);
+}
+
+.details .icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--s2-orange-900, #cb5d00);
+}
+
+.detail-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.detail-where {
+  overflow-wrap: anywhere;
+  font-weight: 700;
+  color: var(--s2-gray-900);
+}
+
+.detail-message {
+  color: var(--s2-gray-800);
+}
+
+.nx-form-btn-primary.is-destructive {
+  background: var(--s2-red-900);
+
+  &:hover:not(:disabled) {
+    background: var(--s2-red-1000);
+  }
+}
+
+form {
+  display: grid;
+  gap: 16px;
+}
