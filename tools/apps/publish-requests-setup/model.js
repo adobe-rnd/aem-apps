@@ -743,11 +743,25 @@ export function problemCode({ status, data }) {
   return data?.code || null;
 }
 
-const PERMISSIONS_MODES = ['restricted', 'open', 'unknown'];
+// `site-roles`: a Helix 6 site, whose config access comes from the site's roles, not DA.
+const PERMISSIONS_MODES = ['restricted', 'open', 'unknown', 'site-roles'];
 
-/** A response's `permissionsMode` (`restricted`, `open` or `unknown`), else `fallback`. */
+/**
+ * A response's `permissionsMode` (`restricted`, `open`, `unknown` or `site-roles`), else
+ * `fallback`.
+ */
 export const permissionsModeOf = (data, fallback = 'unknown') => (
   PERMISSIONS_MODES.includes(data?.permissionsMode) ? data.permissionsMode : fallback);
+
+/**
+ * What a refusal says on Helix 6: the worker's own text once it knows the site is Helix 6
+ * (`hlx6: true` in its answer), else `text`. An older worker names basic_author and DA config
+ * write, which Helix 6 doesn't have.
+ */
+const hlx6Text = (text) => (data) => (data?.hlx6 === true && data.error) || text;
+
+// Helix 6 has no basic_* roles: author is the smallest one that can preview.
+const hlx6PreviewWriteText = hlx6Text('You need at least the author role on the Edge Delivery Services site.');
 
 /**
  * Maps `GET /api[/v2]/setup` onto the app's registration and workflow state. An outage, including
@@ -759,8 +773,10 @@ export function readSetup({ ok, status, data }, { hlx6: pinged = false } = {}) {
   const hlx6 = pinged === true || data?.hlx6 === true;
   if (!ok) {
     const problem = problemCode({ status, data });
+    const error = hlx6 && problem === 'preview-write-required'
+      ? hlx6PreviewWriteText(data) : data?.error;
     return {
-      registration: { status: 'unknown', code: problem, error: data?.error },
+      registration: { status: 'unknown', code: problem, error },
       workflow: null,
       canEdit: null,
       problem,
@@ -797,8 +813,11 @@ export function readSetup({ ok, status, data }, { hlx6: pinged = false } = {}) {
 
 export const PERMISSIONS_DOCS = 'https://www.aem.live/docs/ew/administering/permissions';
 
-/** The warning for an org whose DA config write is open to everyone, else null. */
-export const permissionsNotice = (mode) => (mode === 'open'
+/**
+ * The warning for an org whose DA config write is open to everyone, else null. Never on Helix 6,
+ * which has no DA permissions sheet: the site's roles decide, whatever an older worker reports.
+ */
+export const permissionsNotice = (mode, hlx6 = false) => (mode === 'open' && !hlx6
   ? "Anyone can change this site's config, including these settings: the DA org has no permissions sheet."
   : null);
 
@@ -867,12 +886,20 @@ const SAVE_MESSAGES = {
     : "This site uses, or would use, the org's rules, and you need read access to the org config for that. Nothing was saved. Ask an org config admin."),
 };
 
+// On Helix 6, instead of the messages that name basic_author or DA.
+const HLX6_SAVE_MESSAGES = {
+  'preview-write-required': hlx6PreviewWriteText,
+  'config-write-required': hlx6Text('You need the admin or config_admin role on this site to change its setup.'),
+  'config-too-large': () => "Saving this would make the site's config too large. Nothing was saved. Remove unused rows or tabs from the site config, then try again.",
+};
+
 /**
  * What a refused `POST /api[/v2]/workflow-config` or `/api/site-config` means, in the app's words:
  * the validation errors (with the inherited org rules called out), a message for a known code, or
- * null to fall back to the worker's text.
+ * null to fall back to the worker's text. On Helix 6 (`options.hlx6`) no message names
+ * basic_author or DA.
  */
-export function saveErrorText({ status, data }, section) {
+export function saveErrorText({ status, data }, section, { hlx6 = false } = {}) {
   const { errors, error, code } = data || {};
   if (errors?.length) {
     const problems = errors.map(describeProblem);
@@ -886,5 +913,6 @@ export function saveErrorText({ status, data }, section) {
     }
     return problems;
   }
+  if (hlx6 && HLX6_SAVE_MESSAGES[code]) return HLX6_SAVE_MESSAGES[code](data);
   return SAVE_MESSAGES[code]?.(section, error, status) || null;
 }

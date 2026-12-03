@@ -63,6 +63,10 @@ const SITE_PROBLEMS = {
   'preview-write-required': html`You need at least the <code>basic_author</code> role on the Edge Delivery Services site.`,
 };
 const ROLES_DOCS = 'https://www.aem.live/docs/authentication-setup-authoring#admin-roles';
+// Helix 6 roles, and the tool that assigns them (da.live's permissions page sends Helix 6 sites
+// there): Helix 6 has no DA permissions sheet and no basic_* roles.
+const HLX6_ROLES_DOCS = 'https://www.aem.live/docs/roles-permissions';
+const userAdminUrl = (org, site) => `https://tools.aem.live/tools/user-admin/index.html?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}`;
 const DEFAULT_PROVIDER_WARNING = "Adobe's default email provider is for proof-of-concept, demos and non-production use only. Production sites must use their own email provider (custom-api).";
 const VERSION_LABELS = { v1: 'Request Publish - Single Step', v2: 'Request Publish - Multi Step' };
 const VERSION_DOCS = {
@@ -78,6 +82,7 @@ const permissionsApp = (org, site) => `https://da.live/config/permissions#/${org
 // The workflow picker's "Add a workflow" option: not a workflow name (names are trimmed).
 const ADD_WORKFLOW = ' add';
 const NO_ACCESS = 'You need config admin rights for this site to change its setup. Ask a config admin.';
+const HLX6_NO_ACCESS = html`You need the <code>admin</code> or <code>config_admin</code> role on this site to change its setup. Ask a site admin.`;
 // Worker registration `field`s and the inputs that edit them.
 const FIELD_INPUTS = {
   apiUrl: 'apiUrl',
@@ -264,6 +269,10 @@ class PublishRequestsSetup extends LitElement {
   }
 
   problemText(code, error) {
+    // On Helix 6, readSetup names the role in `error`: there are no basic_* roles.
+    if (code === 'preview-write-required' && this._hlx6) {
+      return html`${error} <a href=${HLX6_ROLES_DOCS} target="_blank" rel="noopener">Roles and permissions</a>`;
+    }
     if (code === 'preview-write-required') {
       return html`${SITE_PROBLEMS[code]} <a href=${ROLES_DOCS} target="_blank" rel="noopener">Admin roles</a>`;
     }
@@ -475,7 +484,7 @@ class PublishRequestsSetup extends LitElement {
     }
     const { error, code } = result.data;
     if (code === 'config-write-required') this._readOnly = true;
-    const problems = saveErrorText(result, section);
+    const problems = saveErrorText(result, section, { hlx6: this._hlx6 });
     const definite = SITE_PROBLEMS[problemCode(result)];
     this.showResult(section, 'error', problems || definite || error || `Couldn't save (${result.status}).`);
   }
@@ -580,7 +589,7 @@ class PublishRequestsSetup extends LitElement {
       const { code, error, field } = result.data;
       if (code === 'config-write-required') this._readOnly = true;
       const input = FIELD_INPUTS[/^[A-Za-z]+/.exec(field || '')?.[0]] || CODE_INPUTS[code];
-      this.registrationError(input, saveErrorText(result, 'registration')
+      this.registrationError(input, saveErrorText(result, 'registration', { hlx6: this._hlx6 })
         || SITE_PROBLEMS[problemCode(result)] || error || `Registration failed (${result.status}).`);
       return;
     }
@@ -801,7 +810,7 @@ class PublishRequestsSetup extends LitElement {
     const description = {
       registered: 'Onboards the site to use Request Publish.',
       unregistered: 'Register the site so the publish requests service can send approval emails.',
-      unknown: SITE_PROBLEMS[reg.code] ? this.problemText(reg.code) : `${UNAVAILABLE} The other sections still work.`,
+      unknown: SITE_PROBLEMS[reg.code] ? this.problemText(reg.code, reg.error) : `${UNAVAILABLE} The other sections still work.`,
     }[reg.status];
     return this.renderSection({
       key: 'registration',
@@ -847,12 +856,28 @@ class PublishRequestsSetup extends LitElement {
       ${otherOnSite && installed && !replacing.length ? html`
         <div class="message info">Saving replaces the ${VERSION_LABELS[other]} extension and app rows.</div>
       ` : nothing}
+      ${this._hlx6 ? this.renderSiteRolesHint() : html`
       <p class="form-hint">
         Adds the Request Publish extension and app to this site's Experience Workspace config.
         Authors and approvers also need write access to <code>/.da/publish-workflow-requests.json</code>
         in the org's <a href=${permissionsApp(this._org, this._site)} target="_blank" rel="noopener">Experience Workspace permissions</a>.
       </p>
+      `}
       ${this.renderEditorActions('install', () => this.saveInstall())}
+    `;
+  }
+
+  // Helix 6 has no permission for the requests sheet itself: the site's roles cover it.
+  renderSiteRolesHint() {
+    return html`
+      <p class="form-hint">
+        Adds the Request Publish extension and app to this site's Experience Workspace config.
+        This site has no separate permission for <code>/.da/publish-workflow-requests.json</code>:
+        requesters and approvers of earlier steps need the <code>author</code> role,
+        and final approvers, who publish, need <code>publish</code>.
+        Roles apply to the whole site until path permissions are available.
+        Assign them in <a href=${userAdminUrl(this._org, this._site)} target="_blank" rel="noopener">User Admin</a>.
+      </p>
     `;
   }
 
@@ -1151,14 +1176,22 @@ class PublishRequestsSetup extends LitElement {
         editable: workflowReady && this.source !== 'org',
       },
     ];
-    const openPermissions = permissionsNotice(this._permissionsMode);
+    const openPermissions = permissionsNotice(this._permissionsMode, this._hlx6);
     return html`
       ${openPermissions ? html`<div class="message warning" role="status">${openPermissions}
         <a href=${PERMISSIONS_DOCS} target="_blank" rel="noopener">Set up DA permissions</a></div>` : nothing}
-      ${this._readOnly ? html`<div class="message info" role="status">${NO_ACCESS}</div>` : nothing}
+      ${this._readOnly && !this._hlx6 ? html`<div class="message info" role="status">${NO_ACCESS}</div>` : nothing}
+      ${this._hlx6 ? this.renderSiteRolesNote() : nothing}
       ${this.renderRegistration()}
       ${sections.map((section) => this.renderSection(section))}
     `;
+  }
+
+  // Helix 6, instead of the DA permissions warning: who may change the setup.
+  renderSiteRolesNote() {
+    const text = this._readOnly ? HLX6_NO_ACCESS : html`Changing this setup needs the <code>admin</code> or <code>config_admin</code> role on this site, assigned in
+      <a href=${userAdminUrl(this._org, this._site)} target="_blank" rel="noopener">User Admin</a>.`;
+    return html`<div class="message info" role="status">${text}</div>`;
   }
 
   renderContent() {
