@@ -30,13 +30,14 @@ has no approval rules.
 
 ## How loading and saving work
 
-Loading reads the site and org DA config in parallel (`admin.da.live/config/{org}/{site}/`, read only)
+Loading reads the site and org DA config in parallel (`admin.da.live/config/{org}/{site}/`, read only;
+a [Helix 6](#helix-6) site's config comes from api.aem.live)
 to detect the installed version, then makes one worker call: `GET /api/setup` (Single Step) or
 `/api/v2/setup` (Multi Step). It returns the registration, the provider options, `canEdit`, `installed`
 and the workflow config view. The worker's `installed` wins over the app's own detection, since a DA
 read can be up to a minute old. A `site-not-found` answer means the Edge Delivery Services site
 doesn't exist yet, and nothing is offered; `preview-write-required` means the user needs at least the
-`basic_author` role. A `503` (including a registration the worker can't read,
+`basic_author` role (`author` on Helix 6). A `503` (including a registration the worker can't read,
 `registration-unavailable`) or a network failure is shown as the service not answering, never as
 an unregistered site.
 
@@ -71,10 +72,41 @@ config), the app shows a short warning linking to
 
 Authors and approvers also need write access to `/.da/publish-workflow-requests.json`. That's set in
 the org's Experience Workspace permissions (`https://da.live/config/permissions#/{org}/{site}`, linked
-from App Version), which this app doesn't edit.
+from App Version), which this app doesn't edit. Helix 6 sites have site roles instead: see
+[Helix 6](#helix-6).
 
 The app follows the color scheme stored for its own origin, else the OS setting: the da.live shell
 doesn't pass its theme to apps.
+
+## Helix 6
+
+A site runs on Helix 6 when the anonymous admin ping (`admin.hlx.page/ping/{org}/{site}`) sends
+`x-api-upgrade-available` (`isHlx6` in `tools/shared/hlx6.js`), or when the worker answers
+`hlx6: true` (with `permissionsMode: "site-roles"`). Workers from before that contract send
+neither, so the app's own ping comes first. For such a site:
+
+- **Config:** the site config is the site's `editor.da` config, read with the user's token from
+  `api.aem.live/{org}/sites/{site}/config/editor/da.json` (`{ tab: rows[] }`, read in DA's sheet
+  shape). The org fallback stays on DA (`admin.da.live/config/{org}/`). The site is never read
+  from `admin.da.live`: it answers for Helix 6 sites only after DA's own config permission check,
+  which says nothing about the site's roles.
+- **Read-only:** the page is read-only when the worker's `canEdit` (config write on api.aem.live)
+  is `false` or api.aem.live refuses the read (`401`/`403`), never because of a DA answer.
+- **Roles:** there's no DA permissions sheet and there are no `basic_*` roles. Changing the setup
+  needs the site's `admin` or `config_admin` role. Requesters and approvers of earlier steps need
+  `author`, the smallest role that can write `/.da/publish-workflow-requests.json`; final
+  approvers need `publish`.
+  `view` isn't enough, as the worker needs preview write at the site root. Roles apply to the
+  whole site until path permissions are available; they are assigned in
+  [User Admin](https://tools.aem.live/tools/user-admin/index.html) and listed in
+  [Roles and permissions](https://www.aem.live/docs/roles-permissions). The app names these roles
+  instead of showing the DA permissions warning, asking for `basic_author` or DA config write, or
+  naming DA's 2 MiB config limit. It shows the worker's own text for those refusals only when that
+  answer says `hlx6: true`.
+- **No role mapping:** a site config without a role mapping (`access.admin.role`) gives da.live
+  users no role at all, unless `access.admin.defaultRole` is set.
+- **Never preview `/.da/`:** a previewed `/.da/*.json` is served publicly on `aem.page`, so a
+  preview of the requests sheet publishes requester and approver emails and comments.
 
 ## Files
 
@@ -83,5 +115,5 @@ doesn't pass its theme to apps.
 | `publish-requests-setup.html` | Entry HTML that loads the DA SDK and the app |
 | `publish-requests-setup.js` | Lit component: site picker, sections, editors |
 | `publish-requests-setup.css` | S2-token styles |
-| `api.js` | Worker setup, registration and workflow-config calls; DA config reads |
+| `api.js` | Worker setup, registration and workflow-config calls; site and org config reads (DA, or api.aem.live for a Helix 6 site) |
 | `model.js` | Pure config logic: version detection, editor drafts and row mapping, the 409 merge, setup response mapping (tests in `test/tools/apps/publish-requests-setup/`) |
