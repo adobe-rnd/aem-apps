@@ -158,6 +158,31 @@ await test('missing comparison method omits native review and offers preview and
   await check({ ...base, approvable: [row] }, true);
   await check({ ...base, steps: twoSteps, page: [row] }, true);
 });
+await test('Helix 6 shows Review changes as coming soon to authors and approvers and never opens it', async () => {
+  const selections = [];
+  const workspace = createWorkspaceActions({
+    actions: { openComparison: (selection) => { selections.push(selection); } },
+    hlx6: true,
+  });
+  const check = async (data, pending = false) => {
+    await show(data);
+    current.workspace = workspace;
+    if (pending) await open();
+    else await tick();
+    const review = [...current.shadowRoot.querySelectorAll('button')].find((item) => item.textContent.includes('Review changes'));
+    assert(review?.disabled, 'Review changes is not disabled');
+    assert(review.querySelector('.badge')?.textContent === 'Coming soon', 'coming soon badge missing');
+    const hint = current.shadowRoot.getElementById(review.getAttribute('aria-describedby'));
+    assert(hint?.textContent.startsWith("Comparing changes isn't available on Helix 6 sites yet."), 'coming soon is not explained');
+    review.click();
+    await tick();
+    assert(selections.length === 0, 'a Helix 6 comparison was opened');
+    assert(current.shadowRoot.querySelector('a[href*=".aem.page/"]') && current.shadowRoot.querySelector('a[href*=".aem.live/"]'), 'preview or live link missing');
+  };
+  await check(base);
+  await check({ ...base, own: [row] }, true);
+  await check({ ...base, approvable: [row] }, true);
+});
 await test('late comparison failure cannot overwrite a new page context', async () => {
   await show();
   let fail;

@@ -105,6 +105,74 @@ describe('review step controls', () => {
     assert.doesNotMatch(markup, /Review changes<|Compare the current|not available in this editor/);
     assert.match(markup, /aem\.page\/docs\/brochure\.pdf[\s\S]*aem\.live\/docs\/brochure\.pdf/);
   });
+
+  const pendingRow = {
+    path: '/page', status: 'pending', requester: 'author@example.com', isFinal: true, canApproveNow: true, stepInfo: { current: 1 },
+  };
+  const loaded = (rows) => ({
+    own: [],
+    approvable: [],
+    page: [],
+    approvers: ['reviewer@example.com'],
+    steps: [{ index: 1, approvers: ['reviewer@example.com'] }],
+    settings: {},
+    ...rows,
+  });
+
+  it('shows Review changes as coming soon on Helix 6 to authors and approvers, and never opens it', async () => {
+    const opened = [];
+    const workspace = workflow.createWorkspaceActions({
+      actions: { openComparison: (selection) => { opened.push(selection); } },
+      hlx6: true,
+    });
+    const views = [loaded(), loaded({ own: [pendingRow] }), loaded({ approvable: [pendingRow] })];
+    await Promise.all(views.map(async (data) => {
+      const panel = await panelFixture();
+      Object.assign(panel, { context: { org: 'example', site: 'website', path: '/page' }, workspace, _data: data });
+      const markup = panel.renderContent();
+      assert.match(markup, /<button class="review-link" disabled aria-describedby="review-hint">Review changes <span class="badge">Coming soon<\/span><\/button>/);
+      assert.match(markup, /<p class="hint" id="review-hint">Comparing changes isn't available on Helix 6 sites yet\. Open the preview and live page to compare\.<\/p>/);
+      assert.match(markup, /href=https:\/\/main--website--example\.aem\.page\/page[\s\S]*href=https:\/\/main--website--example\.aem\.live\/page[^>]*>Open live page</);
+      assert.doesNotMatch(markup, />Review changes<\/button>|Compare the current|not available in this editor/);
+      await panel.reviewChanges();
+      assert.equal(Reflect.get(panel, '_notice'), undefined);
+    }));
+    assert.deepEqual(opened, []);
+  });
+
+  it('keeps Review changes enabled, without a badge, on legacy sites', async () => {
+    const panel = await panelFixture();
+    panel.context = { org: 'example', site: 'website', path: '/page' };
+    panel.workspace = workflow.createWorkspaceActions({
+      actions: { openComparison: () => {} }, hlx6: false,
+    });
+    const markup = panel.renderLinks();
+    assert.match(markup, /<button class="review-link" \?disabled=false[\s\S]*>Review changes<\/button>/);
+    assert.match(markup, /Compare the current document with the live page\./);
+    assert.doesNotMatch(markup, /Coming soon|Helix 6|Open live page/);
+  });
+
+  it('keeps the file links for a /media file on Helix 6', async () => {
+    const panel = await panelFixture();
+    panel.workspace = workflow.createWorkspaceActions({
+      actions: { openComparison: () => {} }, hlx6: true,
+    });
+    panel.context = {
+      org: 'example', site: 'website', path: '/docs/brochure.pdf', view: 'media',
+    };
+    const markup = panel.renderLinks();
+    assert.doesNotMatch(markup, /Review changes|Coming soon|Helix 6/);
+    assert.match(markup, /Open the preview and live file to compare\./);
+  });
+
+  it('keeps the editor hint on Helix 6 when the editor cannot compare', async () => {
+    const panel = await panelFixture();
+    panel.context = { org: 'example', site: 'website', path: '/page' };
+    panel.workspace = workflow.createWorkspaceActions({ hlx6: true });
+    const markup = panel.renderLinks();
+    assert.match(markup, /Comparison is not available in this editor/);
+    assert.doesNotMatch(markup, /Review changes|Coming soon|Helix 6/);
+  });
 });
 
 describe('mutation notification results', () => {
@@ -222,6 +290,38 @@ describe('native workspace comparison adapter', () => {
     assert.equal(await workspace.close(), undefined);
     const present = workflow.createWorkspaceActions({ actions: { openComparison: () => {} } });
     assert.equal(present.canCompare, true);
+  });
+
+  it('holds the comparison back on Helix 6 and says why, without dispatching it', async () => {
+    const opened = [];
+    const workspace = workflow.createWorkspaceActions({
+      actions: { openComparison: (selection) => { opened.push(selection); } },
+      hlx6: true,
+    });
+    assert.equal(workspace.canCompare, false);
+    assert.equal(workspace.compareComingSoon, "Comparing changes isn't available on Helix 6 sites yet.");
+    await assert.rejects(workspace.review('request'), /Helix 6/);
+    await assert.rejects(workspace.review('approver'), /Helix 6/);
+    assert.deepEqual(opened, []);
+  });
+
+  it('has nothing coming soon on legacy sites or in an editor that cannot compare', () => {
+    const openComparison = () => {};
+    [
+      workflow.createWorkspaceActions({ actions: { openComparison } }),
+      workflow.createWorkspaceActions({ actions: { openComparison }, hlx6: false }),
+    ].forEach((workspace) => {
+      assert.equal(workspace.canCompare, true);
+      assert.equal(workspace.compareComingSoon, '');
+    });
+    const editorOnly = workflow.createWorkspaceActions({ hlx6: true });
+    assert.equal(editorOnly.canCompare, false);
+    assert.equal(editorOnly.compareComingSoon, '');
+  });
+
+  it('keeps the Helix 6 condition in comparisonComingSoon until helix-api-service#525 ships', () => {
+    assert.equal(workflow.comparisonComingSoon(true), "Comparing changes isn't available on Helix 6 sites yet.");
+    assert.equal(workflow.comparisonComingSoon(false), '');
   });
 
   it('dispatches synchronous undefined close actions with safe catch callers', async () => {
