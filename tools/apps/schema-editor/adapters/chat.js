@@ -13,14 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { memoRetry } from './memo.js';
-
-// DA configs list sheets as `{ data: rows }`; a Helix 6 editor config lists the rows directly.
-const flagRows = (config) => {
-  const { flags } = config ?? {};
-  const rows = Array.isArray(flags) ? flags : flags?.data;
-  return Array.isArray(rows) ? rows : [];
-};
+import { readFlags } from './flags.js';
 
 /**
  * The shell's AI chat. As in da.live, a site has it when the `flags` sheet of its DA config sets
@@ -29,26 +22,11 @@ const flagRows = (config) => {
  */
 // eslint-disable-next-line import/prefer-default-export
 export function createChat(sdk, api) {
-  // A site without a config answers 404; any other failure rejects, so it's read again next time.
-  async function readFlags({ org, site }) {
-    const urls = await api.configUrls({ org, site });
-    const responses = await Promise.all(urls.map((url) => api.request(url, { cache: 'no-store' })));
-    if (responses.some((resp) => !resp?.ok && resp?.status !== 404)) {
-      throw new Error('A DA config could not be read.');
-    }
-    const configs = await Promise.all(responses
-      .map((resp) => (resp?.ok ? resp.json().catch(() => undefined) : undefined)));
-    const flags = {};
-    configs.flatMap(flagRows).forEach(({ key, value } = {}) => {
-      if (typeof key === 'string' && key.startsWith('ew.')) flags[key] = String(value);
-    });
-    return flags;
-  }
-
-  const enabledFor = memoRetry(async (site) => {
-    const flags = await readFlags(site);
+  // A config that can't be read (other than 404) is read again next time (`readFlags`).
+  const enabledFor = async (site) => {
+    const flags = await readFlags(api.request, await api.configUrls(site));
     return flags['ew.enabled'] === 'true' && flags['ew.disableChat'] !== 'true';
-  }, ({ org, site }) => `/${org}/${site}`);
+  };
 
   async function isEnabled({ org, site }) {
     const { actions } = await sdk;

@@ -15,7 +15,9 @@
  */
 // The storage switch: the only module that knows the backend of a site (`isHlx6`). It gives the
 // core the schema repository of that backend.
+import { schemaKind } from '../core/model/document.js'; // LEGACY(step 1): the upgrade opt-out
 import { createDaSource } from './da-source.js';
+import { readFlags } from './flags.js'; // LEGACY(step 1): the upgrade opt-out
 import { memoRetry } from './memo.js';
 import { createRum } from './rum.js'; // LEGACY(step 2): RUM of legacy use — see compatibility-and-retirement.md
 import { jsonFormat } from './schema-json.js';
@@ -43,6 +45,37 @@ async function importLegacy() {
   return { createDaAdmin, htmlFormat };
 }
 
+// LEGACY(step 1): the upgrade opt-out of a legacy site; a Helix 6 site has only document
+// schemas — see compatibility-and-retirement.md
+const UPGRADE_OPT_OUT_FLAG = 'sc.disableSchemaUpgrade';
+
+/**
+ * A legacy site's schemas, upgraded unless the `flags` sheet of its DA config sets
+ * `sc.disableSchemaUpgrade` to `true`. Then its data schemas open, and new schemas and imports
+ * are created, as data schemas; its document schemas stay document schemas. Where the config
+ * can't be read (other than 404), nothing is upgraded, and it's read again next time.
+ * LEGACY(step 1): see compatibility-and-retirement.md
+ */
+function withUpgradeOptOut({ location, schemas }, request) {
+  const optedOut = async (site) => {
+    const flags = await readFlags(request, await location.configUrls(site));
+    return flags[UPGRADE_OPT_OUT_FLAG]?.trim().toLowerCase() === 'true';
+  };
+  const upgrades = ({ org, site }) => optedOut({ org, site }).then((out) => !out, () => false);
+
+  async function read(args) {
+    const [result, upgrade] = await Promise.all([schemas.read(args), upgrades(args)]);
+    return upgrade ? result : { ...result, document: schemaKind(result.json) === 'document' };
+  }
+
+  async function layout(args) {
+    const [result, upgrade] = await Promise.all([schemas.layout(args), upgrades(args)]);
+    return upgrade ? result : { ...result, document: false };
+  }
+
+  return { location, schemas: { ...schemas, read, layout } };
+}
+
 /**
  * `rum` is `send(checkpoint, target)` (adapters/rum.js); one per page load. It tells when a
  * site uses the legacy backend. `loadLegacy` gives the legacy backend modules (tests only).
@@ -63,7 +96,7 @@ export function createStorage(sdk, api, {
   // LEGACY(step 1): the legacy backend — see compatibility-and-retirement.md
   const legacy = memoRetry(async () => {
     const { createDaAdmin, htmlFormat } = await loadLegacy();
-    return backend(createDaAdmin(sdk), htmlFormat);
+    return withUpgradeOptOut(backend(createDaAdmin(sdk), htmlFormat), api.request);
   }, () => 'legacy');
 
   // Rejects when the site's backend is unknown (see `isHlx6`) or its modules don't load.
