@@ -302,15 +302,19 @@ class RequestForPublish extends LitElement {
     const links = pageLinks(this.page, new URLSearchParams(window.location.search).get('env'));
     const { view } = this.state;
     const native = this.workspace?.canCompare && !this.page.file;
+    // The editor could compare, but this site can't yet (comparisonComingSoon).
+    const soon = !this.page.file && this.workspace?.compareComingSoon;
     let hint = 'Comparison is not available in this editor. Open the preview and live page to compare.';
     if (native) hint = `Compare the current ${view === 'approver' ? 'preview' : 'document'} with the live page.`;
+    if (soon) hint = `${soon} Open the preview and live page to compare.`;
     if (this.page.file) hint = 'Open the preview and live file to compare.';
     return html`<div class="review-links">
       ${native ? html`<button class="review-link" ?disabled=${this.disabled}
         @click=${this.reviewChanges}>${this._reviewing ? 'Opening comparison…' : 'Review changes'}</button>` : nothing}
+      ${soon ? html`<button class="review-link" disabled aria-describedby="review-hint">Review changes <span class="badge">Coming soon</span></button>` : nothing}
       <a href=${links.preview} target="_blank" rel="noopener noreferrer">Open preview <span aria-hidden="true">↗</span></a>
       ${!native ? html`<a href=${links.live} target="_blank" rel="noopener noreferrer">Open live page</a>` : nothing}
-      <p class="hint">${hint}</p>
+      <p class="hint" id="review-hint">${hint}</p>
     </div>`;
   }
 

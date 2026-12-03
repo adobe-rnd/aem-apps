@@ -16,7 +16,9 @@
 /* eslint-disable import/no-unresolved */
 import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { daFetch, setImsDetails } from 'https://da.live/nx/utils/daFetch.js';
-import { createClient, workerOrigin, createWorkspaceActions } from './workflow.js';
+import {
+  createClient, workerOrigin, createWorkspaceActions, normalizeContext,
+} from './workflow.js';
 import { adminUrl, isHlx6 } from '../../shared/hlx6.js';
 import './panel.js';
 
@@ -43,6 +45,14 @@ function makePanel({ context, token, actions }) {
   const panel = document.createElement('request-for-publish');
   panel.context = context;
   panel.workspace = createWorkspaceActions({ actions });
+  // A Helix 6 site can't compare yet (comparisonComingSoon). The site counts as legacy until
+  // the admin ping answers, and when it fails.
+  const editorPage = normalizeContext(context);
+  if (editorPage) {
+    isHlx6(editorPage.org, editorPage.site).then((hlx6) => {
+      if (hlx6) panel.workspace = createWorkspaceActions({ actions, hlx6 });
+    });
+  }
   panel.client = createClient({
     base: workerOrigin(window.location),
     request,

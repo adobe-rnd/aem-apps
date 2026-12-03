@@ -184,15 +184,30 @@ export function pageLinks(context, env, moduleUrl = import.meta.url) {
   };
 }
 
-export function createWorkspaceActions({ actions = {} } = {}) {
+/**
+ * Why the native comparison isn't offered on a site yet, or '' when it is. On Helix 6,
+ * api.aem.live answers a page's preview or live `.md` with status JSON, so the comparison
+ * shows that instead of the page. Return '' here once helix-api-service#525 ships.
+ * @param {boolean} hlx6 - whether the site runs on Helix 6 (`isHlx6`)
+ * @returns {string}
+ */
+export function comparisonComingSoon(hlx6) {
+  return hlx6 ? "Comparing changes isn't available on Helix 6 sites yet." : '';
+}
+
+export function createWorkspaceActions({ actions = {}, hlx6 = false } = {}) {
   const available = (action) => typeof actions[action] === 'function';
   const requireAction = (action) => {
     if (!available(action)) throw new Error('The editor could not complete this action.');
   };
+  // Only an editor that can compare has a comparison to hold back.
+  const comingSoon = available('openComparison') ? comparisonComingSoon(hlx6) : '';
   return {
-    canCompare: available('openComparison'),
+    canCompare: available('openComparison') && !comingSoon,
+    compareComingSoon: comingSoon,
     async review(view) {
       requireAction('openComparison');
+      if (comingSoon) throw new Error(comingSoon);
       actions.openComparison({
         candidate: view === 'approver' ? 'preview' : 'document', baseline: 'live',
       });
