@@ -54,6 +54,24 @@ export function normalizeConfig(json) {
   return { ':names': [name], ':type': 'multi-sheet', [name]: sheet };
 }
 
+/**
+ * A Helix 6 site keeps its DA config in config/editor/da.json as `{ tab: rows[] }`: read in DA's
+ * multi-sheet shape, as the worker reads it. A config already in DA's shape is returned as is.
+ */
+export function daConfigToSheets(config) {
+  if (!config || typeof config !== 'object' || Array.isArray(config) || config[':type']) return config;
+  const names = Object.keys(config)
+    .filter((name) => !name.startsWith(':') && Array.isArray(config[name]));
+  const sheet = (data) => ({
+    total: data.length, limit: data.length, offset: 0, data,
+  });
+  return {
+    ':type': 'multi-sheet',
+    ':names': names,
+    ...Object.fromEntries(names.map((name) => [name, sheet(config[name])])),
+  };
+}
+
 const isInstalled = (config, tab, version) => rowsOf(config, tab)
   .some((row) => cell(row, 'path').toLowerCase().includes(NEEDLES[version][tab]));
 
@@ -734,9 +752,11 @@ export const permissionsModeOf = (data, fallback = 'unknown') => (
 /**
  * Maps `GET /api[/v2]/setup` onto the app's registration and workflow state. An outage, including
  * an unreadable registration (`503`, v2 code `registration-unavailable`), is `unknown`, never
- * `unregistered`.
+ * `unregistered`. `hlx6`: the site runs on Helix 6, from the app's admin ping (`options.hlx6`) or
+ * the worker's `hlx6: true`, which older workers don't send.
  */
-export function readSetup({ ok, status, data }) {
+export function readSetup({ ok, status, data }, { hlx6: pinged = false } = {}) {
+  const hlx6 = pinged === true || data?.hlx6 === true;
   if (!ok) {
     const problem = problemCode({ status, data });
     return {
@@ -745,6 +765,7 @@ export function readSetup({ ok, status, data }) {
       canEdit: null,
       problem,
       permissionsMode: 'unknown',
+      hlx6,
     };
   }
   const {
@@ -770,6 +791,7 @@ export function readSetup({ ok, status, data }) {
     canEdit: canEdit !== false,
     problem: workflow ? null : 'unavailable',
     permissionsMode,
+    hlx6,
   };
 }
 

@@ -129,6 +129,7 @@ class PublishRequestsSetup extends LitElement {
     _draftErrors: { state: true },
     _permissionsMode: { state: true },
     _blocked: { state: true },
+    _hlx6: { state: true },
   };
 
   constructor() {
@@ -142,6 +143,7 @@ class PublishRequestsSetup extends LitElement {
     this._readOnly = false;
     this._draftErrors = {};
     this._permissionsMode = 'unknown';
+    this._hlx6 = false;
     // Counts workflow views, so an older read never replaces a newer save's view (and `version`).
     this._workflowSeq = 0;
   }
@@ -206,8 +208,8 @@ class PublishRequestsSetup extends LitElement {
     this._permissionsMode = permissionsModeOf(view, this._permissionsMode);
   }
 
-  // Reads the DA config (fast, in parallel) to pick the version, then makes one worker call.
-  // The setup routes refuse uppercase org/site, so both are lowercased first.
+  // Reads the site and org config (fast, in parallel) to pick the version, then makes one worker
+  // call. The setup routes refuse uppercase org/site, so both are lowercased first.
   async loadSite(rawOrg, rawSite) {
     const { org, site } = parseOrgSite(`/${rawOrg}/${rawSite}`) || { org: rawOrg, site: rawSite };
     this._org = org;
@@ -217,29 +219,37 @@ class PublishRequestsSetup extends LitElement {
     this.closeSection();
     this._message = null;
     this._readOnly = false;
+    this._hlx6 = false;
     this._workflow = null;
     this._workflowSeq += 1;
     this._permissionsMode = 'unknown';
     const [siteRead, orgRead] = await Promise.all([readConfig(org, site), readConfig(org)]);
     this._siteConfig = siteRead.config;
     this._orgConfig = orgRead.config;
+    // Helix 6 from the admin ping, which also picked where the site config was read, else from
+    // the worker.
+    const options = { hlx6: siteRead.hlx6 };
     let route = this.apiVersion;
-    let setup = readSetup(await getSetup(route, org, site, this.token));
+    let setup = readSetup(await getSetup(route, org, site, this.token), options);
     // A DA read up to a minute old can pick the wrong route; the worker's `installed` is current.
     const installed = setup.workflow?.installed?.version;
     if (['v1', 'v2'].includes(installed) && installed !== route) {
       route = installed;
-      setup = readSetup(await getSetup(route, org, site, this.token));
+      setup = readSetup(await getSetup(route, org, site, this.token), options);
     }
     if (setup.problem === 'site-not-found') {
       this._state = 'site-not-found';
       return;
     }
+    this._hlx6 = setup.hlx6;
     this._registration = setup.registration;
     this.setWorkflow(setup.workflow);
     this._permissionsMode = setup.permissionsMode;
     this._workflowError = setup.workflow ? '' : this.problemText(setup.problem, setup.registration.error);
-    this._readOnly = [401, 403].includes(siteRead.status) || setup.canEdit === false;
+    // On Helix 6 only api.aem.live's answer counts: admin.da.live checks DA's own config
+    // permission first, which says nothing about the site's roles.
+    const denied = [401, 403].includes(siteRead.status) && (siteRead.hlx6 || !setup.hlx6);
+    this._readOnly = denied || setup.canEdit === false;
     this._state = 'ready';
   }
 
