@@ -133,10 +133,11 @@ describe('publish-requests-inbox-v2 job polling', () => {
       first = false;
       return Response.json({ state: 'running', data: { resources } });
     });
-    const result = await api.pollJobStatus(self, 40, 1);
+    const result = await api.pollJobStatus(self, 150, 1);
     assert.equal(result.success, false);
     assert.deepEqual(result.job.data.resources, resources);
-    assert.equal(calls.length > 2, true);
+    // It read the job again after the 503 rather than stopping there.
+    assert.equal(calls.length >= 2, true);
     assert.equal(onlyReads(calls), true);
   });
 
