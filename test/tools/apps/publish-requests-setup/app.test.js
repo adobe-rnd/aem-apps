@@ -239,3 +239,68 @@ describe('setup app permission guidance on Helix 6', () => {
     assert.doesNotMatch(readOnly, /config_admin/);
   });
 });
+
+// da.live loads a Helix 6 site's extensions and apps from its config/editor/da.json only: EW
+// skips the DA org config, and the Apps page reads the site's apps tab. Org rows install
+// nothing there, although the worker still falls back to the org's rules.
+describe('setup app installation on Helix 6', () => {
+  const V2 = { version: 'v2', library: 'v2', apps: 'v2' };
+  const NONE = { version: null, library: null, apps: null };
+  const withInstall = (installed, data = {}) => setupAnswer({
+    workflowConfig: { ...VIEW, installed }, ...data,
+  });
+  const ORG_INSTALL = {
+    ':type': 'multi-sheet',
+    ':names': ['library', 'apps'],
+    library: { data: [{ path: 'https://main--aem-apps--adobe-rnd.aem.live/tools/plugins/request-for-publish-v2/request-for-publish-v2.html' }] },
+    apps: { data: [{ path: '/app/adobe-rnd/aem-apps/tools/apps/publish-requests-inbox-v2/publish-requests-inbox-v2' }] },
+  };
+  const NOT_INSTALLED = { tone: 'negative', text: 'Not installed' };
+  // The app runs in a VM: copy its status into this realm to compare it.
+  const status = (app) => ({ ...app.installStatus() });
+
+  it("counts only the site's rows, also when an older worker reports the org's", async () => {
+    const app = await loaded({
+      siteRead: HLX6_READ,
+      setup: withInstall({ version: 'v2', site: NONE, org: V2 }, { hlx6: true }),
+    });
+    assert.equal(app.version, null);
+    assert.deepEqual(status(app), NOT_INSTALLED);
+  });
+
+  it("counts only the site's rows when the worker knows the site is Helix 6 and the ping failed", async () => {
+    const app = await loaded({
+      siteRead: DA_DENIED,
+      setup: withInstall({ version: 'v2', site: NONE, org: V2 }, { hlx6: true }),
+    });
+    assert.deepEqual(status(app), NOT_INSTALLED);
+  });
+
+  it("reports the site's own install on Helix 6", async () => {
+    const app = await loaded({
+      siteRead: HLX6_READ,
+      setup: withInstall({ version: 'v2', site: V2, org: null }, { hlx6: true }),
+    });
+    assert.deepEqual(status(app), { tone: 'positive', text: 'Request Publish - Multi Step' });
+  });
+
+  it('reads only the site config on Helix 6 when the worker has no view', async () => {
+    const app = await loaded({
+      siteRead: HLX6_READ,
+      orgRead: { config: ORG_INSTALL, status: 200, hlx6: false },
+      setup: { ok: false, status: 503, data: {} },
+    });
+    assert.equal(app.version, null);
+    assert.deepEqual(status(app), NOT_INSTALLED);
+  });
+
+  it("keeps the org's rows on a legacy site", async () => {
+    const viaWorker = await loaded({ setup: withInstall({ version: 'v2', site: NONE, org: V2 }) });
+    assert.deepEqual(status(viaWorker), { tone: 'positive', text: 'Request Publish - Multi Step' });
+    const viaDa = await loaded({
+      orgRead: { config: ORG_INSTALL, status: 200, hlx6: false },
+      setup: { ok: false, status: 503, data: {} },
+    });
+    assert.deepEqual(status(viaDa), { tone: 'positive', text: 'Request Publish - Multi Step' });
+  });
+});
