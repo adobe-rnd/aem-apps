@@ -111,7 +111,11 @@ The inbox is **live-only**: it does not save or preview before publish. A final
 single approval promotes the current preview with
 `POST /live/{org}/{site}/main/{path}`. Bulk publication uses
 `POST /live/{org}/{site}/main/*`, polls the job, and records final approvals only
-for paths with confirmed success. Intermediate approvals perform no Helix content
+for paths with confirmed success. Polling only reads the job (`.../details`),
+for up to a minute: a status read that answers 429 or 5xx, or fails, is read
+again; a job that is `cancelled` or `expired` (Helix 6) or any other refusal
+ends the watch. Whatever the job last reported per path is kept, so pages it
+confirmed are still recorded, and the bulk request is never sent again. Intermediate approvals perform no Helix content
 operation. Review links compare preview versus live in the Page Status diff tool.
 On Helix 6 sites the same calls go to
 `https://api.aem.live/{org}/sites/{site}/live/...` instead of admin.hlx.page;
