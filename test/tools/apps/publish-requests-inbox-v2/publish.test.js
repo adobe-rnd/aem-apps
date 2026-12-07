@@ -87,3 +87,64 @@ describe('publish-requests-inbox-v2 publish backend', () => {
     assert.match(calls[0].url, /^https:\/\/api\.aem\.live\/org\/sites\/version-hlx6\/source\/drafts\/x\.html\/\.versions\?comment=/);
   });
 });
+
+// A bulk publish job is the inbox's only record of which pages went live: a single failed status
+// read must not end the watch, Helix 6 jobs can also end cancelled or expired, and what the job
+// already reported per path is kept. Polling only reads: the bulk POST is never sent again.
+describe('publish-requests-inbox-v2 job polling', () => {
+  const self = 'https://api.aem.live/org/sites/hlx6-site/jobs/live-publish/job-1';
+  const resources = [{ path: '/a', status: 200 }];
+  const onlyReads = (calls) => calls.every(({ url, opts }) => url === `${self}/details` && !opts.method);
+
+  it('keeps polling through 429, 5xx and network errors until the job ends', async () => {
+    const api = await load();
+    const answers = [
+      () => new Response('', { status: 503 }),
+      () => Response.json({ state: 'running', data: { resources: [] } }),
+      () => new Response('', { status: 429 }),
+      () => { throw new TypeError('Failed to fetch'); },
+      () => Response.json({ state: 'stopped', data: { resources } }),
+    ];
+    const calls = stubDaFetch(() => answers.shift()());
+    const result = await api.pollJobStatus(self, 5000, 1);
+    assert.equal(result.success, true);
+    assert.deepEqual(result.job.data.resources, resources);
+    assert.equal(calls.length, 5);
+    assert.equal(onlyReads(calls), true);
+  });
+
+  ['cancelled', 'expired'].forEach((state) => {
+    it(`ends when the job is ${state}, keeping what it reported per path`, async () => {
+      const api = await load();
+      const calls = stubDaFetch(() => Response.json({ state, data: { resources } }));
+      const result = await api.pollJobStatus(self, 5000, 1);
+      assert.equal(result.success, false);
+      assert.deepEqual(result.job.data.resources, resources);
+      assert.match(result.error, new RegExp(state));
+      assert.equal(calls.length, 1);
+    });
+  });
+
+  it('keeps the last outcomes it read when the watch ends without another answer', async () => {
+    const api = await load();
+    let first = true;
+    const calls = stubDaFetch(() => {
+      if (!first) return new Response('', { status: 503 });
+      first = false;
+      return Response.json({ state: 'running', data: { resources } });
+    });
+    const result = await api.pollJobStatus(self, 40, 1);
+    assert.equal(result.success, false);
+    assert.deepEqual(result.job.data.resources, resources);
+    assert.equal(calls.length > 2, true);
+    assert.equal(onlyReads(calls), true);
+  });
+
+  it('stops at once when the job read is refused', async () => {
+    const api = await load();
+    const calls = stubDaFetch(() => new Response('', { status: 404 }));
+    const result = await api.pollJobStatus(self, 5000, 1);
+    assert.equal(result.success, false);
+    assert.equal(calls.length, 1);
+  });
+});
