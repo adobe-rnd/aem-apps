@@ -326,19 +326,6 @@ dd {
   font-weight: 600;
 }
 
-/* Like the nx-menu badge: "Coming soon" on a Review changes the site can't use yet. */
-.review-link .badge {
-  margin-inline-start: 4px;
-  padding: 2px 8px;
-  border-radius: 5px;
-  color: var(--s2-gray-800, light-dark(#292929, #dbdbdb));
-  background: var(--s2-blue-200, light-dark(#e5f0fe, #0f1c52));
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 14px;
-  white-space: nowrap;
-}
-
 .hint {
   font-size: 12px;
   font-weight: 400;

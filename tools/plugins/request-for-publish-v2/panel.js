@@ -16,7 +16,7 @@
 /* eslint-disable no-underscore-dangle, import/no-unresolved */
 import { LitElement, html, nothing } from 'da-lit';
 import {
-  normalizeContext, deriveView, pageLinks, sameRequest, setupUrl, emailWarning,
+  normalizeContext, deriveView, pageLinks, sameRequest, setupUrl, emailWarning, pageStatusDiffUrl,
 } from './workflow.js';
 
 const style = new CSSStyleSheet();
@@ -302,16 +302,22 @@ class RequestForPublish extends LitElement {
     const links = pageLinks(this.page, new URLSearchParams(window.location.search).get('env'));
     const { view } = this.state;
     const native = this.workspace?.canCompare && !this.page.file;
-    // The editor could compare, but this site can't yet (comparisonComingSoon).
-    const soon = !this.page.file && this.workspace?.compareComingSoon;
+    // The editor could compare, but this site can't yet (comparisonComingSoon): until it can,
+    // Review changes is a plain link to the Page Status diff of the preview with live.
+    const pageStatus = !this.page.file && !!this.workspace?.compareComingSoon;
     let hint = 'Comparison is not available in this editor. Open the preview and live page to compare.';
     if (native) hint = `Compare the current ${view === 'approver' ? 'preview' : 'document'} with the live page.`;
-    if (soon) hint = `${soon} Open the preview and live page to compare.`;
+    if (pageStatus) {
+      // Before submission, the preview can lag the document.
+      hint = view === 'request'
+        ? "Opens AEM Page Status in a new tab. It compares the last preview with the live page, so unsaved or unpreviewed edits aren't included."
+        : 'Opens AEM Page Status in a new tab.';
+    }
     if (this.page.file) hint = 'Open the preview and live file to compare.';
     return html`<div class="review-links">
       ${native ? html`<button class="review-link" ?disabled=${this.disabled}
         @click=${this.reviewChanges}>${this._reviewing ? 'Opening comparison…' : 'Review changes'}</button>` : nothing}
-      ${soon ? html`<button class="review-link" disabled aria-describedby="review-hint">Review changes <span class="badge">Coming soon</span></button>` : nothing}
+      ${pageStatus ? html`<a class="review-link" href=${pageStatusDiffUrl(this.page)} target="_blank" rel="noopener noreferrer" aria-describedby="review-hint">Review changes <span aria-hidden="true">↗</span></a>` : nothing}
       <a href=${links.preview} target="_blank" rel="noopener noreferrer">Open preview <span aria-hidden="true">↗</span></a>
       ${!native ? html`<a href=${links.live} target="_blank" rel="noopener noreferrer">Open live page</a>` : nothing}
       <p class="hint" id="review-hint">${hint}</p>

@@ -21,6 +21,8 @@ const WORKERS = {
 const INBOX = 'https://da.live/app/adobe-rnd/aem-apps/tools/apps/publish-requests-inbox-v2/publish-requests-inbox-v2';
 const SETUP = 'https://da.live/app/adobe-rnd/aem-apps/tools/apps/publish-requests-setup/publish-requests-setup';
 const SETUP_HINT = 'A config admin for the site can finish setup.';
+// Helix 6 only, until helix-api-service#525 ships: see pageStatusDiffUrl.
+const PAGE_STATUS_DIFF = 'https://tools.aem.live/tools/page-status/diff.html';
 // Multi-step approvals are served by the worker's v2 API only.
 const API = '/api/v2';
 
@@ -165,11 +167,13 @@ export function setupUrl({ org, site }) {
   return `${SETUP}?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}`;
 }
 
+const deliveredPath = (path) => path.replace(/\.html$/, '').replace(/\/index$/, '/');
+
 export function pageLinks(context, env, moduleUrl = import.meta.url) {
   const {
     org, site, path, ref: contentRef = 'main',
   } = context;
-  const delivered = path.replace(/\.html$/, '').replace(/\/index$/, '/');
+  const delivered = deliveredPath(path);
   const query = new URLSearchParams({ org, site });
   if (env === 'ci') query.set('env', env);
   const codeHost = new URL(moduleUrl).hostname;
@@ -187,12 +191,28 @@ export function pageLinks(context, env, moduleUrl = import.meta.url) {
 /**
  * Why the native comparison isn't offered on a site yet, or '' when it is. On Helix 6,
  * api.aem.live answers a page's preview or live `.md` with status JSON, so the comparison
- * shows that instead of the page. Return '' here once helix-api-service#525 ships.
+ * shows that instead of the page. Meanwhile the panel's Review changes opens the Page Status
+ * diff (pageStatusDiffUrl) in a new tab. Return '' here once helix-api-service#525 ships.
  * @param {boolean} hlx6 - whether the site runs on Helix 6 (`isHlx6`)
  * @returns {string}
  */
 export function comparisonComingSoon(hlx6) {
   return hlx6 ? "Comparing changes isn't available on Helix 6 sites yet." : '';
+}
+
+/**
+ * The AEM Page Status diff of a page's preview with its live version, which Review changes
+ * opens in a new tab while comparisonComingSoon holds the native comparison back. Page Status
+ * reads through admin.hlx.page, which serves Helix 6 sites, and signs in with AEM Sidekick.
+ * It takes no content ref: it compares main. Delete it with the Helix 6 condition in
+ * comparisonComingSoon.
+ * @param {{org: string, site: string, path: string}} context
+ * @returns {string}
+ */
+export function pageStatusDiffUrl({ org, site, path }) {
+  const url = new URL(PAGE_STATUS_DIFF);
+  url.search = new URLSearchParams({ org, site, path: deliveredPath(path) }).toString();
+  return url.href;
 }
 
 export function createWorkspaceActions({ actions = {}, hlx6 = false } = {}) {
