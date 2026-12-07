@@ -14,3 +14,7 @@ jobs:
     - run: npm run lint
     - run: npm run license:check
     - run: npm test
+    # LEGACY(step 2): the Helix 6 tests without the legacy code (L7); delete these steps at
+    # step 2 — see compatibility-and-retirement.md
+    - run: npm run test:no-legacy-step1
+    - run: npm run test:no-legacy

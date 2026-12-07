@@ -1,0 +1,89 @@
+:host {
+  display: block;
+  font-family: var(--s2-font-family);
+}
+
+:host([disabled]) {
+  pointer-events: none;
+}
+
+/* The field's layout and label are nx2's `.nx-form-field`; its control is an `.nx-input`. */
+
+.form-required {
+  color: var(--s2-red-900);
+  margin-left: 2px;
+}
+
+.form-field-error {
+  margin: 0;
+  font-size: var(--s2-component-s-regular-font-size, 12px);
+  color: var(--s2-red-900);
+}
+
+.form-field-warning {
+  margin: 0;
+  font-size: var(--s2-component-s-regular-font-size, 12px);
+  color: var(--s2-orange-900);
+}
+
+.form-field-description {
+  margin: 0;
+  font-size: var(--s2-component-s-regular-font-size, 12px);
+  color: var(--s2-gray-700);
+}
+
+.form-field-icon {
+  /* Validation icon (alert) shown at the field's inline-end when invalid.
+     Each field positions it via inset-inline-end in its own stylesheet. */
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translateY(-50%);
+  color: var(--s2-red-900);
+  pointer-events: none;
+}
+
+/* A control and the icons at its inline-end. */
+.form-control-wrap {
+  position: relative;
+  display: flex;
+}
+
+/* On an nx2 `.nx-input` (the box, and gray-900 on focus, as da.live): full width, the
+   placeholder's tone and a disabled state. */
+.form-control {
+  width: 100%;
+  font-family: inherit;
+  transition: border-color 0.13s cubic-bezier(0.45, 0, 0.4, 1);
+
+  &::placeholder {
+    color: var(--s2-gray-600);
+    opacity: 1;
+  }
+
+  &:disabled {
+    color: var(--s2-gray-400);
+    cursor: not-allowed;
+  }
+}
+
+.form-field.has-error .form-control {
+  border-color: var(--s2-red-800);
+
+  &:focus {
+    border-color: var(--s2-red-800);
+  }
+}
+
+.form-field.has-warning .form-control {
+  border-color: var(--s2-orange-800);
+
+  &:focus {
+    border-color: var(--s2-orange-800);
+  }
+}
+
+.form-field.has-warning .form-field-icon {
+  color: var(--s2-orange-900);
+}
