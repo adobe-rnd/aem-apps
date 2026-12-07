@@ -60,7 +60,10 @@ export class SchemaStore {
     this.missing = false;
     this.raw = undefined;
     this.model = null;
-    /** Whether the site stores document schemas (Helix 6, core/model/document.js). */
+    /**
+     * Whether the schema is a document schema (core/model/document.js): on a Helix 6 site,
+     * or on a legacy one that stores upgrades.
+     */
     this.document = false;
     /**
      * What the loaded schema was when it opened upgraded to a document schema, `false` if it
@@ -103,7 +106,7 @@ export class SchemaStore {
     this.document = Boolean(result.document);
     if (result.error || !result.json) {
       this.status = 'error';
-      this.missing = result.status === 404;
+      this.missing = Boolean(result.missing);
       this.error = this.missing
         ? `Schema "${this.name}" was not found.`
         : result.error || 'The schema is not valid JSON.';
@@ -170,7 +173,10 @@ export class SchemaStore {
     this.#setSaveState({ state: 'idle' });
   }
 
-  /** Applies a command from commands.js; returns `{ ok, error?, result? }`. */
+  /**
+   * Applies a command from commands.js; returns `{ ok: false, error? }`, or `{ ok: true }` with
+   * the command's result (`model`, `label`, `nodeId?`, `defId?`).
+   */
   dispatch(command, args) {
     if (this.status !== 'ready') return { ok: false, error: 'Not ready' };
     let result;
@@ -183,10 +189,10 @@ export class SchemaStore {
       }
       throw e;
     }
-    if (result.model === this.model) return { ok: true, result };
+    if (result.model === this.model) return { ok: true, ...result };
     this.#history.push(this.model, result.model, result);
     this.#setModel(result.model);
-    return { ok: true, result };
+    return { ok: true, ...result };
   }
 
   undo() {
@@ -216,7 +222,8 @@ export class SchemaStore {
     this.#keepComponent();
     // A failed save's message (and Retry) goes stale once the schema changes.
     const { state } = this.saveState;
-    if (state === 'error' || (state === 'saved' && this.dirty)) this.#setSaveState({ state: 'idle' });
+    const stale = state === 'error' || state === 'blocked' || (state === 'saved' && this.dirty);
+    if (stale) this.#setSaveState({ state: 'idle' });
   }
 
   #relint() {
@@ -278,7 +285,10 @@ export class SchemaStore {
     if (this.status !== 'ready') return { ok: false };
     const errors = countIssues(this.issues).error;
     if (errors) {
-      return this.#saveFailed(`Fix ${errors} ${errors === 1 ? 'issue' : 'issues'} to save.`);
+      // Blocked, not failed: a retry can't help until the errors are fixed.
+      const error = `Fix ${errors} ${errors === 1 ? 'issue' : 'issues'} to save.`;
+      this.#setSaveState({ state: 'blocked', error });
+      return { ok: false, error };
     }
 
     let result;

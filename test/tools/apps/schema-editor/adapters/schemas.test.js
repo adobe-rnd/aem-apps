@@ -68,7 +68,7 @@ describe('createSchemaRepository', () => {
     // Its first page tells the site has content.
     assert.equal(withContent.requests().filter(({ url }) => url === `${BUS}/source/`).length, 1);
     const { repository } = setup({ routes: { [`GET ${SCHEMAS}/`]: status(403) } });
-    assert.deepEqual(await repository.list(SITE), { error: 'Request failed.', status: 403 });
+    assert.deepEqual(await repository.list(SITE), { error: 'Request failed.', denied: true });
   });
 
   it('flags a site that has no content at all as missing', async () => {
@@ -83,7 +83,7 @@ describe('createSchemaRepository', () => {
     });
     const { json: read } = await repository.read({ ...SITE, name: 'article' });
     assert.deepEqual(read, ARTICLE);
-    assert.deepEqual(await repository.read({ ...SITE, name: 'gone' }), { error: 'Not found', status: 404 });
+    assert.deepEqual(await repository.read({ ...SITE, name: 'gone' }), { error: 'Not found', missing: true });
   });
 
   it('saves a schema as a document of its format', async () => {

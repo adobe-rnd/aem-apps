@@ -58,6 +58,19 @@ export function insertionPoint(model, selectedId, top) {
   return null;
 }
 
+/**
+ * The target that moves the Group field `nodeId` `delta` positions (-1 up, +1 down) among its
+ * siblings, or `null` at either end. The index is the gap before the move removes the field, so
+ * a step down skips two gaps.
+ */
+export function moveTarget(model, nodeId, delta) {
+  const entry = findNode(model, nodeId);
+  if (entry?.parent?.kind !== 'object') return null;
+  const index = entry.index + delta;
+  if (index < 0 || index >= entry.parent.children.length) return null;
+  return { parentId: entry.parent.id, index: delta > 0 ? index + 1 : index };
+}
+
 /** The current List item an insert target would overwrite, if any. */
 export function replacedItem(model, { parentId }, movingId) {
   const parent = getNode(model, parentId);

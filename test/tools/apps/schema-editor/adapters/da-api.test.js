@@ -18,7 +18,6 @@ import assert from 'node:assert/strict';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
 import { createFakeSdk, status } from './helpers/fake-sdk.js';
 
-// LEGACY(step 1): the ping — see compatibility-and-retirement.md
 describe('createDaApi isHlx6', () => {
   const SITE = { org: 'acme', site: 'web' };
 

@@ -13,9 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// LEGACY(step 1): the DA admin backend of sites before Helix 6. Retirement step 1 deletes it
-// — see compatibility-and-retirement.md
-// See helix6-native-json/compatibility-and-retirement.md in the structured content docs.
+// LEGACY(step 1): the DA admin backend of sites before Helix 6. Retirement step 1 deletes it.
 
 // The SDK's fetch adds the user's token to any URL, so only known DA admins are used.
 const DA_ADMINS = [
@@ -34,7 +32,8 @@ export function createDaAdmin(sdk) {
   // The URLs that read, write and list an absolute path, `/{org}/{site}/...`.
   async function locate(path) {
     const daAdmin = await admin;
-    return { source: `${daAdmin}/source${path}`, list: `${daAdmin}/list${path}` };
+    const encoded = path.split('/').map(encodeURIComponent).join('/');
+    return { source: `${daAdmin}/source${encoded}`, list: `${daAdmin}/list${encoded}` };
   }
 
   // DA lists `{ name, ext?, path, lastModified }` already.
@@ -50,7 +49,8 @@ export function createDaAdmin(sdk) {
   // The DA config docs of a site, org first.
   async function configUrls({ org, site }) {
     const daAdmin = await admin;
-    return [`${daAdmin}/config/${org}/`, `${daAdmin}/config/${org}/${site}/`];
+    const [o, s] = [org, site].map(encodeURIComponent);
+    return [`${daAdmin}/config/${o}/`, `${daAdmin}/config/${o}/${s}/`];
   }
 
   return {

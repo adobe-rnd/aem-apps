@@ -30,7 +30,7 @@ module.exports = {
     'no-param-reassign': [2, { props: false }], // allow modifying properties of param
     'import/no-cycle': 0, // Allow modules to use each other
     // Only the storage switch (storage.js) and other legacy modules import legacy code, so that
-    // retiring a legacy step only deletes `legacy/` folders (Helix 6 compatibility rules L1–L4).
+    // retiring a legacy step only deletes `legacy/` folders (see the TODO in adapters/storage.js).
     'no-restricted-imports': ['error', {
       patterns: [{
         group: ['**/legacy/**'],

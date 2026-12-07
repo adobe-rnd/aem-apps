@@ -27,7 +27,7 @@ import {
 } from '../../core/model/query.js';
 import { isBreaking } from '../../core/model/compat.js';
 import { topNode } from '../../core/session/modes.js';
-import { insertionPoint, replacedItem } from '../../core/dnd/targets.js';
+import { insertionPoint, moveTarget, replacedItem } from '../../core/dnd/targets.js';
 import { confirmDialog } from './confirm.js';
 import { modKey, plural, usedIn } from './format.js';
 import { severityIcon } from './icons.js';
@@ -97,7 +97,7 @@ async function place(store, target, make, label) {
   if (!result.ok) return result;
   // The new element is the one to set up next: select it, scroll to it and put its label in
   // Properties in focus (not its card, which would take focus back from the panel).
-  store.select(result.result.nodeId, { reveal: true, focus: false });
+  store.select(result.nodeId, { reveal: true, focus: false });
   store.bus.panelRequest.emit({ view: 'properties', open: true, focus: 'title' });
   return result;
 }
@@ -116,7 +116,7 @@ export function insertComponent(store, defId, target) {
 }
 
 /** `result` of a command, revealing `nodeId` (default: the node it made) when it succeeded. */
-function reveal(store, result, nodeId = result.result?.nodeId) {
+function reveal(store, result, nodeId = result.nodeId) {
   if (result.ok) store.select(nodeId, { reveal: true });
   return result;
 }
@@ -130,13 +130,9 @@ export async function moveTo(store, nodeId, target) {
 
 /** Moves a Group field one position up (-1) or down (+1) among its siblings. */
 export function moveBy(store, nodeId, delta) {
-  const entry = findNode(store.model, nodeId);
-  if (entry?.parent?.kind !== 'object') return { ok: false };
-  const index = entry.index + delta;
-  if (index < 0 || index >= entry.parent.children.length) return { ok: false };
-  const target = delta > 0 ? index + 1 : index;
-  const result = store.dispatch(moveNode, { nodeId, parentId: entry.parent.id, index: target });
-  return reveal(store, result, nodeId);
+  const target = moveTarget(store.model, nodeId, delta);
+  if (!target) return { ok: false };
+  return reveal(store, store.dispatch(moveNode, { nodeId, ...target }), nodeId);
 }
 
 export function duplicate(store, nodeId) {
@@ -161,7 +157,7 @@ export function remove(store, nodeId) {
 export function makeReusable(store, nodeId) {
   const result = store.dispatch(makeComponent, { nodeId });
   if (result.ok) {
-    const name = getDef(store.model, result.result.defId)?.name;
+    const name = getDef(store.model, result.defId)?.name;
     store.bus.toastRequest.emit({ message: `Created component "${name}".` });
   }
   return result;
@@ -177,7 +173,7 @@ export function editComponent(store, { nodeId, defId }) {
 export function newComponent(store) {
   const result = store.dispatch(addDef, {});
   if (!result.ok) return result;
-  store.revealDef(result.result.defId);
+  store.revealDef(result.defId);
   store.bus.panelRequest.emit({ view: 'properties', open: true, focus: 'defName' });
   return result;
 }

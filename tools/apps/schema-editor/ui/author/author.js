@@ -26,13 +26,22 @@ import './canvas.js';
 
 const style = await loadStyle(import.meta.url);
 
-const TEXT_ENTRY = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
+// Input types that edit text, so handle their own undo (checkboxes, pickers don't).
+const TEXT_TYPES = new Set([
+  'text', 'search', 'url', 'email', 'tel', 'password', 'number', 'date', 'time', 'datetime-local',
+]);
 
 /** True when a keyboard event comes from a field that handles its own undo. */
 function isTextEntry(event) {
   const [target] = event.composedPath?.() ?? [event.target];
-  return !!target && (TEXT_ENTRY.has(target.tagName) || target.isContentEditable === true);
+  if (!target) return false;
+  if (target.tagName === 'INPUT') return TEXT_TYPES.has(target.type);
+  return target.tagName === 'TEXTAREA' || target.isContentEditable === true;
 }
+
+/** True when a keyboard event comes from inside an open dialog: the editor behind it waits. */
+const inDialog = (event) => (event.composedPath?.() ?? [])
+  .some((el) => el.tagName === 'DIALOG' && el.open);
 
 /** @returns {'undo'|'redo'|'save'|null} The editor-level shortcut of a keydown. */
 function shortcutOf(event) {
@@ -86,6 +95,7 @@ class SeAuthor extends LitElement {
     const shortcut = shortcutOf(event);
     if (!shortcut) return;
     event.preventDefault();
+    if (inDialog(event)) return;
     if (shortcut === 'save') {
       if (this._state.dirty) saveSchema(this.store);
       return;

@@ -13,8 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// Only the storage switch (storage.js) and legacy modules import legacy/ code (Helix 6
-// compatibility rule L3). See .eslintrc.js.
+// Only the storage switch (storage.js) and legacy modules import legacy/ code. See .eslintrc.js.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { ESLint } from 'eslint';

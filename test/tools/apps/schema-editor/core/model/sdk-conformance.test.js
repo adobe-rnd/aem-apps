@@ -600,7 +600,8 @@ describe('SC SDK conformance', () => {
       properties: { p: fragment, b: { type: 'string', title: 'B' }, c: { $ref: '#/$defs/Card' } },
       $defs: { Card: { type: 'object', title: 'Card', properties: { a: { type: 'string', title: 'A' } } } },
     });
-    // [fragment, the SDK's reason (null: the SDK accepts it), the editor's own error]
+    // [fragment, the SDK's reason (null: the SDK accepts it), the editor's own error, which
+    // replaces the SDK's]
     const cases = [
       [{ title: 'X' }, 'missing-type'],
       [{ type: ['string', 'null'], title: 'X' }, 'type-as-array'],
@@ -612,7 +613,8 @@ describe('SC SDK conformance', () => {
       [{ $ref: 'https://example.com/x.json' }, 'external-ref'],
       [{ $ref: '#/$defs/Missing' }, 'unresolved-ref'],
       [{ type: 'array', title: 'X', items: [{ type: 'string', title: 'A' }] }, 'missing-type'],
-      [{ type: 'array', title: 'X' }, 'missing-type'],
+      // The SDK reports a List without an item at the schema root; the editor, on the List.
+      [{ type: 'array', title: 'X' }, 'missing-type', 'list-without-item'],
       [{ type: 'string', title: 'X', pattern: '(' }, 'invalid-pattern'],
       [{ type: 'string', title: 'X', pattern: '[\\u{1F600}-\\u{1F64F}]' }, 'invalid-pattern'],
       [{ $ref: `${SHARED_BASE}/image/versions/9.0.0`, title: 'X' }, 'external-ref'],
@@ -639,8 +641,8 @@ describe('SC SDK conformance', () => {
         const { schemaIssues } = sdkErrors(validateSchema({ schema: json }));
         const reasons = schemaIssues.map((i) => i.reason);
         expect(reasons).to.deep.equal(reason ? [reason] : []);
-        const expected = [reason && `sdk-${reason}`, own].filter(Boolean);
-        expect(errorsOf(model).map((i) => i.code)).to.deep.equal(expected);
+        const expected = own ?? (reason && `sdk-${reason}`);
+        expect(errorsOf(model).map((i) => i.code)).to.deep.equal(expected ? [expected] : []);
       });
     });
 
@@ -856,10 +858,10 @@ describe('SC SDK conformance', () => {
     const add = (parentId, element, patch) => {
       const parent = getNode(store.model, parentId);
       const node = createNode(element, { siblingKeys: siblingKeys(parent) });
-      const { result } = store.dispatch(insertNode, { parentId, node, replace: parent.kind === 'array' });
-      store.dispatch(updateNode, { nodeId: result.nodeId, patch: { title: patch.title } });
-      store.dispatch(updateNode, { nodeId: result.nodeId, patch });
-      return result.nodeId;
+      const { nodeId } = store.dispatch(insertNode, { parentId, node, replace: parent.kind === 'array' });
+      store.dispatch(updateNode, { nodeId, patch: { title: patch.title } });
+      store.dispatch(updateNode, { nodeId, patch });
+      return nodeId;
     };
     const root = store.model.root.id;
     add(root, 'text', { title: 'Headline', required: true, maxLength: 120 });

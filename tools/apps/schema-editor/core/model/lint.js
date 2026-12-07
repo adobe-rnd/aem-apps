@@ -191,6 +191,10 @@ function lintNode(entry, report, role) {
     }
   }
 
+  if (node.kind === 'array' && !node.item) {
+    report('list-without-item', 'error', 'Choose what each entry of the list is.', {});
+  }
+
   if (node.required && node.readOnly && node.default === undefined) {
     report('readonly-required-nodefault', 'warning', 'Required and read-only without a default — authors can never fill it.', { field: 'default' });
   }

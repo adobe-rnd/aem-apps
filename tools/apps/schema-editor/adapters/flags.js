@@ -15,6 +15,7 @@
  */
 
 import { memoRetry } from './memo.js';
+import { NOT_FOUND } from './http-status.js';
 
 // DA configs list sheets as `{ data: rows }`; a Helix 6 editor config lists the rows directly.
 const flagRows = (config) => {
@@ -26,7 +27,7 @@ const flagRows = (config) => {
 /** The `flags` sheet of the DA config docs at `urls`, read with `request` (see `readFlags`). */
 async function fetchFlags(request, urls) {
   const responses = await Promise.all(urls.map((url) => request(url, { cache: 'no-store' })));
-  if (responses.some((resp) => !resp?.ok && resp?.status !== 404)) {
+  if (responses.some((resp) => !resp?.ok && resp?.status !== NOT_FOUND)) {
     throw new Error('A DA config could not be read.');
   }
   const configs = await Promise.all(responses

@@ -16,6 +16,7 @@
 import { html, LitElement, nothing } from 'da-lit';
 import { form, loadStyle } from './styles.js';
 import { getNx2 } from './nx.js';
+import { isInvalidSegment } from '../../core/routes.js';
 
 const nx2 = getNx2();
 const style = await loadStyle(import.meta.url);
@@ -57,13 +58,16 @@ class SeSitePicker extends LitElement {
     event?.preventDefault();
     const [org, site] = ['org', 'site'].map((name) => this.shadowRoot
       .querySelector(`input[name="${name}"]`).value?.trim().toLowerCase());
+    const message = (value, what) => (value
+      ? `${what} name cannot be "." or "..", or contain / ? # % or \\.`
+      : `${what} name is required.`);
     const errors = {
-      ...(!org && { org: 'An organization name is required.' }),
-      ...(!site && { site: 'A site name is required.' }),
+      ...(isInvalidSegment(org) && { org: message(org, 'An organization') }),
+      ...(isInvalidSegment(site) && { site: message(site, 'A site') }),
     };
     if (Object.keys(errors).length) {
       this._errors = errors;
-      this.shadowRoot.querySelector(`input[name="${org ? 'site' : 'org'}"]`)?.focus();
+      this.shadowRoot.querySelector(`input[name="${errors.org ? 'org' : 'site'}"]`)?.focus();
       return;
     }
     if (org === this.org && site === this.site) {

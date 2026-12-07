@@ -15,7 +15,7 @@
  */
 import { describe, it } from 'node:test';
 import { expect } from '../expect.js';
-import { schemaPath, schemasFolder } from '../../../../../tools/apps/schema-editor/core/codeblock.js';
+import { schemaPath, schemasFolder } from '../../../../../tools/apps/schema-editor/core/schema-paths.js';
 
 describe('schema documents', () => {
   it('locates schemas in the site forms folder', () => {

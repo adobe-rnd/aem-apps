@@ -71,7 +71,7 @@ describe('SchemaStore', () => {
   });
 
   it('reports load errors', async () => {
-    const { store } = setup({ read: async () => ({ error: 'nope', status: 404 }) });
+    const { store } = setup({ read: async () => ({ error: 'nope', missing: true }) });
     expect(await store.load()).to.equal(false);
     expect(store.status).to.equal('error');
     expect(store.error).to.contain('not found');
@@ -251,12 +251,12 @@ describe('SchemaStore', () => {
     const { store, seen } = setup();
     await store.load();
     const node = createNode('text', { title: 'B', siblingKeys: [] });
-    const { ok, result } = store.dispatch(insertNode, { parentId: store.model.root.id, node });
+    const { ok, nodeId } = store.dispatch(insertNode, { parentId: store.model.root.id, node });
     expect(ok).to.equal(true);
     expect(store.dirty).to.equal(true);
     expect(seen.model.at(-1)).to.include({ dirty: true, canUndo: true });
-    store.select(result.nodeId);
-    expect(store.selection).to.equal(result.nodeId);
+    store.select(nodeId);
+    expect(store.selection).to.equal(nodeId);
     store.undo();
     expect(store.dirty).to.equal(false);
     expect(store.selection).to.equal(null);
@@ -273,7 +273,7 @@ describe('SchemaStore', () => {
   });
 
   it('lists the SDK\'s issues live and blocks saving on them', async () => {
-    const { store, saves } = setup();
+    const { store, saves, seen } = setup();
     await store.load();
     const a = store.model.root.children[0];
     store.dispatch(updateNode, { nodeId: a.id, patch: { pattern: '(' } });
@@ -283,19 +283,23 @@ describe('SchemaStore', () => {
     expect(result.ok).to.equal(false);
     expect(result.error).to.contain('1 issue');
     expect(saves).to.have.length(0);
+    // Blocked, not failed: no Retry until the issue is fixed.
+    expect(seen.save.at(-1)).to.deep.equal({ state: 'blocked', error: result.error });
+    store.dispatch(updateNode, { nodeId: a.id, patch: { pattern: undefined } });
+    expect(seen.save.at(-1)).to.deep.equal({ state: 'idle' });
   });
 
   it('saves, locks keys and resets dirty', async () => {
     const { store, saves, seen } = setup();
     await store.load();
     const node = createNode('text', { title: 'New', siblingKeys: [] });
-    const { result } = store.dispatch(insertNode, { parentId: store.model.root.id, node });
+    const { nodeId } = store.dispatch(insertNode, { parentId: store.model.root.id, node });
     expect((await store.save()).ok).to.equal(true);
     expect(saves[0]).to.include({ org: 'o', site: 's', name: 'page' });
     expect(saves[0].json.properties.new.title).to.equal('New');
     expect(store.dirty).to.equal(false);
     expect(seen.save.map((s) => s.state)).to.include.members(['saving', 'saved']);
-    store.dispatch(updateNode, { nodeId: result.nodeId, patch: { title: 'Renamed' } });
+    store.dispatch(updateNode, { nodeId, patch: { title: 'Renamed' } });
     expect(store.model.root.children[1].key).to.equal('new');
   });
 
@@ -379,14 +383,14 @@ describe('SchemaStore', () => {
     store.dispatch(insertNode, { parentId: store.model.root.id, node: saved });
     const saving = store.save();
     const later = createNode('text', { title: 'Later', siblingKeys: ['a', 'saved'] });
-    const { result } = store.dispatch(insertNode, { parentId: store.model.root.id, node: later });
+    const { nodeId } = store.dispatch(insertNode, { parentId: store.model.root.id, node: later });
     release();
     await saving;
     const byId = (id) => store.model.root.children.find((node) => node.id === id);
     expect(byId(saved.id).keyLocked).to.equal(true);
-    expect(byId(result.nodeId).keyLocked).to.not.equal(true);
-    store.dispatch(updateNode, { nodeId: result.nodeId, patch: { title: 'Renamed' } });
-    expect(byId(result.nodeId).key).to.equal('renamed');
+    expect(byId(nodeId).keyLocked).to.not.equal(true);
+    store.dispatch(updateNode, { nodeId, patch: { title: 'Renamed' } });
+    expect(byId(nodeId).key).to.equal('renamed');
   });
 
   it('warns about breaking changes against the last saved schema until saved', async () => {

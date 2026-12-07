@@ -53,7 +53,12 @@ function serializeStringKeywords(out, node) {
 function appendExtras(out, extras) {
   if (!extras) return out;
   Object.entries(extras).forEach(([key, value]) => {
-    if (!(key in out)) out[key] = value;
+    // Own keys only, set as data: `__proto__` or `toString` are keywords too.
+    if (!Object.hasOwn(out, key)) {
+      Object.defineProperty(out, key, {
+        value, enumerable: true, writable: true, configurable: true,
+      });
+    }
   });
   return out;
 }
@@ -70,6 +75,7 @@ export function serializeNode(node, defName, keyword = DEFS_KEYWORD) {
   if (node.kind === 'ref') {
     out.$ref = defRef(defName(node.refDefId) ?? '', keyword);
     putText(out, node);
+    if (typeof node.readOnly === 'boolean') out.readOnly = node.readOnly;
     return appendExtras(out, node.extras);
   }
   if (node.kind === 'shared') {

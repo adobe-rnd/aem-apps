@@ -15,6 +15,9 @@
  */
 import { walk } from '../../../../tools/apps/schema-editor/core/model/query.js';
 
+/** The site of the tests. */
+export const SITE = Object.freeze({ org: 'adobe', site: 'docs' });
+
 export const PERSON = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   title: 'Person',
@@ -59,8 +62,11 @@ export function nodeByKey(model, key) {
   return [...walk(model)].find(({ node }) => node.key === key)?.node ?? null;
 }
 
-/** An in-memory schema repository (the port adapters/storage.js implements). */
-export function memoryRepository(files = {}, { listError } = {}) {
+/**
+ * An in-memory schema repository (the port adapters/storage.js implements). `document`: the site
+ * stores document schemas.
+ */
+export function memoryRepository(files = {}, { listError, document = false } = {}) {
   const store = { ...files };
   return {
     store,
@@ -69,7 +75,7 @@ export function memoryRepository(files = {}, { listError } = {}) {
     }),
     read: async ({ name }) => (store[name]
       ? { json: store[name], raw: JSON.stringify(store[name]) }
-      : { error: 'Not found', status: 404 }),
+      : { error: 'Not found', missing: true }),
     save: async ({ name, json }) => {
       store[name] = json;
       return { ok: true };
@@ -78,5 +84,6 @@ export function memoryRepository(files = {}, { listError } = {}) {
       delete store[name];
       return { ok: true };
     },
+    layout: async () => ({ document }),
   };
 }

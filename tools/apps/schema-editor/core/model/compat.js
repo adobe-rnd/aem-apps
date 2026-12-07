@@ -20,6 +20,7 @@
 
 import { ELEMENTS, FORMAT_VARIANTS, elementOf } from './elements.js';
 import { getDef, walk } from './query.js';
+import { dataNode } from './document.js';
 
 const ITEM = '[]';
 const UNCOMPARED = ['ref', 'unsupported'];
@@ -149,12 +150,19 @@ function changes(before, after) {
   return out;
 }
 
+/** Whether `model` has no fields, so no content can be saved with it (a new Blank schema). */
+function hasNoFields(model) {
+  const content = model.document ? dataNode(model) : model.root;
+  if (content?.kind === 'object') return !content.children?.length;
+  return content?.kind === 'array' && !content.item;
+}
+
 /**
  * The changes from `saved` (the last saved model, or null for a schema never saved) to `model`
  * that saved content may not survive.
  */
 export function breakingChanges(saved, model) {
-  if (!saved || !model) return [];
+  if (!saved || !model || hasNoFields(saved)) return [];
   const before = fieldsByPath(saved);
   const after = fieldsByPath(model);
   const pointers = new Map([...walk(model)].map(({ node, pointer }) => [node.id, pointer]));

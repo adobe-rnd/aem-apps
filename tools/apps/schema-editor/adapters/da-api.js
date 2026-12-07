@@ -13,10 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { AEM_API } from './hosts.js';
+import { NOT_FOUND } from './http-status.js';
 import { memoRetry } from './memo.js';
 
-const AEM_API = 'https://api.aem.live';
-const HLX_ADMIN = 'https://admin.hlx.page'; // LEGACY(step 1): the ping — see compatibility-and-retirement.md
+const HLX_ADMIN = 'https://admin.hlx.page';
 
 // eslint-disable-next-line import/prefer-default-export
 export function createDaApi(sdk) {
@@ -26,7 +27,6 @@ export function createDaApi(sdk) {
   async function request(url, opts = {}) {
     const { daFetch } = await connection;
     // As nx2 does, the AEM admin APIs get the full referrer.
-    // LEGACY(step 1): `HLX_ADMIN` goes with the ping — see compatibility-and-retirement.md
     const privileged = [HLX_ADMIN, AEM_API].includes(new URL(url).origin);
     try {
       return await daFetch(url, privileged ? { ...opts, referrerPolicy: 'unsafe-url' } : opts);
@@ -35,11 +35,9 @@ export function createDaApi(sdk) {
     }
   }
 
-  // LEGACY(step 1): the ping and `isHlx6`; after step 1 every site is Helix 6 — see
-  // compatibility-and-retirement.md
   // The AEM admin's ping announces a Helix 6 site. A failed ping is forgotten and sent again.
   const ping = memoRetry(async ({ org, site }) => {
-    const resp = await request(`${HLX_ADMIN}/ping/${org}/${site}`);
+    const resp = await request(`${HLX_ADMIN}/ping/${encodeURIComponent(org)}/${encodeURIComponent(site)}`);
     if (!resp?.ok) throw Object.assign(new Error('The AEM admin ping failed.'), { status: resp?.status });
     return resp.headers.has('x-api-upgrade-available');
   }, ({ org, site }) => `/${org}/${site}`);
@@ -51,10 +49,10 @@ export function createDaApi(sdk) {
     try {
       return await ping(site);
     } catch (error) {
-      if (error.status === 404) return false;
+      if (error.status === NOT_FOUND) return false;
       throw error;
     }
   }
 
-  return { request, isHlx6 }; // LEGACY(step 1): `isHlx6` — see compatibility-and-retirement.md
+  return { request, isHlx6 };
 }

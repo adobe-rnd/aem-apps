@@ -96,7 +96,7 @@ class SeNumber extends SeField {
   _stepBy(dir, factor = 1) {
     if (this.disabled) return false;
     const stepSize = (this.step || 1) * factor;
-    const current = Number(this.value);
+    const current = this.value === '' || this.value == null ? NaN : Number(this.value);
     // An empty/invalid value starts stepping from the min (or 0).
     const fallback = this._hasMin() ? this.min : 0;
     const base = Number.isNaN(current) ? fallback : current;
@@ -126,6 +126,7 @@ class SeNumber extends SeField {
   _onStepPointerdown(e, dir) {
     if (e.button !== 0 || this.disabled) return;
     e.preventDefault(); // keep focus on the input
+    this._endHold(); // a second pointer (multi-touch) must not orphan the first hold's timer
     this._input?.focus();
     const factor = e.shiftKey ? SHIFT_FACTOR : 1;
     this._stepBy(dir, factor);

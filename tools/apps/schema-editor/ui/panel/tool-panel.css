@@ -109,6 +109,13 @@
     display: block;
     min-height: 100%;
   }
+
+  > .load-error {
+    min-height: 0;
+    margin: 0;
+    padding: 16px;
+    color: var(--s2-red-900);
+  }
 }
 
 /* A narrow panel (beside the chat panel) keeps all four tabs in view. */

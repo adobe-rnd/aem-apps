@@ -18,6 +18,7 @@ import { expect } from '../../expect.js';
 import { parseSchema } from '../../../../../../tools/apps/schema-editor/core/model/parse.js';
 import { serializeSchema, stringifySchema } from '../../../../../../tools/apps/schema-editor/core/model/serialize.js';
 import { createNode } from '../../../../../../tools/apps/schema-editor/core/model/elements.js';
+import { dataSchemaOf, repairDocument, toDocument } from '../../../../../../tools/apps/schema-editor/core/model/document.js';
 import { COMPLETE_EXAMPLE, LEGACY_DEFINITIONS } from './fixtures.js';
 
 const roundTrip = (json) => serializeSchema(parseSchema(json, { name: 'x' }));
@@ -233,5 +234,52 @@ describe('schema model parse/serialize', () => {
     expect(model.root.children.map((c) => c.refDefId)).to.deep.equal([address.id, address.id]);
     expect(model.root.extras).to.equal(undefined);
     expect(serializeSchema(model)).to.deep.equal(LEGACY_DEFINITIONS);
+  });
+});
+
+describe('schema keys named like Object.prototype members', () => {
+  it('round-trips them as plain keys', () => {
+    const json = JSON.parse(`{
+      "type": "object", "title": "R",
+      "properties": {
+        "a": { "type": "string", "title": "A", "constructor": "c", "__proto__": { "x": 1 } }
+      },
+      "toString": "t"
+    }`);
+    expect(JSON.stringify(roundTrip(json))).to.equal(JSON.stringify(json));
+  });
+});
+
+describe('document schema files (Helix 6)', () => {
+  const PERSON = {
+    type: 'object',
+    title: 'Person',
+    properties: {
+      a: { type: 'string', title: 'A' },
+      b: { $ref: '#/properties/a' },
+      o: {
+        type: 'object', title: 'O', properties: {}, default: { $ref: '#/properties/a' },
+      },
+    },
+  };
+
+  it('moves refs into data on upgrade, but not values', () => {
+    const { properties } = toDocument(PERSON).properties.data;
+    expect(properties.b).to.deep.equal({ $ref: '#/properties/data/properties/a' });
+    expect(properties.o.default).to.deep.equal({ $ref: '#/properties/a' });
+  });
+
+  it('repairs a root without a type', () => {
+    const { type, ...untyped } = toDocument(PERSON);
+    expect(repairDocument(untyped).type).to.equal('object');
+  });
+
+  it('keeps the components of data when reading its data schema', () => {
+    const doc = toDocument({ ...PERSON, $defs: { Root: { type: 'string', title: 'Root' } } });
+    doc.properties.data.$defs = { Card: { type: 'string', title: 'Card' } };
+    doc.properties.data.properties.c = { $ref: '#/properties/data/$defs/Card' };
+    const schema = dataSchemaOf(doc);
+    expect(Object.keys(schema.$defs)).to.have.members(['Root', 'Card']);
+    expect(schema.properties.c).to.deep.equal({ $ref: '#/$defs/Card' });
   });
 });

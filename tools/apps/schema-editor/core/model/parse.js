@@ -67,10 +67,9 @@ function modelledKeywords(kind, variant) {
 
 /** `node` keeping the keys of `json` the model doesn't (`modelled`) as its `extras`. */
 function withExtras(node, json, modelled) {
-  const extras = {};
-  Object.keys(json).forEach((key) => {
-    if (!modelled.includes(key)) extras[key] = json[key];
-  });
+  // `fromEntries` sets keys as data, so `__proto__` stays a keyword.
+  const extras = Object.fromEntries(Object.entries(json)
+    .filter(([key]) => !modelled.includes(key)));
   if (Object.keys(extras).length) node.extras = extras;
   return node;
 }
@@ -118,8 +117,8 @@ function parseRef(json, ctx) {
   const node = {
     id: createId(), kind: 'ref', refDefId: defId, title: '',
   };
-  assign(node, json, ['title', 'description']);
-  return withExtras(node, json, ['$ref', 'title', 'description']);
+  assign(node, json, ['title', 'description', 'readOnly']);
+  return withExtras(node, json, ['$ref', 'title', 'description', 'readOnly']);
 }
 
 function parseNode(json, ctx) {

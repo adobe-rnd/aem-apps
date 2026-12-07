@@ -168,7 +168,7 @@ export class CanvasDropController {
     }
     const result = await insertPaletteItem(store, drag.item, toInsertTarget(target));
     if (!result.ok) return;
-    const node = findNode(store.model, result.result?.nodeId)?.node;
+    const node = findNode(store.model, result.nodeId)?.node;
     this.host.announce(`Added ${labelOf(store.model, node) || drag.item.label} to ${where} ${position}.`);
   }
 

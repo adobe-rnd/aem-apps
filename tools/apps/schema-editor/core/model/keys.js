@@ -29,7 +29,7 @@ function words(text) {
 }
 
 /** `base`, or `base` + `sep` + the first free number from 2 when `taken` has it. */
-function uniquify(base, taken, sep = '') {
+export function uniquify(base, taken, sep = '') {
   const used = new Set(taken);
   if (!used.has(base)) return base;
   let n = 2;

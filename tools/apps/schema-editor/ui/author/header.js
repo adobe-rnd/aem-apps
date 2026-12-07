@@ -37,7 +37,9 @@ const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute:
 
 function saveStatus({ saveState = {}, dirty }) {
   if (saveState.state === 'saving') return { text: 'Saving…', tone: 'muted' };
-  if (saveState.state === 'error') return { text: saveState.error || 'Save failed', tone: 'error' };
+  if (saveState.state === 'error' || saveState.state === 'blocked') {
+    return { text: saveState.error || 'Save failed', tone: 'error' };
+  }
   if (dirty) return { text: 'Unsaved changes', tone: 'dirty' };
   if (saveState.state === 'saved' && saveState.savedAt) {
     return { text: `Saved ${timeFormat.format(saveState.savedAt)}`, tone: 'muted' };

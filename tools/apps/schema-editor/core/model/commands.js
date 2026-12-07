@@ -19,13 +19,14 @@
 
 import { createId, createNode, switchableElements } from './elements.js';
 import {
-  deriveKey, deriveDefName, keyClash, validateDefName,
+  KEY_PATTERN, deriveKey, deriveDefName, keyClash, uniquify, validateDefName,
 } from './keys.js';
 import {
-  DEFS_KEYWORD, LEGACY_DEFS_KEYWORD,
+  DEFS_KEYWORD, LEGACY_DEFS_KEYWORD, defsKeywordOf,
   crossesComponent, findNode, getDef, isDescendant, refUsages, siblingKeys, wouldCreateCycle,
 } from './query.js';
-import { isPlainObject } from './json.js';
+import { mapRefs } from './json.js';
+import { encodePointerToken } from './pointer.js';
 import {
   dataNode, documentRole, isReadOnlyRole, takesFields,
 } from './document.js';
@@ -201,7 +202,11 @@ export function duplicateNode(model, { nodeId }) {
     keyLocked: false,
     keyManual: false,
   };
-  copy.key = deriveKey(copy.title || copy.key, siblingKeys(entry.parent));
+  // A field without a label (a component use) keeps a valid key, with a number.
+  const taken = siblingKeys(entry.parent);
+  copy.key = !copy.title && KEY_PATTERN.test(copy.key)
+    ? uniquify(copy.key, taken)
+    : deriveKey(copy.title || copy.key, taken);
   const { model: next } = insertInto(model, entry.parent.id, entry.index + 1, copy);
   return { model: next, label: `Duplicate ${entry.node.title || 'field'}`, nodeId: copy.id };
 }
@@ -222,6 +227,8 @@ export function updateNode(model, { nodeId, patch }) {
     && keyClash(patch.key, siblingKeys(entry.parent, nodeId));
   if (clash) throw new CommandError(clash);
   let next = { ...entry.node };
+  // An edit saves the inferred `type` of a field that had none.
+  delete next.missingType;
   Object.entries(patch).forEach(([field, value]) => {
     if (value === undefined) delete next[field];
     else next[field] = value;
@@ -270,11 +277,53 @@ export function addDef(model, { name } = {}) {
   return { model: { ...model, defs: [...model.defs, def] }, label: `Add ${defName}`, defId: def.id };
 }
 
+const LEGACY_REF_PREFIX = `#/${LEGACY_DEFS_KEYWORD}/`;
+
+/** `$ref`s into `definitions` pointing into `$defs`. */
+const intoDefs = (ref) => (ref.startsWith(LEGACY_REF_PREFIX)
+  ? `#/${DEFS_KEYWORD}/${ref.slice(LEGACY_REF_PREFIX.length)}` : null);
+
+/** `node` with the `$ref`s in the parts kept as is (extras, unsupported nodes) moved. */
+function retargetNodeRefs(node, move) {
+  if (!node) return node;
+  const next = { ...node };
+  let changed = false;
+  const set = (key, value) => {
+    if (value === node[key]) return;
+    next[key] = value;
+    changed = true;
+  };
+  if (node.kind === 'object' && node.children) {
+    const children = node.children.map((child) => retargetNodeRefs(child, move));
+    if (children.some((child, i) => child !== node.children[i])) set('children', children);
+  }
+  if (node.kind === 'array' && node.item) set('item', retargetNodeRefs(node.item, move));
+  if (node.extras) set('extras', mapRefs(node.extras, move));
+  if (node.kind === 'unsupported') set('raw', mapRefs(node.raw, move));
+  return changed ? next : node;
+}
+
+function retargetModelRefs(model, move) {
+  const root = retargetNodeRefs(model.root, move);
+  const defs = model.defs.map((def) => {
+    const node = retargetNodeRefs(def.node, move);
+    return node === def.node ? def : { ...def, node };
+  });
+  const same = root === model.root && defs.every((def, i) => def === model.defs[i]);
+  return same ? model : { ...model, root, defs };
+}
+
 export function renameDef(model, { defId, name }) {
-  if (!getDef(model, defId)) throw new CommandError('Component not found');
+  const def = getDef(model, defId);
+  if (!def) throw new CommandError('Component not found');
   assertDefName(model, name, defId);
+  const keyword = defsKeywordOf(model);
+  const from = `#/${keyword}/${encodePointerToken(def.name)}`;
+  const to = `#/${keyword}/${encodePointerToken(name)}`;
+  const move = (ref) => (ref === from || ref.startsWith(`${from}/`) ? to + ref.slice(from.length) : null);
+  const renamed = { ...model, defs: model.defs.map((d) => (d.id === defId ? { ...d, name } : d)) };
   return {
-    model: { ...model, defs: model.defs.map((d) => (d.id === defId ? { ...d, name } : d)) },
+    model: retargetModelRefs(renamed, move),
     label: `Rename component to ${name}`,
   };
 }
@@ -289,52 +338,12 @@ function detachedCopy(model, refNode) {
   });
   if (refNode.title) fields.title = refNode.title;
   if (refNode.description) fields.description = refNode.description;
+  // A ref's `readOnly` and `default` win over the component's; its other keywords stay extras.
+  if (refNode.readOnly !== undefined) fields.readOnly = refNode.readOnly;
+  const { default: value, ...extras } = refNode.extras ?? {};
+  if (value !== undefined) fields.default = value;
+  if (Object.keys(extras).length) fields.extras = { ...copy.extras, ...extras };
   return { ...copy, ...fields, id: refNode.id };
-}
-
-const LEGACY_REF_PREFIX = `#/${LEGACY_DEFS_KEYWORD}/`;
-// Keywords holding values, not schemas: a `$ref` key in them is data.
-const DATA_KEYWORDS = ['const', 'default', 'enum', 'examples'];
-
-/** Kept-as-is `json` with its `$ref`s into `definitions` pointing into `$defs`. */
-function retargetLegacyRefs(json) {
-  if (Array.isArray(json)) {
-    const items = json.map(retargetLegacyRefs);
-    return items.some((item, i) => item !== json[i]) ? items : json;
-  }
-  if (!isPlainObject(json)) return json;
-  let changed = false;
-  const out = {};
-  Object.entries(json).forEach(([key, value]) => {
-    let next = value;
-    if (key === '$ref' && typeof value === 'string' && value.startsWith(LEGACY_REF_PREFIX)) {
-      next = `#/${DEFS_KEYWORD}/${value.slice(LEGACY_REF_PREFIX.length)}`;
-    } else if (!DATA_KEYWORDS.includes(key)) {
-      next = retargetLegacyRefs(value);
-    }
-    if (next !== value) changed = true;
-    out[key] = next;
-  });
-  return changed ? out : json;
-}
-
-function retargetNodeRefs(node) {
-  if (!node) return node;
-  const next = { ...node };
-  let changed = false;
-  const set = (key, value) => {
-    if (value === node[key]) return;
-    next[key] = value;
-    changed = true;
-  };
-  if (node.kind === 'object' && node.children) {
-    const children = node.children.map(retargetNodeRefs);
-    if (children.some((child, i) => child !== node.children[i])) set('children', children);
-  }
-  if (node.kind === 'array' && node.item) set('item', retargetNodeRefs(node.item));
-  if (node.extras) set('extras', retargetLegacyRefs(node.extras));
-  if (node.kind === 'unsupported') set('raw', retargetLegacyRefs(node.raw));
-  return changed ? next : node;
 }
 
 /**
@@ -345,12 +354,7 @@ function retargetNodeRefs(node) {
 export function updateDefsKeyword(model) {
   if (!model.defsKeyword) return { model, label: '' };
   const { defsKeyword, ...next } = model;
-  next.root = retargetNodeRefs(model.root);
-  next.defs = model.defs.map((def) => {
-    const node = retargetNodeRefs(def.node);
-    return node === def.node ? def : { ...def, node };
-  });
-  return { model: next, label: 'Update components to $defs' };
+  return { model: retargetModelRefs(next, intoDefs), label: 'Update components to $defs' };
 }
 
 /** Replaces a component usage with an editable copy of the component. */

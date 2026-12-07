@@ -22,9 +22,10 @@ import { isContainer } from './card-info.js';
 /**
  * `nx-menu` items for a card, with semantic icon names (`ui/shared/icons.js`). Adding, moving
  * and duplicating need a Group parent; a component's top (no parent) deletes the component.
+ * @param {object} [options]
+ * @param {boolean} [options.fixed] The node is a fixed part of a document schema (`data`), only
+ *   inspected.
  */
-// eslint-disable-next-line import/prefer-default-export
-/** `fixed`: the node is a fixed part of a document schema (`data`), only inspected. */
 export function cardMenuItems(node, parent, { fixed = false } = {}) {
   const inGroup = parent?.kind === 'object';
   const siblings = inGroup ? parent.children : [];

@@ -16,10 +16,10 @@
 import { beforeEach, describe, it } from 'node:test';
 import { expect } from '../../expect.js';
 import {
-  canDrop, dropHint, targetKey, toInsertTarget, insertionPoint, replacedItem,
+  canDrop, dropHint, targetKey, toInsertTarget, insertionPoint, moveTarget, replacedItem,
 } from '../../../../../../tools/apps/schema-editor/core/dnd/targets.js';
 import { parseSchema } from '../../../../../../tools/apps/schema-editor/core/model/parse.js';
-import { makeComponent, insertNode } from '../../../../../../tools/apps/schema-editor/core/model/commands.js';
+import { makeComponent, insertNode, moveNode } from '../../../../../../tools/apps/schema-editor/core/model/commands.js';
 import { createRefNode } from '../../../../../../tools/apps/schema-editor/core/model/elements.js';
 import { ARTICLE, nodeByKey } from '../../fixtures.js';
 import { toDocumentSchema } from '../../../../../../tools/deps/da-sc-sdk/dist/index.js';
@@ -38,6 +38,26 @@ describe('dnd targets', () => {
     root = model.root;
     author = nodeByKey(model, 'author');
     tags = nodeByKey(model, 'tags');
+  });
+
+  describe('moveTarget', () => {
+    const keys = (m) => m.root.children.map(({ key }) => key);
+    const moved = (key, delta) => {
+      const { id } = nodeByKey(model, key);
+      return keys(moveNode(model, { nodeId: id, ...moveTarget(model, id, delta) }).model);
+    };
+
+    it('moves a Group field one position up or down', () => {
+      expect(moved('tags', -1)).to.deep.equal(['tags', 'headline', 'author', 'rating']);
+      expect(moved('tags', 1)).to.deep.equal(['headline', 'author', 'tags', 'rating']);
+    });
+
+    it('has no target past either end or outside a Group', () => {
+      expect(moveTarget(model, nodeByKey(model, 'headline').id, -1)).to.equal(null);
+      expect(moveTarget(model, nodeByKey(model, 'rating').id, 1)).to.equal(null);
+      expect(moveTarget(model, root.id, 1)).to.equal(null);
+      expect(moveTarget(model, tags.item.id, 1)).to.equal(null);
+    });
   });
 
   describe('canDrop', () => {

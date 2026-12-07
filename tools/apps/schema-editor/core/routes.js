@@ -29,6 +29,13 @@ export const SCREENS = Object.freeze({
   AUTHOR: 'author',
 });
 
+/**
+ * Whether `value` can't be an org or site name: empty, `.` or `..`, or holding a character that
+ * changes a request URL's path or query.
+ */
+export const isInvalidSegment = (value) => !value || value === '.' || value === '..'
+  || /[/?#%\\]/.test(value);
+
 function schemaSegment(path) {
   const segments = path.split('/');
   if (segments[0] === SCHEMAS_SECTION) return segments.length === 2 ? segments[1] : undefined;
@@ -38,7 +45,8 @@ function schemaSegment(path) {
 /** @param {{ org?: string, site?: string|null, path?: string|null } | null} state */
 export function parseRoute(state) {
   const { org, site, path } = state ?? {};
-  if (!org || !site) return org ? { screen: SCREENS.NONE, org } : { screen: SCREENS.NONE };
+  if (isInvalidSegment(org)) return { screen: SCREENS.NONE };
+  if (isInvalidSegment(site)) return { screen: SCREENS.NONE, org };
   const segment = path ? schemaSegment(path) : undefined;
   if (!segment) return { screen: SCREENS.BROWSE, org, site };
   const name = segment.replace(/\.html$/, '');

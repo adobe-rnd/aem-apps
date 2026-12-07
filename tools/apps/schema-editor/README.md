@@ -164,10 +164,10 @@ Legacy code lives in `legacy/` folders, and its tests in
 modules may import it, also with a dynamic `import()` (lint enforces this), so
 that retiring the legacy backend only deletes those folders. Each legacy
 module and test file starts with `// LEGACY(step 1)` or `// LEGACY(step 2)`,
-the retirement step that deletes it; the other lines a step removes have the
-same mark. `npm run test:no-legacy` runs the tests without the legacy folders
-(after step 2), and `npm run test:no-legacy-step1` without the `LEGACY(step 1)`
-files (after step 1); CI runs both.
+the retirement step that deletes it. A TODO note in `adapters/storage.js` lists
+the other code each step removes. `npm run test:no-legacy` runs the tests
+without the legacy folders (after step 2), and `npm run test:no-legacy-step1`
+without the `LEGACY(step 1)` files (after step 1); CI runs both.
 
 ## Architecture
 

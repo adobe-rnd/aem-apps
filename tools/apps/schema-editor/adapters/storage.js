@@ -15,28 +15,41 @@
  */
 // The storage switch: the only module that knows the backend of a site (`isHlx6`). It gives the
 // core the schema repository of that backend.
-import { schemaKind } from '../core/model/document.js'; // LEGACY(step 1): the upgrade opt-out
+//
+// TODO: retire the legacy backend in two steps, then remove this note.
+// Step 1, when every site is on Helix 6:
+// - here: `STORAGE_UNKNOWN`, `importLegacy`, `loadLegacy`, `UPGRADE_OPT_OUT_FLAG`,
+//   `withUpgradeOptOut`, the `legacy` backend, the ping in `backendOf`, and the imports of
+//   `schemaKind` and `readFlags`;
+// - da-api.js: `HLX_ADMIN`, `ping` and `isHlx6`;
+// - da-source.js: the `html` media type;
+// - ui/browse/browse.js: `storageUnknown`;
+// - the ping tests in test/.../adapters/da-api.test.js and storage.test.js;
+// - the files in `legacy/` folders whose header says `LEGACY(step 1)`.
+// Step 2, when RUM shows no legacy use:
+// - here: `rum` and `RUM_SOURCE`;
+// - rum.js, its test, and the `/tools/deps/rum.js` script of schema-editor.html;
+// - the `legacy/` folders and test/no-legacy.js.
+import { schemaKind } from '../core/model/document.js';
 import { createDaSource } from './da-source.js';
-import { readFlags } from './flags.js'; // LEGACY(step 1): the upgrade opt-out
+import { readFlags } from './flags.js';
 import { memoRetry } from './memo.js';
-import { createRum } from './rum.js'; // LEGACY(step 2): RUM of legacy use — see compatibility-and-retirement.md
+import { createRum } from './rum.js';
 import { jsonFormat } from './schema-json.js';
 import { createSchemaRepository } from './schemas.js';
 import { createSourceBus } from './source-bus.js';
 
-const RUM_SOURCE = 'schema-editor'; // LEGACY(step 2): RUM of legacy use — see compatibility-and-retirement.md
+const RUM_SOURCE = 'schema-editor';
 
 // When the AEM admin ping fails (other than 404), nothing is read or written for the site.
-// LEGACY(step 1): with no ping, no storage is unknown — see compatibility-and-retirement.md
 export const STORAGE_UNKNOWN = Object.freeze({
   error: 'The storage of this site is not known. Try again later. Your changes are not saved.',
   storageUnknown: true,
 });
 
 // A dynamic import, so that the switch still loads when the legacy code is deleted
-// (`npm run test:no-legacy`, `npm run test:no-legacy-step1`).
-// LEGACY(step 1): the adapter of the legacy backend. Until step 1, a failed load means the
-// storage of a legacy site is not known — see compatibility-and-retirement.md
+// (`npm run test:no-legacy`, `npm run test:no-legacy-step1`). A failed load means the storage of a
+// legacy site is not known.
 async function importLegacy() {
   const [{ createDaAdmin }, { htmlFormat }] = await Promise.all([
     import('./legacy/da-admin.js'),
@@ -45,8 +58,7 @@ async function importLegacy() {
   return { createDaAdmin, htmlFormat };
 }
 
-// LEGACY(step 1): the upgrade opt-out of a legacy site; a Helix 6 site has only document
-// schemas — see compatibility-and-retirement.md
+// The upgrade opt-out of a legacy site; a Helix 6 site has only document schemas.
 const UPGRADE_OPT_OUT_FLAG = 'sc.disableSchemaUpgrade';
 
 /**
@@ -54,7 +66,6 @@ const UPGRADE_OPT_OUT_FLAG = 'sc.disableSchemaUpgrade';
  * `sc.disableSchemaUpgrade` to `true`. Then its data schemas open, and new schemas and imports
  * are created, as data schemas; its document schemas stay document schemas. Where the config
  * can't be read (other than 404), nothing is upgraded, and it's read again next time.
- * LEGACY(step 1): see compatibility-and-retirement.md
  */
 function withUpgradeOptOut({ location, schemas }, request) {
   const optedOut = async (site) => {
@@ -81,45 +92,40 @@ function withUpgradeOptOut({ location, schemas }, request) {
  * site uses the legacy backend. `loadLegacy` gives the legacy backend modules (tests only).
  */
 export function createStorage(sdk, api, {
-  // LEGACY(step 2): RUM of legacy use — see compatibility-and-retirement.md
   rum = createRum(RUM_SOURCE),
-  loadLegacy = importLegacy, // LEGACY(step 1): see compatibility-and-retirement.md
+  loadLegacy = importLegacy,
 } = {}) {
-  const backend = (location, format) => {
+  const createBackend = (location, format) => {
     const source = createDaSource(api.request, location);
     return { location, schemas: createSchemaRepository(source, format) };
   };
 
   // A Helix 6 site has only `.json` schemas; other files in the schemas folder are not schemas.
-  const helix6 = backend(createSourceBus(), jsonFormat);
+  const helix6 = createBackend(createSourceBus(), jsonFormat);
 
-  // LEGACY(step 1): the legacy backend — see compatibility-and-retirement.md
   const legacy = memoRetry(async () => {
     const { createDaAdmin, htmlFormat } = await loadLegacy();
-    return withUpgradeOptOut(backend(createDaAdmin(sdk), htmlFormat), api.request);
+    return withUpgradeOptOut(createBackend(createDaAdmin(sdk), htmlFormat), api.request);
   }, () => 'legacy');
 
   // Rejects when the site's backend is unknown (see `isHlx6`) or its modules don't load.
   const backendOf = async ({ org, site }) => {
-    // LEGACY(step 1): the ping; after step 1 every site is Helix 6 — see
-    // compatibility-and-retirement.md
     const hlx6 = await api.isHlx6({ org, site });
     if (hlx6) return helix6;
-    // LEGACY(step 1): the legacy branch and its RUM event — see compatibility-and-retirement.md
-    const repository = await legacy();
+    const backend = await legacy();
     rum('sc-legacy-backend', `/${org}/${site}`);
-    return repository;
+    return backend;
   };
 
   // Runs `operation` of the site's repository; nothing runs where the backend is unknown.
   const routed = (operation, failed = {}) => async (args) => {
-    let site;
+    let backend;
     try {
-      site = await backendOf(args);
+      backend = await backendOf(args);
     } catch {
       return { ...failed, ...STORAGE_UNKNOWN };
     }
-    return site.schemas[operation](args);
+    return backend.schemas[operation](args);
   };
 
   // The DA config docs of a site, org first. Rejects when the site's backend is unknown.

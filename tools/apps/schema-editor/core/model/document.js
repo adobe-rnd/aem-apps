@@ -25,7 +25,7 @@ import { parseSchema } from './parse.js';
 import { serializeSchema, serializeNode } from './serialize.js';
 import { walk, labelOf, getDef } from './query.js';
 import { sharedProperties } from './shared.js';
-import { isPlainObject } from './json.js';
+import { isPlainObject, mapRefs } from './json.js';
 
 export const METADATA_KEY = 'metadata';
 export const DATA_KEY = 'data';
@@ -49,16 +49,6 @@ export function isBrokenDocument(json) {
   if (keys.includes(METADATA_KEY)) return true;
   return keys.length === 1 && keys[0] === DATA_KEY
     && Array.isArray(json.required) && json.required.includes(DATA_KEY);
-}
-
-/** `node` with every `$ref` that `move` returns a new pointer for rewritten. */
-function mapRefs(node, move) {
-  if (Array.isArray(node)) return node.map((item) => mapRefs(item, move));
-  if (!isPlainObject(node)) return node;
-  return Object.fromEntries(Object.entries(node).map(([key, value]) => {
-    if (key === '$ref' && typeof value === 'string') return [key, move(value) ?? value];
-    return [key, mapRefs(value, move)];
-  }));
 }
 
 // `definitions` is the draft-07 `$defs` of older schemas; both stay at a document schema's root.
@@ -109,7 +99,7 @@ function wrap(schema) {
   const list = data.type === 'array' && typeof title === 'string' && title.trim();
   json.properties[DATA_KEY] = mapRefs({ title: list ? title : DATA_TITLE, ...data }, intoData);
   DEFS_KEYWORDS.forEach((key) => {
-    if (json[key]) json[key] = mapRefs(json[key], intoData);
+    if (json[key]) json[key] = mapRefs(json[key], intoData, { names: true });
   });
   return json;
 }
@@ -140,7 +130,9 @@ export function repairDocument(json) {
   const properties = { ...json.properties, [METADATA_KEY]: metadataOf(json) };
   const listed = Array.isArray(json.required) ? json.required : [];
   const required = [...listed, ...ROOT_REQUIRED.filter((key) => !listed.includes(key))];
-  const repaired = { ...json, properties, required };
+  const repaired = {
+    ...json, type: 'object', properties, required,
+  };
   if (json.additionalProperties !== undefined) repaired.additionalProperties = false;
   return sameJson(repaired, json) ? json : repaired;
 }
@@ -171,6 +163,8 @@ export function dataSchemaOf(json) {
   [...ROOT_KEYWORDS, 'definitions', 'title'].forEach((key) => {
     if (json[key] !== undefined) schema[key] = json[key];
   });
+  // Components of `data` join the root's (which win on a name clash): refs to them move there.
+  if (isPlainObject(data.$defs)) schema.$defs = { ...data.$defs, ...schema.$defs };
   return mapRefs(schema, outOfData);
 }
 

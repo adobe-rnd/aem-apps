@@ -109,7 +109,12 @@ export function schemaIssues(model) {
     while (pointer && !byPointer.has(pointer)) pointer = pointer.slice(0, pointer.lastIndexOf('/'));
     return byPointer.get(pointer) ?? model.root.id;
   };
-  const issues = (result.schemaIssues ?? []).filter(({ reason }) => !HANDLED.has(reason));
+  // A List without an item is saved without `items`, which the SDK reports at the schema root;
+  // lint.js reports it on the List instead.
+  const emptyList = [...walk(model)].some(({ node }) => node.kind === 'array' && !node.item);
+  const handled = ({ reason, schemaPath }) => HANDLED.has(reason)
+    || (emptyList && reason === 'missing-type' && schemaPath === '/');
+  const issues = (result.schemaIssues ?? []).filter((issue) => !handled(issue));
   return issues.flatMap((issue) => {
     const mapped = {
       code: `sdk-${issue.reason}`,

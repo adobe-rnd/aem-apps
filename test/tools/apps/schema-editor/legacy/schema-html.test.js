@@ -13,8 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// LEGACY(step 1): tests of the legacy backend; retirement step 1 deletes them — see
-// compatibility-and-retirement.md
+// LEGACY(step 1): tests of the legacy backend; retirement step 1 deletes them.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { expect } from '../expect.js';
@@ -40,6 +39,11 @@ describe('.html schema documents', () => {
   it('reads the code block of documents saved by DA', () => {
     const html = '<body><main><div><pre><code class="language-json">{&#x22;a&#x22;: &#34;&lt;1&gt;&#34;}</code></pre></div></main></body>';
     expect(unwrapSchemaHtml(html).json).to.deep.equal({ a: '<1>' });
+  });
+
+  it('keeps a character reference beyond Unicode as written', () => {
+    const html = '<code>{"a": "&#x110000;&#65;"}</code>';
+    expect(unwrapSchemaHtml(html).json).to.deep.equal({ a: '&#x110000;A' });
   });
 
   it('reports missing, invalid and non-object JSON', () => {

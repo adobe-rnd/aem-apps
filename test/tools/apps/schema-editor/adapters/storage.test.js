@@ -64,8 +64,6 @@ describe('createStorage (Helix 6)', () => {
     assert.equal(opts.headers['Content-Type'], 'application/json');
   });
 
-  // LEGACY(step 1): the ping tests, to the legacy backend ones — see
-  // compatibility-and-retirement.md
   it('pings a Helix 6 site one time for all its actions', async () => {
     const { storage, pings } = setup();
     await storage.list(SITE);
@@ -115,7 +113,7 @@ describe('createStorage (Helix 6)', () => {
     assert.deepEqual(await storage.list(SITE), { items: [] });
     const read = await storage.read({ ...SITE, name: 'book' });
     assert.equal(read.error, 'Not found');
-    assert.equal(read.status, 404);
+    assert.equal(read.missing, true);
     assert.ok(sent(requests).every((request) => !request.endsWith('.html')));
   });
 

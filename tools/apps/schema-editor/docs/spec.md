@@ -58,7 +58,8 @@ schemas on both, unless a legacy site opts out of the upgrade (below).
   (`isBrokenDocument`) is imported from its `data`, or refused when `data`
   isn't a schema. An import that isn't a document schema is always upgraded,
   without an opt-out: the dialog says so (`importNotice`) and, for a data
-  schema, shows the same before → after outline as the upgrade notice below.
+  schema, shows the same before → after outline as the upgrade notice below
+  on a review step: Create becomes Next, and the review offers Back and Create.
 - A stored file whose fixed parts aren't what the SDK gives it (copied
   or renamed outside the app, or made by another tool) opens repaired
   (`repairDocument`), with unsaved changes and a notice, so a save keeps the
@@ -245,7 +246,8 @@ re-added under the same key counts as changed. It reports `breaking-*`
 warnings, listed first in Issues in their own "Breaking changes since last
 save" section, and Save asks the author to confirm them (`saveSchema` in
 `ui/shared/actions.js`). Saving makes the new schema the baseline. It compares
-schemas only, not stored documents.
+schemas only, not stored documents. A saved schema without fields, such as a
+new Blank schema, holds no content, so nothing is compared with it.
 
 | Code | When |
 |---|---|

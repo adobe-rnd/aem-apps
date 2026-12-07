@@ -40,6 +40,9 @@ class SeToolPanel extends LitElement {
 
   _elements = new Map();
 
+  /** Views whose module failed to load: not retried (and toasted) on every render. */
+  _failed = new Set();
+
   /** The last `panelRequest`, until the view it names is mounted. */
   _request = null;
 
@@ -94,7 +97,14 @@ class SeToolPanel extends LitElement {
     const id = this._shownId;
     const element = await this._elementFor(id);
     const content = this.shadowRoot.querySelector('.content');
-    if (!element || !content || id !== this._shownId) return;
+    if (!content || id !== this._shownId) return;
+    if (!element) {
+      const message = document.createElement('p');
+      message.className = 'load-error';
+      message.textContent = `The ${viewById(id).label} panel could not be loaded. Reload to try again.`;
+      content.replaceChildren(message);
+      return;
+    }
     if (content.firstElementChild !== element) content.replaceChildren(element);
     if (this._request?.view === id) {
       element.applyRequest?.(this._request);
@@ -104,10 +114,12 @@ class SeToolPanel extends LitElement {
 
   async _elementFor(id) {
     if (this._elements.has(id)) return this._elements.get(id);
+    if (this._failed.has(id)) return null;
     const view = viewById(id);
     try {
       await view.load();
     } catch {
+      this._failed.add(id);
       toast({ message: `The ${view.label} panel could not be loaded.`, variant: 'negative' });
       return null;
     }

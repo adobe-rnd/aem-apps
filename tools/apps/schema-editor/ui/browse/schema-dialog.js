@@ -56,6 +56,7 @@ class SeDialog extends LitElement {
     _submitted: { state: true },
     _busy: { state: true },
     _error: { state: true },
+    _reviewing: { state: true },
   };
 
   connectedCallback() {
@@ -90,6 +91,17 @@ class SeDialog extends LitElement {
     return this._noticeValue;
   }
 
+  /** An upgrade's before → after outline gets its own step, so it isn't below the fold. */
+  get _needsReview() {
+    return this.withJson && !!this._notice?.outline;
+  }
+
+  updated(changed) {
+    if (changed.get('_reviewing') !== undefined) {
+      this.shadowRoot.querySelector('button[type="submit"]')?.focus();
+    }
+  }
+
   get _valid() {
     return !this._nameError && !this._jsonResult.error;
   }
@@ -118,6 +130,10 @@ class SeDialog extends LitElement {
     this._submitted = true;
     const { json } = this._jsonResult;
     if (!this._valid) return;
+    if (this._needsReview && !this._reviewing) {
+      this._reviewing = true;
+      return;
+    }
 
     this._busy = true;
     this._error = '';
@@ -153,42 +169,56 @@ class SeDialog extends LitElement {
     `;
   }
 
+  _renderFields(showNameError, jsonError) {
+    return html`
+      ${this.withJson ? html`
+        <se-textarea class="json" label="JSON Schema" required code
+          description="Paste a valid JSON Schema definition. Sample content data is not supported."
+          placeholder=${JSON_PLACEHOLDER}
+          .value=${this._json ?? ''} .error=${jsonError || ''}
+          @input=${(e) => this._onJson(e.target.value)}
+          @focusout=${() => { if (this._json !== undefined) this._jsonTouched = true; }}>
+        </se-textarea>
+      ` : nothing}
+      ${this.withTitle ? html`
+        <se-input label="Title" ?autofocus=${!this.withJson}
+          description="Shown to authors in the form editor."
+          .value=${this._title ?? ''}
+          @input=${(e) => this._setTitle(e.target.value)}></se-input>
+      ` : nothing}
+      <se-input label="Name" required ?autofocus=${!this.withTitle}
+        description="Unique ID used by content documents to reference this schema. It cannot be changed after creation."
+        .normalize=${normalizeSchemaName}
+        .value=${this._name ?? ''} .error=${showNameError ? this._nameError ?? '' : ''}
+        @input=${(e) => { this._name = e.target.value; this._nameEdited = true; }}
+        @focusout=${() => { if (this._nameEdited) this._nameTouched = true; }}></se-input>
+      ${this.withJson && this._notice && !this._needsReview ? this._renderNotice(this._notice) : nothing}
+    `;
+  }
+
   render() {
     const showNameError = this._submitted || this._nameTouched;
     const jsonError = this._submitted || this._jsonTouched ? this._jsonResult.error : '';
+    const reviewing = this._reviewing && this._needsReview;
+    let label = this._needsReview && !reviewing ? 'Next' : this.confirmLabel;
+    if (this._busy) label = this.busyLabel;
     return html`
       <nx-dialog class=${this.withJson ? 'is-wide' : nothing} .title=${this.heading}
         ?busy=${this._busy} @close=${this._close}>
         <form id="schema-form" @submit=${this._submit} @keydown=${this._onKeydown} novalidate>
-          ${this.withJson ? html`
-            <se-textarea class="json" label="JSON Schema" required code
-              description="Paste a valid JSON Schema definition. Sample content data is not supported."
-              placeholder=${JSON_PLACEHOLDER}
-              .value=${this._json ?? ''} .error=${jsonError || ''}
-              @input=${(e) => this._onJson(e.target.value)}
-              @focusout=${() => { if (this._json !== undefined) this._jsonTouched = true; }}>
-            </se-textarea>
-          ` : nothing}
-          ${this.withTitle ? html`
-            <se-input label="Title" ?autofocus=${!this.withJson}
-              description="Shown to authors in the form editor."
-              .value=${this._title ?? ''}
-              @input=${(e) => this._setTitle(e.target.value)}></se-input>
-          ` : nothing}
-          <se-input label="Name" required ?autofocus=${!this.withTitle}
-            description="Unique ID used by content documents to reference this schema. It cannot be changed after creation."
-            .normalize=${normalizeSchemaName}
-            .value=${this._name ?? ''} .error=${showNameError ? this._nameError ?? '' : ''}
-            @input=${(e) => { this._name = e.target.value; this._nameEdited = true; }}
-            @focusout=${() => { if (this._nameEdited) this._nameTouched = true; }}></se-input>
-          ${this.withJson && this._notice ? this._renderNotice(this._notice) : nothing}
+          ${reviewing ? this._renderNotice(this._notice) : this._renderFields(showNameError, jsonError)}
           ${this._error ? html`<p class="error-text" role="alert">${this._error}</p>` : nothing}
         </form>
-        <button type="button" slot="actions" class="nx-form-btn-secondary"
-          ?disabled=${this._busy} @click=${this._close}>Cancel</button>
+        ${reviewing ? html`
+          <button type="button" slot="actions" class="nx-form-btn-secondary"
+            ?disabled=${this._busy} @click=${() => { this._reviewing = false; this._error = ''; }}>Back</button>
+        ` : html`
+          <button type="button" slot="actions" class="nx-form-btn-secondary"
+            ?disabled=${this._busy} @click=${this._close}>Cancel</button>
+        `}
         <button type="submit" slot="actions" form="schema-form" class="nx-form-btn-primary"
           ?disabled=${this._busy || !this._valid}>
-          ${this._busy ? this.busyLabel : this.confirmLabel}
+          ${label}
         </button>
       </nx-dialog>
     `;

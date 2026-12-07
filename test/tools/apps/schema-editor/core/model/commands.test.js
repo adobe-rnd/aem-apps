@@ -129,6 +129,16 @@ describe('schema model commands', () => {
     expect(next.root.children[3].id).to.equal(nodeId);
   });
 
+  it('keeps the key of a duplicated field without a label, with a number', () => {
+    const model = load({
+      type: 'object',
+      $defs: { Img: { type: 'object', title: 'Img', properties: {} } },
+      properties: { heroImage: { $ref: '#/$defs/Img' } },
+    });
+    const { model: next, nodeId } = duplicateNode(model, { nodeId: child(model, 'heroImage').id });
+    expect(findNode(next, nodeId).node.key).to.equal('heroImage2');
+  });
+
   it('duplicates saved fields as new ones, held to the rules for new fields', () => {
     const model = load({
       type: 'object',
@@ -218,6 +228,60 @@ describe('schema model commands', () => {
     model = deleteDef(model, { defId: made.defId }).model;
     expect(model.defs).to.have.length(0);
     expect(child(model, 'g').kind).to.equal('object');
+  });
+
+  it('saves the inferred type of a field without one on its first edit', () => {
+    const model = load({ ...BASE, properties: { n: { title: 'N', properties: {} } } });
+    const n = child(model, 'n');
+    expect(serializeSchema(model).properties.n).to.not.have.property('type');
+    const edited = updateNode(model, { nodeId: n.id, patch: { title: 'Name' } }).model;
+    expect(serializeSchema(edited).properties.n.type).to.equal('object');
+  });
+
+  it('keeps a reference\'s readOnly and default when detached', () => {
+    const model = load({
+      ...BASE,
+      $defs: { Text: { type: 'string', title: 'Text' } },
+      properties: { a: { $ref: '#/$defs/Text', readOnly: true, default: 'set' } },
+    });
+    const detached = detachRef(model, { nodeId: child(model, 'a').id }).model;
+    expect(serializeSchema(detached).properties.a).to.include({
+      type: 'string', readOnly: true, default: 'set',
+    });
+  });
+
+  it('saves a reference made read-only in the editor, and keeps it when detached', () => {
+    const model = load({
+      ...BASE,
+      $defs: { Text: { type: 'string', title: 'Text' } },
+      properties: { a: { $ref: '#/$defs/Text' } },
+    });
+    const nodeId = child(model, 'a').id;
+    const edited = updateNode(model, { nodeId, patch: { readOnly: true } }).model;
+    expect(serializeSchema(edited).properties.a).to.deep.equal({ $ref: '#/$defs/Text', readOnly: true });
+    expect(serializeSchema(detachRef(edited, { nodeId }).model).properties.a)
+      .to.include({ type: 'string', readOnly: true });
+  });
+
+  it('renames a component in references kept as-is, but not in values', () => {
+    let model = load(BASE);
+    const made = makeComponent(model, { nodeId: child(model, 'g').id });
+    const ref = { $ref: '#/$defs/G' };
+    model = load({
+      ...serializeSchema(made.model),
+      properties: {
+        g: ref,
+        sub: { $ref: '#/$defs/G/properties/x' },
+        either: { title: 'Either', anyOf: [ref, { type: 'string' }] },
+        map: {
+          type: 'object', title: 'Map', additionalProperties: ref, default: ref,
+        },
+      },
+    });
+    const json = serializeSchema(renameDef(model, { defId: model.defs[0].id, name: 'Thing' }).model);
+    expect(json.properties.either.anyOf[0]).to.deep.equal({ $ref: '#/$defs/Thing' });
+    expect(json.properties.map.additionalProperties).to.deep.equal({ $ref: '#/$defs/Thing' });
+    expect(json.properties.map.default).to.deep.equal(ref);
   });
 
   it('adds components and rejects cycles', () => {
@@ -348,9 +412,11 @@ describe('document schema commands (Helix 6)', () => {
           type: 'object', title: 'By name', additionalProperties: ref, default: ref,
         },
         either: { title: 'Either', anyOf: [ref, { type: 'string' }] },
+        named: { title: 'Named', anyOf: [{ type: 'object', properties: { default: ref } }] },
       },
     });
     const json = serializeSchema(updateDefsKeyword(legacy).model);
+    expect(json.properties.named.anyOf[0].properties.default).to.deep.equal({ $ref: '#/$defs/Address' });
     expect(json.properties.byName.additionalProperties).to.deep.equal({ $ref: '#/$defs/Address' });
     expect(json.properties.byName.default).to.deep.equal(ref);
     expect(json.properties.either.anyOf[0]).to.deep.equal({ $ref: '#/$defs/Address' });

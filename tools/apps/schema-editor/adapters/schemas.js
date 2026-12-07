@@ -13,9 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { schemaPath, schemasFolder } from '../core/codeblock.js';
-
-const NOT_FOUND = 404;
+import { schemaPath, schemasFolder } from '../core/schema-paths.js';
+import { NOT_FOUND, failure } from './http-status.js';
 
 /**
  * The core's schema repository: one document per schema in the site's `.da/forms/schemas`, on
@@ -39,9 +38,7 @@ export function createSchemaRepository(source, format) {
   async function list({ org, site }) {
     const listed = await source.list({ path: schemasFolder(org, site) });
     // A site without schemas has no schemas folder yet; DA lists that as empty or 404.
-    if (listed.error && listed.status !== NOT_FOUND) {
-      return { error: listed.error, status: listed.status };
-    }
+    if (listed.error && listed.status !== NOT_FOUND) return failure(listed.error, listed.status);
     const items = (listed.items ?? [])
       .filter((item) => item?.name && item.ext === format.ext)
       .map(({ name, lastModified }) => ({ name, lastModified }));
@@ -54,8 +51,7 @@ export function createSchemaRepository(source, format) {
   async function readFile(args) {
     const result = await source.read({ path: pathOf(args) });
     if (result.error) {
-      const error = result.status === NOT_FOUND ? 'Not found' : result.error;
-      return { error, status: result.status };
+      return failure(result.status === NOT_FOUND ? 'Not found' : result.error, result.status);
     }
     return format.parse(result.text);
   }

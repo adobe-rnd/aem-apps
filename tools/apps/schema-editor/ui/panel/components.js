@@ -100,10 +100,11 @@ class SeComponents extends PanelView {
       <div class="def-rename">
         <input class="nx-input form-control rename" aria-label="Component name" .value=${this._draft}
           aria-invalid=${error ? 'true' : 'false'}
+          aria-describedby=${error ? 'rename-error' : nothing}
           @input=${(e) => { this._draft = e.target.value; }}
           @keydown=${(e) => this._onRenameKey(e, def)}
           @blur=${() => this._commitRename(def)}>
-        ${error ? html`<p class="error-text">${error}</p>` : nothing}
+        ${error ? html`<p class="error-text" id="rename-error">${error}</p>` : nothing}
       </div>
     `;
   }

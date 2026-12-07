@@ -13,9 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// LEGACY(step 1): schemas stored as `.html` documents. Retirement step 1 deletes it
-// — see compatibility-and-retirement.md
-// See helix6-native-json/compatibility-and-retirement.md in the structured content docs.
+// LEGACY(step 1): schemas stored as `.html` documents. Retirement step 1 deletes it.
 
 // The JSON is inside one `<pre><code>` block. The da.live form editor and the GraphQL app read
 // the same documents, so the shape must not change.
@@ -31,12 +29,14 @@ const escapeHtml = (text) => text
   .replaceAll('<', '&lt;')
   .replaceAll('>', '&gt;');
 
+const MAX_CODE_POINT = 0x10ffff;
+
 const decodeEntities = (text) => text.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (match, entity) => {
   if (entity[0] !== '#') return ENTITIES[entity.toLowerCase()] ?? match;
   const code = entity[1].toLowerCase() === 'x'
     ? parseInt(entity.slice(2), 16)
     : parseInt(entity.slice(1), 10);
-  return Number.isNaN(code) ? match : String.fromCodePoint(code);
+  return Number.isNaN(code) || code > MAX_CODE_POINT ? match : String.fromCodePoint(code);
 });
 
 export function wrapSchemaHtml(json) {

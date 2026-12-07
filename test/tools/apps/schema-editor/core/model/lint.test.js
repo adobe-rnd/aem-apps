@@ -143,6 +143,15 @@ describe('schema model lint', () => {
     expect(issues.find((i) => i.code === 'enum-blank')).to.include({ severity: 'warning', field: 'enum' });
   });
 
+  it('reports a List without an item on the List, not on the schema', () => {
+    const model = load(wrap({
+      g: { type: 'object', title: 'G', properties: { tags: { type: 'array', title: 'Tags' } } },
+    }));
+    const tags = model.root.children[0].children[0];
+    expect(lint(model).filter((i) => i.severity === 'error').map((i) => [i.code, i.nodeId]))
+      .to.deep.equal([['list-without-item', tags.id]]);
+  });
+
   it('reports a top level that is not a Group or List, and references outside $defs', () => {
     expect(codes(lint(load({ type: 'string', title: 'R' })))).to.deep.equal(['R11-root-type']);
     const issues = lint(load(wrap({ a: { $ref: '#/properties/b' }, b: { type: 'string', title: 'B' } })));

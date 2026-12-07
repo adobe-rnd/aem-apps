@@ -16,8 +16,8 @@
 // Schema catalog of a site: what the browse screen lists, creates, duplicates and deletes.
 // Storage goes through the injected repository (adapters/storage.js, the switch over the
 // adapters/schemas.js of each backend):
-//   list({ org, site }) → { items?: [{ name, lastModified? }], siteMissing?, error?, status? }
-//   read({ org, site, name }) → { json?, raw?, document?, error?, status? }
+//   list({ org, site }) → { items?: [{ name, lastModified? }], siteMissing?, error?, denied? }
+//   read({ org, site, name }) → { json?, raw?, document?, error?, missing?, denied? }
 //   save({ org, site, name, json }) → { ok, error? }
 //   remove({ org, site, name }) → { ok, error? }
 //   layout({ org, site }) → { document?, error? }
@@ -62,7 +62,8 @@ export function summarize(json, name, { document = false } = {}) {
     components: model.defs.length,
     errors: counts.error,
     warnings: counts.warning,
-    upgrade: document && !asDocument,
+    // As the store opens it: one `toDocument` can't wrap opens as is.
+    upgrade: document && !asDocument && Boolean(toDocument(json)),
   };
 }
 
@@ -198,11 +199,10 @@ export class SchemaCatalog {
     return { summary: summarize(json, name, { document }) };
   }
 
-  /** Whether the site stores document schemas; a repository without `layout` doesn't. */
+  /** Whether the site stores document schemas. */
   async layout() {
-    if (!this.repository.layout) return { document: false };
     const result = await this.repository.layout({ org: this.org, site: this.site });
-    return result?.error ? { error: result.error } : { document: Boolean(result?.document) };
+    return result.error ? { error: result.error } : { document: Boolean(result.document) };
   }
 
   /**

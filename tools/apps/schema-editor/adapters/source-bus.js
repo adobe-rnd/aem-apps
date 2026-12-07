@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 // The Helix 6 backend: the source bus and the editor config of api.aem.live.
-const AEM_API = 'https://api.aem.live';
+import { AEM_API } from './hosts.js';
 
 // The source bus lists `{ name, content-type, last-modified }`, with folders as `name/`.
 function toItem({ name: fileName, 'content-type': type, 'last-modified': modified }, folder) {
@@ -33,7 +33,7 @@ function toItem({ name: fileName, 'content-type': type, 'last-modified': modifie
 export function createSourceBus() {
   // The URLs that read, write and list an absolute path, `/{org}/{site}/...`.
   function locate(path) {
-    const [, org, site, ...parts] = path.split('/');
+    const [, org, site, ...parts] = path.split('/').map(encodeURIComponent);
     const sitePath = parts.length ? `/${parts.join('/')}` : '';
     const base = `${AEM_API}/${org}/sites/${site}`;
     return { source: `${base}/source${sitePath}`, list: `${base}/source${sitePath}/` };
@@ -48,7 +48,9 @@ export function createSourceBus() {
   const upload = (text, type) => ({ method: 'POST', headers: { 'Content-Type': type }, body: text });
 
   // A Helix 6 site keeps its DA config in the editor config.
-  const configUrls = ({ org, site }) => [`${AEM_API}/${org}/sites/${site}/config/editor/da.json`];
+  const configUrls = ({ org, site }) => [
+    `${AEM_API}/${encodeURIComponent(org)}/sites/${encodeURIComponent(site)}/config/editor/da.json`,
+  ];
 
   return {
     locate, items, upload, configUrls,

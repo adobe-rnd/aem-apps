@@ -22,7 +22,7 @@ import { insertElement, insertComponent } from './actions.js';
 
 function matcher(query) {
   const q = query.trim().toLowerCase();
-  return (...texts) => !q || texts.some((text) => text?.toLowerCase().includes(q));
+  return (...texts) => !q || texts.some((text) => String(text ?? '').toLowerCase().includes(q));
 }
 
 /** Non-empty `{ id, label, items }` sections; omits components that would contain themselves. */

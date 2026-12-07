@@ -122,7 +122,7 @@ class SeBrowse extends LitElement {
     this._summaries = new Map();
 
     const {
-      items, error, status, siteMissing, storageUnknown,
+      items, error, denied, siteMissing, storageUnknown,
     } = await this._catalog.list();
     if (loadId !== this._loadId) return;
     if (siteMissing) {
@@ -133,7 +133,7 @@ class SeBrowse extends LitElement {
     }
     if (error) {
       this._status = 'error';
-      this._error = { message: error, status, storageUnknown: !!storageUnknown };
+      this._error = { message: error, denied: !!denied, storageUnknown: !!storageUnknown };
       return;
     }
     this._items = items;
@@ -359,8 +359,7 @@ class SeBrowse extends LitElement {
   }
 
   _renderError() {
-    const { status, message } = this._error ?? {};
-    const denied = status === 401 || status === 403;
+    const { denied, message } = this._error ?? {};
     const heading = denied
       ? `You don't have access to ${this.org}/${this.site}`
       : 'Couldn\'t load schemas';
@@ -405,8 +404,8 @@ class SeBrowse extends LitElement {
    */
   _renderNew() {
     if (this._status === 'missing') return nothing;
-    // LEGACY(step 1): no storage is unknown after step 1 — see compatibility-and-retirement.md
-    if (this._error?.storageUnknown) {
+    // Disabled until the list loads: Create checks a new name against it, not to overwrite.
+    if (this._status !== 'ready' || this._error?.storageUnknown) {
       return html`
         <button type="button" class="nx-btn-accent new-btn" aria-label="New schema" disabled>
           New ${icon('chevronDown')}

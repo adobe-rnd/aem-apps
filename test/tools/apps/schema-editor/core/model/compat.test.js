@@ -19,6 +19,7 @@ import { parseSchema } from '../../../../../../tools/apps/schema-editor/core/mod
 import { breakingChanges } from '../../../../../../tools/apps/schema-editor/core/model/compat.js';
 import { createModel, createNode } from '../../../../../../tools/apps/schema-editor/core/model/elements.js';
 import { insertNode, updateNode } from '../../../../../../tools/apps/schema-editor/core/model/commands.js';
+import { createSchemaModel } from '../../../../../../tools/apps/schema-editor/core/model/document.js';
 
 const load = (json) => parseSchema(json, { name: 't' });
 const wrap = (props, extra = {}) => ({
@@ -31,6 +32,16 @@ const compare = (before, after) => breakingChanges(load(wrap(before)), load(wrap
 describe('schema model breaking changes', () => {
   it('has nothing to compare for a schema never saved', () => {
     expect(breakingChanges(null, load(wrap({ a: text() })))).to.deep.equal([]);
+  });
+
+  it('has nothing to compare for a saved schema without fields, such as a new Blank schema', () => {
+    const after = load(wrap({ a: text() }, { required: ['a'] }));
+    expect(breakingChanges(load(wrap({})), after)).to.deep.equal([]);
+    const blank = createSchemaModel({ name: 't', title: 'T', document: true });
+    const data = blank.root.children.find((child) => child.key === 'data');
+    const field = createNode('text', { title: 'A', siblingKeys: [] });
+    const { model } = insertNode(blank, { parentId: data.id, node: { ...field, required: true } });
+    expect(breakingChanges(blank, model)).to.deep.equal([]);
   });
 
   it('allows safe changes', () => {
