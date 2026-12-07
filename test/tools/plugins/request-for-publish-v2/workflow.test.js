@@ -128,13 +128,22 @@ describe('worker-authoritative view', () => {
   });
 });
 
+// The worker's `backend` (worker#42) on its answers: one value, or a function
+// of the request URL; undefined leaves it out, like an older worker. `ping` is
+// what the page's own admin ping would answer ('hlx6', 'legacy', or null).
 function fixture({
-  own = [], approvable = [], page = [], fail, publishFail = false,
+  own = [], approvable = [], page = [], fail, publishFail = false, backend, ping = 'legacy',
+  resolveBackend = async (_, named) => (['hlx6', 'legacy'].includes(named) ? named : ping),
 } = {}) {
   const calls = [];
+  const named = (url) => (typeof backend === 'function' ? backend(url) : backend);
+  const worker = (url, body) => response(named(url) === undefined
+    ? body : { ...body, backend: named(url) });
   const client = createClient({
     base: 'https://workflow.example',
     beforePreview: async () => ({ ok: true }),
+    // Like the entry's (writeBackend): the worker's answer, else the page ping.
+    ...(resolveBackend && { resolveBackend }),
     request: async (href, opts = {}) => {
       const url = new URL(href);
       const body = opts.body ? JSON.parse(opts.body) : null;
@@ -148,18 +157,18 @@ function fixture({
         const failed = fail(url, opts);
         if (failed) return failed;
       }
-      if (url.pathname === '/api/v2/config') return response({ config: { 'publish-workflow-settings': { data: [] } } });
-      if (url.pathname === '/api/v2/approvers') return response({ approvers: ['reviewer@example.com'], cc: [], steps: oneStep });
+      if (url.pathname === '/api/v2/config') return worker(url, { config: { 'publish-workflow-settings': { data: [] } } });
+      if (url.pathname === '/api/v2/approvers') return worker(url, { approvers: ['reviewer@example.com'], cc: [], steps: oneStep });
       if (url.pathname === '/api/v2/requests' && !opts.method) {
         const role = url.searchParams.get('role');
-        if (role === 'page') return response({ requests: page });
-        return response({
+        if (role === 'page') return worker(url, { requests: page });
+        return worker(url, {
           requests: ({ requester: own, approver: approvable }[role] || [])
             .map((row) => ({ stepInfo: { current: 1, lastStaffed: 1 }, ...row })),
         });
       }
       if (url.pathname.endsWith('/approve')) {
-        return response({
+        return worker(url, {
           approved: [context.path],
           notFound: [],
           unauthorized: [],
@@ -167,10 +176,16 @@ function fixture({
           advanced: body.final ? [] : [context.path],
         });
       }
-      return response({ success: true, notifiedApprovers: ['reviewer@example.com'] });
+      return worker(url, { success: true, notifiedApprovers: ['reviewer@example.com'] });
     },
-    preview: async () => { calls.push({ path: 'preview' }); return response({}, publishFail ? 500 : 200); },
-    publish: async () => { calls.push({ path: 'publish' }); return response({}, publishFail ? 500 : 200); },
+    preview: async (target) => {
+      calls.push({ path: 'preview', backend: target.backend });
+      return response({}, publishFail ? 500 : 200);
+    },
+    publish: async (target) => {
+      calls.push({ path: 'publish', backend: target.backend });
+      return response({}, publishFail ? 500 : 200);
+    },
   });
   return { client, calls };
 }
@@ -583,6 +598,7 @@ describe('workflow operations', () => {
     const calls = [];
     const client = createClient({
       base: 'https://workflow.example',
+      resolveBackend: async () => 'legacy',
       beforePreview: async () => { calls.push('save'); return { ok: false, error: 'no-document' }; },
       preview: async () => { calls.push('preview'); return response({}); },
       request: async (href, opts = {}) => {
@@ -764,6 +780,87 @@ describe('workflow operations', () => {
     const { client, calls } = fixture();
     await assert.rejects(client.withdraw(context, pending), /pending|changed/i);
     assert.equal(calls.length, 1);
+  });
+});
+
+// worker#42 names the backend it used on every v2 answer. Preview and publish
+// go there: the page's own ping is only a fallback for a worker that can't
+// tell, and with neither nothing is previewed, published or submitted.
+describe('backend for preview and publish', () => {
+  const backendsOf = (path) => (calls) => calls.filter((call) => call.path === path)
+    .map((call) => call.backend);
+  const previews = backendsOf('preview');
+  const publishes = backendsOf('publish');
+
+  it('previews on the backend the worker named, not on the page ping', async () => {
+    const { client, calls } = fixture({ backend: 'hlx6', ping: 'legacy' });
+    assert.equal((await client.load(context)).backend, 'hlx6');
+    await client.submit(context, 'A note');
+    assert.deepEqual(previews(calls), ['hlx6']);
+  });
+
+  it('keeps a site the worker calls legacy on legacy, whatever the page ping says', async () => {
+    const { client, calls } = fixture({ backend: 'legacy', ping: 'hlx6' });
+    await client.load(context);
+    await client.submit(context, 'A note');
+    assert.deepEqual(previews(calls), ['legacy']);
+  });
+
+  it('publishes on the backend of the re-read just before publishing', async () => {
+    let current = 'legacy';
+    const { client, calls } = fixture({
+      approvable: [pending], backend: () => current, ping: null,
+    });
+    await client.load(context);
+    current = 'hlx6';
+    await client.approve(context, pending, last);
+    assert.deepEqual(publishes(calls), ['hlx6']);
+  });
+
+  it('refuses to submit while the backend is unknown, before previewing or sending', async () => {
+    const { client, calls } = fixture({ backend: 'unknown', ping: null });
+    await client.load(context);
+    const before = calls.length;
+    await assert.rejects(client.submit(context, 'A note'), (error) => error.backendUnknown === true
+      && /try again/i.test(error.message) && !error.publishUnknown && !error.published);
+    assert.deepEqual(calls.slice(before), []);
+  });
+
+  it('refuses a final approval while the backend is unknown, before publishing', async () => {
+    const { client, calls } = fixture({ approvable: [pending], backend: 'unknown', ping: null });
+    await assert.rejects(client.approve(context, pending, last), (error) => (
+      error.backendUnknown === true && error.published !== true && !error.publishUnknown));
+    const written = calls.filter((call) => ['publish', '/api/v2/requests/approve'].includes(call.path));
+    assert.deepEqual(written, []);
+  });
+
+  it('approves an intermediate step while the backend is unknown: it publishes nothing', async () => {
+    const row = { ...pending, isFinal: false };
+    const { client, calls } = fixture({ approvable: [row], backend: 'unknown', ping: null });
+    await client.approve(context, row, { step: 1, final: false });
+    assert.equal(calls.some((call) => call.path === '/api/v2/requests/approve'), true);
+    assert.deepEqual(publishes(calls), []);
+  });
+
+  it('uses the page ping when the worker names no backend', async () => {
+    const { client, calls } = fixture({ ping: 'hlx6' });
+    await client.submit(context, 'A note');
+    assert.deepEqual(previews(calls), ['hlx6']);
+  });
+
+  it('without a resolver, previews and publishes only on a backend the worker named', async () => {
+    const unknown = fixture({ approvable: [pending], resolveBackend: null });
+    await assert.rejects(unknown.client.submit(context, 'A note'), (error) => error.backendUnknown === true);
+    await assert.rejects(
+      unknown.client.approve(context, pending, last),
+      (error) => error.backendUnknown === true,
+    );
+    assert.deepEqual([...previews(unknown.calls), ...publishes(unknown.calls)], []);
+    const named = fixture({ approvable: [pending], backend: 'legacy', resolveBackend: null });
+    await named.client.load(context);
+    await named.client.submit(context, 'A note');
+    await named.client.approve(context, pending, last);
+    assert.deepEqual([...previews(named.calls), ...publishes(named.calls)], ['legacy', 'legacy']);
   });
 });
 

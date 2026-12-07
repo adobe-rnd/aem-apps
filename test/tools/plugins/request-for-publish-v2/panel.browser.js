@@ -754,6 +754,15 @@ await test('local integration: approving a step someone else advanced is refused
   assert(!calls.some((call) => call.route === 'publish'), 'stale approval published');
   assert(/changed|no longer pending|advanced/.test(text()), 'stale approval was not reported');
 });
+await test('local integration: nothing is previewed or sent while the worker cannot say where the site is', async () => {
+  const { client, calls } = fixture({ role: 'requester', rows: [], backend: 'unknown' });
+  await show(base, client);
+  button('Request publish').click();
+  await tick();
+  assert(/try again/i.test(text()), 'an unknown backend was not reported');
+  assert(!calls.some((call) => call.route === 'preview'), 'previewed without a backend');
+  assert(!calls.some((call) => call.route === '/api/v2/requests' && call.body), 'request sent without a preview');
+});
 await test('shows configured submission guidance only while requesting approval', async () => {
   const guidance = {
     title: 'Content Changes',

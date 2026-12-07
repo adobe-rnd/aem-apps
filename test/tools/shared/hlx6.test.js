@@ -269,3 +269,43 @@ describe('aemApiUrl', () => {
     assert.equal(aemApiUrl('org', 'site', 'config/editor/da.json'), 'https://api.aem.live/org/sites/site/config/editor/da.json');
   });
 });
+
+describe('pingBackend', () => {
+  it('names the backend the ping answers, or null without an answer', async () => {
+    const hlx6 = pingFetch({ 'x-api-upgrade-available': 'true' });
+    assert.equal(await shared.pingBackend('org', 'pb-hlx6', hlx6.fetchFn), 'hlx6');
+    assert.equal(await shared.pingBackend('org', 'pb-legacy', pingFetch().fetchFn), 'legacy');
+    assert.equal(await shared.pingBackend('org', 'pb-down', pingFetch({}, 503).fetchFn), null);
+  });
+
+  it("shares isHlx6's answers: one ping per site and page load", async () => {
+    const { fetchFn, calls } = pingFetch({ 'x-api-upgrade-available': 'true' });
+    assert.equal(await isHlx6('org', 'pb-shared', fetchFn), true);
+    assert.equal(await shared.pingBackend('org', 'pb-shared', fetchFn), 'hlx6');
+    assert.equal(calls.length, 1);
+  });
+});
+
+// Where a browser previews and publishes a site: the worker's answer first (it
+// honours the site's pin and an operator's da override), the page's own ping
+// only when the worker can't tell, and never legacy on a guess.
+describe('writeBackend', () => {
+  const noPing = async () => assert.fail('the worker answered: no ping');
+
+  it("takes the worker's hlx6 or legacy without pinging", async () => {
+    assert.equal(await shared.writeBackend('org', 'wb-1', 'hlx6', noPing), 'hlx6');
+    assert.equal(await shared.writeBackend('org', 'wb-1', 'legacy', noPing), 'legacy');
+  });
+
+  it("asks the ping when the worker names no backend or doesn't know it", async () => {
+    const hlx6 = pingFetch({ 'x-api-upgrade-available': 'true' });
+    assert.equal(await shared.writeBackend('org', 'wb-2', undefined, hlx6.fetchFn), 'hlx6');
+    assert.equal(await shared.writeBackend('org', 'wb-3', 'unknown', pingFetch().fetchFn), 'legacy');
+  });
+
+  it('is null, not legacy, when neither can tell', async () => {
+    assert.equal(await shared.writeBackend('org', 'wb-4', 'unknown', pingFetch({}, 503).fetchFn), null);
+    const offline = async () => { throw new TypeError('Failed to fetch'); };
+    assert.equal(await shared.writeBackend('org', 'wb-5', undefined, offline), null);
+  });
+});

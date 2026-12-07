@@ -475,6 +475,7 @@ describe('save before preview sequencing', () => {
     const client = workflow.createClient({
       base: 'https://workflow.example',
       beforePreview: () => workspace.save(),
+      resolveBackend: async () => 'legacy',
       preview: async () => { calls.push('preview'); return new Response(''); },
       request: async () => { calls.push('submit'); return new Response('{}'); },
     });
@@ -549,6 +550,7 @@ describe('save before preview sequencing', () => {
       const client = workflow.createClient({
         base: 'https://workflow.example',
         beforePreview: async () => { throw new Error('Approval must not save'); },
+        resolveBackend: async () => 'legacy',
         preview: async () => { throw new Error('Approval must not preview'); },
         publish: async () => { calls.push('publish'); return new Response(''); },
         request: async (href) => {

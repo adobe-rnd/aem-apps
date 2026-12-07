@@ -40,6 +40,10 @@ export default function fixture(options = {}) {
     role: 'requester', rows: [], steps: singleStep, ...options,
   };
   const calls = [];
+  // Like worker#42, successful answers name the site's backend: `state.backend`,
+  // 'legacy' by default; null leaves it out, like an older worker.
+  const answer = (body, status = 200) => response(status < 400 && state.backend !== null
+    ? { ...body, backend: state.backend ?? 'legacy' } : body, status);
   const wait = async (phase) => {
     if (state.hold === phase) await new Promise((resolve) => { state.release = resolve; });
   };
@@ -53,9 +57,9 @@ export default function fixture(options = {}) {
       calls.push({ route, body, role: url.searchParams.get('role') });
       if (!body) {
         await wait('load');
-        if (state.loadError) return response({ error: 'Request lookup failed.' }, state.loadError);
+        if (state.loadError) return answer({ error: 'Request lookup failed.' }, state.loadError);
         if (route === '/api/v2/config') {
-          return response({
+          return answer({
             config: {
               'publish-workflow-settings': {
                 data: [
@@ -67,7 +71,7 @@ export default function fixture(options = {}) {
           });
         }
         if (route === '/api/v2/approvers') {
-          return response({
+          return answer({
             approvers: state.noApprovers ? [] : ['reviewer@example.com'],
             cc: [],
             steps: state.noApprovers ? [] : state.steps,
@@ -75,10 +79,10 @@ export default function fixture(options = {}) {
         }
         if (route === '/api/v2/requests') {
           const role = url.searchParams.get('role');
-          if (role === 'page') return response({ requests: structuredClone(state.rows) });
+          if (role === 'page') return answer({ requests: structuredClone(state.rows) });
           const own = role === 'requester';
           const allowed = state.role === 'both' || state.role === (own ? 'requester' : 'approver');
-          return response({
+          return answer({
             requests: allowed ? structuredClone(state.rows).map((row) => {
               const model = buildStepModel(state.steps, row.step);
               return {
@@ -93,21 +97,21 @@ export default function fixture(options = {}) {
       }
       if (route === '/api/v2/requests') {
         await wait('request');
-        if (state.failRequest) return response({ error: 'Request notification failed.' }, 503);
+        if (state.failRequest) return answer({ error: 'Request notification failed.' }, 503);
         if (!body.resend) state.rows = [{ ...pending, path: page.path, comment: body.comment }];
-        return response({ success: true });
+        return answer({ success: true });
       }
       if (route === '/api/v2/requests/approve') {
         await wait('record');
         if (state.failRecord) {
           if (state.removeOnFailure) state.rows = [];
           if (state.breakLoadOnFailure) state.loadError = 503;
-          return response({ error: 'Approval notification could not be confirmed.' }, 503);
+          return answer({ error: 'Approval notification could not be confirmed.' }, 503);
         }
         const row = state.rows[0];
         const model = buildStepModel(state.steps, row?.step);
         if (!row || (body.step !== undefined && body.step !== model.current)) {
-          return response({
+          return answer({
             approved: [], notFound: [], unauthorized: [], stale: [page.path],
           });
         }
@@ -116,7 +120,7 @@ export default function fixture(options = {}) {
         const updated = { ...row, step: row.step ? `${row.step}, ${entry}` : entry };
         const completed = buildStepModel(state.steps, updated.step).complete;
         state.rows = completed ? [] : [updated];
-        return response({
+        return answer({
           approved: [page.path],
           notFound: [],
           unauthorized: [],
@@ -126,9 +130,9 @@ export default function fixture(options = {}) {
         });
       }
       if (['/api/v2/requests/reject', '/api/v2/requests/withdraw'].includes(route)) {
-        if (state.failDecision) return response({ error: 'Request update failed.' }, 503);
+        if (state.failDecision) return answer({ error: 'Request update failed.' }, 503);
         state.rows = [];
-        return response({ success: true });
+        return answer({ success: true });
       }
       throw new Error(`Unexpected fixture route: ${route}`);
     },

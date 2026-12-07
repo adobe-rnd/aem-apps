@@ -37,6 +37,7 @@ function loadPanel(overrides = {}) {
     normalizeContext: workflow.normalizeContext,
     adminUrl: hlx6.adminUrl,
     isHlx6: async () => false,
+    writeBackend: hlx6.writeBackend,
     ...overrides,
   });
 }
@@ -44,12 +45,13 @@ function loadPanel(overrides = {}) {
 const flush = () => new Promise((resolve) => { setImmediate(resolve); });
 const pageContext = { org: 'example', repo: 'website', path: '/drafts/page' };
 
+// The client resolves the backend first (writeBackend) and hands it over with the page.
 it('previews and publishes the page content ref through Admin', async () => {
   const calls = [];
   const makePanel = loadPanel({ daFetch: async (...args) => calls.push(args) });
   const panel = makePanel({ context: {}, token: 'sdk-token', actions: {} });
   const page = {
-    org: 'example', site: 'website', path: '/drafts/page.html', ref: 'release-42',
+    org: 'example', site: 'website', path: '/drafts/page.html', ref: 'release-42', backend: 'legacy',
   };
   await panel.client.preview(page);
   await panel.client.publish(page);
@@ -123,7 +125,7 @@ it('retains host DA fetch for Admin preview and live calls', async () => {
     actions: { daFetch: async (...args) => calls.push(args) },
   });
   const page = {
-    org: 'example', site: 'website', path: '/drafts/page', ref: 'main',
+    org: 'example', site: 'website', path: '/drafts/page', ref: 'main', backend: 'legacy',
   };
   await panel.client.preview(page);
   await panel.client.publish(page);
@@ -157,7 +159,7 @@ it('previews and publishes Helix 6 pages on api.aem.live without the proxy', asy
     actions: { daFetch: async (...args) => calls.push(args) },
   });
   const page = {
-    org: 'example', site: 'website', path: '/drafts/page', ref: 'release-42',
+    org: 'example', site: 'website', path: '/drafts/page', ref: 'release-42', backend: 'hlx6',
   };
   await panel.client.preview(page);
   await panel.client.publish(page);
@@ -166,7 +168,8 @@ it('previews and publishes Helix 6 pages on api.aem.live without the proxy', asy
     ['https://api.aem.live/example/sites/website/preview/drafts/page', 'POST'],
     ['https://api.aem.live/example/sites/website/live/drafts/page', 'POST'],
   ]);
-  assert.deepEqual(pinged, ['example/website', 'example/website']);
+  // The page carries the backend the client resolved: no ping of its own.
+  assert.deepEqual(pinged, []);
 });
 
 it('previews a Helix 6 /media file with its extension', async () => {
@@ -177,27 +180,36 @@ it('previews a Helix 6 /media file with its extension', async () => {
   });
   const panel = makePanel({ context: {}, token: 'sdk-token', actions: {} });
   await panel.client.preview({
-    org: 'example', site: 'website', path: '/docs/guide.pdf', ref: 'main', file: true,
+    org: 'example', site: 'website', path: '/docs/guide.pdf', ref: 'main', file: true, backend: 'hlx6',
   });
   assert.equal(calls[0][0], 'https://api.aem.live/example/sites/website/preview/docs/guide.pdf');
 });
 
-it('previews and publishes through the proxied admin.hlx.page call when the admin ping fails', async () => {
+// A failed ping used to send a Helix 6 write to admin.hlx.page. Without a
+// resolved backend nothing is previewed or published.
+it('refuses to preview or publish a page without a resolved backend', async () => {
   const calls = [];
+  const makePanel = loadPanel({ daFetch: async (...args) => calls.push(args) });
+  const panel = makePanel({ context: {}, token: 'sdk-token', actions: {} });
+  await Promise.all(['unknown', undefined].map(async (backend) => {
+    const page = {
+      org: 'example', site: 'ping-down', path: '/drafts/page', ref: 'main', backend,
+    };
+    await assert.rejects(panel.client.preview(page));
+    await assert.rejects(panel.client.publish(page));
+  }));
+  assert.deepEqual(calls, []);
+});
+
+it('gives the client the shared policy for where to preview and publish', async () => {
+  const seen = [];
   const makePanel = loadPanel({
-    isHlx6: (org, site) => hlx6.isHlx6(org, site, async () => new Response(null, { status: 503 })),
-    daFetch: async (...args) => calls.push(args),
+    writeBackend: async (...args) => { seen.push(args); return 'hlx6'; },
   });
   const panel = makePanel({ context: {}, token: 'sdk-token', actions: {} });
-  const page = {
-    org: 'example', site: 'ping-down', path: '/drafts/page', ref: 'main',
-  };
-  await panel.client.preview(page);
-  await panel.client.publish(page);
-  assert.deepEqual(calls.map(([href, options]) => [href, options.method]), ['preview', 'live'].map((operation) => [
-    `https://da-etc.adobeaem.workers.dev/cors?url=${encodeURIComponent(`https://admin.hlx.page/${operation}/example/ping-down/main/drafts/page`)}`,
-    'POST',
-  ]));
+  const page = { org: 'example', site: 'website', path: '/drafts/page' };
+  assert.equal(await panel.client.resolveBackend(page, 'legacy'), 'hlx6');
+  assert.deepEqual(seen, [['example', 'website', 'legacy']]);
 });
 
 it('holds the comparison back once the admin ping finds a Helix 6 site', async () => {
