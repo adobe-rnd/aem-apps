@@ -169,6 +169,15 @@ export function setupUrl({ org, site }) {
 
 const deliveredPath = (path) => path.replace(/\.html$/, '').replace(/\/index$/, '/');
 
+/**
+ * The page as its preview and live links should show it. api.aem.live previews and publishes a
+ * Helix 6 page (`backend` 'hlx6') without a ref, that is on main, so its links use main too.
+ * Elsewhere the context's content ref, as before.
+ */
+export function deliveryContext(context, backend) {
+  return backend === 'hlx6' && context?.ref !== 'main' ? { ...context, ref: 'main' } : context;
+}
+
 export function pageLinks(context, env, moduleUrl = import.meta.url) {
   const {
     org, site, path, ref: contentRef = 'main',
