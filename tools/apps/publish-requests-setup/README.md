@@ -80,10 +80,15 @@ doesn't pass its theme to apps.
 
 ## Helix 6
 
-A site runs on Helix 6 when the anonymous admin ping (`admin.hlx.page/ping/{org}/{site}`) sends
-`x-api-upgrade-available` (`isHlx6` in `tools/shared/hlx6.js`), or when the worker answers
-`hlx6: true` (with `permissionsMode: "site-roles"`). Workers from before that contract send
-neither, so the app's own ping comes first. For such a site:
+Whether a site runs on Helix 6 comes from the worker first: `/api/v2/setup` and its denials name
+the `backend` the worker used (`hlx6` or `legacy`; publish-requests-worker#42), which honours the
+site's Helix 6 pin and an operator's `da` override. Without that answer (`unknown`, the v1 route,
+an older worker, an outage), an explicit answer of the other route's read still holds, and
+otherwise the site is Helix 6 when the anonymous admin ping (`admin.hlx.page/ping/{org}/{site}`)
+sends `x-api-upgrade-available` (`isHlx6` in `tools/shared/hlx6.js`) or the worker answers
+`hlx6: true` (with `permissionsMode: "site-roles"`), as it does on every Helix 6 setup answer and
+denial. The ping also decides where the app reads the site config before the worker answers. For
+such a site:
 
 - **Config:** the site config is the site's `editor.da` config, read with the user's token from
   `api.aem.live/{org}/sites/{site}/config/editor/da.json` (`{ tab: rows[] }`, read in DA's sheet
