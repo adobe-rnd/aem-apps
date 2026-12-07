@@ -64,12 +64,13 @@ const DA_DENIED = { config: null, status: 403, hlx6: false };
  */
 function setupApp({
   siteRead = { ...READ, hlx6: false }, orgRead = { config: null, status: 404, hlx6: false },
-  setup = setupAnswer(), save = { ok: true, status: 200, data: VIEW },
+  setup = setupAnswer(), save = { ok: true, status: 200, data: VIEW }, setupFor,
 } = {}) {
   const App = vm.runInNewContext(`${appSource}; PublishRequestsSetup`, {
     ...model,
     readConfig: async (org, site) => (site ? siteRead : orgRead),
-    getSetup: async () => setup,
+    // `setupFor(version)` answers per route (v1: /api/setup, v2: /api/v2/setup).
+    getSetup: async (version) => (setupFor ? setupFor(version) : setup),
     getWorkflowConfig: async () => ({ ok: false, status: 503, data: {} }),
     saveWorkflowConfig: async () => save,
     saveRegistration: async () => save,
@@ -302,5 +303,28 @@ describe('setup app installation on Helix 6', () => {
       setup: { ok: false, status: 503, data: {} },
     });
     assert.deepEqual(status(viaDa), { tone: 'positive', text: 'Request Publish - Multi Step' });
+  });
+});
+
+// The route the app first picks can be the wrong one; the worker's `installed` sends it to the
+// other route. What the first answer said about Helix 6 must survive a second answer that
+// doesn't say it (an outage, an older route).
+describe('setup app route switch', () => {
+  const V1 = { version: 'v1', library: 'v1', apps: 'v1' };
+
+  it('keeps the Helix 6 answer of the first route when the second one has none', async () => {
+    const app = await loaded({
+      siteRead: { ...READ, hlx6: false },
+      setupFor: (version) => (version === 'v2'
+        ? setupAnswer({
+          hlx6: true,
+          backend: 'hlx6',
+          permissionsMode: 'site-roles',
+          workflowConfig: { ...VIEW, installed: { version: 'v1', site: V1, org: null } },
+        })
+        : { ok: false, status: 503, data: {} }),
+      orgRead: { config: null, status: 404, hlx6: false },
+    });
+    assert.equal(app._hlx6, true);
   });
 });

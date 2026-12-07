@@ -121,3 +121,34 @@ describe('Helix 6 permission guidance', () => {
     assert.equal(model.saveErrorText(denied({ error: old }), 'rules'), null);
   });
 });
+
+// worker#42 names the backend it used on /api/v2/setup, denials included: an explicit answer,
+// which honours the site's pin and an operator's da override. It wins over the app's ping.
+describe("the worker's explicit backend in the setup view", () => {
+  it("prefers the worker's backend to the admin ping", () => {
+    assert.equal(model.readSetup(answer({ backend: 'legacy' }), { hlx6: true }).hlx6, false);
+    assert.equal(model.readSetup(answer({ backend: 'hlx6' }), { hlx6: false }).hlx6, true);
+    // The worker couldn't tell: the ping and the worker's hlx6 hint decide, as before.
+    assert.equal(model.readSetup(answer({ backend: 'unknown' }), { hlx6: true }).hlx6, true);
+    assert.equal(model.readSetup(answer({ backend: 'unknown' })).hlx6, false);
+  });
+
+  it('names the legacy role in a denial of a site the worker keeps on DA', () => {
+    const data = { code: 'preview-write-required', error: OLD_DENIAL, backend: 'legacy' };
+    const denial = model.readSetup({ ok: false, status: 403, data }, { hlx6: true });
+    assert.equal(denial.hlx6, false);
+    assert.equal(denial.registration.error, OLD_DENIAL);
+  });
+
+  it('keeps an explicit answer of an earlier read through a later answer without one', () => {
+    const first = model.readSetup(answer({ hlx6: true, backend: 'hlx6' }));
+    const outage = { ok: false, status: 503, data: {} };
+    assert.equal(model.readSetup(outage, { prior: first }).hlx6, true);
+    assert.equal(model.readSetup(answer({}), { prior: first }).hlx6, true);
+    const legacy = model.readSetup(answer({ backend: 'legacy' }), { hlx6: true });
+    const later = model.readSetup(answer({}), { hlx6: true, prior: legacy });
+    assert.equal(later.hlx6, false);
+    // A later explicit answer wins.
+    assert.equal(model.readSetup(answer({ backend: 'legacy' }), { prior: first }).hlx6, false);
+  });
+});
