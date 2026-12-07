@@ -92,6 +92,13 @@ neither, so the app's own ping comes first. For such a site:
   which says nothing about the site's roles.
 - **Read-only:** the page is read-only when the worker's `canEdit` (config write on api.aem.live)
   is `false` or api.aem.live refuses the read (`401`/`403`), never because of a DA answer.
+- **Installation:** only the site's own `library` and `apps` rows (in `config/editor/da.json`)
+  count: Experience Workspace skips the DA org config on a Helix 6 site, and the DA Apps page reads
+  the site's `apps` tab, so org rows install nothing there. App Version reports "Not installed"
+  until the site has its rows, even if the org has them or an older worker counts them. The
+  workflow still falls back to the org's **rules**, which the worker reads from the DA org config
+  with each requester's and approver's token: they need DA read access to it too, which the
+  worker's `inherited-rules-need-da-access` warning says.
 - **Roles:** there's no DA permissions sheet and there are no `basic_*` roles. Changing the setup
   needs the site's `admin` or `config_admin` role. Requesters and approvers of earlier steps need
   `author`, the smallest role that can write `/.da/publish-workflow-requests.json`; final
