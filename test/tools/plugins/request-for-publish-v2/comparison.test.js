@@ -119,37 +119,97 @@ describe('review step controls', () => {
     ...rows,
   });
 
-  it('shows Review changes as coming soon on Helix 6 to authors and approvers, and never opens it', async () => {
+  // On Helix 6, Review changes is a plain new-tab link to the Page Status diff of the page.
+  const pageStatusLink = /<a class="review-link" href=https:\/\/tools\.aem\.live\/tools\/page-status\/diff\.html\?org=example&site=website&path=%2Fpage target="_blank" rel="noopener noreferrer" aria-describedby="review-hint">Review changes <span aria-hidden="true">↗<\/span><\/a>/;
+  const pageLinksShown = /href=https:\/\/main--website--example\.aem\.page\/page[\s\S]*href=https:\/\/main--website--example\.aem\.live\/page[^>]*>Open live page</;
+
+  it('links Review changes to Page Status on Helix 6 before submission, and says it shows the last preview', async () => {
+    const opened = [];
+    let saves = 0;
+    const workspace = workflow.createWorkspaceActions({
+      actions: {
+        openComparison: (selection) => { opened.push(selection); },
+        saveDocument: async () => { saves += 1; return { ok: true }; },
+      },
+      hlx6: true,
+    });
+    const panel = await panelFixture();
+    Object.assign(panel, { context: { org: 'example', site: 'website', path: '/page' }, workspace, _data: loaded() });
+    const markup = panel.renderContent();
+    assert.match(markup, pageStatusLink);
+    assert.match(markup, /<p class="hint" id="review-hint">Opens AEM Page Status in a new tab\. It compares the last preview with the live page, so unsaved or unpreviewed edits aren't included\.<\/p>/);
+    assert.match(markup, pageLinksShown);
+    assert.doesNotMatch(markup, />Review changes<\/button>|Coming soon|Compare preview with live|Compare the current|not available in this editor/);
+    await panel.reviewChanges();
+    assert.equal(Reflect.get(panel, '_notice'), undefined);
+    assert.deepEqual(opened, []);
+    assert.equal(saves, 0);
+  });
+
+  it('links Review changes to Page Status on Helix 6 for pending authors and approvers, with a brief hint', async () => {
     const opened = [];
     const workspace = workflow.createWorkspaceActions({
       actions: { openComparison: (selection) => { opened.push(selection); } },
       hlx6: true,
     });
-    const views = [loaded(), loaded({ own: [pendingRow] }), loaded({ approvable: [pendingRow] })];
+    const views = [loaded({ own: [pendingRow] }), loaded({ approvable: [pendingRow] })];
     await Promise.all(views.map(async (data) => {
       const panel = await panelFixture();
       Object.assign(panel, { context: { org: 'example', site: 'website', path: '/page' }, workspace, _data: data });
       const markup = panel.renderContent();
-      assert.match(markup, /<button class="review-link" disabled aria-describedby="review-hint">Review changes <span class="badge">Coming soon<\/span><\/button>/);
-      assert.match(markup, /<p class="hint" id="review-hint">Comparing changes isn't available on Helix 6 sites yet\. Open the preview and live page to compare\.<\/p>/);
-      assert.match(markup, /href=https:\/\/main--website--example\.aem\.page\/page[\s\S]*href=https:\/\/main--website--example\.aem\.live\/page[^>]*>Open live page</);
-      assert.doesNotMatch(markup, />Review changes<\/button>|Compare the current|not available in this editor/);
+      assert.match(markup, pageStatusLink);
+      assert.match(markup, /<p class="hint" id="review-hint">Opens AEM Page Status in a new tab\.<\/p>/);
+      assert.match(markup, pageLinksShown);
+      assert.doesNotMatch(markup, />Review changes<\/button>|Coming soon|Compare preview with live|Compare the current|not available in this editor|last preview/);
       await panel.reviewChanges();
       assert.equal(Reflect.get(panel, '_notice'), undefined);
     }));
     assert.deepEqual(opened, []);
   });
 
-  it('keeps Review changes enabled, without a badge, on legacy sites', async () => {
-    const panel = await panelFixture();
-    panel.context = { org: 'example', site: 'website', path: '/page' };
-    panel.workspace = workflow.createWorkspaceActions({
+  it('never links to Page Status on legacy sites, for observers or in an editor that cannot compare', async () => {
+    const openComparison = () => {};
+    const views = [loaded(), loaded({ own: [pendingRow] }), loaded({ approvable: [pendingRow] })];
+    const cases = [
+      ...views.flatMap((data) => [
+        // Legacy sites keep the native comparison.
+        { workspace: workflow.createWorkspaceActions({ actions: { openComparison } }), data },
+        {
+          workspace: workflow.createWorkspaceActions({ actions: { openComparison }, hlx6: false }),
+          data,
+        },
+        // Without openComparison there is no native comparison to stand in for, Helix 6 or not.
+        { workspace: workflow.createWorkspaceActions({ hlx6: true }), data },
+        { workspace: workflow.createWorkspaceActions(), data },
+      ]),
+      // An observer gets no review links, on Helix 6 either.
+      {
+        workspace: workflow.createWorkspaceActions({ actions: { openComparison }, hlx6: true }),
+        data: loaded({ page: [pendingRow] }),
+      },
+    ];
+    await Promise.all(cases.map(async ({ workspace, data }) => {
+      const panel = await panelFixture();
+      Object.assign(panel, { context: { org: 'example', site: 'website', path: '/page' }, workspace, _data: data });
+      assert.doesNotMatch(panel.renderContent(), /tools\.aem\.live|Page Status/);
+    }));
+  });
+
+  it('keeps the native Review changes, without a badge or Page Status, on legacy sites', async () => {
+    const workspace = workflow.createWorkspaceActions({
       actions: { openComparison: () => {} }, hlx6: false,
     });
-    const markup = panel.renderLinks();
-    assert.match(markup, /<button class="review-link" \?disabled=false[\s\S]*>Review changes<\/button>/);
-    assert.match(markup, /Compare the current document with the live page\./);
-    assert.doesNotMatch(markup, /Coming soon|Helix 6|Open live page/);
+    const views = [
+      [loaded(), 'document'], [loaded({ own: [pendingRow] }), 'document'], [loaded({ approvable: [pendingRow] }), 'preview'],
+    ];
+    await Promise.all(views.map(async ([data, candidate]) => {
+      const panel = await panelFixture();
+      Object.assign(panel, { context: { org: 'example', site: 'website', path: '/page' }, workspace, _data: data });
+      const markup = panel.renderContent();
+      assert.match(markup, /<button class="review-link" \?disabled=false[\s\S]*>Review changes<\/button>/);
+      assert.match(markup, new RegExp(`Compare the current ${candidate} with the live page\\.`));
+      assert.doesNotMatch(markup, /Coming soon|Helix 6|Open live page|tools\.aem\.live|Page Status/);
+    }));
   });
 
   it('keeps the file links for a /media file on Helix 6', async () => {
@@ -161,7 +221,7 @@ describe('review step controls', () => {
       org: 'example', site: 'website', path: '/docs/brochure.pdf', view: 'media',
     };
     const markup = panel.renderLinks();
-    assert.doesNotMatch(markup, /Review changes|Coming soon|Helix 6/);
+    assert.doesNotMatch(markup, /Review changes|Coming soon|Helix 6|tools\.aem\.live|Page Status/);
     assert.match(markup, /Open the preview and live file to compare\./);
   });
 
@@ -324,6 +384,19 @@ describe('native workspace comparison adapter', () => {
     assert.equal(workflow.comparisonComingSoon(false), '');
   });
 
+  it('builds the Page Status diff of the delivered page, without a content ref', () => {
+    const url = new URL(workflow.pageStatusDiffUrl({ org: 'example', site: 'site', path: '/drafts/page.html' }));
+    assert.equal(`${url.origin}${url.pathname}`, 'https://tools.aem.live/tools/page-status/diff.html');
+    assert.deepEqual(Object.fromEntries(url.searchParams), { org: 'example', site: 'site', path: '/drafts/page' });
+    const index = new URL(workflow.pageStatusDiffUrl({ org: 'example', site: 'site', path: '/drafts/index' }));
+    assert.equal(index.searchParams.get('path'), '/drafts/');
+    // Helix 6 has no content ref: Page Status compares main, whatever the editor's ref.
+    const ref = new URL(workflow.pageStatusDiffUrl({
+      org: 'example', site: 'site', path: '/page', ref: 'release-42',
+    }));
+    assert.deepEqual([...ref.searchParams.keys()], ['org', 'site', 'path']);
+  });
+
   it('dispatches synchronous undefined close actions with safe catch callers', async () => {
     let closed = 0;
     const workspace = workflow.createWorkspaceActions({
@@ -371,12 +444,15 @@ describe('native workspace comparison adapter', () => {
     }));
   });
 
-  it('does not retain capability declarations or an external comparator fallback', async () => {
+  it('does not retain capability declarations or an external comparator beyond the Helix 6 Page Status link', async () => {
     const paths = ['request-for-publish-v2.js', 'workflow.js', 'panel.js'];
-    const sources = await Promise.all(paths.map((path) => readFile(new URL(`../../../../tools/plugins/request-for-publish-v2/${path}`, import.meta.url), 'utf8')));
-    sources.forEach((source) => {
-      assert.doesNotMatch(source, /capabilities|tools\.aem\.live|links\.diff/);
+    const [entry, workflowSource, panel] = await Promise.all(paths.map((path) => readFile(new URL(`../../../../tools/plugins/request-for-publish-v2/${path}`, import.meta.url), 'utf8')));
+    [entry, workflowSource, panel].forEach((source) => {
+      assert.doesNotMatch(source, /capabilities|links\.diff/);
     });
+    [entry, panel].forEach((source) => assert.doesNotMatch(source, /tools\.aem\.live/));
+    // Until helix-api-service#525 ships, the Page Status diff (pageStatusDiffUrl) is the only one.
+    assert.deepEqual(workflowSource.match(/tools\.aem\.live[^\s'"`]*/g), ['tools.aem.live/tools/page-status/diff.html']);
     assert.equal(Object.hasOwn(workflow.pageLinks({ org: 'example', site: 'site', path: '/page' }), 'diff'), false);
   });
 });

@@ -158,30 +158,48 @@ await test('missing comparison method omits native review and offers preview and
   await check({ ...base, approvable: [row] }, true);
   await check({ ...base, steps: twoSteps, page: [row] }, true);
 });
-await test('Helix 6 shows Review changes as coming soon to authors and approvers and never opens it', async () => {
+// On Helix 6, Review changes opens the Page Status diff in a new tab.
+// It never saves, previews or opens the native comparison.
+const pageStatusReview = async (data, hint, pending = false) => {
   const selections = [];
-  const workspace = createWorkspaceActions({
-    actions: { openComparison: (selection) => { selections.push(selection); } },
+  let saves = 0;
+  await show(data);
+  current.workspace = createWorkspaceActions({
+    actions: {
+      openComparison: (selection) => { selections.push(selection); },
+      saveDocument: async () => { saves += 1; return { ok: true }; },
+    },
     hlx6: true,
   });
-  const check = async (data, pending = false) => {
-    await show(data);
-    current.workspace = workspace;
-    if (pending) await open();
-    else await tick();
-    const review = [...current.shadowRoot.querySelectorAll('button')].find((item) => item.textContent.includes('Review changes'));
-    assert(review?.disabled, 'Review changes is not disabled');
-    assert(review.querySelector('.badge')?.textContent === 'Coming soon', 'coming soon badge missing');
-    const hint = current.shadowRoot.getElementById(review.getAttribute('aria-describedby'));
-    assert(hint?.textContent.startsWith("Comparing changes isn't available on Helix 6 sites yet."), 'coming soon is not explained');
-    review.click();
-    await tick();
-    assert(selections.length === 0, 'a Helix 6 comparison was opened');
-    assert(current.shadowRoot.querySelector('a[href*=".aem.page/"]') && current.shadowRoot.querySelector('a[href*=".aem.live/"]'), 'preview or live link missing');
-  };
-  await check(base);
-  await check({ ...base, own: [row] }, true);
-  await check({ ...base, approvable: [row] }, true);
+  if (pending) await open();
+  else await tick();
+  const link = current.shadowRoot.querySelector('a.review-link');
+  assert(link?.textContent.replace('↗', '').trim() === 'Review changes', 'Review changes is not a link');
+  const url = new URL(link.href);
+  assert(`${url.origin}${url.pathname}` === 'https://tools.aem.live/tools/page-status/diff.html', 'Review changes does not open Page Status');
+  assert(url.searchParams.get('org') === ctx.org && url.searchParams.get('site') === ctx.site
+    && url.searchParams.get('path') === ctx.path, 'Page Status compares the wrong page');
+  assert(link.target === '_blank' && link.relList.contains('noopener'), 'Page Status replaces the editor');
+  assert(current.shadowRoot.getElementById(link.getAttribute('aria-describedby'))?.textContent === hint, 'wrong Review changes hint');
+  assert(![...current.shadowRoot.querySelectorAll('button')].some((item) => item.textContent.includes('Review changes')), 'a Review changes button is shown beside the link');
+  assert(!current.shadowRoot.querySelector('.badge') && !text().includes('Coming soon'), 'Review changes is still coming soon');
+  link.addEventListener('click', (event) => event.preventDefault(), { once: true });
+  link.click();
+  await tick();
+  assert(selections.length === 0 && saves === 0, 'Review changes compared natively or saved');
+  assert(!current.shadowRoot.querySelector('.notice'), 'Review changes reported an outcome');
+  assert(current.shadowRoot.querySelector('a[href*=".aem.page/"]') && current.shadowRoot.querySelector('a[href*=".aem.live/"]'), 'preview or live link missing');
+};
+await test('Helix 6 links Review changes to Page Status before submission and says it shows the last preview', async () => {
+  await pageStatusReview(base, "Opens AEM Page Status in a new tab. It compares the last preview with the live page, so unsaved or unpreviewed edits aren't included.");
+});
+await test('Helix 6 links Review changes to Page Status for pending authors and approvers, but not observers', async () => {
+  await pageStatusReview({ ...base, own: [row] }, 'Opens AEM Page Status in a new tab.', true);
+  await pageStatusReview({ ...base, approvable: [row] }, 'Opens AEM Page Status in a new tab.', true);
+  await show({ ...base, steps: twoSteps, page: [row] });
+  current.workspace = createWorkspaceActions({ actions: { openComparison: () => {} }, hlx6: true });
+  await tick();
+  assert(noExternalComparison() && !current.shadowRoot.querySelector('.review-links'), 'Page Status offered to an observer');
 });
 await test('late comparison failure cannot overwrite a new page context', async () => {
   await show();
