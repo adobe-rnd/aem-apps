@@ -200,7 +200,8 @@ export function aemApiUrl(org, site, resource) {
  * Creates a version of a source in the source bus, at the page's pace, with
  * the label as its comment (in the query, as da.live does). The server answers
  * 404 and creates nothing when the source is missing, so no source check is
- * needed first.
+ * needed first. The inboxes' "Approved & Published" version is a post-publish
+ * backup of the source as it is then, not a record of the preview that went live.
  * @param {Function} fetchFn - e.g. daFetch
  * @param {string} org
  * @param {string} site

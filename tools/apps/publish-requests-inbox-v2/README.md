@@ -135,8 +135,11 @@ After a final publish is confirmed, the inbox sends the workflow approval to the
 worker before it tries to create an **Approved & Published** DA version for each
 existing page or JSON sheet. It skips media files and
 requires DA read and write access to the source. If a source check or version
-fails, the inbox shows a warning without undoing the publish. The version
-captures the current DA source, not the published preview. On DA, creating this
+fails, the inbox shows a warning without undoing the publish. The version is a
+**post-publish backup of the source**, not an audit record of what went live: it
+captures the source as it is at that moment, which can differ from the preview
+that was published, and it is created for every page the publish confirmed, also
+when the worker did not record the approval. On DA, creating this
 version updates the source's last-modified time. On Helix 6 sites (the backend
 the inbox published on, see above), the inbox creates the
 version in the source bus (`POST /{org}/sites/{site}/source/{path}/.versions` on
