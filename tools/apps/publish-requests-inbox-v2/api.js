@@ -478,6 +478,21 @@ export function isFinalStep(request) {
 }
 
 /**
+ * Whether `fresh`, the worker's current row for a path, is still the request
+ * the reviewer saw as `request` and theirs to approve now: same requester,
+ * creation time, current step and finality, with explicit `canApproveNow`.
+ * Anything else (a replaced or advanced request, a missing row) is a change
+ * to refresh before approving.
+ */
+export function isUnchangedApproval(request, fresh) {
+  return !!fresh && fresh.canApproveNow === true && typeof fresh.isFinal === 'boolean'
+    && Number.isInteger(fresh.stepInfo?.current)
+    && fresh.stepInfo.current === request?.stepInfo?.current
+    && fresh.isFinal === request.isFinal && fresh.created === request.created
+    && fresh.requester === request.requester;
+}
+
+/**
  * Record approval of the step `paths` are waiting on. For the final step the
  * caller must publish first; intermediate steps publish nothing.
  * @param {number} [step] - The step the caller believes is current.

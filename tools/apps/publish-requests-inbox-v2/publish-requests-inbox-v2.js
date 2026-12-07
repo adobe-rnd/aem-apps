@@ -26,6 +26,7 @@ import {
   checkPublishRequest,
   approveRequests,
   isFinalStep,
+  isUnchangedApproval,
   rejectRequest,
   withdrawRequest,
   getAllPendingRequestsForUser,
@@ -488,14 +489,30 @@ class PublishRequestsApp extends LitElement {
 
   async prepareApproval(request) {
     const fresh = await checkPublishRequest(this._org, this._site, request.path, this.token);
-    if (!fresh || fresh.canApproveNow !== true || typeof fresh.isFinal !== 'boolean'
-      || !Number.isInteger(fresh.stepInfo?.current)
-      || fresh.stepInfo.current !== request.stepInfo?.current
-      || fresh.isFinal !== request.isFinal || fresh.created !== request.created
-      || fresh.requester !== request.requester) {
+    if (!isUnchangedApproval(request, fresh)) {
       throw new Error('This request changed or cannot be approved. Refresh and review its current step.');
     }
     return fresh;
+  }
+
+  /**
+   * Approve All's freshness check: one re-read of the inbox (each worker read
+   * costs Helix 6 several api.aem.live calls against the project's rate
+   * limit), and every selected row checked against it. Throws when any row
+   * changed; returns the fresh rows otherwise.
+   */
+  async prepareApprovals(requests) {
+    const current = await getAllPendingRequestsForUser(
+      this._org, this._site, this._userEmail, this.token,
+    );
+    const byPath = new Map(current.map((row) => [row.path, row]));
+    return requests.map((request) => {
+      const fresh = byPath.get(request.path);
+      if (!isUnchangedApproval(request, fresh)) {
+        throw new Error(`${request.path} changed or cannot be approved. Refresh and review its current step.`);
+      }
+      return fresh;
+    });
   }
 
   async approveOne(request) {
@@ -669,15 +686,16 @@ published,
   }
 
   async handleApproveAll() {
-    const actionable = this._pendingRequests.filter((r) => r.canApproveNow === true);
-    const waiting = this._pendingRequests.length - actionable.length;
-    if (actionable.length === 0) return;
+    const listed = this._pendingRequests.filter((r) => r.canApproveNow === true);
+    const waiting = this._pendingRequests.length - listed.length;
+    if (listed.length === 0) return;
 
     this._approveAllProcessing = true;
     this._message = null;
 
+    let actionable;
     try {
-      await Promise.all(actionable.map((request) => this.prepareApproval(request)));
+      actionable = await this.prepareApprovals(listed);
     } catch (error) {
       this._approveAllProcessing = false;
       this._message = { type: 'error', text: error.message };
