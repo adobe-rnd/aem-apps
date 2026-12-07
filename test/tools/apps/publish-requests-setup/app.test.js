@@ -310,21 +310,26 @@ describe('setup app installation on Helix 6', () => {
 // other route. What the first answer said about Helix 6 must survive a second answer that
 // doesn't say it (an outage, an older route).
 describe('setup app route switch', () => {
-  const V1 = { version: 'v1', library: 'v1', apps: 'v1' };
+  const V2 = { version: 'v2', library: 'v2', apps: 'v2' };
 
+  // Nothing in the DA reads: the app starts on the Single Step route (/api/setup), whose answer
+  // says Helix 6 and sends it to the Multi Step route, which then has no answer.
   it('keeps the Helix 6 answer of the first route when the second one has none', async () => {
+    const routes = [];
     const app = await loaded({
       siteRead: { ...READ, hlx6: false },
-      setupFor: (version) => (version === 'v2'
-        ? setupAnswer({
-          hlx6: true,
-          backend: 'hlx6',
-          permissionsMode: 'site-roles',
-          workflowConfig: { ...VIEW, installed: { version: 'v1', site: V1, org: null } },
-        })
-        : { ok: false, status: 503, data: {} }),
-      orgRead: { config: null, status: 404, hlx6: false },
+      setupFor: (version) => {
+        routes.push(version);
+        return version === 'v1'
+          ? setupAnswer({
+            hlx6: true,
+            permissionsMode: 'site-roles',
+            workflowConfig: { ...VIEW, installed: { version: 'v2', site: V2, org: null } },
+          })
+          : { ok: false, status: 503, data: {} };
+      },
     });
+    assert.deepEqual(routes, ['v1', 'v2']);
     assert.equal(app._hlx6, true);
   });
 });
