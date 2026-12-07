@@ -1,0 +1,325 @@
+/* The bar stays put (shared chrome in ui/shared/bar.css); only the list scrolls, under it.
+ * As on da.live browse, the list spans the canvas and the bar has no bottom border. */
+:host {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* As da.live centers its search over browse: title | search | controls, the outer columns
+ * equal so the search stays centered (the controls' column grows if they need more room). */
+.bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 280px) minmax(max-content, 1fr);
+  flex: none;
+  border-block-end: 0;
+}
+
+.group-center {
+  justify-content: center;
+}
+
+.group-center nx-search {
+  flex: 1 1 auto;
+}
+
+/* The site and New. */
+.toolbar-btn {
+  white-space: nowrap;
+}
+
+.site-btn .label {
+  overflow: hidden;
+  max-width: 24ch;
+  text-overflow: ellipsis;
+}
+
+.content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.browse {
+  container-type: inline-size;
+  box-sizing: border-box;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  padding-block-end: 48px;
+}
+
+/* As da.live browse: Title, Name, Modified, then the row's alert and menu. One column
+ * template for the header and every row, so cells line up down the list. */
+.list {
+  --cols: minmax(0, 5fr) minmax(120px, 2fr) minmax(180px, 3fr) 112px;
+
+  display: grid;
+  grid-template-columns: var(--cols);
+}
+
+.list-head,
+.rows,
+.row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: var(--cols);
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.list-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-height: 46px;
+  padding-inline-start: 16px;
+  border-block-end: 1px solid var(--s2-gray-200);
+  background: var(--s2-gray-25);
+  color: var(--s2-gray-600);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* Sortable headings (as on da.live browse): the arrow's slot is kept so labels don't shift. */
+.sort-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+  min-width: 0;
+  min-height: 24px;
+  margin: 0 -4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.sort-heading:hover {
+  color: var(--s2-gray-800);
+}
+
+.sort-heading:focus-visible {
+  outline: 2px solid var(--s2-blue-800);
+  outline-offset: 0;
+}
+
+.sort-heading:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.sort-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* da.live's rows overlap their 1px separators, so they repeat every 55px. */
+.row {
+  box-sizing: border-box;
+  min-height: 55px;
+  border-block-end: 1px solid var(--s2-gray-100);
+}
+
+.row:hover,
+.row:focus-within {
+  background: var(--s2-blue-100);
+}
+
+.row-link {
+  display: grid;
+  grid-column: 1 / -2;
+  grid-template-columns: var(--cols);
+  grid-template-columns: subgrid;
+  align-items: center;
+  align-self: stretch;
+  padding-inline-start: 16px;
+  color: var(--s2-gray-800);
+  line-height: 20px;
+  text-decoration: none;
+}
+
+.row-link:focus-visible {
+  outline: 2px solid var(--s2-blue-800);
+  outline-offset: -2px;
+}
+
+.row-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.row-title .icon {
+  margin-inline-end: 2px;
+}
+
+.row-text,
+.row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-name,
+.row-modified {
+  padding-inline-end: 12px;
+  color: var(--s2-gray-700);
+}
+
+.row-modified {
+  white-space: nowrap;
+}
+
+/* Icons centred where da.live browse centres its actions (16px and 68px into the
+ * column); the menu is always last. */
+.row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 20px;
+  padding-inline-end: 28px;
+}
+
+/* The alert keeps its colour on hover, over the quiet button's background. */
+.row-alert.is-error,
+.row-alert.is-error:hover {
+  color: var(--s2-red-900);
+}
+
+.row-alert.is-warning,
+.row-alert.is-warning:hover {
+  color: var(--s2-orange-900);
+}
+
+/* The alert's popover: the count with its icon, then Open issues. */
+.alert-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.alert-summary .alert-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--s2-blue-900);
+  cursor: pointer;
+}
+
+.alert-summary .alert-open:hover {
+  text-decoration: underline;
+}
+
+.alert-summary .alert-open:focus-visible {
+  outline: 2px solid var(--s2-blue-800);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.alert-summary.is-error svg {
+  color: var(--s2-red-900);
+}
+
+.alert-summary.is-warning svg {
+  color: var(--s2-orange-900);
+}
+
+.row-skeleton {
+  grid-column: 1 / -1;
+  height: 20px;
+  margin: 17px 16px;
+}
+
+.empty-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* Narrower: the site is its icon (labels stay for screen readers). */
+@container (width < 800px) {
+  .toolbar-btn .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .toolbar-btn {
+    width: 32px;
+    padding: 7px;
+    border-radius: var(--s2-corner-radius-400);
+  }
+}
+
+/* Narrow canvas: the search takes a row of its own under the title and controls, and,
+   as da.live browse, the list drops Name first, then Modified (below). */
+@container (width < 640px) {
+  .bar {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-areas: "start end" "search search";
+    height: auto;
+  }
+
+  .group-start {
+    grid-area: start;
+  }
+
+  .group-end {
+    grid-area: end;
+  }
+
+  .group-start,
+  .group-end {
+    height: var(--se-bar-height, 48px);
+  }
+
+  .group-center {
+    grid-area: search;
+  }
+
+  .group-center:not(:empty) {
+    padding-block-end: 8px;
+  }
+
+  .list {
+    --cols: minmax(0, 1fr) max-content 112px;
+  }
+
+  .list-head > :nth-child(2),
+  .row-name {
+    display: none;
+  }
+}
+
+@container (width < 480px) {
+  .list {
+    --cols: minmax(0, 1fr) 112px;
+  }
+
+  .list-head > :nth-child(3),
+  .row-modified {
+    display: none;
+  }
+}

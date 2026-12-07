@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Product <Catalog> & \"Store\"",
+  "type": "object",
+  "required": ["name"],
+  "properties": {
+    "name": { "type": "string", "title": "Name", "minLength": 2 },
+    "body": {
+      "type": "string",
+      "title": "Body",
+      "x-semantic-type": "rich-text",
+      "default": "<p>Fresh & new</p>"
+    },
+    "image": {
+      "$ref": "https://headless.adobe.net/schemas/shared/image/versions/1.0.0",
+      "title": "Image",
+      "required": ["alt"]
+    },
+    "details": {
+      "type": "object",
+      "title": "Details",
+      "properties": {
+        "sku": { "type": "string", "title": "SKU" },
+        "price": { "type": "number", "title": "Price", "minimum": 0 }
+      }
+    },
+    "variants": {
+      "type": "array",
+      "title": "Variants",
+      "items": { "$ref": "#/$defs/Variant" }
+    },
+    "tags": {
+      "type": "array",
+      "title": "Tags",
+      "items": { "type": "string", "title": "Tag" }
+    }
+  },
+  "$defs": {
+    "Variant": {
+      "type": "object",
+      "title": "Variant",
+      "properties": {
+        "color": { "type": "string", "title": "Color", "enum": ["Red", "Blue"] }
+      }
+    }
+  }
+}

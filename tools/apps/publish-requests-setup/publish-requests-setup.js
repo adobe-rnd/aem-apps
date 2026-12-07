@@ -29,6 +29,7 @@ import {
   permissionsModeOf, permissionsNotice, PERMISSIONS_DOCS, rulesDraftErrors, settingsFields,
   commentsLengthDefault, workflowRemovalProblem, stepRemovalProblem,
   renameWorkflow, settingsDraftErrors, rulesToRename,
+  DEFAULT_API_KEY_HEADER, savedRegistrationConfig,
 } from './model.js';
 
 const NX = 'https://da.live/nx2';
@@ -56,6 +57,8 @@ try {
 }
 
 const PROVIDER_LABELS = { default: 'Default (Adobe)', 'custom-api': 'Custom API', gmail: 'Gmail' };
+// How the custom API receives its key: the worker's `apiKeyHeader` values.
+const API_KEY_HEADER_LABELS = { 'x-auth-api-key': 'x-auth-api-key', authorization: 'Authorization: Bearer' };
 const UNAVAILABLE = "The publish requests service didn't answer.";
 // Worker codes that mean the site itself isn't ready, rather than an outage.
 const SITE_PROBLEMS = {
@@ -87,6 +90,7 @@ const HLX6_NO_ACCESS = html`You need the <code>admin</code> or <code>config_admi
 const FIELD_INPUTS = {
   apiUrl: 'apiUrl',
   apiKey: 'apiKey',
+  apiKeyHeader: 'apiKeyHeader',
   fromAddress: 'fromAddress',
   fromName: 'fromName',
   allowedEmailDomains: 'domains',
@@ -595,9 +599,9 @@ class PublishRequestsSetup extends LitElement {
     }
     this._permissionsMode = permissionsModeOf(result.data, this._permissionsMode);
     // The POST returns the saved registration; providers and their warnings don't change on a save.
-    // apiUrl and apiUrlRedacted come from the response only, so a redaction never outlives it.
-    const { apiUrl: _url, apiUrlRedacted: _redacted, ...kept } = this._registration.config;
-    this._registration = { status: 'registered', config: { ...kept, ...result.data } };
+    this._registration = {
+      status: 'registered', config: savedRegistrationConfig(this._registration.config, result.data),
+    };
     this.closeSection();
     this.showResult('registration', 'success', `${this._org}/${this._site} is registered.`);
     // Recipient-domain warnings depend on the registration: refresh them without waiting.
@@ -785,6 +789,15 @@ class PublishRequestsSetup extends LitElement {
           <sl-input name="apiKey" id="apiKey" label="API key" type="password" autocomplete="off"
             placeholder=${current.apiKeyPresent ? 'Leave empty to keep the current key' : ''}
             .error=${this.fieldError('apiKey')} @input=${() => this.clearFieldError('apiKey')}></sl-input>
+          <div class="select-field">
+            <label for="apiKeyHeader">API key header</label>
+            <select id="apiKeyHeader" name="apiKeyHeader" class="field-select ${this.fieldError('apiKeyHeader') ? 'has-error' : ''}"
+              aria-invalid=${this.fieldError('apiKeyHeader') ? 'true' : 'false'}
+              @change=${() => this.clearFieldError('apiKeyHeader')}>
+              ${Object.entries(API_KEY_HEADER_LABELS).map(([value, label]) => html`<option value=${value} ?selected=${value === (current.apiKeyHeader || DEFAULT_API_KEY_HEADER)}>${label}</option>`)}
+            </select>
+            ${this.fieldError('apiKeyHeader') ? html`<p class="field-error">${this.fieldError('apiKeyHeader')}</p>` : nothing}
+          </div>
           <sl-input name="fromAddress" id="fromAddress" label="From address" placeholder="noreply@example.com" autocomplete="off" .value=${current.fromAddress || ''}
             .error=${this.fieldError('fromAddress')} @input=${() => this.clearFieldError('fromAddress')}></sl-input>
           <sl-input name="fromName" id="fromName" label="From name" placeholder="Example Web Team" autocomplete="off" .value=${current.fromName || ''}

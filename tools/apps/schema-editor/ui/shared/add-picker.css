@@ -1,0 +1,97 @@
+:host {
+  display: contents;
+}
+
+/* The list scrolls under a fixed search. */
+nx-popover {
+  width: min(240px, calc(100vw - 16px));
+  padding: 8px;
+  box-sizing: border-box;
+  font-family: var(--s2-font-family);
+}
+
+.picker {
+  display: grid;
+  gap: 8px;
+}
+
+.list {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  height: min(300px, 50vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.section-label {
+  margin: 0;
+  padding: 4px 8px 2px;
+  font-size: var(--s2-component-xs-regular-font-size);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--s2-gray-600);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--s2-corner-radius-400);
+  font: inherit;
+  text-align: start;
+  color: var(--s2-gray-900);
+  background: none;
+  cursor: pointer;
+  outline: none;
+}
+
+/* The focused item is the active one: its fill marks focus, as in nx menus. */
+.item.is-active {
+  background: var(--s2-gray-100);
+}
+
+.item-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--s2-gray-700);
+}
+
+.item-icon .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.item-icon.is-ref {
+  color: var(--s2-indigo-900);
+}
+
+.item-label {
+  overflow: hidden;
+  font-size: var(--s2-component-s-regular-font-size);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty {
+  margin: 0;
+  padding: 16px 8px;
+  text-align: center;
+  color: var(--s2-gray-700);
+}

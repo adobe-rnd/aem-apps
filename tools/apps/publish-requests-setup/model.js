@@ -840,6 +840,9 @@ export const siteFromParams = (params) => siteOf(params.get('org'), params.get('
 
 export const CUSTOM_API_FIELDS = ['apiUrl', 'apiKey', 'fromAddress', 'fromName'];
 
+/** The header the worker sends the API key in when a registration has no `apiKeyHeader`. */
+export const DEFAULT_API_KEY_HEADER = 'x-auth-api-key';
+
 /**
  * Starting values of the registration form. A caller without config write gets only the
  * apiUrl origin (`apiUrlRedacted: true`): it is shown as set, never prefilled as editable.
@@ -862,12 +865,29 @@ export function registrationBody(provider, form, domains, current = {}) {
       .filter(([, value]) => value))
     : {};
   if (current.apiUrlRedacted && fields.apiUrl === current.apiUrl) delete fields.apiUrl;
+  // apiKeyHeader goes only when the choice changes: the worker keeps the stored one.
+  const { apiKeyHeader } = form;
+  if (provider === 'custom-api' && apiKeyHeader
+    && apiKeyHeader !== (current.apiKeyHeader || DEFAULT_API_KEY_HEADER)) {
+    fields.apiKeyHeader = apiKeyHeader;
+  }
   return {
     ...fields,
     emailProvider: provider,
     allowedEmailDomains: domains,
     ...(provider === 'default' ? { acknowledgeNonProduction: true } : {}),
   };
+}
+
+/**
+ * The registration after a save: the response wins, and the fields the worker returns only when
+ * they are set (apiUrl, apiUrlRedacted, apiKeyHeader) come from it alone, so none outlives it.
+ */
+export function savedRegistrationConfig(config, saved) {
+  const {
+    apiUrl: _url, apiUrlRedacted: _redacted, apiKeyHeader: _header, ...kept
+  } = config;
+  return { ...kept, ...saved };
 }
 
 // ======== Save errors ========

@@ -1,0 +1,85 @@
+.form-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2-spacing-100);
+  color: var(--s2-gray-800);
+  font-size: var(--s2-component-m-regular-font-size, 14px);
+  cursor: pointer;
+}
+
+.form-switch-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.form-switch-track {
+  /* As nx-switch (medium): a filled 28x16 track and a 12px handle, blue when on. */
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 28px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 9999px;
+  background: var(--s2-gray-400);
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: background-color 0.12s ease;
+}
+
+.form-switch-handle {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--s2-gray-25);
+  transition: transform 0.12s ease;
+}
+
+.form-switch-input:focus-visible + .form-switch-track {
+  outline-color: var(--s2-blue-900);
+}
+
+.form-switch.has-error .form-switch-track {
+  outline-color: var(--s2-red-800);
+}
+
+.form-switch.has-warning .form-switch-track {
+  outline-color: var(--s2-orange-800);
+}
+
+.form-switch:hover .form-switch-track {
+  background: var(--s2-gray-500);
+}
+
+.form-switch-input:checked + .form-switch-track {
+  background: var(--s2-blue-900);
+}
+
+.form-switch:hover .form-switch-input:checked + .form-switch-track {
+  background: var(--s2-blue-1000);
+}
+
+.form-switch-input:checked + .form-switch-track .form-switch-handle {
+  transform: translateX(12px);
+}
+
+.form-switch:has(.form-switch-input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.form-switch:has(.form-switch-input:disabled):hover .form-switch-track {
+  background: var(--s2-gray-400);
+}
+
+.form-switch:has(.form-switch-input:disabled):hover .form-switch-input:checked + .form-switch-track {
+  background: var(--s2-blue-900);
+}
