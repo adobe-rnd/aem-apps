@@ -61,6 +61,16 @@ to the next staffed step. Only the last staffed step publishes, and only when th
 worker explicitly returns `isFinal: true`. Unstaffed steps are skipped by the
 worker. Each staffed step needs any one eligible approver, not every reviewer.
 
+Before an approval publishes or advances anything, the inbox re-reads the
+request and checks that it is unchanged: same requester and creation time, same
+current step and finality, and `canApproveNow: true`. A single approval re-reads
+its page (`role=page`). **Approve All** re-reads the whole inbox once
+(`role=approver`) and checks every selected row against that one answer: on
+Helix 6 each worker read costs at least three `api.aem.live` calls, which share
+the project's limit of 10 requests per second, so one read per row could exhaust
+it before anything is published. If any row changed, Approve All does nothing
+and asks the reviewer to refresh.
+
 ## Worker API
 
 All worker routes below use the full `/api/v2/` prefix. Each call includes `org`
