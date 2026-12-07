@@ -17,7 +17,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalizeContext, deriveView, pageLinks, workerOrigin, createClient, buildStepModel, setupUrl,
-  emailWarning,
+  emailWarning, deliveryContext,
 } from '../../../../tools/plugins/request-for-publish-v2/workflow.js';
 
 const context = { org: 'example', site: 'website', path: '/drafts/page' };
@@ -44,6 +44,27 @@ describe('content refs', () => {
     assert.equal(links.live, 'https://release-42--website--example.aem.live/drafts/page');
     assert.equal(new URL(links.inbox).searchParams.get('ref'), 'rpfix');
     assert.equal(new URL(links.myRequests).searchParams.get('ref'), 'rpfix');
+  });
+});
+
+// api.aem.live previews and publishes a Helix 6 page without a ref, on main: its links point
+// there too. Legacy sites keep the content ref, and inbox links the plugin's code ref.
+describe('delivery links on Helix 6', () => {
+  const code = 'https://rpfix--aem-apps--adobe-rnd.aem.page/tools/plugins/request-for-publish-v2/workflow.js';
+  const page = normalizeContext({ ...context, path: '/drafts/page.html', ref: 'release-42' });
+
+  it('links a Helix 6 page on main', () => {
+    const links = pageLinks(deliveryContext(page, 'hlx6'), 'ci', code);
+    assert.equal(links.preview, 'https://main--website--example.aem.page/drafts/page');
+    assert.equal(links.live, 'https://main--website--example.aem.live/drafts/page');
+    assert.equal(new URL(links.inbox).searchParams.get('ref'), 'rpfix');
+  });
+
+  it('keeps the content ref elsewhere', () => {
+    ['legacy', 'unknown', null, undefined].forEach((backend) => {
+      assert.equal(deliveryContext(page, backend), page);
+      assert.equal(pageLinks(deliveryContext(page, backend), 'ci', code).preview, 'https://release-42--website--example.aem.page/drafts/page');
+    });
   });
 });
 

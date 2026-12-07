@@ -763,6 +763,20 @@ await test('local integration: nothing is previewed or sent while the worker can
   assert(!calls.some((call) => call.route === 'preview'), 'previewed without a backend');
   assert(!calls.some((call) => call.route === '/api/v2/requests' && call.body), 'request sent without a preview');
 });
+await test('links a Helix 6 page on main, where api.aem.live previews and publishes it', async () => {
+  const page = { ...ctx, ref: 'release-42' };
+  const previewLink = async (backend) => {
+    const { client } = fixture({ role: 'requester', rows: [], backend });
+    current = document.createElement('request-for-publish');
+    current.context = page;
+    current.client = { ...client, load: async (...args) => normalize(await client.load(...args)) };
+    mount.replaceChildren(current);
+    await tick();
+    return [...current.shadowRoot.querySelectorAll('a')].find((link) => link.textContent.includes('Open preview'))?.href || '';
+  };
+  assert((await previewLink('hlx6')).startsWith('https://main--website--example.aem.page/'), 'Helix 6 preview link is not on main');
+  assert((await previewLink('legacy')).startsWith('https://release-42--website--example.aem.page/'), 'legacy preview link lost its content ref');
+});
 await test('shows configured submission guidance only while requesting approval', async () => {
   const guidance = {
     title: 'Content Changes',
