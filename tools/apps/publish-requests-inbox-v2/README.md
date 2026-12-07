@@ -103,11 +103,19 @@ single approval promotes the current preview with
 `POST /live/{org}/{site}/main/*`, polls the job, and records final approvals only
 for paths with confirmed success. Intermediate approvals perform no Helix content
 operation. Review links compare preview versus live in the Page Status diff tool.
-On Helix 6 sites (the admin ping announces `x-api-upgrade-available`) the same
-calls go to `https://api.aem.live/{org}/sites/{site}/live/...` instead of
-admin.hlx.page; bulk publication sends `forceAsync: true` so there is a job to poll.
-If the ping fails, the inbox treats the site as legacy, as it did before Helix 6
-support, and pings again on the next call.
+On Helix 6 sites the same calls go to
+`https://api.aem.live/{org}/sites/{site}/live/...` instead of admin.hlx.page;
+bulk publication sends `forceAsync: true` so there is a job to poll.
+
+Where to publish comes from the worker: every v2 answer names the site's
+`backend` (`hlx6`, `legacy`, or `unknown`), honouring the site's Helix 6 pin and
+an operator's `da` override, and the inbox uses the one from its latest read for
+the site: the re-read just before a single approval, the inbox list before
+**Approve All**. Only when the worker can't tell (`unknown`, or an older worker
+without the field) does the inbox ask the admin ping (`x-api-upgrade-available`)
+itself. When neither can tell, it publishes and versions nothing and asks the
+reviewer to try again: a failed ping is never read as legacy
+(`writeBackend` in `tools/shared/hlx6.js`).
 
 After a final publish is confirmed, the inbox sends the workflow approval to the
 worker before it tries to create an **Approved & Published** DA version for each
@@ -115,11 +123,10 @@ existing page or JSON sheet. It skips media files and
 requires DA read and write access to the source. If a source check or version
 fails, the inbox shows a warning without undoing the publish. The version
 captures the current DA source, not the published preview. On DA, creating this
-version updates the source's last-modified time. On Helix 6 sites
-(the admin ping announces `x-api-upgrade-available`), the inbox creates the
+version updates the source's last-modified time. On Helix 6 sites (the backend
+the inbox published on, see above), the inbox creates the
 version in the source bus (`POST /{org}/sites/{site}/source/{path}/.versions` on
-`api.aem.live`, the label as `comment`). If the ping can't be read, the inbox
-uses DA. The
+`api.aem.live`, the label as `comment`). The
 source-bus call answers 404 for a missing
 source and leaves the source's last-modified time alone. Version requests start
 at least 125 ms apart. A version request that gets a 429 waits and is sent
