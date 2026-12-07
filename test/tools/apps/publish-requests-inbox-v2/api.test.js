@@ -471,8 +471,10 @@ describe('inbox v2 approval handlers', () => {
   });
 
   // hlx6: what the admin ping says. isHlx6 replaces the stub, e.g. with the real one.
+  // `siteBackend` is where the inbox writes for the site (the worker's answer,
+  // else the admin ping): 'hlx6', 'legacy', or null when neither can tell.
   function versionApi(daFetch, {
-    hlx6 = false, isHlx6 = async () => hlx6,
+    hlx6 = false, siteBackend = async () => (hlx6 ? 'hlx6' : 'legacy'),
   } = {}) {
     const apiSource = readFileSync(new URL('../../../../tools/apps/publish-requests-inbox-v2/api.js', import.meta.url), 'utf8');
     const versionSource = apiSource.slice(apiSource.indexOf('// DA version'), apiSource.indexOf('// Helix publish'))
@@ -481,7 +483,7 @@ describe('inbox v2 approval handlers', () => {
       DA_ADMIN: 'https://admin.da.live',
       daFetch,
       console,
-      isHlx6,
+      siteBackend,
       createSourceVersion: shared.createSourceVersion,
     });
   }
@@ -530,25 +532,25 @@ describe('inbox v2 approval handlers', () => {
     const createVersion = versionApi(async (url, opts) => {
       calls.push([url, opts.method]);
       return { ok: true };
-    }, { isHlx6: shared.isHlx6 });
+    }, { siteBackend: (org, site) => shared.writeBackend(org, site, undefined) });
     assert.equal((await createVersion('example', 'by-ping', '/data/sheet.json')).success, true);
     assert.deepEqual(calls, [
       ['https://api.aem.live/example/sites/by-ping/source/data/sheet.json/.versions?comment=Approved%20%26%20Published', 'POST'],
     ]);
   });
 
-  it('versions on DA, as before, when the admin ping fails', async (test) => {
+  // Like publishing: no version on a guess (a Helix 6 site answers DA's versionsource with 410).
+  it('creates no version when neither the worker nor the admin ping can say where the site is', async (test) => {
     test.mock.method(global, 'fetch', async () => { throw new TypeError('network'); });
     const calls = [];
     const createVersion = versionApi(async (url, opts) => {
       calls.push([url, opts.method]);
       return { ok: true };
-    }, { isHlx6: shared.isHlx6 });
-    assert.equal((await createVersion('example', 'ping-down', '/page')).success, true);
-    assert.deepEqual(calls, [
-      ['https://admin.da.live/source/example/ping-down/page.html', 'HEAD'],
-      ['https://admin.da.live/versionsource/example/ping-down/page.html', 'POST'],
-    ]);
+    }, { siteBackend: (org, site) => shared.writeBackend(org, site, undefined) });
+    const result = await createVersion('example', 'ping-down', '/page');
+    assert.equal(result.success, false);
+    assert.match(result.error, /try again/i);
+    assert.deepEqual(calls, []);
   });
 
   it('records final approval before creating a version', async () => {
