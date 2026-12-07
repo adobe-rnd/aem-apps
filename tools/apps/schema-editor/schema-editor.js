@@ -26,6 +26,7 @@ import { buttons, shared, loadStyle } from './ui/shared/styles.js';
 import { confirmDialog } from './ui/shared/confirm.js';
 import './ui/shared/upgrade-outline.js';
 import { toast } from './ui/shared/toast.js';
+import { icon } from './ui/shared/icons.js';
 import { getNx2 } from './ui/shared/nx.js';
 
 const nx2 = getNx2();
@@ -169,7 +170,7 @@ class SeApp extends LitElement {
           + 'unchanged.',
       example: html`
         ${data ? html`<se-upgrade-outline .outline=${upgradeOutline(model)}></se-upgrade-outline>` : nothing}
-        <p class="message">The upgrade is applied with the next save.</p>`,
+        <p class="message note">${icon('info')}<span>The upgrade is applied with the next save.</span></p>`,
       confirmLabel: 'Got it',
       cancelLabel: null,
       wide: true,

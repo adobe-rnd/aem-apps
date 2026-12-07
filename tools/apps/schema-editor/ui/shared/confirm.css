@@ -13,6 +13,18 @@ nx-dialog.is-wide .message {
   max-width: none;
 }
 
+.message.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.note .icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--s2-blue-900, #3b63fb);
+}
+
 .details {
   display: grid;
   max-width: 52ch;
