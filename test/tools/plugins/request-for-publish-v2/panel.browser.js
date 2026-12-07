@@ -174,7 +174,7 @@ const pageStatusReview = async (data, hint, pending = false) => {
   if (pending) await open();
   else await tick();
   const link = current.shadowRoot.querySelector('a.review-link');
-  assert(link?.textContent.replace('↗', '').trim() === 'Review changes', 'Review changes is not a link');
+  assert(link?.textContent.replace('↗', '').trim() === 'Compare last preview with live', 'Review changes is not labelled as the last-preview comparison');
   const url = new URL(link.href);
   assert(`${url.origin}${url.pathname}` === 'https://tools.aem.live/tools/page-status/diff.html', 'Review changes does not open Page Status');
   assert(url.searchParams.get('org') === ctx.org && url.searchParams.get('site') === ctx.site
@@ -191,11 +191,12 @@ const pageStatusReview = async (data, hint, pending = false) => {
   assert(current.shadowRoot.querySelector('a[href*=".aem.page/"]') && current.shadowRoot.querySelector('a[href*=".aem.live/"]'), 'preview or live link missing');
 };
 await test('Helix 6 links Review changes to Page Status before submission and says it shows the last preview', async () => {
-  await pageStatusReview(base, "Opens AEM Page Status in a new tab. It compares the last preview with the live page, so unsaved or unpreviewed edits aren't included.");
+  await pageStatusReview(base, "Optional. Opens AEM Page Status in a new tab, which compares the last preview with the live page, so unsaved or unpreviewed edits aren't included. It signs in with the AEM Sidekick extension and may refuse access when your role on this site comes only from a group.");
 });
 await test('Helix 6 links Review changes to Page Status for pending authors and approvers, but not observers', async () => {
-  await pageStatusReview({ ...base, own: [row] }, 'Opens AEM Page Status in a new tab.', true);
-  await pageStatusReview({ ...base, approvable: [row] }, 'Opens AEM Page Status in a new tab.', true);
+  const hint = 'Optional. Opens AEM Page Status in a new tab, which compares the last preview with the live page. It signs in with the AEM Sidekick extension and may refuse access when your role on this site comes only from a group.';
+  await pageStatusReview({ ...base, own: [row] }, hint, true);
+  await pageStatusReview({ ...base, approvable: [row] }, hint, true);
   await show({ ...base, steps: twoSteps, page: [row] });
   current.workspace = createWorkspaceActions({ actions: { openComparison: () => {} }, hlx6: true });
   await tick();

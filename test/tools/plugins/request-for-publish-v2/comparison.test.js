@@ -119,8 +119,12 @@ describe('review step controls', () => {
     ...rows,
   });
 
-  // On Helix 6, Review changes is a plain new-tab link to the Page Status diff of the page.
-  const pageStatusLink = /<a class="review-link" href=https:\/\/tools\.aem\.live\/tools\/page-status\/diff\.html\?org=example&site=website&path=%2Fpage target="_blank" rel="noopener noreferrer" aria-describedby="review-hint">Review changes <span aria-hidden="true">↗<\/span><\/a>/;
+  // On Helix 6, Review changes is a plain new-tab link to the Page Status diff of the page,
+  // labelled as the optional last-preview comparison it is, with its sign-in and access caveat.
+  const CAVEAT = 'It signs in with the AEM Sidekick extension and may refuse access when your role on this site comes only from a group.';
+  const REQUEST_HINT = `Optional. Opens AEM Page Status in a new tab, which compares the last preview with the live page, so unsaved or unpreviewed edits aren't included. ${CAVEAT}`;
+  const PENDING_HINT = `Optional. Opens AEM Page Status in a new tab, which compares the last preview with the live page. ${CAVEAT}`;
+  const pageStatusLink = /<a class="review-link" href=https:\/\/tools\.aem\.live\/tools\/page-status\/diff\.html\?org=example&site=website&path=%2Fpage target="_blank" rel="noopener noreferrer" aria-describedby="review-hint">Compare last preview with live <span aria-hidden="true">↗<\/span><\/a>/;
   const pageLinksShown = /href=https:\/\/main--website--example\.aem\.page\/page[\s\S]*href=https:\/\/main--website--example\.aem\.live\/page[^>]*>Open live page</;
 
   it('links Review changes to Page Status on Helix 6 before submission, and says it shows the last preview', async () => {
@@ -137,7 +141,7 @@ describe('review step controls', () => {
     Object.assign(panel, { context: { org: 'example', site: 'website', path: '/page' }, workspace, _data: loaded() });
     const markup = panel.renderContent();
     assert.match(markup, pageStatusLink);
-    assert.match(markup, /<p class="hint" id="review-hint">Opens AEM Page Status in a new tab\. It compares the last preview with the live page, so unsaved or unpreviewed edits aren't included\.<\/p>/);
+    assert.ok(markup.includes(`<p class="hint" id="review-hint">${REQUEST_HINT}</p>`), 'wrong Review changes hint');
     assert.match(markup, pageLinksShown);
     assert.doesNotMatch(markup, />Review changes<\/button>|Coming soon|Compare preview with live|Compare the current|not available in this editor/);
     await panel.reviewChanges();
@@ -158,9 +162,9 @@ describe('review step controls', () => {
       Object.assign(panel, { context: { org: 'example', site: 'website', path: '/page' }, workspace, _data: data });
       const markup = panel.renderContent();
       assert.match(markup, pageStatusLink);
-      assert.match(markup, /<p class="hint" id="review-hint">Opens AEM Page Status in a new tab\.<\/p>/);
+      assert.ok(markup.includes(`<p class="hint" id="review-hint">${PENDING_HINT}</p>`), 'wrong Review changes hint');
       assert.match(markup, pageLinksShown);
-      assert.doesNotMatch(markup, />Review changes<\/button>|Coming soon|Compare preview with live|Compare the current|not available in this editor|last preview/);
+      assert.doesNotMatch(markup, />Review changes<\/button>|Coming soon|Compare preview with live|Compare the current|not available in this editor|unpreviewed/);
       await panel.reviewChanges();
       assert.equal(Reflect.get(panel, '_notice'), undefined);
     }));
