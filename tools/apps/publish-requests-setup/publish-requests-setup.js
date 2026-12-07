@@ -21,8 +21,8 @@ import {
   readConfig, getSetup, saveRegistration, getWorkflowConfig, saveWorkflowConfig,
 } from './api.js';
 import {
-  SETTINGS, rowsOf, toList, detectVersion, installState, rowsToReplace, tabsToConfig,
-  suggestVersion, activeConfigOf, readRules, readWorkflows, readGroups,
+  SETTINGS, rowsOf, toList, detectVersion, installState, effectiveInstall, rowsToReplace,
+  tabsToConfig, suggestVersion, activeConfigOf, readRules, readWorkflows, readGroups,
   missingGroups, emailAddresses, suggestDomains, describeProblem, tabLabel,
   blankRule, draftFromConfig, draftToTabs, mergeTabs, readSetup, problemCode,
   parseOrgSite, siteFromParams, registrationForm, registrationBody, saveErrorText,
@@ -168,10 +168,11 @@ class PublishRequestsSetup extends LitElement {
   }
 
   // The worker's view wins: it is what the last save wrote, while a DA read can be a minute old.
+  // On Helix 6 only the site's rows install anything (effectiveInstall).
   get version() {
     const installed = this._workflow?.installed;
-    if (installed) return installed.version;
-    return detectVersion(this._siteConfig) || detectVersion(this._orgConfig);
+    if (installed) return effectiveInstall(installed, this._hlx6).version;
+    return detectVersion(this._siteConfig) || (this._hlx6 ? null : detectVersion(this._orgConfig));
   }
 
   // Nothing installed: Single Step, unless the rules use workflows.
@@ -235,13 +236,15 @@ class PublishRequestsSetup extends LitElement {
     const [siteRead, orgRead] = await Promise.all([readConfig(org, site), readConfig(org)]);
     this._siteConfig = siteRead.config;
     this._orgConfig = orgRead.config;
+    // The admin ping's answer until the worker's (below).
+    this._hlx6 = siteRead.hlx6 === true;
     // Helix 6 from the admin ping, which also picked where the site config was read, else from
     // the worker.
     const options = { hlx6: siteRead.hlx6 };
     let route = this.apiVersion;
     let setup = readSetup(await getSetup(route, org, site, this.token), options);
     // A DA read up to a minute old can pick the wrong route; the worker's `installed` is current.
-    const installed = setup.workflow?.installed?.version;
+    const installed = effectiveInstall(setup.workflow?.installed, setup.hlx6).version;
     if (['v1', 'v2'].includes(installed) && installed !== route) {
       route = installed;
       setup = readSetup(await getSetup(route, org, site, this.token), options);
@@ -625,10 +628,10 @@ class PublishRequestsSetup extends LitElement {
     if (!version) return todo('Not installed');
     if (version === 'mixed') return todo('Single Step and Multi Step are both installed');
     const installed = this._workflow?.installed;
+    const configs = this._hlx6 ? [this._siteConfig] : [this._siteConfig, this._orgConfig];
     const has = installed
-      ? (tab) => [installed.site?.[tab], installed.org?.[tab]].some((v) => v === version || v === 'mixed')
-      : (tab) => [this._siteConfig, this._orgConfig]
-        .some((config) => installState(config, version)[tab]);
+      ? (tab) => effectiveInstall(installed, this._hlx6).has(tab, version)
+      : (tab) => configs.some((config) => installState(config, version)[tab]);
     if (!has('library')) return todo(`${VERSION_LABELS[version]}: extension missing`);
     if (!has('apps')) return todo(`${VERSION_LABELS[version]}: app missing`);
     return ok(VERSION_LABELS[version]);

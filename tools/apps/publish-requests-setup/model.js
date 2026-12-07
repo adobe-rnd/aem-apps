@@ -88,6 +88,21 @@ export const installState = (config, version) => ({
   apps: isInstalled(config, 'apps', version),
 });
 
+/**
+ * The install da.live loads, from the worker's `installed`: on Helix 6 (`hlx6`) the site's rows
+ * only, because Experience Workspace skips the DA org config there and the Apps page reads the
+ * site's `apps` tab; elsewhere the site's rows, else the org's. An older worker still counts
+ * org rows on Helix 6, so the site's are read here. `has(tab, version)` says whether that tab
+ * carries the version.
+ */
+export function effectiveInstall(installed, hlx6) {
+  const sources = hlx6 ? [installed?.site] : [installed?.site, installed?.org];
+  return {
+    version: (hlx6 ? installed?.site?.version : installed?.version) ?? null,
+    has: (tab, version) => sources.some((source) => [version, 'mixed'].includes(source?.[tab])),
+  };
+}
+
 const otherVersion = (version) => (version === 'v1' ? 'v2' : 'v1');
 
 export function rowsToReplace(config, version) {
