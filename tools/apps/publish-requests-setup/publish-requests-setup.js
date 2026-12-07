@@ -247,7 +247,8 @@ class PublishRequestsSetup extends LitElement {
     const installed = effectiveInstall(setup.workflow?.installed, setup.hlx6).version;
     if (['v1', 'v2'].includes(installed) && installed !== route) {
       route = installed;
-      setup = readSetup(await getSetup(route, org, site, this.token), options);
+      // What the first answer said about Helix 6 holds unless this one says otherwise.
+      setup = readSetup(await getSetup(route, org, site, this.token), { ...options, prior: setup });
     }
     if (setup.problem === 'site-not-found') {
       this._state = 'site-not-found';

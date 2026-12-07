@@ -781,11 +781,17 @@ const hlx6PreviewWriteText = hlx6Text('You need at least the author role on the 
 /**
  * Maps `GET /api[/v2]/setup` onto the app's registration and workflow state. An outage, including
  * an unreadable registration (`503`, v2 code `registration-unavailable`), is `unknown`, never
- * `unregistered`. `hlx6`: the site runs on Helix 6, from the app's admin ping (`options.hlx6`) or
- * the worker's `hlx6: true`, which older workers don't send.
+ * `unregistered`. `hlx6`: the site runs on Helix 6. The worker's explicit `backend` (`hlx6` or
+ * `legacy`, on `/api/v2/setup` and its denials since publish-requests-worker#42) decides: it
+ * honours the site's pin and an operator's `da` override. Without one (`unknown`, the v1 route, an
+ * older worker or an outage), an explicit answer of an earlier read (`prior`, the other route's)
+ * still holds; else the app's admin ping (`options.hlx6`) or the worker's `hlx6: true` says so.
+ * `backend` is the explicit answer that decided, else null.
  */
-export function readSetup({ ok, status, data }, { hlx6: pinged = false } = {}) {
-  const hlx6 = pinged === true || data?.hlx6 === true;
+export function readSetup({ ok, status, data }, { hlx6: pinged = false, prior } = {}) {
+  const named = ['hlx6', 'legacy'].includes(data?.backend) ? data.backend : (prior?.backend ?? null);
+  const hlx6 = named ? named === 'hlx6'
+    : pinged === true || data?.hlx6 === true || prior?.hlx6 === true;
   if (!ok) {
     const problem = problemCode({ status, data });
     const error = hlx6 && problem === 'preview-write-required'
@@ -797,6 +803,7 @@ export function readSetup({ ok, status, data }, { hlx6: pinged = false } = {}) {
       problem,
       permissionsMode: 'unknown',
       hlx6,
+      backend: named,
     };
   }
   const {
@@ -823,6 +830,7 @@ export function readSetup({ ok, status, data }, { hlx6: pinged = false } = {}) {
     problem: workflow ? null : 'unavailable',
     permissionsMode,
     hlx6,
+    backend: named,
   };
 }
 
