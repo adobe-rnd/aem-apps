@@ -19,7 +19,7 @@ import { daFetch, setImsDetails } from 'https://da.live/nx/utils/daFetch.js';
 import {
   createClient, workerOrigin, createWorkspaceActions, normalizeContext,
 } from './workflow.js';
-import { adminUrl, isHlx6 } from '../../shared/hlx6.js';
+import { adminUrl, isHlx6, writeBackend } from '../../shared/hlx6.js';
 import './panel.js';
 
 function makePanel({ context, token, actions }) {
@@ -30,11 +30,13 @@ function makePanel({ context, token, actions }) {
     return fetch(href, { ...options, headers });
   };
   const contentRequest = actions?.daFetch || daFetch;
+  // `page.backend` is where the client resolved to write (writeBackend): never a guess.
   const content = (operation) => async (page) => {
     const {
-      org, site, path, ref,
+      org, site, path, ref, backend,
     } = page;
-    const hlx6 = await isHlx6(org, site);
+    if (backend !== 'hlx6' && backend !== 'legacy') throw new Error('No backend to write the page on.');
+    const hlx6 = backend === 'hlx6';
     const { href } = new URL(adminUrl(operation, {
       org, site, path, ref,
     }, hlx6));
@@ -59,6 +61,8 @@ function makePanel({ context, token, actions }) {
     preview: content('preview'),
     publish: content('live'),
     beforePreview: () => panel.workspace.save(),
+    // The worker's backend first, the admin ping only when the worker can't tell.
+    resolveBackend: ({ org, site }, workerBackend) => writeBackend(org, site, workerBackend),
   });
   return panel;
 }

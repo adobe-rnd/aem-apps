@@ -63,23 +63,56 @@ async function pingWithTimeout(org, site, fetchFn) {
 const answers = new Map();
 
 /**
- * Whether the site runs on Helix 6, from the admin ping (see pingHlx6). Each
- * site is pinged once per page load. A ping that fails, times out or answers
- * with an error counts as legacy, which is what the apps did before they
- * knew Helix 6, and isn't cached, so the next call pings again.
+ * The site's backend from the admin ping (see pingHlx6): `hlx6`, `legacy`, or
+ * null when the ping fails, times out or answers with an error. Each site is
+ * pinged once per page load; a null answer isn't cached, so the next call
+ * pings again.
  * @param {string} org
  * @param {string} site
  * @param {Function} [fetchFn]
- * @returns {Promise<boolean>}
+ * @returns {Promise<'hlx6'|'legacy'|null>}
  */
-export async function isHlx6(org, site, fetchFn = fetch) {
+export async function pingBackend(org, site, fetchFn = fetch) {
   const key = `${org}/${site}`;
   if (!answers.has(key)) {
     const answer = pingWithTimeout(org, site, fetchFn);
     answers.set(key, answer);
     answer.then((value) => { if (value === null) answers.delete(key); });
   }
-  return await answers.get(key) === true;
+  const hlx6 = await answers.get(key);
+  if (hlx6 === null) return null;
+  return hlx6 ? 'hlx6' : 'legacy';
+}
+
+/**
+ * Whether the site runs on Helix 6, from the admin ping (see pingBackend). A
+ * ping without an answer counts as legacy, which is what the apps did before
+ * they knew Helix 6. Where a client previews and publishes, use writeBackend.
+ * @param {string} org
+ * @param {string} site
+ * @param {Function} [fetchFn]
+ * @returns {Promise<boolean>}
+ */
+export async function isHlx6(org, site, fetchFn = fetch) {
+  return (await pingBackend(org, site, fetchFn)) === 'hlx6';
+}
+
+/**
+ * Where a browser previews, publishes and versions a site. The worker's
+ * `backend` (publish-requests-worker#42 names it on its v2 answers) wins when
+ * it is `hlx6` or `legacy`: it honours the site's pin and an operator's `da`
+ * override, which the admin ping knows nothing of. Without one (`unknown`, or
+ * an older worker), the page's own admin ping decides when it answers. Else
+ * null: unknown, never legacy on a guess, and the caller must not write.
+ * @param {string} org
+ * @param {string} site
+ * @param {string} [workerBackend] - the `backend` of the worker's latest answer
+ * @param {Function} [fetchFn]
+ * @returns {Promise<'hlx6'|'legacy'|null>}
+ */
+export async function writeBackend(org, site, workerBackend, fetchFn = fetch) {
+  if (workerBackend === 'hlx6' || workerBackend === 'legacy') return workerBackend;
+  return pingBackend(org, site, fetchFn);
 }
 
 // The API host allows 10 requests per second per project

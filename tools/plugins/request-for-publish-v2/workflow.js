@@ -248,6 +248,11 @@ function failure(message, details = {}) {
   return Object.assign(new Error(message), details);
 }
 
+// Neither the worker nor the page's admin ping could say where the site is.
+const BACKEND_UNKNOWN = "Can't tell where this site's content is right now, so nothing was previewed or published. Refresh and try again in a moment.";
+
+const siteKey = ({ org, site }) => `${org}/${site}`;
+
 const RECIPIENT_DOMAINS = 'recipient-domain-not-allowed';
 const DOMAIN_HINT = 'A config admin can allow them under Registration in the Request Publish setup app.';
 
@@ -316,9 +321,21 @@ function settingsFrom(config) {
   };
 }
 
+/**
+ * The v2 workflow client. `preview` and `publish` get the page with the
+ * `backend` to write on ('hlx6' or 'legacy'), which `resolveBackend(page,
+ * workerBackend)` picks from the `backend` of the worker's latest answer for
+ * the site (the entry passes writeBackend, which falls back to the admin ping).
+ * Without a resolver only a backend the worker named counts. When none can be
+ * picked, nothing is previewed, published or submitted.
+ */
 export function createClient({
   base, request, preview, publish, beforePreview,
+  resolveBackend = async (page, workerBackend) => workerBackend,
 }) {
+  // The `backend` of the worker's latest answer for each site (worker#42).
+  const named = new Map();
+
   async function json(route, context, body, extra = {}) {
     const { org, site } = context;
     const url = new URL(route, base);
@@ -353,7 +370,18 @@ export function createClient({
         ...(typeof result.code === 'string' && { code: result.code }),
       });
     }
+    if (typeof result?.backend === 'string') named.set(siteKey(context), result.backend);
     return result;
+  }
+
+  // Where to preview or publish, before anything is written: unknown stops here.
+  async function backendFor(context) {
+    let backend = null;
+    try {
+      backend = await resolveBackend(context, named.get(siteKey(context)));
+    } catch { /* no answer is no backend */ }
+    if (backend !== 'hlx6' && backend !== 'legacy') throw failure(BACKEND_UNKNOWN, { backendUnknown: true });
+    return backend;
   }
 
   async function list(context, extra = {}) {
@@ -460,6 +488,8 @@ export function createClient({
         cc: people.cc,
         steps,
         settings: settingsFrom(configResult.config),
+        // What the worker named for the site, if anything (`hlx6`, `legacy`, `unknown`).
+        backend: named.get(siteKey(context)) ?? null,
       };
     },
     async submit(context, comment, onPhase = () => {}) {
@@ -469,8 +499,9 @@ export function createClient({
         const saved = await beforePreview(context);
         if (saved?.ok !== true) throw failure('The editor could not confirm current edits were saved.');
       }
+      const backend = await backendFor(context);
       onPhase('Updating preview…');
-      await contentAction(preview, context, 'Preview');
+      await contentAction(preview, { ...context, backend }, 'Preview');
       onPhase('Sending request…');
       return json(`${API}/requests`, context, { path: context.path, comment });
     },
@@ -498,8 +529,10 @@ export function createClient({
         throw failure('This request changed. Refresh and review its current step before approving.');
       }
       if (final) {
+        // The re-read above named the backend to publish on.
+        const backend = await backendFor(context);
         onPhase('Publishing page…');
-        await contentAction(publish, context, 'Publish');
+        await contentAction(publish, { ...context, backend }, 'Publish');
       }
       onPhase('Updating request…');
       try { return await record(context, step, fresh.isFinal); } catch (error) {

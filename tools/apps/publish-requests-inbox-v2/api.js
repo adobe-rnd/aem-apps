@@ -16,7 +16,7 @@
 /* eslint-disable import/no-unresolved, no-console, no-await-in-loop */
 
 import {
-  adminUrl, createSourceVersion, isAemApiUrl, isHlx6,
+  adminUrl, createSourceVersion, isAemApiUrl, writeBackend,
 } from '../../shared/hlx6.js';
 
 const WORKER_URL = 'https://publish-requests.aem-poc-lab.workers.dev';
@@ -30,6 +30,22 @@ const DA_ADMIN = 'https://admin.da.live';
 async function daFetch(...args) {
   const sdk = await import('https://da.live/nx/utils/daFetch.js');
   return sdk.daFetch(...args);
+}
+
+// The `backend` of the worker's latest answer per org/site (publish-requests-worker#42).
+const workerBackends = new Map();
+
+const BACKEND_UNKNOWN = "Can't tell where this site's content is right now. Nothing was published. Refresh and try again in a moment.";
+
+/**
+ * Where the inbox publishes and versions a site: the worker's backend from
+ * its latest answer (the approval re-read or the inbox list just before),
+ * else the admin ping when it answers (writeBackend). Null when neither can
+ * tell: then nothing is written.
+ * @returns {Promise<'hlx6'|'legacy'|null>}
+ */
+function siteBackend(org, site) {
+  return writeBackend(org, site, workerBackends.get(`${org}/${site}`));
 }
 
 /**
@@ -200,7 +216,9 @@ export async function createVersion(org, site, path) {
     const sourcePath = versionSourcePath(path);
     if (!sourcePath) return { success: true };
 
-    if (await isHlx6(org, site)) {
+    const backend = await siteBackend(org, site);
+    if (!backend) return { success: false, error: "Can't tell where this site's content is right now. Try again in a moment." };
+    if (backend === 'hlx6') {
       const resp = await createSourceVersion(daFetch, org, site, sourcePath, PUBLISH_VERSION_LABEL);
       if (!resp.ok) return { success: false, error: `Version failed: ${resp.status}` };
       return { success: true };
@@ -242,7 +260,9 @@ export async function publishContent(org, site, path) {
     // Ensure path starts with /
     const cleanPath = path.startsWith('/') ? path : `/${path}`;
 
-    const hlx6 = await isHlx6(org, site);
+    const backend = await siteBackend(org, site);
+    if (!backend) return { success: false, error: BACKEND_UNKNOWN };
+    const hlx6 = backend === 'hlx6';
     const publishUrl = hlx6
       ? adminUrl('live', { org, site, path: cleanPath }, true)
       : `${CORS_PROXY}?url=https://admin.hlx.page/live/${org}/${site}/main${cleanPath}`;
@@ -286,7 +306,9 @@ export async function bulkPublishContent(org, site, paths) {
     // Normalize paths — ensure each starts with /
     const cleanPaths = paths.map((p) => (p.startsWith('/') ? p : `/${p}`));
 
-    const hlx6 = await isHlx6(org, site);
+    const backend = await siteBackend(org, site);
+    if (!backend) return { success: false, error: BACKEND_UNKNOWN };
+    const hlx6 = backend === 'hlx6';
     const bulkUrl = hlx6
       ? adminUrl('live', { org, site, path: '/' }, true)
       : `${CORS_PROXY}?url=https://admin.hlx.page/live/${org}/${site}/main/*`;
@@ -377,11 +399,12 @@ export async function pollJobStatus(jobSelfUrl, maxWaitMs = 60000, intervalMs = 
 // ===========================================================================
 
 /**
- * Resolved approvers (incl. CC, when cc.can-approve) for a path.
- * @returns {Promise<string[]>} Deduplicated authorized emails (empty if none).
+ * A worker answer's JSON, or an error with a status. Remembers the `backend`
+ * the worker names for org/site (see siteBackend).
  */
-async function readWorkerResponse(resp) {
+async function readWorkerResponse(resp, org, site) {
   const result = await resp.json().catch(() => null);
+  if (resp.ok && typeof result?.backend === 'string') workerBackends.set(`${org}/${site}`, result.backend);
   if (result?.code === 'registration-unavailable') {
     // The worker couldn't read the registration (503): an outage, not an unregistered site.
     throw Object.assign(new Error(`Can't check this site's registration right now. Retry later. (${resp.status})`), { status: resp.status });
@@ -402,7 +425,7 @@ async function readWorkerResponse(resp) {
 export async function getApproversForPath(org, site, path, token) {
   const url = `${getWorkerUrl()}/api/v2/approvers?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}&path=${encodeURIComponent(path)}`;
   const resp = await fetch(url, getOpts(token, 'GET'));
-  const { approvers = [], cc = [] } = await readWorkerResponse(resp);
+  const { approvers = [], cc = [] } = await readWorkerResponse(resp, org, site);
   return [...approvers, ...cc];
 }
 
@@ -413,7 +436,7 @@ export async function getApproversForPath(org, site, path, token) {
 export async function getAllPendingRequestsForUser(org, site, userEmail, token) {
   const url = `${getWorkerUrl()}/api/v2/requests?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}&role=approver`;
   const resp = await fetch(url, getOpts(token, 'GET'));
-  const { requests } = await readWorkerResponse(resp);
+  const { requests } = await readWorkerResponse(resp, org, site);
   if (!Array.isArray(requests)) throw new Error('The workflow service returned an invalid request list.');
   return requests;
 }
@@ -425,7 +448,7 @@ export async function getAllPendingRequestsForUser(org, site, userEmail, token) 
 export async function getAllPendingRequestsByRequester(org, site, userEmail, token) {
   const url = `${getWorkerUrl()}/api/v2/requests?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}&role=requester`;
   const resp = await fetch(url, getOpts(token, 'GET'));
-  const { requests } = await readWorkerResponse(resp);
+  const { requests } = await readWorkerResponse(resp, org, site);
   if (!Array.isArray(requests)) throw new Error('The workflow service returned an invalid request list.');
   return requests;
 }
@@ -439,7 +462,7 @@ export async function checkPublishRequest(org, site, path, token) {
     org, site, role: 'page', path,
   });
   const resp = await fetch(`${getWorkerUrl()}/api/v2/requests?${params}`, getOpts(token));
-  const { requests: pending } = await readWorkerResponse(resp);
+  const { requests: pending } = await readWorkerResponse(resp, org, site);
   if (!Array.isArray(pending)) throw new Error('The workflow service returned an invalid request list.');
   return pending.find((r) => r.path === path && r.status === 'pending') || null;
 }
