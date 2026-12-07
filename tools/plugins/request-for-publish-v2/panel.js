@@ -315,16 +315,19 @@ class RequestForPublish extends LitElement {
     let hint = 'Comparison is not available in this editor. Open the preview and live page to compare.';
     if (native) hint = `Compare the current ${view === 'approver' ? 'preview' : 'document'} with the live page.`;
     if (pageStatus) {
+      // Page Status reads through admin.hlx.page: AEM Sidekick sign-in, no IMS group roles.
+      const caveat = 'It signs in with the AEM Sidekick extension and may refuse access when your role on this site comes only from a group.';
+      const compares = 'Optional. Opens AEM Page Status in a new tab, which compares the last preview with the live page';
       // Before submission, the preview can lag the document.
       hint = view === 'request'
-        ? "Opens AEM Page Status in a new tab. It compares the last preview with the live page, so unsaved or unpreviewed edits aren't included."
-        : 'Opens AEM Page Status in a new tab.';
+        ? `${compares}, so unsaved or unpreviewed edits aren't included. ${caveat}`
+        : `${compares}. ${caveat}`;
     }
     if (this.page.file) hint = 'Open the preview and live file to compare.';
     return html`<div class="review-links">
       ${native ? html`<button class="review-link" ?disabled=${this.disabled}
         @click=${this.reviewChanges}>${this._reviewing ? 'Opening comparison…' : 'Review changes'}</button>` : nothing}
-      ${pageStatus ? html`<a class="review-link" href=${pageStatusDiffUrl(this.page)} target="_blank" rel="noopener noreferrer" aria-describedby="review-hint">Review changes <span aria-hidden="true">↗</span></a>` : nothing}
+      ${pageStatus ? html`<a class="review-link" href=${pageStatusDiffUrl(this.page)} target="_blank" rel="noopener noreferrer" aria-describedby="review-hint">Compare last preview with live <span aria-hidden="true">↗</span></a>` : nothing}
       <a href=${links.preview} target="_blank" rel="noopener noreferrer">Open preview <span aria-hidden="true">↗</span></a>
       ${!native ? html`<a href=${links.live} target="_blank" rel="noopener noreferrer">Open live page</a>` : nothing}
       <p class="hint" id="review-hint">${hint}</p>
