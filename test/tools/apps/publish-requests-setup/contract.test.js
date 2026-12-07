@@ -20,6 +20,7 @@ import assert from 'node:assert/strict';
 import {
   parseOrgSite, siteFromParams, registrationForm, registrationBody, describeProblem,
   BLOCKED_DOMAINS_TEXT, saveErrorText, readSetup, permissionsNotice, PERMISSIONS_DOCS,
+  savedRegistrationConfig,
 } from '../../../../tools/apps/publish-requests-setup/model.js';
 
 test('parseOrgSite lowercases what the user types, as the setup routes require', () => {
@@ -65,6 +66,35 @@ test('registrationBody never sends a redacted apiUrl back', () => {
   assert.equal(registrationBody('custom-api', { apiUrl: 'https://x.example/send' }, [], { apiUrl: 'https://x.example/send' }).apiUrl, 'https://x.example/send');
   assert.deepEqual(registrationBody('default', { apiUrl: 'https://x.example' }, [], {}), {
     emailProvider: 'default', allowedEmailDomains: [], acknowledgeNonProduction: true,
+  });
+});
+
+test('registrationBody sends apiKeyHeader only when the choice changes', () => {
+  const bearer = { apiUrl: 'https://mail.example.com/send', apiKeyHeader: 'authorization' };
+  const header = { ...bearer, apiKeyHeader: 'x-auth-api-key' };
+  assert.equal(registrationBody('custom-api', bearer, ['example.com'], {}).apiKeyHeader, 'authorization');
+  // Keeping the stored choice sends nothing: the worker keeps it.
+  assert.equal('apiKeyHeader' in registrationBody('custom-api', bearer, [], { apiKeyHeader: 'authorization' }), false);
+  // x-auth-api-key is the worker's default: sent only to switch back to it.
+  assert.equal('apiKeyHeader' in registrationBody('custom-api', header, [], {}), false);
+  assert.equal(registrationBody('custom-api', header, [], { apiKeyHeader: 'authorization' }).apiKeyHeader, 'x-auth-api-key');
+  assert.equal('apiKeyHeader' in registrationBody('default', bearer, [], {}), false);
+});
+
+test('a saved registration takes apiUrl, apiUrlRedacted and apiKeyHeader from the response only', () => {
+  const before = {
+    emailProvider: 'custom-api',
+    apiUrl: 'https://x.example',
+    apiUrlRedacted: true,
+    apiKeyHeader: 'authorization',
+    availableProviders: ['custom-api'],
+    canEdit: true,
+  };
+  const saved = {
+    success: true, emailProvider: 'custom-api', apiUrl: 'https://x.example/send', apiKeyPresent: true,
+  };
+  assert.deepEqual(savedRegistrationConfig(before, saved), {
+    availableProviders: ['custom-api'], canEdit: true, ...saved,
   });
 });
 
