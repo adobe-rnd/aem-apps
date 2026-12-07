@@ -66,6 +66,8 @@ class SeBrowse extends LitElement {
     site: { type: String },
     repository: { attribute: false },
     chat: { attribute: false },
+    /** `send(checkpoint, target, options)` (adapters/rum.js): how schemas are created. */
+    rum: { attribute: false },
     _status: { state: true },
     _error: { state: true },
     _items: { state: true },
@@ -159,13 +161,27 @@ class SeBrowse extends LitElement {
     window.location.hash = routeHash({ org: this.org, site: this.site, name });
   }
 
+  /** Sends `sc-schema-create` with how the schema is created. */
+  _created(how) {
+    this.rum?.('sc-schema-create', how, { once: false });
+  }
+
   _create(kind) {
     if (kind === 'ai') {
-      this.chat.open().catch(() => toast({ message: 'Couldn\'t open the AI chat.', variant: 'negative' }));
+      this.chat.open().then(
+        () => this._created('ai'),
+        () => toast({ message: 'Couldn\'t open the AI chat.', variant: 'negative' }),
+      );
       return;
     }
+    const fromJson = kind === 'json';
     createSchema(this._catalog, {
-      names: this._names, fromJson: kind === 'json', onCreated: (name) => this._open(name),
+      names: this._names,
+      fromJson,
+      onCreated: (name) => {
+        this._created(fromJson ? 'import' : 'blank');
+        this._open(name);
+      },
     });
   }
 
@@ -178,7 +194,12 @@ class SeBrowse extends LitElement {
   _onRowAction(item, id) {
     const actions = {
       duplicate: () => duplicateSchema(this._catalog, item, {
-        title: this._titleOf(item), names: this._names, onCreated: (name) => this._open(name),
+        title: this._titleOf(item),
+        names: this._names,
+        onCreated: (name) => {
+          this._created('duplicate');
+          this._open(name);
+        },
       }),
       delete: () => this._delete(item),
     };

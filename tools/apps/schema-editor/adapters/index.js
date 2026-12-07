@@ -17,12 +17,15 @@
 import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { createChat } from './chat.js';
 import { createDaApi } from './da-api.js';
+import { createRum } from './rum.js';
 import { createShellUrl } from './shell-url.js';
 import { createStorage } from './storage.js';
 
 // Requests wait for the shell's DA SDK handshake and go through its token-aware fetch.
 const daApi = createDaApi(DA_SDK);
-const storage = createStorage(DA_SDK, daApi);
+// One RUM sender per page load (adapters/rum.js), shared by the storage and the views.
+export const rum = createRum();
+const storage = createStorage(DA_SDK, daApi, { rum });
 export const repository = storage;
 export const chat = createChat(DA_SDK, { request: daApi.request, configUrls: storage.configUrls });
 export const shellUrl = createShellUrl(DA_SDK);

@@ -36,6 +36,14 @@ describe('createRum', () => {
     ]);
   });
 
+  it('sends each time with once: false', () => {
+    const sent = stubSampleRum();
+    const rum = createRum('schema-editor');
+    rum('sc-schema-save', '/acme/web', { once: false });
+    rum('sc-schema-save', '/acme/web', { once: false });
+    assert.equal(sent.length, 2);
+  });
+
   it('sends nothing, and doesn\'t fail, without RUM or when RUM fails', () => {
     assert.doesNotThrow(() => createRum('schema-editor')('sc-legacy-backend', '/acme/web'));
     globalThis.window = { hlx: { rum: { sampleRUM: () => { throw new Error('rum'); } } } };

@@ -13,19 +13,24 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// RUM checkpoints that tell when the app still uses legacy code. The app page loads
-// /tools/deps/rum.js, which defines `window.hlx.rum.sampleRUM`.
+// RUM checkpoints of the app. The app page loads /tools/deps/rum.js, which defines
+// `window.hlx.rum.sampleRUM`. Each checkpoint has a short fixed target, never schema content.
+//   sc-legacy-backend    `/org/site`: the site still uses the legacy backend
+//   sc-upgrade-disabled  `/org/site`: a legacy site turns schema upgrades off
+//   sc-schema-create     `blank`, `import`, `duplicate` or `ai`: how a schema is created
+//   sc-schema-save       `/org/site`: an opened schema is saved (once per opened schema)
+
+export const RUM_SOURCE = 'schema-editor';
 
 /**
- * Returns `send(checkpoint, target)`, which sends each checkpoint and target one time per
- * `createRum` (that is, per page load). RUM never breaks the app.
+ * Returns `send(checkpoint, target, { once })`. With `once` (the default), each checkpoint and
+ * target is sent one time per `createRum` (that is, per page load). RUM never breaks the app.
  */
-// eslint-disable-next-line import/prefer-default-export
-export function createRum(source) {
+export function createRum(source = RUM_SOURCE) {
   const sent = new Set();
-  return (checkpoint, target) => {
+  return (checkpoint, target, { once = true } = {}) => {
     const key = `${checkpoint} ${target}`;
-    if (sent.has(key)) return;
+    if (once && sent.has(key)) return;
     sent.add(key);
     if (typeof window === 'undefined') return;
     try {

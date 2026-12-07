@@ -14,7 +14,9 @@
  * limitations under the License.
  */
 import { LitElement, html, nothing } from 'da-lit';
-import { repository, chat, shellUrl } from './adapters/index.js';
+import {
+  repository, chat, shellUrl, rum,
+} from './adapters/index.js';
 import { SchemaStore } from './core/session/store.js';
 import { upgradeOutline } from './core/model/document.js';
 import {
@@ -135,7 +137,7 @@ class SeApp extends LitElement {
 
     const { org, site, name } = route;
     const store = new SchemaStore({
-      org, site, name, repository,
+      org, site, name, repository, rum,
     });
     this._sessionSubs = [
       store.bus.toastRequest.subscribe(toast),
@@ -241,7 +243,7 @@ class SeApp extends LitElement {
     if (screen === SCREENS.NONE) return this._renderNoSite();
     if (screen === SCREENS.BROWSE) {
       return html`
-        <se-browse .org=${org} .site=${site} .repository=${repository} .chat=${chat}
+        <se-browse .org=${org} .site=${site} .repository=${repository} .chat=${chat} .rum=${rum}
           @change-site=${this._changeSite} @open-issues=${this._openIssues}></se-browse>
       `;
     }

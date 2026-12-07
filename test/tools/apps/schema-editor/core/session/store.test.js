@@ -36,6 +36,7 @@ const SCHEMA = {
 function setup({ read, save } = {}) {
   const bus = createSchemaBus();
   const saves = [];
+  const rum = [];
   const repository = {
     read: read ?? (async () => ({ json: structuredClone(SCHEMA) })),
     save: save ?? (async (args) => {
@@ -44,7 +45,7 @@ function setup({ read, save } = {}) {
     }),
   };
   const store = new SchemaStore({
-    org: 'o', site: 's', name: 'page', bus, repository,
+    org: 'o', site: 's', name: 'page', bus, repository, rum: (...args) => rum.push(args),
   });
   const seen = {
     model: [], selection: [], save: [], toast: [],
@@ -54,7 +55,7 @@ function setup({ read, save } = {}) {
   bus.saveState.subscribe((s) => seen.save.push(s));
   bus.toastRequest.subscribe((s) => seen.toast.push(s));
   return {
-    store, bus, saves, seen,
+    store, bus, saves, seen, rum,
   };
 }
 
@@ -301,6 +302,21 @@ describe('SchemaStore', () => {
     expect(seen.save.map((s) => s.state)).to.include.members(['saving', 'saved']);
     store.dispatch(updateNode, { nodeId, patch: { title: 'Renamed' } });
     expect(store.model.root.children[1].key).to.equal('new');
+  });
+
+  it('sends sc-schema-save after the first successful save only', async () => {
+    let ok = false;
+    const { store, rum } = setup({ save: async () => ({ ok, error: 'nope' }) });
+    await store.load();
+    const node = createNode('text', { title: 'New', siblingKeys: [] });
+    store.dispatch(insertNode, { parentId: store.model.root.id, node });
+    await store.save();
+    expect(rum).to.deep.equal([]);
+    ok = true;
+    await store.save();
+    store.dispatch(updateNode, { nodeId: store.model.root.children[1].id, patch: { title: 'B' } });
+    await store.save();
+    expect(rum).to.deep.equal([['sc-schema-save', '/o/s', { once: false }]]);
   });
 
   it('keeps saved keys locked through undo and redo', async () => {

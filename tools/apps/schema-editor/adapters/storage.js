@@ -27,8 +27,8 @@
 // - the ping tests in test/.../adapters/da-api.test.js and storage.test.js;
 // - the files in `legacy/` folders whose header says `LEGACY(step 1)`.
 // Step 2, when RUM shows no legacy use:
-// - here: `rum` and `RUM_SOURCE`;
-// - rum.js, its test, and the `/tools/deps/rum.js` script of schema-editor.html;
+// - here: the `rum` option and the `sc-legacy-backend` checkpoint in `backendOf`;
+// - rum.js: the two legacy checkpoints in its list;
 // - the `legacy/` folders and test/no-legacy.js.
 import { schemaKind } from '../core/model/document.js';
 import { createDaSource } from './da-source.js';
@@ -38,8 +38,6 @@ import { createRum } from './rum.js';
 import { jsonFormat } from './schema-json.js';
 import { createSchemaRepository } from './schemas.js';
 import { createSourceBus } from './source-bus.js';
-
-const RUM_SOURCE = 'schema-editor';
 
 // When the AEM admin ping fails (other than 404), nothing is read or written for the site.
 export const STORAGE_UNKNOWN = Object.freeze({
@@ -65,12 +63,15 @@ const UPGRADE_OPT_OUT_FLAG = 'sc.disableSchemaUpgrade';
  * A legacy site's schemas, upgraded unless the `flags` sheet of its DA config sets
  * `sc.disableSchemaUpgrade` to `true`. Then its data schemas open, and new schemas and imports
  * are created, as data schemas; its document schemas stay document schemas. Where the config
- * can't be read (other than 404), nothing is upgraded, and it's read again next time.
+ * can't be read (other than 404), nothing is upgraded, and it's read again next time. An opt-out
+ * sends `sc-upgrade-disabled` (adapters/rum.js).
  */
-function withUpgradeOptOut({ location, schemas }, request) {
-  const optedOut = async (site) => {
-    const flags = await readFlags(request, await location.configUrls(site));
-    return flags[UPGRADE_OPT_OUT_FLAG]?.trim().toLowerCase() === 'true';
+function withUpgradeOptOut({ location, schemas }, request, rum) {
+  const optedOut = async ({ org, site }) => {
+    const flags = await readFlags(request, await location.configUrls({ org, site }));
+    const out = flags[UPGRADE_OPT_OUT_FLAG]?.trim().toLowerCase() === 'true';
+    if (out) rum('sc-upgrade-disabled', `/${org}/${site}`);
+    return out;
   };
   const upgrades = ({ org, site }) => optedOut({ org, site }).then((out) => !out, () => false);
 
@@ -89,10 +90,11 @@ function withUpgradeOptOut({ location, schemas }, request) {
 
 /**
  * `rum` is `send(checkpoint, target)` (adapters/rum.js); one per page load. It tells when a
- * site uses the legacy backend. `loadLegacy` gives the legacy backend modules (tests only).
+ * site uses the legacy backend or turns upgrades off. `loadLegacy` gives the legacy backend
+ * modules (tests only).
  */
 export function createStorage(sdk, api, {
-  rum = createRum(RUM_SOURCE),
+  rum = createRum(),
   loadLegacy = importLegacy,
 } = {}) {
   const createBackend = (location, format) => {
@@ -105,7 +107,7 @@ export function createStorage(sdk, api, {
 
   const legacy = memoRetry(async () => {
     const { createDaAdmin, htmlFormat } = await loadLegacy();
-    return withUpgradeOptOut(createBackend(createDaAdmin(sdk), htmlFormat), api.request);
+    return withUpgradeOptOut(createBackend(createDaAdmin(sdk), htmlFormat), api.request, rum);
   }, () => 'legacy');
 
   // Rejects when the site's backend is unknown (see `isHlx6`) or its modules don't load.

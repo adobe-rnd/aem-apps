@@ -154,10 +154,16 @@ upgrade is on. While the config can't be read (other than `404`, for example
 file in any other shape can't be opened, and an import there is always
 upgraded, so the flag doesn't apply.
 
-The app sends RUM events (`adapters/rum.js`, with `/tools/deps/rum.js`) that
-tell when the legacy code is still used: `sc-legacy-backend` when the switch
-selects the legacy backend (target `/{org}/{site}`). It is sent one time for
-each site and page load.
+The app sends RUM events (`adapters/rum.js`, with `/tools/deps/rum.js`):
+
+- `sc-legacy-backend` (target `/{org}/{site}`): the switch selects the legacy
+  backend. Sent one time for each site and page load.
+- `sc-upgrade-disabled` (target `/{org}/{site}`): the site sets
+  `sc.disableSchemaUpgrade`. Sent one time for each site and page load.
+- `sc-schema-create` (target `blank`, `import`, `ai` or `duplicate`): a schema
+  is created, or the AI chat is opened to create one.
+- `sc-schema-save` (target `/{org}/{site}`): an opened schema is saved, one
+  time for each time it is opened.
 
 Legacy code lives in `legacy/` folders, and its tests in
 `test/tools/apps/schema-editor/legacy/`. Only `storage.js` and other legacy

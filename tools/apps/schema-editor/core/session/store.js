@@ -47,14 +47,19 @@ export class SchemaStore {
 
   #saveQueued = false;
 
+  /** Whether `sc-schema-save` was sent: once per opened schema. */
+  #saveSent = false;
+
+  /** `rum` is `send(checkpoint, target, options)` (adapters/rum.js); tests omit it. */
   constructor({
-    org, site, name, repository, bus = createSchemaBus(),
+    org, site, name, repository, bus = createSchemaBus(), rum = () => {},
   } = {}) {
     this.org = org;
     this.site = site;
     this.name = name;
     this.repository = repository;
     this.bus = bus;
+    this.rum = rum;
     this.status = 'idle';
     this.error = null;
     this.missing = false;
@@ -314,6 +319,10 @@ export class SchemaStore {
       org, site, name, json,
     });
     if (!result?.ok) return this.#saveFailed(result?.error || 'The schema could not be saved.');
+    if (!this.#saveSent) {
+      this.#saveSent = true;
+      this.rum('sc-schema-save', `/${org}/${site}`, { once: false });
+    }
     this.#lastSavedJson = stringifySchema(saved);
     this.#savedModel = saved;
     this.model = lockKeys(this.model, saved);

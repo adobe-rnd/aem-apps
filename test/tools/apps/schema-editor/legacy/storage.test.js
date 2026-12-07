@@ -122,6 +122,15 @@ describe('createStorage (legacy)', () => {
         }));
     });
 
+    it('sends sc-upgrade-disabled where it is set to true, and not where it is not', async () => {
+      const sent = stubSampleRum();
+      await documentOf(legacySite({ [SITE_CONFIG]: optOut('true') }).storage, 'article');
+      await documentOf(legacySite({}).storage, 'article');
+      assert.deepEqual(sent.filter(([checkpoint]) => checkpoint === 'sc-upgrade-disabled'), [
+        ['sc-upgrade-disabled', { source: 'schema-editor', target: '/acme/web' }],
+      ]);
+    });
+
     it('upgrades nothing while the DA config can\'t be read, and reads it again', async () => {
       let config = status(403);
       const { storage, requests } = legacySite({ [ORG_CONFIG]: (...args) => config(...args) });
