@@ -348,8 +348,15 @@ export async function bulkPublishContent(org, site, paths) {
   }
 }
 
+// A job that is done, and one that ended early (Helix 6 cancels or expires jobs).
+const JOB_DONE = ['stopped', 'completed'];
+const JOB_ENDED = ['cancelled', 'expired'];
+
 /**
- * Poll a bulk job until it completes or times out.
+ * Poll a bulk job until it ends or the time is up. A status read that answers 429 or 5xx, or
+ * fails, is read again after the interval: the job is the only record of which pages went live.
+ * Any other refusal ends the watch. The result keeps the last job read, with its per-path
+ * outcomes. Polling only reads the job; it never sends the bulk request again.
  * @param {string} jobSelfUrl - The links.self URL from the bulk publish response
  * @param {number} maxWaitMs - Maximum time to wait in milliseconds (default: 60s)
  * @param {number} intervalMs - Polling interval in milliseconds (default: 2s)
@@ -364,29 +371,31 @@ export async function pollJobStatus(jobSelfUrl, maxWaitMs = 60000, intervalMs = 
   let lastJob;
 
   while (Date.now() - startTime < maxWaitMs) {
+    let job;
     try {
       const resp = await daFetch(jobUrl);
-
-      if (!resp.ok) {
+      if (resp.ok) {
+        job = await resp.json();
+      } else if (resp.status !== 429 && resp.status < 500) {
         console.warn('Job status check failed:', resp.status);
-        break;
+        return { success: false, job: lastJob, error: `Job status check failed: ${resp.status}` };
+      } else {
+        console.warn('Job status check failed, reading it again:', resp.status);
       }
-
-      const job = await resp.json();
-      lastJob = job;
-      const { state } = job;
-
-      // Terminal states
-      if (state === 'stopped' || state === 'completed') {
-        return { success: true, job };
-      }
-
-      // Still running — wait before polling again
-      await new Promise((resolve) => { setTimeout(resolve, intervalMs); });
     } catch (error) {
-      console.warn('Job poll error:', error);
-      break;
+      console.warn('Job poll error, reading it again:', error);
     }
+
+    if (job) {
+      lastJob = job;
+      if (JOB_DONE.includes(job.state)) return { success: true, job };
+      if (JOB_ENDED.includes(job.state)) {
+        return { success: false, job, error: `The publish job was ${job.state}.` };
+      }
+    }
+
+    // Still running, or no answer this time: wait before polling again.
+    await new Promise((resolve) => { setTimeout(resolve, intervalMs); });
   }
 
   return { success: false, job: lastJob, error: 'Job polling timed out or encountered an error' };
