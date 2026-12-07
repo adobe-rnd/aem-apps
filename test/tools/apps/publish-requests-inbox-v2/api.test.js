@@ -641,14 +641,17 @@ describe('inbox v2 approval handlers', () => {
           job: { data: { resources: [{ path: '/page', status: 200 }, { path: '/two', status: 304 }] } },
         };
       },
-      approveRequests: async (_org, _site, paths, _token, _step, final) => (
-        final ? { completed: paths } : { advanced: paths }),
-      getAllPendingRequestsForUser: async () => [],
+      approveRequests: async (_org, _site, paths, _token, _step, final) => {
+        calls.push('approve');
+        return final ? { completed: paths } : { advanced: paths };
+      },
+      // The worker lists the rows until they are approved.
+      getAllPendingRequestsForUser: async () => (calls.includes('approve') ? [] : rows),
       getAllPendingRequestsByRequester: async () => [],
     });
     app._pendingRequests = rows;
     await app.handleApproveAll();
-    assert.deepEqual(calls, ['bulk', 'poll', 'version /page', 'version /two']);
+    assert.deepEqual(calls.filter((call) => call !== 'approve'), ['bulk', 'poll', 'version /page', 'version /two']);
     assert.match(app._message.text, /2 published/);
     assert.match(app._message.text, /DA version not created for: \/two/);
   });
@@ -656,6 +659,7 @@ describe('inbox v2 approval handlers', () => {
   it('limits concurrent version requests after bulk approval', async () => {
     let inFlight = 0;
     let peak = 0;
+    let approved = false;
     const calls = [];
     const rows = Array.from({ length: 8 }, (_, index) => ({ ...finalRow, path: `/page-${index}` }));
     const app = fixture({
@@ -673,13 +677,88 @@ describe('inbox v2 approval handlers', () => {
         success: true,
         job: { data: { resources: rows.map(({ path }) => ({ path, status: 200 })) } },
       }),
-      approveRequests: async (_org, _site, paths) => ({ completed: paths }),
-      getAllPendingRequestsForUser: async () => [],
+      approveRequests: async (_org, _site, paths) => {
+        approved = true;
+        return { completed: paths };
+      },
+      getAllPendingRequestsForUser: async () => (approved ? [] : rows),
     });
     app._pendingRequests = rows;
     await app.handleApproveAll();
     assert.deepEqual(calls, rows.map(({ path }) => path));
     assert.equal(peak, 6);
+  });
+
+  // api.aem.live allows 10 requests per second per project, and each worker
+  // read costs at least three of them on Helix 6. Approve All re-reads the
+  // inbox once and checks every row against it, never once per row.
+  describe('Approve All freshness', () => {
+    const rows = Array.from({ length: 4 }, (_, index) => ({
+      ...finalRow, path: `/page-${index}`, created: `2026-12-0${index + 1}T00:00:00Z`, requester: 'author@example.com',
+    }));
+    function approveAll(fresh, { budget = Infinity } = {}) {
+      const calls = [];
+      let reads = 0;
+      // A worker read past the budget is refused as rate limited.
+      const read = (name, answer) => async () => {
+        reads += 1;
+        calls.push(name);
+        if (reads > budget) throw new Error('The workflow backend is unavailable. Retry later. (503)');
+        return answer();
+      };
+      const app = fixture({
+        checkPublishRequest: read('page read', () => assert.fail('no read per row')),
+        getAllPendingRequestsForUser: read('list', () => (
+          calls.includes('approve') ? [] : structuredClone(fresh))),
+        bulkPublishContent: async (_org, _site, paths) => {
+          calls.push(`bulk ${paths.join(' ')}`);
+          return { success: true, links: { self: 'https://admin.example/job' } };
+        },
+        pollJobStatus: async () => ({
+          success: true,
+          job: { data: { resources: rows.map(({ path }) => ({ path, status: 200 })) } },
+        }),
+        approveRequests: async (_org, _site, paths, _token, step, final) => {
+          calls.push('approve');
+          return final ? { completed: paths } : { advanced: paths };
+        },
+      });
+      app._pendingRequests = structuredClone(rows);
+      return { app, calls, run: () => app.handleApproveAll() };
+    }
+
+    it('publishes a batch after one inbox read, within the rate budget', async () => {
+      const { app, calls, run } = approveAll(rows, { budget: 1 });
+      await run();
+      assert.deepEqual(calls.slice(0, 2), ['list', `bulk ${rows.map(({ path }) => path).join(' ')}`]);
+      assert.equal(calls.includes('page read'), false);
+      assert.match(app._message.text, /4 published/);
+    });
+
+    it('refuses the batch when a row moved on since the inbox was read', async () => {
+      const moved = rows.map((row, index) => (index === 2
+        ? { ...row, isFinal: false, stepInfo: { current: 2, lastStaffed: 3 } } : row));
+      const { app, calls, run } = approveAll(moved);
+      await run();
+      assert.deepEqual(calls, ['list']);
+      assert.equal(app._message.type, 'error');
+      assert.match(app._message.text, /changed/i);
+      assert.equal(app._approveAllProcessing, false);
+    });
+
+    it('refuses the batch when a row was replaced or is no longer the reviewer\'s to approve', async () => {
+      const cases = [
+        rows.map((row, index) => (index === 1 ? { ...row, created: '2026-12-31T00:00:00Z' } : row)),
+        rows.map((row, index) => (index === 1 ? { ...row, canApproveNow: false } : row)),
+        rows.filter((_, index) => index !== 1),
+      ];
+      await Promise.all(cases.map(async (fresh) => {
+        const { app, calls, run } = approveAll(fresh);
+        await run();
+        assert.deepEqual(calls, ['list']);
+        assert.equal(app._message.type, 'error');
+      }));
+    });
   });
 
   it('does not approve or version a bulk response without a job link', async () => {
