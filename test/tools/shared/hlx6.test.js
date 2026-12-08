@@ -698,6 +698,18 @@ describe('askWorkerBackend', () => {
     assert.equal(await shared.askWorkerBackend(WORKER, 'org', 'awb-3', 'tok', fetchFn), 'hlx6');
     assert.equal(calls.length, 2);
   });
+
+  // A page can ask the CI worker (`env=ci`) and later the production one: an
+  // answer belongs to the worker that gave it and is never handed to another.
+  it("keeps each worker's answer apart", async () => {
+    const ci = workerFetch(() => Response.json({ backend: 'hlx6' }));
+    const prod = workerFetch(() => Response.json({ backend: 'legacy' }));
+    assert.equal(await shared.askWorkerBackend('https://ci.example', 'org', 'awb-4', 'tok', ci.fetchFn), 'hlx6');
+    assert.equal(await shared.askWorkerBackend('https://prod.example', 'org', 'awb-4', 'tok', prod.fetchFn), 'legacy');
+    assert.equal(await shared.askWorkerBackend('https://ci.example', 'org', 'awb-4', 'tok', ci.fetchFn), 'hlx6');
+    assert.deepEqual([ci.calls.length, prod.calls.length], [1, 1]);
+    assert.equal(prod.calls[0].url, 'https://prod.example/api/v2/backend?org=org&site=awb-4');
+  });
 });
 
 describe('v1Backend', () => {
