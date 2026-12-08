@@ -132,7 +132,7 @@ describe('publish-requests-inbox-v2 job polling', () => {
     const result = await api.pollJobStatus(self, 5000, 1, { onWait: (ms) => waits.push(ms) });
     assert.equal(result.success, true);
     assert.equal(calls.length, 3);
-    assert.deepEqual(waits, [60000, 60000]);
+    assert.deepEqual(waits, [60000, 0, 60000, 0]);
   });
 
   it('says the site was busy when the rate limit outlasts the watch', async (test) => {

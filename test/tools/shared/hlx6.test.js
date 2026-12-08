@@ -451,7 +451,7 @@ describe('watchAemApiJob', () => {
     });
     assert.equal(result.state, 'done');
     assert.deepEqual(calls.map(({ at }) => at), [0, 60000]);
-    assert.deepEqual(waits, [60000]);
+    assert.deepEqual(waits, [60000, 0]);
   });
 
   it('backs off 60 s after a network error, not the interval', async (test) => {
@@ -471,6 +471,7 @@ describe('watchAemApiJob', () => {
     const result = await shared.watchAemApiJob(fetchFn, job('watch-cap'), { maxWaitMs: 60000, intervalMs: 2000 });
     assert.equal(result.state, 'timeout');
     assert.equal(result.busy, true);
+    assert.equal(result.error, 'The site is busy right now, so the publish job could not be checked.');
     assert.deepEqual(result.job.data.resources, resources);
     assert.ok(calls.at(-1).at < 180000, `last read at ${calls.at(-1).at}`);
   });
@@ -482,19 +483,26 @@ describe('watchAemApiJob', () => {
       () => new Response(null, { status: 404 }),
     ]);
     const refused = await shared.watchAemApiJob(failing.fetchFn, job('watch-404'), { maxWaitMs: 60000, intervalMs: 2000 });
-    assert.deepEqual({ state: refused.state, status: refused.status }, { state: 'refused', status: 404 });
+    assert.deepEqual(
+      [refused.state, refused.status, refused.error],
+      ['refused', 404, 'Job status check failed: 404'],
+    );
     assert.equal(failing.calls.length, 2);
     const cancelled = reads(clock, [() => Response.json({ state: 'cancelled', data: { resources } })]);
     const ended = await shared.watchAemApiJob(cancelled.fetchFn, job('watch-end'), { maxWaitMs: 60000, intervalMs: 2000 });
     assert.equal(ended.state, 'ended');
     assert.equal(ended.job.state, 'cancelled');
+    assert.equal(ended.error, 'The publish job was cancelled.');
   });
 
   it('times out while the job runs, not busy', async (test) => {
     const clock = fakeApiClock(test);
     const { fetchFn } = reads(clock, [running]);
     const result = await shared.watchAemApiJob(fetchFn, job('watch-time'), { maxWaitMs: 6000, intervalMs: 2000 });
-    assert.deepEqual([result.state, result.busy], ['timeout', false]);
+    assert.deepEqual(
+      [result.state, result.busy, result.error],
+      ['timeout', false, 'Job polling timed out or encountered an error'],
+    );
   });
 });
 
@@ -507,6 +515,19 @@ describe('workerBusyMessage', () => {
     assert.equal(shared.workerBusyMessage(503, { code: 'permission-check-unavailable', error: 'x' }), null);
     assert.equal(shared.workerBusyMessage(403, busy), null);
     assert.equal(shared.workerBusyMessage(503, null), null);
+  });
+});
+
+describe('readWorkerBusy', () => {
+  it("reads the worker's busy message from a 503 only, leaving the body to the caller", async () => {
+    const busy = { error: 'The site is busy right now. Try again in about a minute.', code: 'rate-limited' };
+    const limited = Response.json(busy, { status: 503 });
+    assert.equal(await shared.readWorkerBusy(limited), busy.error);
+    assert.deepEqual(await limited.json(), busy);
+    assert.equal(await shared.readWorkerBusy(Response.json({ code: 'permission-check-unavailable' }, { status: 503 })), null);
+    const refused = Response.json(busy, { status: 403 });
+    assert.equal(await shared.readWorkerBusy(refused), null);
+    assert.equal(refused.bodyUsed, false);
   });
 });
 
