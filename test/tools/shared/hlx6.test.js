@@ -451,6 +451,12 @@ describe('pacedAemApiFetch and the rate limit', () => {
 // A bulk job on the API host is the only record of which pages went live, so
 // its watch waits out the rate limit instead of ending, and only reads.
 describe('watchAemApiJob', () => {
+  // A read that never answers holds no timer: keep the test's own timeout alive.
+  const keepAlive = (test) => {
+    const timer = setInterval(() => {}, 100);
+    test.after(() => clearInterval(timer));
+  };
+
   const job = (site) => `https://api.aem.live/org/sites/${site}/jobs/live-publish/job-1/details`;
   const resources = [{ path: '/a', status: 200 }];
   const running = () => Response.json({ state: 'running', data: { resources } });
@@ -528,6 +534,34 @@ describe('watchAemApiJob', () => {
     assert.equal(ended.state, 'ended');
     assert.equal(ended.job.state, 'cancelled');
     assert.equal(ended.error, 'The publish job was cancelled.');
+  });
+
+  // A read that never answers, or whose body never arrives, can't hold the
+  // watch past its time: it is aborted at the deadline, and the site isn't
+  // paused for it as for a network error.
+  it('ends at its time when a read never answers, aborting it without pausing the site', { timeout: 5000 }, async (test) => {
+    fakeApiClock(test);
+    keepAlive(test);
+    let signal;
+    const fetchFn = (url, opts = {}) => {
+      ({ signal } = opts);
+      return new Promise(() => {});
+    };
+    const result = await shared.watchAemApiJob(fetchFn, job('watch-hung'), { maxWaitMs: 50, intervalMs: 10 });
+    assert.deepEqual([result.state, result.busy], ['timeout', false]);
+    assert.equal(signal?.aborted, true);
+    assert.equal(shared.apiClock.sites.get('org/watch-hung').pausedUntil, 0);
+  });
+
+  it('ends at its time with the last job read when a body never arrives', { timeout: 5000 }, async (test) => {
+    const clock = fakeApiClock(test);
+    keepAlive(test);
+    const silent = () => new Response(new ReadableStream({ start() {} }), { status: 200 });
+    const { fetchFn, calls } = reads(clock, [running, silent]);
+    const result = await shared.watchAemApiJob(fetchFn, job('watch-body'), { maxWaitMs: 50, intervalMs: 10 });
+    assert.equal(result.state, 'timeout');
+    assert.deepEqual(result.job.data.resources, resources);
+    assert.equal(calls.length, 2);
   });
 
   it('times out while the job runs, not busy', async (test) => {

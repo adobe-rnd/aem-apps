@@ -48,6 +48,22 @@ describe('v1 inbox job polling on Helix 6', () => {
     assert.equal(onlyReads(calls), true);
   });
 
+  it('ends at its time when a read never answers, aborting it', { timeout: 5000 }, async (test) => {
+    const api = await load();
+    fakeApiClock(test);
+    // A read that never answers holds no timer: keep the test's own timeout alive.
+    const timer = setInterval(() => {}, 100);
+    test.after(() => clearInterval(timer));
+    let signal;
+    stubDaFetch((url, opts = {}) => {
+      ({ signal } = opts);
+      return new Promise(() => {});
+    });
+    const result = await api.pollJobStatus(self, { maxWaitMs: 50, intervalMs: 1 });
+    assert.deepEqual([result.success, result.partial], [false, true]);
+    assert.equal(signal?.aborted, true);
+  });
+
   it('waits out the rate limit, giving the watch that much more time, and says so', async (test) => {
     const api = await load();
     fakeApiClock(test);
@@ -93,8 +109,10 @@ describe('v1 inbox job polling on Helix 6', () => {
     });
   });
 
-  it('keeps the last outcomes it read when the watch ends without another answer', async () => {
+  // On the pacer's clock: a read can't start past the watch's time.
+  it('keeps the last outcomes it read when the watch ends without another answer', async (test) => {
     const api = await load();
+    fakeApiClock(test);
     let first = true;
     const calls = stubDaFetch(() => {
       if (!first) return new Response('', { status: 503 });
@@ -118,8 +136,9 @@ describe('v1 inbox job polling on Helix 6', () => {
 
   // Approve All records what a failed Helix 6 watch still reports, as in the v2
   // inbox: every failed Helix 6 result says so, with the last job it read.
-  it('marks every failed watch as partial, with the last job it read', async () => {
+  it('marks every failed watch as partial, with the last job it read', async (test) => {
     const api = await load();
+    fakeApiClock(test);
     const watch = async (answers, maxWaitMs = 5000) => {
       stubDaFetch(() => (answers.length > 1 ? answers.shift() : answers[0])());
       return api.pollJobStatus(self, { maxWaitMs, intervalMs: 1 });

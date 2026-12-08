@@ -97,6 +97,12 @@ describe('publish-requests-inbox-v2 publish backend', () => {
 // read must not end the watch, Helix 6 jobs can also end cancelled or expired, and what the job
 // already reported per path is kept. Polling only reads: the bulk POST is never sent again.
 describe('publish-requests-inbox-v2 job polling', () => {
+  // A read that never answers holds no timer: keep the test's own timeout alive.
+  const keepAlive = (test) => {
+    const timer = setInterval(() => {}, 100);
+    test.after(() => clearInterval(timer));
+  };
+
   const self = 'https://api.aem.live/org/sites/hlx6-site/jobs/live-publish/job-1';
   const resources = [{ path: '/a', status: 200 }];
   const onlyReads = (calls) => calls.every(({ url, opts }) => url === `${self}/details` && !opts.method);
@@ -163,8 +169,10 @@ describe('publish-requests-inbox-v2 job polling', () => {
     });
   });
 
-  it('keeps the last outcomes it read when the watch ends without another answer', async () => {
+  // On the pacer's clock: a read can't start past the watch's time.
+  it('keeps the last outcomes it read when the watch ends without another answer', async (test) => {
     const api = await load();
+    fakeApiClock(test);
     let first = true;
     const calls = stubDaFetch(() => {
       if (!first) return new Response('', { status: 503 });
@@ -177,6 +185,21 @@ describe('publish-requests-inbox-v2 job polling', () => {
     // It read the job again after the 503 rather than stopping there.
     assert.equal(calls.length >= 2, true);
     assert.equal(onlyReads(calls), true);
+  });
+
+  // A read that never answers can't hold the watch past its time.
+  it('ends at its time when a read never answers, aborting it', { timeout: 5000 }, async (test) => {
+    const api = await load();
+    fakeApiClock(test);
+    keepAlive(test);
+    let signal;
+    stubDaFetch((url, opts = {}) => {
+      ({ signal } = opts);
+      return new Promise(() => {});
+    });
+    const result = await api.pollJobStatus(self, { maxWaitMs: 50, intervalMs: 1 });
+    assert.equal(result.success, false);
+    assert.equal(signal?.aborted, true);
   });
 
   it('stops at once when the job read is refused', async () => {
