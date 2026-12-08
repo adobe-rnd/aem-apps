@@ -89,7 +89,10 @@ otherwise the site is Helix 6 when the anonymous admin ping (`admin.hlx.page/pin
 sends `x-api-upgrade-available` (`isHlx6` in `tools/shared/hlx6.js`) or the worker answers
 `hlx6: true` (with `permissionsMode: "site-roles"`), as it does on every Helix 6 setup answer and
 denial. The ping also decides where the app reads the site config before the worker answers;
-when the worker then names the other backend, the app reads the site config again from there. The
+when the worker then names the other backend, the app reads the site config again from there.
+The Single Step route (`/api/setup`) names no backend, so the app asks the worker's
+`GET /api/v2/backend` while it reads the config, and follows that answer the same way: under an
+operator's `da` pin, the site config is read from DA and its role check follows DA. The
 worker's answer comes first because the ping's `x-api-upgrade-available` says a site can use the new
 API, not where its DA documents are: an overlay site gets it too, and no platform signal tells the
 cases apart. The worker pins such a site to Helix 6 like any other; an operator's `da` pin is the
@@ -97,7 +100,8 @@ escape hatch (see the worker README, *Helix 6 sites*). For such a site:
 
 - **Config:** the site config is the site's `editor.da` config, read with the user's token from
   `api.aem.live/{org}/sites/{site}/config/editor/da.json` (`{ tab: rows[] }`, read in DA's sheet
-  shape). The org fallback stays on DA (`admin.da.live/config/{org}/`). The site is never read
+  shape, whatever its `:type`: only a fragment whose whole structure is one of DA's sheet forms
+  is taken as sheets, as the worker reads it). The org fallback stays on DA (`admin.da.live/config/{org}/`). The site is never read
   from `admin.da.live`: it answers for Helix 6 sites only after DA's own config permission check,
   which says nothing about the site's roles.
 - **Busy site:** the app reads `config/editor/da.json` at the site's pace in the default cache mode
