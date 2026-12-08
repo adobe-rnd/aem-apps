@@ -104,6 +104,7 @@ partial bulk success must not complete failed paths.
 - A resend (`POST /api/v2/requests` with `resend: true`) answers `403` with `code: "recipient-domain-not-allowed"` and `domains` when an approver or CC of the current step is outside the site's allowed email domains. The inbox shows it as a recipient-domain problem naming the domains, with a hint that a config admin can allow them under Registration in the setup app; it is not a registration or setup problem.
 - `503` with `code: "registration-unavailable"` means the worker couldn't read the site registration. The inbox says it can't check right now, like any other outage, and never treats the site as unregistered.
 - `500` and `502` indicate configuration/backend failures, not missing requests or an empty inbox. Keep an error state and refresh after resolving the cause.
+- `503` with `code: "rate-limited"` means the API host rate-limited the worker on a Helix 6 site. The inbox shows the worker's message ("The site is busy right now. Try again in about a minute.") as it is and never sends the request again on its own. Other `5xx` answers show the worker's own message once, with the status.
 
 ## Publication and review
 
@@ -113,8 +114,10 @@ single approval promotes the current preview with
 `POST /live/{org}/{site}/main/*`, polls the job, and records final approvals only
 for paths with confirmed success. Polling only reads the job (`.../details`),
 for up to a minute: a status read that answers 429 or 5xx, or fails, is read
-again; a job that is `cancelled` or `expired` (Helix 6) or any other refusal
-ends the watch. Whatever the job last reported per path is kept, so pages it
+again; on Helix 6 a read the rate limit refused is read again after its
+`retry-after` (60 s after a network error), and that wait is added to the
+time, up to 3 minutes in all; a job that is `cancelled` or `expired` (Helix 6)
+or any other refusal ends the watch. Whatever the job last reported per path is kept, so pages it
 confirmed are still recorded, and the bulk request is never sent again. Intermediate approvals perform no Helix content
 operation. Review links compare preview versus live in the Page Status diff tool.
 On Helix 6 sites the same calls go to
@@ -127,9 +130,8 @@ an operator's `da` override, and the inbox uses the one from its latest read for
 the site: the re-read just before a single approval, the inbox list before
 **Approve All**. Only when the worker can't tell (`unknown`, or an older worker
 without the field) does the inbox ask the admin ping (`x-api-upgrade-available`)
-itself. When neither can tell, it publishes and versions nothing and asks the
-reviewer to try again: a failed ping is never read as legacy
-(`writeBackend` in `tools/shared/hlx6.js`). The ping's header says a site can
+itself. When neither can tell, it publishes and versions on admin.hlx.page and DA,
+as before Helix 6 support (`writeBackend` in `tools/shared/hlx6.js`). The ping's header says a site can
 use the new API, not where its DA documents are: an overlay site gets it too,
 and no platform signal tells the cases apart. The worker pins such a site to
 Helix 6 like any other; an operator's `da` pin is the escape hatch, and the
@@ -161,10 +163,19 @@ the inbox published on, see above), the inbox creates the
 version in the source bus (`POST /{org}/sites/{site}/source/{path}/.versions` on
 `api.aem.live`, the label as `comment`). The
 source-bus call answers 404 for a missing
-source and leaves the source's last-modified time alone. Version requests start
-at least 125 ms apart. A version request that gets a 429 waits and is sent
-again. One that gets a 503 or a network error is not, because the server may
-already have created the version.
+source and leaves the source's last-modified time alone. A version request that
+gets a 429 waits and is sent again. One that gets a 503 or a network error is
+not, because the server may already have created the version.
+
+**When a Helix 6 site is busy.** The API host allows 10 requests per second per site and topic (`source`, `preview` and `live` count apart) and, once a site goes over, refuses every call of that site and topic for 60 s. The refusal is a `429` with `retry-after: 60`, but a call that needs a new CORS preflight fails as a network error instead, because the preflight is refused too. The inbox sends its Helix 6 calls
+(publish, bulk publish, job reads and versions) at the site's pace. A publish it
+refused that way waits (the `429`'s `retry-after`, at most 60 s, or 60 s after a
+network error) and is sent once more; the status line reads "The site is busy
+right now. Waiting about a minute before trying again…" meanwhile. If the site
+is still busy, the inbox says "The site is busy right now. Try again in about a
+minute." A job watch that ends while the site is busy says "The site is busy
+right now, so the publish job could not be checked." (`pacedAemApiFetch` and
+`watchAemApiJob` in `tools/shared/hlx6.js`).
 
 **I-5 remains unresolved: unpinned preview.** The reviewed preview is not frozen
 at submission. If an author re-previews before the approval click, live-only
