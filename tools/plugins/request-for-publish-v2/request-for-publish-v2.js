@@ -31,7 +31,7 @@ function makePanel({ context, token, actions }) {
     return fetch(href, { ...options, headers });
   };
   const contentRequest = actions?.daFetch || daFetch;
-  // `page.backend` is where the client resolved to write (writeBackend): never a guess.
+  // `page.backend` is where the client resolved to write (writeBackend).
   const content = (operation) => async (page) => {
     const {
       org, site, path, ref, backend,
@@ -64,7 +64,7 @@ function makePanel({ context, token, actions }) {
     preview: content('preview'),
     publish: content('live'),
     beforePreview: () => panel.workspace.save(),
-    // The worker's backend first, the admin ping only when the worker can't tell.
+    // The worker's backend first, the admin ping when the worker can't tell, else legacy.
     resolveBackend: ({ org, site }, workerBackend) => writeBackend(org, site, workerBackend),
   });
   return panel;

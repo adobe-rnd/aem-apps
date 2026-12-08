@@ -36,14 +36,11 @@ async function daFetch(...args) {
 // The `backend` of the worker's latest answer per org/site (publish-requests-worker#42).
 const workerBackends = new Map();
 
-const BACKEND_UNKNOWN = "Can't tell where this site's content is right now. Nothing was published. Refresh and try again in a moment.";
-
 /**
  * Where the inbox publishes and versions a site: the worker's backend from
  * its latest answer (the approval re-read or the inbox list just before),
- * else the admin ping when it answers (writeBackend). Null when neither can
- * tell: then nothing is written.
- * @returns {Promise<'hlx6'|'legacy'|null>}
+ * else the admin ping, else legacy (writeBackend).
+ * @returns {Promise<'hlx6'|'legacy'>}
  */
 function siteBackend(org, site) {
   return writeBackend(org, site, workerBackends.get(`${org}/${site}`));
@@ -217,9 +214,7 @@ export async function createVersion(org, site, path) {
     const sourcePath = versionSourcePath(path);
     if (!sourcePath) return { success: true };
 
-    const backend = await siteBackend(org, site);
-    if (!backend) return { success: false, error: "Can't tell where this site's content is right now. Try again in a moment." };
-    if (backend === 'hlx6') {
+    if (await siteBackend(org, site) === 'hlx6') {
       const resp = await createSourceVersion(daFetch, org, site, sourcePath, PUBLISH_VERSION_LABEL);
       if (!resp.ok) return { success: false, error: `Version failed: ${resp.status}` };
       return { success: true };
@@ -263,9 +258,7 @@ export async function publishContent(org, site, path) {
     // Ensure path starts with /
     const cleanPath = path.startsWith('/') ? path : `/${path}`;
 
-    const backend = await siteBackend(org, site);
-    if (!backend) return { success: false, error: BACKEND_UNKNOWN };
-    const hlx6 = backend === 'hlx6';
+    const hlx6 = await siteBackend(org, site) === 'hlx6';
     const publishUrl = hlx6
       ? adminUrl('live', { org, site, path: cleanPath }, true)
       : `${CORS_PROXY}?url=https://admin.hlx.page/live/${org}/${site}/main${cleanPath}`;
@@ -310,9 +303,7 @@ export async function bulkPublishContent(org, site, paths) {
     // Normalize paths — ensure each starts with /
     const cleanPaths = paths.map((p) => (p.startsWith('/') ? p : `/${p}`));
 
-    const backend = await siteBackend(org, site);
-    if (!backend) return { success: false, error: BACKEND_UNKNOWN };
-    const hlx6 = backend === 'hlx6';
+    const hlx6 = await siteBackend(org, site) === 'hlx6';
     const bulkUrl = hlx6
       ? adminUrl('live', { org, site, path: '/' }, true)
       : `${CORS_PROXY}?url=https://admin.hlx.page/live/${org}/${site}/main/*`;

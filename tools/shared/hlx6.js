@@ -103,16 +103,16 @@ export async function isHlx6(org, site, fetchFn = fetch) {
  * it is `hlx6` or `legacy`: it honours the site's pin and an operator's `da`
  * override, which the admin ping knows nothing of. Without one (`unknown`, or
  * an older worker), the page's own admin ping decides when it answers. Else
- * null: unknown, never legacy on a guess, and the caller must not write.
+ * legacy, which is what the clients did before Helix 6.
  * @param {string} org
  * @param {string} site
  * @param {string} [workerBackend] - the `backend` of the worker's latest answer
  * @param {Function} [fetchFn]
- * @returns {Promise<'hlx6'|'legacy'|null>}
+ * @returns {Promise<'hlx6'|'legacy'>}
  */
 export async function writeBackend(org, site, workerBackend, fetchFn = fetch) {
   if (workerBackend === 'hlx6' || workerBackend === 'legacy') return workerBackend;
-  return pingBackend(org, site, fetchFn);
+  return (await pingBackend(org, site, fetchFn)) ?? 'legacy';
 }
 
 // The worker's answers for the v1 clients, per org/site (askWorkerBackend).

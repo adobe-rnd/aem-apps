@@ -336,7 +336,7 @@ function settingsFrom(config) {
  * The v2 workflow client. `preview` and `publish` get the page with the
  * `backend` to write on ('hlx6' or 'legacy'), which `resolveBackend(page,
  * workerBackend)` picks from the `backend` of the worker's latest answer for
- * the site (the entry passes writeBackend, which falls back to the admin ping).
+ * the site (the entry passes writeBackend: then the admin ping, then legacy).
  * Without a resolver only a backend the worker named counts. When none can be
  * picked, nothing is previewed, published or submitted.
  */
