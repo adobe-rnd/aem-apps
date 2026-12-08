@@ -236,6 +236,100 @@ describe('v1 inbox DA versions', () => {
     assert.equal(inbox._approveAllProcessing, false);
   });
 
+  // On Helix 6 a bulk job can end early, cancelled or expired, after some pages
+  // went live: Approve All records those and reports the rest as not confirmed,
+  // as the v2 inbox does. A watch that fails any other way, and every legacy one,
+  // records nothing, as before.
+  describe('Approve All after a Helix 6 job ended early', () => {
+    const PATHS = ['/one', '/two', '/three', '/four'];
+    const ended = (state, resources) => async () => ({
+      success: false, ended: true, error: `The publish job was ${state}.`, job: { state, data: { resources } },
+    });
+    function approveAll(pollJobStatus) {
+      const calls = [];
+      const inbox = app({
+        bulkPublishContent: async () => {
+          calls.push('bulk');
+          return { success: true, links: { self: 'https://api.aem.live/example/sites/website/jobs/live-publish/job-1' } };
+        },
+        pollJobStatus,
+        approveRequests: async (_org, _site, paths) => {
+          calls.push(`approve ${paths.join(', ')}`);
+          return { success: true };
+        },
+        createVersion: async (_org, _site, path) => {
+          calls.push(`version ${path}`);
+          return { success: true };
+        },
+      });
+      inbox._pendingRequests = PATHS.map((path) => ({ path }));
+      return { inbox, calls };
+    }
+    const outcome = (inbox) => ({
+      type: inbox._message.type,
+      text: inbox._message.text,
+      pending: inbox._pendingRequests.map((row) => row.path),
+      processing: inbox._approveAllProcessing,
+    });
+
+    ['cancelled', 'expired'].forEach((state) => {
+      it(`records the pages the job confirmed before it was ${state}, and reports the rest`, async () => {
+        const { inbox, calls } = approveAll(ended(state, [
+          { path: '/one', status: 200 }, { path: '/two', status: 304 }, { path: '/three', status: 500 },
+        ]));
+        await inbox.handleApproveAll();
+        assert.deepEqual(calls, ['bulk', 'approve /one, /two', 'version /one', 'version /two']);
+        assert.deepEqual(outcome(inbox), {
+          type: 'error',
+          text: `Published 2 of 4. Publication not confirmed for: /three, /four. The publish job was ${state}.`,
+          pending: ['/three', '/four'],
+          processing: false,
+        });
+      });
+    });
+
+    it('reports success when the job had confirmed every page before it ended', async () => {
+      const { inbox, calls } = approveAll(ended('cancelled', PATHS.map((path) => ({ path, status: 200 }))));
+      await inbox.handleApproveAll();
+      assert.deepEqual(calls.slice(0, 2), ['bulk', 'approve /one, /two, /three, /four']);
+      assert.deepEqual(outcome(inbox), {
+        type: 'success', text: 'All 4 requests published successfully!', pending: [], processing: false,
+      });
+    });
+
+    it('records nothing when the job ended before confirming a page', async () => {
+      const { inbox, calls } = approveAll(ended('expired', []));
+      await inbox.handleApproveAll();
+      assert.deepEqual(calls, ['bulk']);
+      assert.equal(inbox._message.text, 'Published 0 of 4. Publication not confirmed for: /one, /two, /three, /four. The publish job was expired.');
+      assert.equal(inbox._pendingRequests.length, 4);
+    });
+
+    it('still records nothing when a Helix 6 watch times out', async () => {
+      const { inbox, calls } = approveAll(async () => ({
+        success: false,
+        error: 'Job polling timed out or encountered an error',
+        job: { state: 'running', data: { resources: [{ path: '/one', status: 200 }] } },
+      }));
+      await inbox.handleApproveAll();
+      assert.deepEqual(calls, ['bulk']);
+      assert.match(inbox._message.text, /^Bulk publish job did not complete in time\./);
+      assert.equal(inbox._pendingRequests.length, 4);
+    });
+
+    it('records nothing when a legacy watch fails, as before', async () => {
+      const { inbox, calls } = approveAll(async () => ({ success: false, error: 'Job polling timed out or encountered an error' }));
+      await inbox.handleApproveAll();
+      assert.deepEqual(calls, ['bulk']);
+      assert.deepEqual(outcome(inbox), {
+        type: 'error',
+        text: 'Bulk publish job did not complete in time. Some pages may still be publishing. Job polling timed out or encountered an error',
+        pending: PATHS,
+        processing: false,
+      });
+    });
+  });
+
   it('records approval before creating a version after a single publish', async () => {
     const calls = [];
     const inbox = app({

@@ -80,6 +80,24 @@ describe('v1 inbox job polling on Helix 6', () => {
     assert.equal(result.success, false);
     assert.equal(calls.length, 1);
   });
+
+  // Approve All records what a job that ended early confirmed: only that result says so.
+  it('says when the job ended early, and only then', async () => {
+    const api = await load();
+    const watch = async (answer, maxWaitMs = 5000) => {
+      stubDaFetch(answer);
+      return api.pollJobStatus(self, maxWaitMs, 1);
+    };
+    const results = await [
+      () => Response.json({ state: 'cancelled', data: { resources } }),
+      () => Response.json({ state: 'expired', data: { resources } }),
+      () => Response.json({ state: 'stopped', data: { resources } }),
+      () => new Response('', { status: 404 }),
+    ].reduce(async (previous, answer) => [...await previous, await watch(answer)], []);
+    const timedOut = await watch(() => Response.json({ state: 'running', data: { resources } }), 30);
+    const ended = [...results, timedOut].map((result) => result.ended === true);
+    assert.deepEqual(ended, [true, true, false, false, false]);
+  });
 });
 
 // Legacy jobs (admin.hlx.page, through the proxy) are watched exactly as before.
