@@ -222,13 +222,15 @@ function apiSite(url) {
   return apiSites.get(key);
 }
 
-// How long to pause after attempt number `attempt` (from 0) answered 429 or
-// 503: its Retry-After in seconds, at most 60 s, else 1 s, 2 s, 4 s...
-function pauseMs(resp, attempt) {
+// The answer's Retry-After in ms, at most 60 s, or null without one.
+function retryAfterMs(resp) {
   const seconds = Number.parseFloat(resp.headers.get('retry-after') ?? resp.headers.get('x-retry-after'));
-  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, API_PAUSE_MS);
-  return 1000 * 2 ** attempt;
+  return Number.isFinite(seconds) && seconds >= 0 ? Math.min(seconds * 1000, API_PAUSE_MS) : null;
 }
+
+// How long to pause after attempt number `attempt` (from 0) answered 429 or
+// 503: its Retry-After, else 1 s, 2 s, 4 s...
+const pauseMs = (resp, attempt) => retryAfterMs(resp) ?? 1000 * 2 ** attempt;
 
 // `cost()`: the counted requests of the call, asked when it starts.
 async function apiSlot(state, cost, onWait) {
@@ -305,6 +307,75 @@ export async function pacedAemApiFetch(fetchFn, url, opts = {}, {
       return resp;
     }
   }
+}
+
+const API_MAX_WATCH_MS = 180000;
+const JOB_DONE = ['stopped', 'completed'];
+const JOB_ENDED = ['cancelled', 'expired'];
+
+/**
+ * Watches a bulk job on the API host until it ends or the time is up, reading
+ * `jobUrl` (its `/details`) at the site's pace. A 5xx is read again after the
+ * interval, a 429 after its Retry-After and a network error after 60 s; those
+ * two waits add to the time, up to 3 minutes in all. Any other refusal ends the
+ * watch. It only reads the job.
+ * @param {Function} fetchFn - e.g. daFetch
+ * @param {string} jobUrl
+ * @param {Object} [options]
+ * @param {number} [options.maxWaitMs]
+ * @param {number} [options.intervalMs]
+ * @param {(ms: number) => void} [options.onWait] - called before a wait for the site
+ * @returns {Promise<{state: 'done'|'ended'|'refused'|'timeout', job?: Object,
+ *   status?: number, busy?: boolean}>} `job` is the last job read; `busy`, that
+ *   the last read was rate-limited
+ */
+export async function watchAemApiJob(fetchFn, jobUrl, {
+  maxWaitMs = 60000, intervalMs = 2000, onWait,
+} = {}) {
+  const began = apiClock.now();
+  let deadline = began + maxWaitMs;
+  let job;
+  let busy = false;
+  while (apiClock.now() < deadline) {
+    let wait = intervalMs;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const resp = await pacedAemApiFetch(fetchFn, jobUrl, {}, { retry: false });
+      busy = isRateLimited(resp);
+      if (resp.ok) {
+        // eslint-disable-next-line no-await-in-loop
+        job = await resp.json();
+        if (JOB_DONE.includes(job.state)) return { state: 'done', job };
+        if (JOB_ENDED.includes(job.state)) return { state: 'ended', job };
+      } else if (busy) {
+        wait = (resp.status === 429 ? retryAfterMs(resp) : null) ?? API_PAUSE_MS;
+      } else if (resp.status < 500) {
+        return { state: 'refused', status: resp.status, job };
+      }
+    } catch (error) {
+      busy = error.rateLimited === true;
+      if (busy) wait = API_PAUSE_MS;
+    }
+    if (busy) {
+      deadline = Math.min(began + API_MAX_WATCH_MS, deadline + wait);
+      onWait?.(wait);
+    }
+    // eslint-disable-next-line no-await-in-loop
+    await apiClock.sleep(wait);
+  }
+  return { state: 'timeout', job, busy };
+}
+
+/**
+ * The publish-requests worker's message when the API host rate-limited it on a
+ * Helix 6 site (503, code `rate-limited`), else null.
+ * @param {number} status
+ * @param {Object} [body] - the worker's JSON
+ * @returns {string|null}
+ */
+export function workerBusyMessage(status, body) {
+  if (status !== 503 || body?.code !== 'rate-limited') return null;
+  return body.error || SITE_BUSY;
 }
 
 /**
