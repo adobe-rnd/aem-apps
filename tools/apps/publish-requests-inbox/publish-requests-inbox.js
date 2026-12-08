@@ -39,7 +39,7 @@ import {
   checkSiteRegistration,
 } from './api.js';
 import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
-import { SITE_BUSY_WAITING } from '../../shared/hlx6.js';
+import { isAemApiUrl, SITE_BUSY_WAITING } from '../../shared/hlx6.js';
 
 const INFO_ICON = html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm0 15a1 1 0 1 1 1-1 1 1 0 0 1-1 1Zm1-4.5a1 1 0 0 1-2 0v-4a1 1 0 0 1 2 0Z" fill="currentColor"/></svg>`;
 
@@ -623,6 +623,27 @@ class PublishRequestsApp extends LitElement {
     this._processingPaths = updated;
   }
 
+  /**
+   * What the worker didn't record of the published `paths` (its answer is
+   * `bookkeep`), as text with a leading space, or '' when it recorded them all:
+   * a failed call, requests no longer pending, requests the caller may not
+   * approve, and any the answer leaves out.
+   */
+  notRecordedText(paths, bookkeep) {
+    if (!paths.length) return '';
+    if (!bookkeep.success) {
+      return ` Published, but the approval wasn't recorded for: ${paths.join(', ')} (${bookkeep.error}). Refresh to check them.`;
+    }
+    const notFound = paths.filter((path) => bookkeep.notFound?.includes(path));
+    const unauthorized = paths.filter((path) => bookkeep.unauthorized?.includes(path));
+    const other = paths.filter((path) => !notFound.includes(path) && !unauthorized.includes(path));
+    return [
+      notFound.length && ` Published, but no longer pending, so not recorded: ${notFound.join(', ')}.`,
+      unauthorized.length && ` Published, but not recorded: you can't approve ${unauthorized.join(', ')}.`,
+      other.length && ` Published, but the approval wasn't recorded for: ${other.join(', ')}. Refresh to check them.`,
+    ].filter(Boolean).join('');
+  }
+
   async handleApproveAll() {
     if (this._pendingRequests.length === 0) return;
 
@@ -692,14 +713,33 @@ class PublishRequestsApp extends LitElement {
       ? await approveRequests(this._org, this._site, succeededPaths, this.token)
       : { success: true };
     const versionWarning = await this.versionPublishedPaths(succeededPaths);
+    // Why a failed Helix 6 watch left pages unconfirmed, in the v2 inbox's words.
+    const watch = jobResult.partial
+      ? ` ${jobResult.error.replace(/([^.!?])$/, '$1.')} Check the live pages before retrying.` : '';
+
+    // On Helix 6 (a job on api.aem.live) only the requests the worker recorded
+    // leave the list; the others were published but not updated, and say why.
+    if (isAemApiUrl(jobSelfUrl)) {
+      const recorded = new Set(bookkeep.success ? bookkeep.approved || [] : []);
+      this._pendingRequests = this._pendingRequests.filter((r) => !recorded.has(r.path));
+      this._approveAllProcessing = false;
+      const unrecorded = succeededPaths.filter((path) => !recorded.has(path));
+      const notRecorded = this.notRecordedText(unrecorded, bookkeep);
+      if (!unconfirmedPaths.length && !notRecorded) {
+        report({ type: versionWarning ? 'info' : 'success', text: `All ${totalCount} requests published successfully!${versionWarning}` });
+        return;
+      }
+      const published = unconfirmedPaths.length
+        ? `Published ${succeededPaths.length} of ${totalCount}. Publication not confirmed for: ${unconfirmedPaths.join(', ')}.${watch}`
+        : `All ${totalCount} requests published.`;
+      report({ type: 'error', text: `${published}${notRecorded}${versionWarning}` });
+      return;
+    }
 
     this._pendingRequests = this._pendingRequests.filter((r) => !confirmed.has(r.path));
     this._approveAllProcessing = false;
 
     if (unconfirmedPaths.length) {
-      // Why a failed Helix 6 watch left pages unconfirmed, in the v2 inbox's words.
-      const watch = jobResult.partial
-        ? ` ${jobResult.error.replace(/([^.!?])$/, '$1.')} Check the live pages before retrying.` : '';
       report({
         type: 'error',
         text: `Published ${succeededPaths.length} of ${totalCount}. Publication not confirmed for: ${unconfirmedPaths.join(', ')}.${watch}${bookkeep.success ? '' : ` Author notification failed: ${bookkeep.error}`}${versionWarning}`,
