@@ -204,38 +204,43 @@ describe('publish-requests-inbox-v2 paths in a .da folder', () => {
 });
 
 // The API host rate-limits a Helix 6 site for 60 s; a refused preflight looks
-// like a network error (daFetch's own 500). The inbox waits for the site, then
-// says it is busy.
+// like a network error (daFetch's own 500). The inbox publishes at most once
+// (the user's next click checks the request again) and says the site is busy.
 describe('publish-requests-inbox-v2 publishing while a Helix 6 site is busy', () => {
   const BUSY = 'The site is busy right now. Try again in about a minute.';
   const limited = () => new Response(null, { status: 429, headers: { 'retry-after': '60' } });
   const blocked = () => new Response(null, { status: 500, statusText: 'Failed to fetch' });
 
-  it('waits for the site and publishes', async (test) => {
+  it('publishes at most once and says the site is busy at once, for one page and in bulk', async (test) => {
     const api = await load();
     test.mock.method(global, 'fetch', pingFetch(['org/busy-publish']));
-    fakeApiClock(test);
-    const answers = [limited, () => Response.json({ live: { status: 200 } })];
-    const calls = stubDaFetch(() => answers.shift()());
-    const waits = [];
-    const result = await api.publishContent('org', 'busy-publish', '/drafts/x', { onWait: (ms) => waits.push(ms) });
-    assert.equal(result.success, true);
-    assert.deepEqual(calls.map(({ url }) => url), [
-      'https://api.aem.live/org/sites/busy-publish/live/drafts/x',
-      'https://api.aem.live/org/sites/busy-publish/live/drafts/x',
-    ]);
-    assert.deepEqual(waits, [60000, 0]);
+    const clock = fakeApiClock(test);
+    const calls = stubDaFetch(limited);
+    assert.deepEqual(await api.publishContent('org', 'busy-publish', '/drafts/x'), { success: false, error: BUSY });
+    assert.deepEqual(calls.map(({ url }) => url), ['https://api.aem.live/org/sites/busy-publish/live/drafts/x']);
+    assert.deepEqual(clock.sleeps, []);
+    const later = stubDaFetch(blocked);
+    assert.deepEqual(await api.bulkPublishContent('org', 'busy-publish', ['/a']), { success: false, error: BUSY });
+    assert.equal(later.length, 0);
   });
 
-  it('says the site is busy when it stays busy, for one page and in bulk', async (test) => {
+  it('says the site is busy after one network error, for one page and in bulk', async (test) => {
     const api = await load();
     test.mock.method(global, 'fetch', pingFetch(['org/still-busy']));
     fakeApiClock(test);
     const calls = stubDaFetch(blocked);
     assert.deepEqual(await api.publishContent('org', 'still-busy', '/drafts/x'), { success: false, error: BUSY });
-    assert.equal(calls.length, 2);
-    stubDaFetch(limited);
+    assert.equal(calls.length, 1);
+    stubDaFetch(blocked);
     assert.deepEqual(await api.bulkPublishContent('org', 'still-busy', ['/a']), { success: false, error: BUSY });
+  });
+
+  it('says the site is busy when the API host still rate-limits the version', async (test) => {
+    const api = await load();
+    test.mock.method(global, 'fetch', pingFetch(['org/busy-version']));
+    fakeApiClock(test);
+    stubDaFetch(limited);
+    assert.deepEqual(await api.createVersion('org', 'busy-version', '/drafts/x'), { success: false, busy: true, error: BUSY });
   });
 
   it('keeps legacy publishing as before: no wait, no retry', async (test) => {

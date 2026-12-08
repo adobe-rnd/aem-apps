@@ -128,16 +128,21 @@ describe('inbox v2 API', () => {
     );
   });
 
-  it("shows a worker outage's own message once, with its status", async (test) => {
+  it('keeps the wording for a worker outage and any answer but a 503 rate-limited', async (test) => {
     global.window = { location: { hostname: 'localhost', search: '' } };
     test.after(() => { delete global.window; });
-    test.mock.method(global, 'fetch', async () => Response.json(
-      { error: "Can't check permissions right now.", code: 'permission-check-unavailable' },
-      { status: 503 },
-    ));
+    const answers = [
+      Response.json({ error: "Can't check permissions right now.", code: 'permission-check-unavailable' }, { status: 503 }),
+      Response.json({ error: 'Slow down.', code: 'rate-limited' }, { status: 429 }),
+    ];
+    test.mock.method(global, 'fetch', async () => answers.shift());
     await assert.rejects(
       api.checkPublishRequest('org', 'site', '/page', 'token'),
-      { message: "Can't check permissions right now. (503)" },
+      { message: "The workflow backend is unavailable. Retry later. Can't check permissions right now. (503)" },
+    );
+    await assert.rejects(
+      api.checkPublishRequest('org', 'site', '/page', 'token'),
+      { message: 'The workflow service returned an invalid response. Slow down. (429)' },
     );
   });
 
@@ -218,36 +223,12 @@ describe('inbox v2 approval handlers', () => {
     const WAITING = 'The site is busy right now. Waiting about a minute before trying again…';
     const row = { ...finalRow, created: '2026-12-02T00:00:00Z', requester: 'author@example.com' };
 
-    it('says it waits while publishing one page', async () => {
-      const seen = [];
-      const app = fixture({
-        SITE_BUSY_WAITING: WAITING,
-        checkPublishRequest: async () => row,
-        publishContent: async (org, site, path, { onWait }) => {
-          onWait(60000);
-          // eslint-disable-next-line no-use-before-define
-          seen.push({ ...app._message });
-          return { success: true };
-        },
-        approveRequests: async () => ({ success: true, completed: ['/page'] }),
-      });
-      app._reviewRequest = row;
-      await app.handleApprove();
-      assert.deepEqual(seen, [{ type: 'info', text: WAITING }]);
-      assert.equal(app._state, 'approved');
-    });
-
-    it('says it waits while bulk publishing and watching the job', async () => {
+    it('says it waits while watching the job', async () => {
       const seen = [];
       const app = fixture({
         SITE_BUSY_WAITING: WAITING,
         getAllPendingRequestsForUser: async () => (seen.length ? [] : [row]),
-        bulkPublishContent: async (org, site, paths, { onWait }) => {
-          onWait(60000);
-          // eslint-disable-next-line no-use-before-define
-          seen.push(['bulk', { ...app._message }]);
-          return { success: true, links: { self: 'https://api.aem.live/example/sites/website/jobs/live-publish/j' } };
-        },
+        bulkPublishContent: async () => ({ success: true, links: { self: 'https://api.aem.live/example/sites/website/jobs/live-publish/j' } }),
         pollJobStatus: async (self, { onWait }) => {
           onWait(60000);
           // eslint-disable-next-line no-use-before-define
@@ -258,7 +239,25 @@ describe('inbox v2 approval handlers', () => {
       });
       app._pendingRequests = [row];
       await app.handleApproveAll();
-      assert.deepEqual(seen, [['bulk', { type: 'info', text: WAITING }], ['job', { type: 'info', text: WAITING }]]);
+      assert.deepEqual(seen, [['job', { type: 'info', text: WAITING }]]);
+    });
+
+    it('stops versioning at the first busy answer and names the pages left without a version', async () => {
+      const calls = [];
+      const app = fixture({
+        createVersion: async (_org, _site, path) => {
+          calls.push(path);
+          if (path === '/page-1') return { success: false, error: 'Version failed: 404' };
+          return path === '/page-2' ? { success: false, busy: true, error: 'busy' } : { success: true };
+        },
+      });
+      const paths = Array.from({ length: 8 }, (_, index) => `/page-${index}`);
+      assert.equal(
+        await app.versionPublishedPaths(paths),
+        'DA version not created for: /page-1. The site was busy, so no DA version was created for: /page-2, /page-6, /page-7.',
+      );
+      assert.deepEqual(calls, paths.slice(0, 6));
+      assert.equal(await app.versionPublishedPaths(['/page-0']), null);
     });
   });
 
@@ -627,6 +626,8 @@ describe('inbox v2 approval handlers', () => {
       console,
       siteBackend,
       createSourceVersion: shared.createSourceVersion,
+      isRateLimited: shared.isRateLimited,
+      SITE_BUSY: shared.SITE_BUSY,
     });
   }
 
