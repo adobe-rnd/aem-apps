@@ -59,8 +59,8 @@ Refused saves are shown in plain words: a change too large to send (`413 payload
 site config that would grow over 2 MiB (`413 config-too-large`), a workflow none of whose steps
 can be approved (`unstaffed-workflow`), a `library` or `apps` sheet with the same column twice
 (`install-sheet-incompatible`), and org rules that can't be read when the site uses or would use
-them (`org-config-unreadable`, on an install, a copy or when removing the site's rules; on a Helix 6
-site this covers a Multi Step install too). Errors
+them (`org-config-unreadable`: on an install of either version, a copy or when removing the site's
+rules). Errors
 in the org rules a site would inherit (`field` starting `orgTabs.`) are labelled as the org's
 rules. The `single-sheet-inactive` and `org-config-unreadable` warnings show under the rules.
 
@@ -107,8 +107,8 @@ escape hatch (see the worker README, *Helix 6 sites*). For such a site:
   until the site has its rows, even if the org has them or an older worker counts them. The
   workflow still falls back to the org's **rules**, which the worker reads from the DA org config
   with each requester's and approver's token: they need DA read access to it too, which the site's
-  roles don't give. So installing Multi Step on a site without its own rules is refused, as for
-  Single Step, when the installer can't read those org rules (`org-config-unreadable`: `403` when DA
+  roles don't give. As on every site, installing either version on a site without its own rules is
+  refused when the installer can't read those org rules (`org-config-unreadable`: `403` when DA
   denies the read, `503` when it can't answer); the app says so under the install and nothing is
   saved. **Use site-specific rules** removes the dependency.
 - **Roles:** there's no DA permissions sheet and there are no `basic_*` roles. Changing the setup
