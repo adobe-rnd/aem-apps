@@ -1130,6 +1130,7 @@ describe('a busy Helix 6 site', () => {
   it('shows that it waits for the site in the phase text', async () => {
     const waiting = async (target, { onWait }) => {
       onWait(60000);
+      onWait(0);
       return response({});
     };
     const submitted = fixture({ backend: 'hlx6', content: waiting });
@@ -1140,6 +1141,7 @@ describe('a busy Helix 6 site', () => {
       'Saving current edits…',
       'Updating preview…',
       'The site is busy right now. Waiting about a minute before trying again…',
+      'Updating preview…',
       'Sending request…',
     ]);
     const approved = fixture({ approvable: [pending], backend: 'hlx6', content: waiting });
@@ -1148,6 +1150,7 @@ describe('a busy Helix 6 site', () => {
     assert.deepEqual(approvePhases, [
       'Publishing page…',
       'The site is busy right now. Waiting about a minute before trying again…',
+      'Publishing page…',
       'Updating request…',
     ]);
   });

@@ -331,10 +331,30 @@ it('gives up on a Helix 6 site that stays busy with the busy message', async (te
     },
   });
   const panel = makePanel({ context: {}, token: 'sdk-token', actions: {} });
-  await assert.rejects(panel.client.publish({
+  await assert.rejects(panel.client.preview({
     org: 'example', site: 'still-busy', path: '/drafts/page', ref: 'main', backend: 'hlx6',
   }), { message: hlx6.SITE_BUSY, rateLimited: true });
   assert.equal(calls.length, 2);
+});
+
+// The workflow checks the request again just before it publishes, so a publish
+// goes out at most once and the user's next click checks again.
+it('publishes on a busy Helix 6 site at most once, and not while the site is paused', async (test) => {
+  fakeApiClock(test);
+  const calls = [];
+  const makePanel = loadPanel({
+    daFetch: async (...args) => {
+      calls.push(args);
+      return new Response(null, { status: 429, headers: { 'retry-after': '60' } });
+    },
+  });
+  const panel = makePanel({ context: {}, token: 'sdk-token', actions: {} });
+  const page = {
+    org: 'example', site: 'busy-live', path: '/drafts/page', ref: 'main', backend: 'hlx6',
+  };
+  await assert.rejects(panel.client.publish(page), { message: hlx6.SITE_BUSY, rateLimited: true });
+  await assert.rejects(panel.client.publish(page), { message: hlx6.SITE_BUSY, rateLimited: true });
+  assert.equal(calls.length, 1);
 });
 
 it('keeps a legacy preview as before: no wait, no retry', async (test) => {
