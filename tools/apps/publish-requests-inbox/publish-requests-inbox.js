@@ -651,7 +651,10 @@ class PublishRequestsApp extends LitElement {
     this.requestUpdate();
 
     const jobResult = await pollJobStatus(jobSelfUrl);
-    if (!jobResult.success) {
+    // A Helix 6 job that ended early (cancelled or expired) still says which pages went
+    // live: they are recorded below, as in the v2 inbox. Any other failed watch, and
+    // every legacy one, records nothing, as before.
+    if (!jobResult.success && !jobResult.ended) {
       this._approveAllProcessing = false;
       report({
         type: 'error',
@@ -676,9 +679,10 @@ class PublishRequestsApp extends LitElement {
     this._approveAllProcessing = false;
 
     if (unconfirmedPaths.length) {
+      const ended = jobResult.ended ? ` ${jobResult.error}` : '';
       report({
         type: 'error',
-        text: `Published ${succeededPaths.length} of ${totalCount}. Publication not confirmed for: ${unconfirmedPaths.join(', ')}.${bookkeep.success ? '' : ` Author notification failed: ${bookkeep.error}`}${versionWarning}`,
+        text: `Published ${succeededPaths.length} of ${totalCount}. Publication not confirmed for: ${unconfirmedPaths.join(', ')}.${ended}${bookkeep.success ? '' : ` Author notification failed: ${bookkeep.error}`}${versionWarning}`,
       });
       return;
     }
