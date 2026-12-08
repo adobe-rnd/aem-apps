@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as model from '../../../../tools/apps/publish-requests-setup/model.js';
+import { SITE_BUSY, SITE_BUSY_WAITING } from '../../../../tools/shared/hlx6.js';
 
 // The app loads the DA SDK, Lit and its styles from da.live, so the tests run its constants and
 // class in a VM, with the config reads and the worker stubbed.
@@ -64,11 +65,13 @@ const DA_DENIED = { config: null, status: 403, hlx6: false };
  */
 function setupApp({
   siteRead = { ...READ, hlx6: false }, orgRead = { config: null, status: 404, hlx6: false },
-  setup = setupAnswer(), save = { ok: true, status: 200, data: VIEW }, setupFor,
+  setup = setupAnswer(), save = { ok: true, status: 200, data: VIEW }, setupFor, readConfig,
 } = {}) {
   const App = vm.runInNewContext(`${appSource}; PublishRequestsSetup`, {
     ...model,
-    readConfig: async (org, site) => (site ? siteRead : orgRead),
+    SITE_BUSY,
+    SITE_BUSY_WAITING,
+    readConfig: readConfig || (async (org, site) => (site ? siteRead : orgRead)),
     // `setupFor(version)` answers per route (v1: /api/setup, v2: /api/v2/setup).
     getSetup: async (version) => (setupFor ? setupFor(version) : setup),
     getWorkflowConfig: async () => ({ ok: false, status: 503, data: {} }),
@@ -331,5 +334,66 @@ describe('setup app route switch', () => {
     });
     assert.deepEqual(routes, ['v1', 'v2']);
     assert.equal(app._hlx6, true);
+  });
+});
+
+// Where the site config is read: the worker's backend when it names one, else the admin ping.
+// The API host may rate-limit a Helix 6 site for a minute.
+describe('setup app site config read', () => {
+  it('reads the site config again where the worker says the site is', async () => {
+    const reads = [];
+    const config = model.daConfigToSheets({ library: [{ path: '/x' }] });
+    const app = setupApp({
+      readConfig: async (org, site, backend) => {
+        reads.push([site, backend]);
+        if (!site) return { config: null, status: 404, hlx6: false };
+        return backend === 'hlx6' ? { config, status: 200, hlx6: true } : { ...READ, hlx6: false };
+      },
+      setup: setupAnswer({ backend: 'hlx6' }),
+    });
+    await app.loadSite('org', 'site');
+    assert.deepEqual(reads, [['site', undefined], [undefined, undefined], ['site', 'hlx6']]);
+    assert.equal(app._siteConfig, config);
+  });
+
+  it('reads once when the worker agrees or names no backend', async () => {
+    const reads = [];
+    const app = setupApp({
+      readConfig: async (org, site, backend) => {
+        reads.push([site, backend]);
+        return { ...READ, hlx6: false };
+      },
+      setup: setupAnswer({ backend: 'legacy' }),
+    });
+    await app.loadSite('org', 'site');
+    assert.deepEqual(reads, [['site', undefined], [undefined, undefined]]);
+  });
+
+  it('says the site is busy when its config read gives up', async () => {
+    const app = await loaded({
+      siteRead: {
+        config: null, status: 429, hlx6: true, busy: true,
+      },
+    });
+    assert.deepEqual({ ...app._message }, { section: null, type: 'error', text: SITE_BUSY });
+    assert.equal(app._readOnly, false);
+  });
+
+  it('shows that it waits for a busy site while loading', async () => {
+    const labels = [];
+    const app = setupApp({
+      readConfig: async (org, site, backend, { onWait } = {}) => {
+        if (site) {
+          onWait(60000);
+          // eslint-disable-next-line no-use-before-define
+          labels.push(app.renderContent().includes(SITE_BUSY_WAITING));
+        }
+        return { ...READ, hlx6: false };
+      },
+    });
+    await app.loadSite('org', 'site');
+    assert.deepEqual(labels, [true]);
+    app._state = 'loading';
+    assert.doesNotMatch(app.renderContent(), /site is busy/);
   });
 });

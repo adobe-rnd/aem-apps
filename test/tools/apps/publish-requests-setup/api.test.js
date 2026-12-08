@@ -20,6 +20,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { pingFetch, stubDaFetch } from '../../../fixtures/da-fetch-stub.js';
 import { detectVersion, rowsOf } from '../../../../tools/apps/publish-requests-setup/model.js';
+import fakeApiClock from '../../../fixtures/api-clock.js';
 
 // api.js loads daFetch from da.live, so it is imported once the stub is in place.
 const { readConfig } = await import('../../../../tools/apps/publish-requests-setup/api.js');
@@ -89,5 +90,43 @@ describe('setup app config reads', () => {
     const read = await readConfig('org', 'ping-down');
     assert.equal(read.hlx6, false);
     assert.deepEqual(calls.map(({ url }) => url), ['https://admin.da.live/config/org/ping-down/']);
+  });
+
+  it('reads where the worker says the site is, without a ping', async (test) => {
+    const ping = test.mock.method(global, 'fetch', pingFetch(['org/da-pinned']));
+    const calls = stubDaFetch(() => Response.json({}));
+    assert.equal((await readConfig('org', 'pinned', 'hlx6')).hlx6, true);
+    assert.equal((await readConfig('org', 'da-pinned', 'legacy')).hlx6, false);
+    assert.deepEqual(calls.map(({ url }) => url), [
+      'https://api.aem.live/org/sites/pinned/config/editor/da.json',
+      'https://admin.da.live/config/org/da-pinned/',
+    ]);
+    assert.equal(ping.mock.callCount(), 0);
+  });
+
+  it('reads a Helix 6 config in the default cache mode, waiting while the site is busy', async (test) => {
+    test.mock.method(global, 'fetch', pingFetch([]));
+    fakeApiClock(test);
+    const answers = [
+      () => new Response(null, { status: 429, headers: { 'retry-after': '60' } }),
+      () => Response.json({ data: [{ key: 'editor.path', value: '/x' }] }),
+    ];
+    const calls = stubDaFetch(() => answers.shift()());
+    const waits = [];
+    const read = await readConfig('org', 'busy-config', 'hlx6', { onWait: (ms) => waits.push(ms) });
+    assert.equal(read.status, 200);
+    assert.deepEqual(rowsOf(read.config, 'data'), [{ key: 'editor.path', value: '/x' }]);
+    // no-store would make the browser send a new preflight, which the rate limit refuses.
+    assert.deepEqual(calls.map(({ opts }) => opts.cache), [undefined, undefined]);
+    assert.deepEqual(waits, [60000]);
+  });
+
+  it('says a Helix 6 site stayed busy', async (test) => {
+    test.mock.method(global, 'fetch', pingFetch([]));
+    fakeApiClock(test);
+    stubDaFetch(() => new Response(null, { status: 500, statusText: 'Failed to fetch' }));
+    assert.deepEqual({ ...await readConfig('org', 'still-busy', 'hlx6') }, {
+      config: null, status: 500, hlx6: true, busy: true,
+    });
   });
 });
