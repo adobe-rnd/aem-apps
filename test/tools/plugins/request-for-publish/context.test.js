@@ -25,7 +25,9 @@ const entrySource = source.slice(source.indexOf('function getContextOrgSite('))
   .replace('(async function initAsDialog()', 'const dialogReady = (async function initAsDialog()')
   .replace('export default async function init(', 'async function init(');
 
-async function fixture(mode, context, { config, window = {}, preview = { success: true } } = {}) {
+async function fixture(mode, context, {
+  config, window = {}, preview = { success: true }, existing = async () => null,
+} = {}) {
   const calls = [];
   const errors = [];
   const components = [];
@@ -56,7 +58,7 @@ async function fixture(mode, context, { config, window = {}, preview = { success
     },
     checkExistingRequest: async (...args) => {
       calls.push({ action: 'existing', args });
-      return null;
+      return existing(...args);
     },
     previewContent: async (...args) => {
       calls.push({ action: 'preview', args });
@@ -243,14 +245,26 @@ describe('submitting', () => {
       preview: (org, site, path, token, { onWait }) => {
         onWait(60000);
         labels.push(seen.component._submitButtonLabel);
+        onWait(0);
+        labels.push(seen.component._submitButtonLabel);
         return { success: true, backend: 'hlx6' };
       },
     });
     seen.component = component;
     await component.init();
     await component.handleSubmit();
-    assert.deepEqual(labels, ['Site is busy, waiting...']);
+    assert.deepEqual(labels, ['Site is busy, waiting...', 'Previewing content...']);
     assert.equal(component._submitted, true);
+  });
+
+  it("shows the worker's busy message when it can't check for a pending request", async () => {
+    const busy = 'The site is busy right now. Try again in about a minute.';
+    const { component } = await fixture('dialog', context, {
+      existing: async () => { throw new Error(busy); },
+    });
+    await component.init();
+    assert.deepEqual(message(component), ['error', busy]);
+    assert.equal(component._isLoading, false);
   });
 
   it('refuses a page in a .da folder before previewing or sending', async () => {

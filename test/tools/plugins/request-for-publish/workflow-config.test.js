@@ -17,7 +17,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { workerBusyMessage } from '../../../../tools/shared/hlx6.js';
+import { readWorkerBusy } from '../../../../tools/shared/hlx6.js';
 
 // utils.js imports from da.live at load time, so the tests run the config resolution in a VM.
 const utils = readFileSync(new URL('../../../../tools/plugins/request-for-publish/utils.js', import.meta.url), 'utf8');
@@ -39,7 +39,7 @@ function resolve(answers) {
     parseInt,
     JSON,
     Array,
-    workerBusyMessage,
+    readWorkerBusy,
     fetch: async (href) => {
       const url = new URL(href);
       calls.push(url.pathname);
