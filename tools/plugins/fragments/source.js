@@ -68,11 +68,15 @@ function toDaItem(org, repo, folderPath, item) {
 // The source bus allows 10 requests per second per site, averaged over 10 s.
 // A new URL also costs a counted CORS preflight. Over the limit, every call of
 // the site gets a 429 for 60 s, and a 429 on the preflight surfaces as a
-// network error. The editor and other apps share the limit, so stay well below.
+// network error. The editor and other apps share the limit, so stay well below,
+// and slow down when x-ratelimit-rate (the site's requests so far in the
+// current 10 s window, others' included) reaches 7 of the 10.
 const HLX6_CONCURRENCY = 4;
 const COUNTED_PER_SECOND = 6;
 const COUNTED_PER_LISTING = 2;
 const HLX6_MIN_INTERVAL_MS = Math.ceil((1000 * COUNTED_PER_LISTING) / COUNTED_PER_SECOND);
+const SLOW_AT_SHARE = 0.7;
+const SLOW_MS = 2000;
 const PENALTY_MS = 60000;
 const MAX_PAUSES = 2;
 const RETRY_DELAYS_MS = [1000, 2000, 4000];
@@ -100,6 +104,12 @@ function getPenaltyMs(resp) {
   if (resp.status !== 429) return 0;
   const seconds = parseInt(resp.headers.get('retry-after'), 10);
   return seconds > 0 ? seconds * 1000 : PENALTY_MS;
+}
+
+function isNearLimit(resp) {
+  const rate = parseFloat(resp.headers.get('x-ratelimit-rate'));
+  const limit = parseFloat(resp.headers.get('x-ratelimit-limit'));
+  return rate >= limit * SLOW_AT_SHARE;
 }
 
 /**
@@ -168,6 +178,7 @@ export function createLister({
       } catch {
         // a 429 on the preflight
       }
+      if (resp && isNearLimit(resp)) nextStart = Math.max(nextStart, now() + SLOW_MS);
       const penaltyMs = getPenaltyMs(resp);
       if (penaltyMs) {
         pause(penaltyMs);
