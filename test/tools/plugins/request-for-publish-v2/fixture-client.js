@@ -47,6 +47,66 @@ export default function fixture(options = {}) {
   const wait = async (phase) => {
     if (state.hold === phase) await new Promise((resolve) => { state.release = resolve; });
   };
+  // One of the separate v2 reads, as the worker answers it; null for another route.
+  const read = (route, role) => {
+    if (route === '/api/v2/config') {
+      return answer({
+        config: {
+          'publish-workflow-settings': {
+            data: [
+              { key: 'request.comments.required', value: String(!!state.required) },
+              { key: 'request.comments.length', value: '10' },
+            ],
+          },
+        },
+      });
+    }
+    if (route === '/api/v2/approvers') {
+      return answer({
+        approvers: state.noApprovers ? [] : ['reviewer@example.com'],
+        cc: [],
+        steps: state.noApprovers ? [] : state.steps,
+      });
+    }
+    if (route === '/api/v2/requests') {
+      if (role === 'page') return answer({ requests: structuredClone(state.rows) });
+      const own = role === 'requester';
+      const allowed = state.role === 'both' || state.role === (own ? 'requester' : 'approver');
+      return answer({
+        requests: allowed ? structuredClone(state.rows).map((row) => {
+          const model = buildStepModel(state.steps, row.step);
+          return {
+            canApproveNow: true,
+            stepInfo: model,
+            isFinal: model.current === model.lastStaffed,
+            ...row,
+          };
+        }) : [],
+      });
+    }
+    return null;
+  };
+  // GET /api/v2/panel (worker#42): the separate reads in one answer. With
+  // `state.panel` 'missing' it answers 404, like a worker without the route.
+  const together = async () => {
+    if (state.panel === 'missing') return response({ error: 'Not found' }, 404);
+    const [config, people, requester, approver, pageList] = await Promise.all([
+      read('/api/v2/config'),
+      read('/api/v2/approvers'),
+      read('/api/v2/requests', 'requester'),
+      read('/api/v2/requests', 'approver'),
+      read('/api/v2/requests', 'page'),
+    ].map((resp) => resp.json()));
+    return answer({
+      config: config.config,
+      approvers: people.approvers,
+      cc: people.cc,
+      steps: people.steps,
+      requests: {
+        requester: requester.requests, approver: approver.requests, page: pageList.requests,
+      },
+    });
+  };
   const client = createClient({
     beforePreview: options.beforePreview || (async () => ({ ok: true })),
     base: 'https://workflow.example',
@@ -58,42 +118,9 @@ export default function fixture(options = {}) {
       if (!body) {
         await wait('load');
         if (state.loadError) return answer({ error: 'Request lookup failed.' }, state.loadError);
-        if (route === '/api/v2/config') {
-          return answer({
-            config: {
-              'publish-workflow-settings': {
-                data: [
-                  { key: 'request.comments.required', value: String(!!state.required) },
-                  { key: 'request.comments.length', value: '10' },
-                ],
-              },
-            },
-          });
-        }
-        if (route === '/api/v2/approvers') {
-          return answer({
-            approvers: state.noApprovers ? [] : ['reviewer@example.com'],
-            cc: [],
-            steps: state.noApprovers ? [] : state.steps,
-          });
-        }
-        if (route === '/api/v2/requests') {
-          const role = url.searchParams.get('role');
-          if (role === 'page') return answer({ requests: structuredClone(state.rows) });
-          const own = role === 'requester';
-          const allowed = state.role === 'both' || state.role === (own ? 'requester' : 'approver');
-          return answer({
-            requests: allowed ? structuredClone(state.rows).map((row) => {
-              const model = buildStepModel(state.steps, row.step);
-              return {
-                canApproveNow: true,
-                stepInfo: model,
-                isFinal: model.current === model.lastStaffed,
-                ...row,
-              };
-            }) : [],
-          });
-        }
+        if (route === '/api/v2/panel') return together();
+        const separate = read(route, url.searchParams.get('role'));
+        if (separate) return separate;
       }
       if (route === '/api/v2/requests') {
         await wait('request');

@@ -152,14 +152,76 @@ describe('worker-authoritative view', () => {
 // The worker's `backend` (worker#42) on its answers: one value, or a function
 // of the request URL; undefined leaves it out, like an older worker. `ping` is
 // what the page's own admin ping would answer ('hlx6', 'legacy', or null).
+// `panel` is how the worker answers GET /api/v2/panel: 'together' (worker#42)
+// with the five separate answers put together, in one call; 'missing' with a
+// 404, like a worker without the route. `fail` applies to the separate answers
+// it puts together too.
 function fixture({
   own = [], approvable = [], page = [], fail, publishFail = false, backend, ping = 'legacy',
   resolveBackend = async (_, named) => (['hlx6', 'legacy'].includes(named) ? named : ping),
+  panel = 'together',
 } = {}) {
   const calls = [];
   const named = (url) => (typeof backend === 'function' ? backend(url) : backend);
   const worker = (url, body) => response(named(url) === undefined
     ? body : { ...body, backend: named(url) });
+  // eslint-disable-next-line no-use-before-define
+  const answerPanel = (url) => (panel === 'missing' ? response({ error: 'Not found' }, 404) : together(url));
+  const answer = (url, opts = {}) => {
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    if (fail) {
+      const failed = fail(url, opts);
+      if (failed) return failed;
+    }
+    if (url.pathname === '/api/v2/panel' && !opts.method) return answerPanel(url);
+    if (url.pathname === '/api/v2/config') return worker(url, { config: { 'publish-workflow-settings': { data: [] } } });
+    if (url.pathname === '/api/v2/approvers') return worker(url, { approvers: ['reviewer@example.com'], cc: [], steps: oneStep });
+    if (url.pathname === '/api/v2/requests' && !opts.method) {
+      const role = url.searchParams.get('role');
+      if (role === 'page') return worker(url, { requests: page });
+      return worker(url, {
+        requests: ({ requester: own, approver: approvable }[role] || [])
+          .map((row) => ({ stepInfo: { current: 1, lastStaffed: 1 }, ...row })),
+      });
+    }
+    if (url.pathname.endsWith('/approve')) {
+      return worker(url, {
+        approved: [context.path],
+        notFound: [],
+        unauthorized: [],
+        completed: body.final ? [context.path] : [],
+        advanced: body.final ? [] : [context.path],
+      });
+    }
+    return worker(url, { success: true, notifiedApprovers: ['reviewer@example.com'] });
+  };
+  // GET /api/v2/panel: the separate answers put together, else the first that failed.
+  async function together(url) {
+    const separate = [
+      ['/api/v2/config'], ['/api/v2/approvers'],
+      ['/api/v2/requests', 'requester'], ['/api/v2/requests', 'approver'], ['/api/v2/requests', 'page'],
+    ].map(([pathname, role]) => {
+      const part = new URL(pathname, url);
+      ['org', 'site', 'path'].forEach((key) => part.searchParams.set(key, url.searchParams.get(key)));
+      if (role) part.searchParams.set('role', role);
+      return answer(part);
+    });
+    const failed = separate.find((resp) => !resp.ok);
+    if (failed) return failed;
+    const [config, people, requester, approver, pageList] = await Promise.all(
+      separate.map((resp) => resp.json()),
+    );
+    return worker(url, {
+      config: config.config,
+      approvers: people.approvers,
+      cc: people.cc,
+      workflow: people.workflow,
+      steps: people.steps,
+      requests: {
+        requester: requester.requests, approver: approver.requests, page: pageList.requests,
+      },
+    });
+  }
   const client = createClient({
     base: 'https://workflow.example',
     beforePreview: async () => ({ ok: true }),
@@ -167,37 +229,13 @@ function fixture({
     ...(resolveBackend && { resolveBackend }),
     request: async (href, opts = {}) => {
       const url = new URL(href);
-      const body = opts.body ? JSON.parse(opts.body) : null;
       calls.push({
         path: url.pathname,
         role: url.searchParams.get('role'),
         queryPath: url.searchParams.get('path'),
-        body,
+        body: opts.body ? JSON.parse(opts.body) : null,
       });
-      if (fail) {
-        const failed = fail(url, opts);
-        if (failed) return failed;
-      }
-      if (url.pathname === '/api/v2/config') return worker(url, { config: { 'publish-workflow-settings': { data: [] } } });
-      if (url.pathname === '/api/v2/approvers') return worker(url, { approvers: ['reviewer@example.com'], cc: [], steps: oneStep });
-      if (url.pathname === '/api/v2/requests' && !opts.method) {
-        const role = url.searchParams.get('role');
-        if (role === 'page') return worker(url, { requests: page });
-        return worker(url, {
-          requests: ({ requester: own, approver: approvable }[role] || [])
-            .map((row) => ({ stepInfo: { current: 1, lastStaffed: 1 }, ...row })),
-        });
-      }
-      if (url.pathname.endsWith('/approve')) {
-        return worker(url, {
-          approved: [context.path],
-          notFound: [],
-          unauthorized: [],
-          completed: body.final ? [context.path] : [],
-          advanced: body.final ? [] : [context.path],
-        });
-      }
-      return worker(url, { success: true, notifiedApprovers: ['reviewer@example.com'] });
+      return answer(url, opts);
     },
     preview: async (target) => {
       calls.push({ path: 'preview', backend: target.backend });
@@ -502,23 +540,30 @@ describe('uninvolved viewers', () => {
     const { client } = fixture({ fail: () => response({ error: 'User does not have minimum permissions' }, 403) });
     await assert.rejects(client.load(context), (error) => !error.setup && error.status === 403);
   });
-  it('reads the explicit page queue', async () => {
-    const { client, calls } = fixture({ page: [pending] });
+  it('reads the explicit page queue from an older worker', async () => {
+    const { client, calls } = fixture({ page: [pending], panel: 'missing' });
     const loaded = await client.load(context);
     assert.deepEqual(loaded.page, [pending]);
     const pageCall = calls.find((call) => call.role === 'page');
     assert.ok(pageCall, 'no page-scoped read issued');
   });
+  it('reads the page queue from the one-call answer', async () => {
+    const { client, calls } = fixture({ page: [pending] });
+    const loaded = await client.load(context);
+    assert.deepEqual(loaded.page, [pending]);
+    assert.deepEqual(calls.map((call) => [call.path, call.queryPath]), [['/api/v2/panel', context.path]]);
+  });
 });
 
 describe('workflow operations', () => {
-  it('loads explicit page-scoped role queues without discarding participant roles', async () => {
+  it('loads explicit page-scoped role queues from an older worker without discarding participant roles', async () => {
     const future = { ...pending, canApproveNow: false };
     const { client, calls } = fixture({
-      own: [pending], approvable: [future], page: [{ path: context.path, status: 'pending' }],
+      own: [pending], approvable: [future], page: [{ path: context.path, status: 'pending' }], panel: 'missing',
     });
     const loaded = await client.load(context);
-    assert.equal(calls.length, 5);
+    // The one-call route answered 404, then the five separate loads.
+    assert.equal(calls.length, 6);
     const queues = calls.filter((call) => call.path === '/api/v2/requests');
     assert.deepEqual(queues.map((call) => call.role), ['requester', 'approver', 'page']);
     assert.equal(queues.every((call) => call.queryPath === context.path), true);
@@ -540,8 +585,8 @@ describe('workflow operations', () => {
     });
   });
 
-  it('loads both role queues and server-resolved recipients', async () => {
-    const { client, calls } = fixture({ own: [pending] });
+  it('loads both role queues and server-resolved recipients from an older worker', async () => {
+    const { client, calls } = fixture({ own: [pending], panel: 'missing' });
     const loaded = await client.load(context);
     assert.equal(loaded.own[0].requester, pending.requester);
     assert.deepEqual(loaded.approvers, ['reviewer@example.com']);
@@ -801,6 +846,85 @@ describe('workflow operations', () => {
     const { client, calls } = fixture();
     await assert.rejects(client.withdraw(context, pending), /pending|changed/i);
     assert.equal(calls.length, 1);
+  });
+});
+
+// The five separate loads cost Helix 6 sites 13 api.aem.live calls, where a
+// project gets 10 per second. worker#42 answers them in one call, GET
+// /api/v2/panel; an older worker answers it 404, and the panel then loads
+// separately as before.
+describe('one call for the page load', () => {
+  const rows = {
+    own: [pending], approvable: [{ ...pending, canApproveNow: false }], page: [pending],
+  };
+  const SEPARATE = ['/api/v2/config', '/api/v2/approvers', '/api/v2/requests', '/api/v2/requests', '/api/v2/requests'];
+  const failPanel = (resp) => (url) => url.pathname === '/api/v2/panel' && resp();
+
+  it('loads the page with one call', async () => {
+    const { client, calls } = fixture(rows);
+    await client.load(context);
+    assert.deepEqual(calls.map(({ path, role, queryPath }) => [path, role, queryPath]), [
+      ['/api/v2/panel', null, context.path],
+    ]);
+  });
+
+  it('loads what an older worker\'s five separate loads load', async () => {
+    const together = await fixture({ ...rows, backend: 'hlx6' }).client.load(context);
+    const separately = await fixture({ ...rows, backend: 'hlx6', panel: 'missing' }).client.load(context);
+    assert.deepEqual(together, separately);
+    assert.equal(together.backend, 'hlx6');
+    assert.deepEqual(together.own, [{ stepInfo: { current: 1, lastStaffed: 1 }, ...pending }]);
+  });
+
+  it('previews on the backend the one-call answer names', async () => {
+    const { client, calls } = fixture({ backend: 'hlx6', ping: 'legacy' });
+    await client.load(context);
+    await client.submit(context, 'A note');
+    assert.deepEqual(calls.filter((call) => call.path === 'preview').map((call) => call.backend), ['hlx6']);
+  });
+
+  it('falls back to the five separate loads on a 404, and stays on them', async () => {
+    const { client, calls } = fixture({ ...rows, panel: 'missing' });
+    const loaded = await client.load(context);
+    assert.deepEqual(calls.map((call) => call.path), ['/api/v2/panel', ...SEPARATE]);
+    assert.deepEqual(loaded.page, [pending]);
+    calls.length = 0;
+    await client.load(context);
+    assert.deepEqual(calls.map((call) => call.path), SEPARATE);
+  });
+
+  [
+    ['a 403', () => response({ error: 'User does not have minimum permissions', code: 'preview-write-required' }, 403)],
+    ['a 401', () => response({ error: 'Token verification failed' }, 401)],
+    ['a retryable 503', () => response({ error: 'Unable to check your permissions right now. Please try again.', code: 'permission-check-unavailable' }, 503)],
+    ['a network error', () => { throw new TypeError('Failed to fetch'); }],
+  ].forEach(([name, answer]) => {
+    it(`does not fall back on ${name}`, async () => {
+      const { client, calls } = fixture({ ...rows, fail: failPanel(answer) });
+      await assert.rejects(client.load(context), (error) => !error.setup);
+      assert.deepEqual(calls.map((call) => call.path), ['/api/v2/panel']);
+    });
+  });
+
+  it('flags an unregistered site from the one-call answer as needing setup', async () => {
+    const { client, calls } = fixture({
+      fail: failPanel(() => response({ error: 'example/website is not registered for publish workflow', code: 'site-not-registered' }, 403)),
+    });
+    await assert.rejects(client.load(context), (error) => error.setup === true && error.code === 'site-not-registered');
+    assert.equal(calls.length, 1);
+  });
+
+  it('refuses a one-call answer without its request lists', async () => {
+    const { client } = fixture({
+      fail: failPanel(() => response({
+        config: { 'publish-workflow-settings': { data: [] } },
+        approvers: ['reviewer@example.com'],
+        cc: [],
+        steps: oneStep,
+        requests: { requester: [], approver: [] },
+      })),
+    });
+    await assert.rejects(client.load(context), /request list/i);
   });
 });
 
