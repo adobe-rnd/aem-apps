@@ -115,6 +115,74 @@ export async function writeBackend(org, site, workerBackend, fetchFn = fetch) {
   return pingBackend(org, site, fetchFn);
 }
 
+// The worker's answers for the v1 clients, per org/site (askWorkerBackend).
+const workerAnswers = new Map();
+const WORKER_TIMEOUT_MS = 5000;
+
+async function askWorker(workerUrl, org, site, token, fetchFn) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), WORKER_TIMEOUT_MS);
+  try {
+    const query = new URLSearchParams({ org, site });
+    const resp = await fetchFn(`${workerUrl}/api/v2/backend?${query}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    });
+    if (!resp.ok) return null;
+    const { backend } = await resp.json();
+    return backend === 'hlx6' || backend === 'legacy' ? backend : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Where the publish-requests worker says org/site keeps its documents, for the
+ * v1 plugin and inbox, whose v1 worker answers don't name it: `GET
+ * {workerUrl}/api/v2/backend` (publish-requests-worker#42), which honours the
+ * site's Helix 6 pin and an operator's `da` pin. `hlx6` or `legacy`, else null:
+ * `unknown`, an error, no answer within 5 s, or a worker without the route.
+ * Asked once per site and page load; a null answer isn't kept, so the next
+ * call asks again.
+ * @param {string} workerUrl
+ * @param {string} org
+ * @param {string} site
+ * @param {string} token - the user's IMS token
+ * @param {Function} [fetchFn]
+ * @returns {Promise<'hlx6'|'legacy'|null>}
+ */
+export function askWorkerBackend(workerUrl, org, site, token, fetchFn = fetch) {
+  const key = `${org}/${site}`;
+  if (!workerAnswers.has(key)) {
+    const answer = askWorker(workerUrl, org, site, token, fetchFn);
+    workerAnswers.set(key, answer);
+    answer.then((value) => { if (value === null) workerAnswers.delete(key); });
+  }
+  return workerAnswers.get(key);
+}
+
+/**
+ * Where the v1 plugin and inbox preview, publish and read a site: the worker's
+ * backend when it names one (askWorkerBackend), else the admin ping, else
+ * legacy, which is what v1 did before Helix 6. So a site the worker pinned to
+ * Helix 6 never goes to the legacy admin when the page's ping fails, a `da`
+ * pin keeps a site on legacy, and a legacy site stays where it was. The ping
+ * runs while the worker is asked, so it adds no wait.
+ * @param {string} org
+ * @param {string} site
+ * @param {Promise<string|null>|string|null} [workerBackend] - the worker's answer
+ * @param {Function} [fetchFn] - for the ping
+ * @returns {Promise<'hlx6'|'legacy'>}
+ */
+export async function v1Backend(org, site, workerBackend, fetchFn = fetch) {
+  const ping = pingBackend(org, site, fetchFn);
+  const worker = await Promise.resolve(workerBackend).catch(() => null);
+  if (worker === 'hlx6' || worker === 'legacy') return worker;
+  return (await ping) ?? 'legacy';
+}
+
 // The API host allows 10 requests per second per project
 // (https://www.aem.live/docs/limits), shared by every app and user of the
 // site, and its 429 has no CORS headers, so the browser reports a network
