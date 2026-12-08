@@ -104,7 +104,7 @@ partial bulk success must not complete failed paths.
 - A resend (`POST /api/v2/requests` with `resend: true`) answers `403` with `code: "recipient-domain-not-allowed"` and `domains` when an approver or CC of the current step is outside the site's allowed email domains. The inbox shows it as a recipient-domain problem naming the domains, with a hint that a config admin can allow them under Registration in the setup app; it is not a registration or setup problem.
 - `503` with `code: "registration-unavailable"` means the worker couldn't read the site registration. The inbox says it can't check right now, like any other outage, and never treats the site as unregistered.
 - `500` and `502` indicate configuration/backend failures, not missing requests or an empty inbox. Keep an error state and refresh after resolving the cause.
-- `503` with `code: "rate-limited"` means the API host rate-limited the worker on a Helix 6 site. The inbox shows the worker's message ("The site is busy right now. Try again in about a minute.") as it is and never sends the request again on its own. Other `5xx` answers show the worker's own message once, with the status.
+- `503` with `code: "rate-limited"` means the API host rate-limited the worker on a Helix 6 site. The inbox shows the worker's message ("The site is busy right now. Try again in about a minute.") as it is and never sends the request again on its own. Other `5xx` answers show "The workflow backend is unavailable. Retry later." with the worker's message and the status.
 
 ## Publication and review
 
@@ -167,15 +167,15 @@ source and leaves the source's last-modified time alone. A version request that
 gets a 429 waits and is sent again. One that gets a 503 or a network error is
 not, because the server may already have created the version.
 
-**When a Helix 6 site is busy.** The API host allows 10 requests per second per site and topic (`source`, `preview` and `live` count apart) and, once a site goes over, refuses every call of that site and topic for 60 s. The refusal is a `429` with `retry-after: 60`, but a call that needs a new CORS preflight fails as a network error instead, because the preflight is refused too. The inbox sends its Helix 6 calls
-(publish, bulk publish, job reads and versions) at the site's pace. A publish it
-refused that way waits (the `429`'s `retry-after`, at most 60 s, or 60 s after a
-network error) and is sent once more; the status line reads "The site is busy
-right now. Waiting about a minute before trying again…" meanwhile. If the site
-is still busy, the inbox says "The site is busy right now. Try again in about a
-minute." A job watch that ends while the site is busy says "The site is busy
-right now, so the publish job could not be checked." (`pacedAemApiFetch` and
-`watchAemApiJob` in `tools/shared/hlx6.js`).
+**When a Helix 6 site is busy.** A publish or bulk publish goes out at most
+once, since the next click checks the request again; while the API host
+rate-limits the site, the inbox says "The site is busy right now. Try again in
+about a minute." A job watch waits for the site with "The site is busy right
+now. Waiting about a minute before trying again…" and gives up after about 3
+minutes with "The site is busy right now, so the publish job could not be
+checked." Versioning stops at the first busy answer and names the pages left
+without a version (`pacedAemApiFetch` and `watchAemApiJob` in
+`tools/shared/hlx6.js` describe the limits).
 
 **I-5 remains unresolved: unpinned preview.** The reviewed preview is not frozen
 at submission. If an author re-previews before the approval click, live-only
