@@ -20,6 +20,7 @@ import vm from 'node:vm';
 import * as hlx6 from '../../../../tools/shared/hlx6.js';
 import * as workflow from '../../../../tools/plugins/request-for-publish-v2/workflow.js';
 import * as daFolder from '../../../../tools/shared/da-folder.js';
+import fakeApiClock from '../../../fixtures/api-clock.js';
 
 const source = readFileSync(new URL('../../../../tools/plugins/request-for-publish-v2/request-for-publish-v2.js', import.meta.url), 'utf8');
 const makePanelSource = source.slice(source.indexOf('function makePanel('), source.indexOf('export default'));
@@ -39,6 +40,9 @@ function loadPanel(overrides = {}) {
     adminUrl: hlx6.adminUrl,
     isHlx6: async () => false,
     writeBackend: hlx6.writeBackend,
+    pacedAemApiFetch: hlx6.pacedAemApiFetch,
+    isRateLimited: hlx6.isRateLimited,
+    SITE_BUSY: hlx6.SITE_BUSY,
     isDaFolderPath: daFolder.isDaFolderPath,
     DA_FOLDER_REFUSAL: daFolder.DA_FOLDER_REFUSAL,
     ...overrides,
@@ -293,4 +297,59 @@ it('does not ping for a context the panel cannot use', async () => {
   makePanel({ context: undefined, token: 'sdk-token', actions: {} });
   await flush();
   assert.deepEqual(pinged, []);
+});
+
+// Helix 6 preview and publish go at the site's pace and wait while the API host
+// rate-limits it; a refused preflight looks like daFetch's own 500.
+it('waits for a busy Helix 6 site, then previews', async (test) => {
+  fakeApiClock(test);
+  const answers = [
+    () => new Response(null, { status: 429, headers: { 'retry-after': '60' } }),
+    () => new Response(null, { status: 200 }),
+  ];
+  const calls = [];
+  const makePanel = loadPanel({
+    daFetch: async (...args) => { calls.push(args); return answers.shift()(); },
+  });
+  const panel = makePanel({ context: {}, token: 'sdk-token', actions: {} });
+  const waits = [];
+  const resp = await panel.client.preview({
+    org: 'example', site: 'busy-then-ok', path: '/drafts/page', ref: 'main', backend: 'hlx6',
+  }, { onWait: (ms) => waits.push(ms) });
+  assert.equal(resp.status, 200);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(waits, [60000]);
+});
+
+it('gives up on a Helix 6 site that stays busy with the busy message', async (test) => {
+  fakeApiClock(test);
+  const calls = [];
+  const makePanel = loadPanel({
+    daFetch: async (...args) => {
+      calls.push(args);
+      return new Response(null, { status: 500, statusText: 'Failed to fetch' });
+    },
+  });
+  const panel = makePanel({ context: {}, token: 'sdk-token', actions: {} });
+  await assert.rejects(panel.client.publish({
+    org: 'example', site: 'still-busy', path: '/drafts/page', ref: 'main', backend: 'hlx6',
+  }), { message: hlx6.SITE_BUSY, rateLimited: true });
+  assert.equal(calls.length, 2);
+});
+
+it('keeps a legacy preview as before: no wait, no retry', async (test) => {
+  fakeApiClock(test);
+  const calls = [];
+  const makePanel = loadPanel({
+    daFetch: async (...args) => {
+      calls.push(args);
+      return new Response(null, { status: 500, statusText: 'Failed to fetch' });
+    },
+  });
+  const panel = makePanel({ context: {}, token: 'sdk-token', actions: {} });
+  const resp = await panel.client.preview({
+    org: 'example', site: 'legacy-busy', path: '/drafts/page', ref: 'main', backend: 'legacy',
+  });
+  assert.equal(resp.status, 500);
+  assert.equal(calls.length, 1);
 });

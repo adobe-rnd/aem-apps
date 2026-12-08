@@ -160,7 +160,7 @@ describe('worker-authoritative view', () => {
 function fixture({
   own = [], approvable = [], page = [], fail, publishFail = false, backend, ping = 'legacy',
   resolveBackend = async (_, named) => (['hlx6', 'legacy'].includes(named) ? named : ping),
-  panel = 'together',
+  panel = 'together', content,
 } = {}) {
   const calls = [];
   const named = (url) => (typeof backend === 'function' ? backend(url) : backend);
@@ -238,12 +238,14 @@ function fixture({
       });
       return answer(url, opts);
     },
-    preview: async (target) => {
+    preview: async (target, options) => {
       calls.push({ path: 'preview', backend: target.backend });
+      if (content) return content(target, options);
       return response({}, publishFail ? 500 : 200);
     },
-    publish: async (target) => {
+    publish: async (target, options) => {
       calls.push({ path: 'publish', backend: target.backend });
+      if (content) return content(target, options);
       return response({}, publishFail ? 500 : 200);
     },
   });
@@ -1101,5 +1103,52 @@ describe('worker contract of publish-requests-worker#41', () => {
       emailWarning(['Some recipients were not emailed because their domains are not allowed for this site: example.org.', 'Notification email could not be sent.']),
       'Email notification delivery failed for one or more recipients. Some recipients were not emailed because their domains are not allowed for this site: example.org.',
     );
+  });
+});
+
+// On Helix 6 the entry's preview and publish wait while the API host rate-limits
+// the site, then give up with the busy message (rateLimited). Nothing ran then.
+describe('a busy Helix 6 site', () => {
+  const BUSY = 'The site is busy right now. Try again in about a minute.';
+  const busy = async () => { throw Object.assign(new Error(BUSY), { rateLimited: true }); };
+
+  it('says the site is busy and sends no request when the preview gives up', async () => {
+    const { client, calls } = fixture({ backend: 'hlx6', content: busy });
+    await client.load(context);
+    await assert.rejects(client.submit(context, 'A note'), (error) => error.message === BUSY
+      && !error.publishUnknown && !error.published);
+    assert.equal(calls.some((call) => call.path === '/api/v2/requests' && call.body), false);
+  });
+
+  it('says the site is busy, not "could not be confirmed", when the publish gives up', async () => {
+    const { client, calls } = fixture({ approvable: [pending], backend: 'hlx6', content: busy });
+    await assert.rejects(client.approve(context, pending, last), (error) => error.message === BUSY
+      && !error.publishUnknown && !error.published);
+    assert.equal(calls.some((call) => call.path.endsWith('/approve')), false);
+  });
+
+  it('shows that it waits for the site in the phase text', async () => {
+    const waiting = async (target, { onWait }) => {
+      onWait(60000);
+      return response({});
+    };
+    const submitted = fixture({ backend: 'hlx6', content: waiting });
+    await submitted.client.load(context);
+    const phases = [];
+    await submitted.client.submit(context, 'A note', (phase) => phases.push(phase));
+    assert.deepEqual(phases, [
+      'Saving current edits…',
+      'Updating preview…',
+      'The site is busy right now. Waiting about a minute before trying again…',
+      'Sending request…',
+    ]);
+    const approved = fixture({ approvable: [pending], backend: 'hlx6', content: waiting });
+    const approvePhases = [];
+    await approved.client.approve(context, pending, last, (phase) => approvePhases.push(phase));
+    assert.deepEqual(approvePhases, [
+      'Publishing page…',
+      'The site is busy right now. Waiting about a minute before trying again…',
+      'Updating request…',
+    ]);
   });
 });
