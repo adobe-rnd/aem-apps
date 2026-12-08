@@ -672,7 +672,7 @@ class PublishRequestsApp extends LitElement {
     this._message = { type: 'info', text: 'Bulk publish job started. Waiting for completion...' };
     this.requestUpdate();
 
-    const jobResult = await pollJobStatus(jobSelfUrl, 60000, 2000, { onWait });
+    const jobResult = await pollJobStatus(jobSelfUrl, { onWait });
     // A failed Helix 6 watch (the job was cancelled or expired, the time ran out, or
     // its status read was refused) still says which pages went live by its last read:
     // they are recorded below, as in the v2 inbox. A failed legacy watch records

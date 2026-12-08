@@ -742,7 +742,7 @@ published,
         if (!bulkResult.success) {
           publishError = `Bulk publish failed: ${bulkResult.error}`;
         } else if (bulkResult.links?.self) {
-          const jobResult = await pollJobStatus(bulkResult.links.self, 60000, 2000, { onWait });
+          const jobResult = await pollJobStatus(bulkResult.links.self, { onWait });
           const confirmed = new Set((jobResult.job?.data?.resources || [])
             .filter((resource) => resource.status === 200 || resource.status === 304)
             .map((resource) => resource.path));

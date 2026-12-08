@@ -16,8 +16,8 @@
 /* eslint-disable import/no-unresolved, no-console, no-await-in-loop */
 
 import {
-  adminUrl, createSourceVersion, isAemApiUrl, isRateLimited, pacedAemApiFetch, SITE_BUSY,
-  watchAemApiJob, writeBackend,
+  adminUrl, createSourceVersion, isAemApiUrl, isRateLimited, JOB_DONE, JOB_ENDED, pacedAemApiFetch,
+  SITE_BUSY, watchAemApiJob, writeBackend,
 } from '../../shared/hlx6.js';
 import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
 
@@ -357,22 +357,10 @@ export async function bulkPublishContent(org, site, paths, { onWait } = {}) {
   }
 }
 
-// A job that is done, and one that ended early (Helix 6 cancels or expires jobs).
-const JOB_DONE = ['stopped', 'completed'];
-const JOB_ENDED = ['cancelled', 'expired'];
-
-const JOB_BUSY = 'The site is busy right now, so the publish job could not be checked.';
-
 // A Helix 6 job on api.aem.live, through 5xx and the rate limit (watchAemApiJob).
-async function pollHlx6Job(jobUrl, maxWaitMs, intervalMs, onWait) {
-  const watch = await watchAemApiJob(daFetch, jobUrl, { maxWaitMs, intervalMs, onWait });
-  if (watch.state === 'done') return { success: true, job: watch.job };
-  const errors = {
-    ended: `The publish job was ${watch.job?.state}.`,
-    refused: `Job status check failed: ${watch.status}`,
-    timeout: watch.busy ? JOB_BUSY : 'Job polling timed out or encountered an error',
-  };
-  return { success: false, job: watch.job, error: errors[watch.state] };
+async function pollHlx6Job(jobUrl, options) {
+  const { state, job, error } = await watchAemApiJob(daFetch, jobUrl, options);
+  return state === 'done' ? { success: true, job } : { success: false, job, error };
 }
 
 /**
@@ -382,20 +370,18 @@ async function pollHlx6Job(jobUrl, maxWaitMs, intervalMs, onWait) {
  * ends the watch. The result keeps the last job read, with its per-path outcomes. Polling only
  * reads the job; it never sends the bulk request again.
  * @param {string} jobSelfUrl - The links.self URL from the bulk publish response
- * @param {number} maxWaitMs - Maximum time to wait in milliseconds (default: 60s)
- * @param {number} intervalMs - Polling interval in milliseconds (default: 2s)
  * @param {Object} [options]
- * @param {(ms: number) => void} [options.onWait] - Helix 6: called before a wait for the site
+ * @param {number} [options.maxWaitMs] - Maximum time to wait in milliseconds (default: 60s)
+ * @param {number} [options.intervalMs] - Polling interval in milliseconds (default: 2s)
+ * @param {(ms: number) => void} [options.onWait] - Helix 6: called before a wait for the
+ *   site, and with 0 when the watch goes on
  * @returns {Promise<Object>} Final job status
  */
-export async function pollJobStatus(
-  jobSelfUrl,
-  maxWaitMs = 60000,
-  intervalMs = 2000,
-  { onWait } = {},
-) {
+export async function pollJobStatus(jobSelfUrl, {
+  maxWaitMs = 60000, intervalMs = 2000, onWait,
+} = {}) {
   // Helix 6 job links point at api.aem.live, which needs no proxy.
-  if (isAemApiUrl(jobSelfUrl)) return pollHlx6Job(`${jobSelfUrl}/details`, maxWaitMs, intervalMs, onWait);
+  if (isAemApiUrl(jobSelfUrl)) return pollHlx6Job(`${jobSelfUrl}/details`, { maxWaitMs, intervalMs, onWait });
   const jobUrl = `${CORS_PROXY}?url=${encodeURIComponent(jobSelfUrl)}/details`;
   const startTime = Date.now();
   let lastJob;
