@@ -523,6 +523,31 @@ class PublishRequestsApp extends LitElement {
     });
   }
 
+  /**
+   * Create DA versions for published paths, stopping at the first batch the
+   * busy site refused.
+   * @returns {Promise<string|null>} Warning text, or null when all succeeded.
+   */
+  async versionPublishedPaths(paths) {
+    const versions = [];
+    const batchSize = 6;
+    for (let i = 0; i < paths.length && !versions.some((v) => v.busy); i += batchSize) {
+      const batchPaths = paths.slice(i, i + batchSize);
+      // eslint-disable-next-line no-await-in-loop
+      const batch = await Promise.all(batchPaths.map((path) => createVersion(
+        this._org, this._site, path,
+      )));
+      versions.push(...batch);
+    }
+    const busy = paths.filter((path, i) => !versions[i] || versions[i].busy);
+    const failed = paths.filter((path, i) => !busy.includes(path) && !versions[i].success);
+    const warnings = [
+      failed.length && `DA version not created for: ${failed.join(', ')}.`,
+      busy.length && `The site was busy, so no DA version was created for: ${busy.join(', ')}.`,
+    ].filter(Boolean);
+    return warnings.length ? warnings.join(' ') : null;
+  }
+
   async approveOne(request) {
     // A .da folder holds site config and request data: never approved or published.
     if (isDaFolderPath(request?.path)) {
@@ -532,9 +557,7 @@ class PublishRequestsApp extends LitElement {
     try {
       const fresh = await this.prepareApproval(request);
       if (fresh.isFinal) {
-        const publication = await publishContent(this._org, this._site, fresh.path, {
-          onWait: () => this.showSiteBusyWait(),
-        });
+        const publication = await publishContent(this._org, this._site, fresh.path);
         if (!publication.success) return publication;
         published = true;
       }
@@ -737,11 +760,11 @@ published,
       this.requestUpdate();
 
       try {
-        const onWait = () => this.showSiteBusyWait();
-        const bulkResult = await bulkPublishContent(this._org, this._site, paths, { onWait });
+        const bulkResult = await bulkPublishContent(this._org, this._site, paths);
         if (!bulkResult.success) {
           publishError = `Bulk publish failed: ${bulkResult.error}`;
         } else if (bulkResult.links?.self) {
+          const onWait = () => this.showSiteBusyWait();
           const jobResult = await pollJobStatus(bulkResult.links.self, { onWait });
           const confirmed = new Set((jobResult.job?.data?.resources || [])
             .filter((resource) => resource.status === 200 || resource.status === 304)
@@ -761,18 +784,7 @@ published,
 
     const publishedSet = new Set(publishedPaths);
     const finalResult = await this.approveGrouped(finals.filter((r) => publishedSet.has(r.path)));
-    const versions = [];
-    const batchSize = 6;
-    for (let i = 0; i < publishedPaths.length; i += batchSize) {
-      const batchPaths = publishedPaths.slice(i, i + batchSize);
-      // eslint-disable-next-line no-await-in-loop
-      const batch = await Promise.all(batchPaths.map((path) => createVersion(
-        this._org, this._site, path,
-      )));
-      versions.push(...batch);
-    }
-    const unversioned = publishedPaths.filter((path, i) => !versions[i].success);
-    const versionWarning = unversioned.length ? `DA version not created for: ${unversioned.join(', ')}.` : null;
+    const versionWarning = await this.versionPublishedPaths(publishedPaths);
 
     const approved = [...intermediateResult.approved, ...finalResult.approved];
     const error = [intermediateResult.error, finalResult.error, refusedError].filter(Boolean).join(' ');
