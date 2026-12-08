@@ -115,7 +115,7 @@ export async function writeBackend(org, site, workerBackend, fetchFn = fetch) {
   return (await pingBackend(org, site, fetchFn)) ?? 'legacy';
 }
 
-// The worker's answers for the v1 clients, per org/site (askWorkerBackend).
+// The worker's answers for the v1 clients, per worker and org/site (askWorkerBackend).
 const workerAnswers = new Map();
 const WORKER_TIMEOUT_MS = 5000;
 
@@ -144,8 +144,8 @@ async function askWorker(workerUrl, org, site, token, fetchFn) {
  * {workerUrl}/api/v2/backend` (publish-requests-worker#42), which honours the
  * site's Helix 6 pin and an operator's `da` pin. `hlx6` or `legacy`, else null:
  * `unknown`, an error, no answer within 5 s, or a worker without the route.
- * Asked once per site and page load; a null answer isn't kept, so the next
- * call asks again.
+ * Asked once per worker, site and page load (CI and production answers never
+ * mix); a null answer isn't kept, so the next call asks again.
  * @param {string} workerUrl
  * @param {string} org
  * @param {string} site
@@ -154,7 +154,7 @@ async function askWorker(workerUrl, org, site, token, fetchFn) {
  * @returns {Promise<'hlx6'|'legacy'|null>}
  */
 export function askWorkerBackend(workerUrl, org, site, token, fetchFn = fetch) {
-  const key = `${org}/${site}`;
+  const key = `${workerUrl} ${org}/${site}`;
   if (!workerAnswers.has(key)) {
     const answer = askWorker(workerUrl, org, site, token, fetchFn);
     workerAnswers.set(key, answer);
