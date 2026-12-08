@@ -208,18 +208,19 @@ const API_RETRIES = 3;
 export const SITE_BUSY = 'The site is busy right now. Try again in about a minute.';
 export const SITE_BUSY_WAITING = 'The site is busy right now. Waiting about a minute before trying again…';
 
-/** The pacer's clock; tests swap in their own. */
-export const apiClock = { now: () => Date.now(), sleep };
-
-// Per org/site: { lastStart, lastCost, pausedUntil }.
-const apiSites = new Map();
+/**
+ * The pacer's clock and what it keeps per org/site ({ lastStart, lastCost,
+ * pausedUntil }, in the clock's time); tests swap in their own.
+ */
+export const apiClock = { now: () => Date.now(), sleep, sites: new Map() };
 // `METHOD url` sent with a readable answer, so the browser has its preflight.
 const preflighted = new Set();
 
 function apiSite(url) {
   const key = /^[a-z]+:\/\/[^/]+\/([^/]+)\/sites\/([^/?#]+)/.exec(url)?.slice(1).join('/') ?? '';
-  if (!apiSites.has(key)) apiSites.set(key, { lastStart: 0, lastCost: 0, pausedUntil: 0 });
-  return apiSites.get(key);
+  const { sites } = apiClock;
+  if (!sites.has(key)) sites.set(key, { lastStart: 0, lastCost: 0, pausedUntil: 0 });
+  return sites.get(key);
 }
 
 // The answer's Retry-After in ms, at most 60 s, or null without one.

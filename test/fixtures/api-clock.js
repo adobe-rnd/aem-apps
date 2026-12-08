@@ -15,7 +15,8 @@
  */
 // Swaps the API host pacer's clock (apiClock in tools/shared/hlx6.js) for one
 // whose sleeps return at once and move its time on, so tests of 60 s waits
-// don't wait. The real clock is back when the test ends.
+// don't wait, with pace state of its own. The real clock and its state are back
+// when the test ends.
 import { apiClock } from '../../tools/shared/hlx6.js';
 
 /**
@@ -26,6 +27,7 @@ export default function fakeApiClock(test) {
   const saved = { ...apiClock };
   let now = Date.now();
   const sleeps = [];
+  apiClock.sites = new Map();
   apiClock.now = () => now;
   apiClock.sleep = async (ms) => {
     sleeps.push(ms);
