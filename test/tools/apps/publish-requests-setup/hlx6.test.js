@@ -50,6 +50,23 @@ describe('Helix 6 site config', () => {
     assert.equal(model.daConfigToSheets(daShaped), daShaped);
     assert.equal(model.daConfigToSheets(null), null);
   });
+
+  // The editor schema allows any value, `:type` included: only DA's whole sheet
+  // structure counts as a sheet, as the worker reads it, so the tabs stay readable.
+  it('reads the tabs of a fragment whose :type is no DA sheet form', () => {
+    const library = [{ path: '/tools/plugins/request-for-publish/request-for-publish.html' }];
+    [
+      { ':type': 'note' },
+      { ':type': 'multi-sheet', ':names': ['library'] },
+      { ':type': 'sheet', data: [] },
+    ].forEach((extra) => {
+      const sheets = model.daConfigToSheets({ ...extra, library });
+      assert.equal(sheets[':type'], 'multi-sheet');
+      assert.deepEqual(model.rowsOf(sheets, 'library'), library);
+    });
+    const multi = { ':type': 'multi-sheet', ':names': ['library'], library: { data: library } };
+    assert.equal(model.daConfigToSheets(multi), multi);
+  });
 });
 
 describe('Helix 6 in the worker setup view', () => {
