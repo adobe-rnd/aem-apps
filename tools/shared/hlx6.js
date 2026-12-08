@@ -183,41 +183,67 @@ export async function v1Backend(org, site, workerBackend, fetchFn = fetch) {
   return (await ping) ?? 'legacy';
 }
 
-// The API host allows 10 requests per second per project
-// (https://www.aem.live/docs/limits), shared by every app and user of the
-// site, and its 429 has no CORS headers, so the browser reports a network
-// error. Requests sent with pacedAemApiFetch start at least 125 ms apart
-// (8/s), measured from the last real start, so timers that fire late (a
-// background tab) don't send a burst. A 429, 503 or network error pauses
-// every queued request (for Retry-After when the browser can read it). Only a
-// readable 429 is retried, through the same pace: after a 503 or a network
-// error the server may already have run the request, and a POST would then
-// run twice.
-const API_MIN_INTERVAL_MS = 125;
+// The API host allows 10 requests per second per site and topic (all
+// `source` calls share one; `preview` and `live` have their own), averaged
+// over 10 s, and once tripped answers every call of that site and topic with
+// 429 for 60 s. The 429 has CORS headers and a readable `retry-after: 60`.
+// Preflights count too and get the 429 as well, so a call that needs a new
+// preflight fails as a network error instead (fetch throws a TypeError,
+// daFetch answers its own 500).
+//
+// pacedAemApiFetch paces each site on its own at 8 counted requests per
+// second: a method and URL this page hasn't sent yet counts twice, for its
+// preflight. Starts are measured from the last real start, so timers that
+// fire late (a background tab) don't send a burst. A 429, 503 or network
+// error pauses every queued call of the site: for Retry-After (at most 60 s),
+// and 60 s after a network error. A 429 is retried after the pause, and so is
+// a network error when the request can run twice (reads, or `idempotent`); a
+// 503 never, since the server may have run it. A call gives up once another
+// pause would take it past about 2 minutes.
+const API_REQUEST_MS = 125;
+const API_PAUSE_MS = 60000;
+const API_MAX_WAIT_MS = 120000;
 const API_RETRIES = 3;
-const API_MAX_PAUSE_MS = 10000;
-let lastApiStart = 0;
-let apiPausedUntil = 0;
 
-// How long to pause after attempt number `attempt` (from 0) failed: the
-// server's Retry-After in seconds when the browser can read it, at most 10 s,
-// else 1 s, 2 s, 4 s...
+export const SITE_BUSY = 'The site is busy right now. Try again in about a minute.';
+export const SITE_BUSY_WAITING = 'The site is busy right now. Waiting about a minute before trying again…';
+
+/** The pacer's clock; tests swap in their own. */
+export const apiClock = { now: () => Date.now(), sleep };
+
+// Per org/site: { lastStart, lastCost, pausedUntil }.
+const apiSites = new Map();
+// `METHOD url` sent with a readable answer, so the browser has its preflight.
+const preflighted = new Set();
+
+function apiSite(url) {
+  const key = /^[a-z]+:\/\/[^/]+\/([^/]+)\/sites\/([^/?#]+)/.exec(url)?.slice(1).join('/') ?? '';
+  if (!apiSites.has(key)) apiSites.set(key, { lastStart: 0, lastCost: 0, pausedUntil: 0 });
+  return apiSites.get(key);
+}
+
+// How long to pause after attempt number `attempt` (from 0) answered 429 or
+// 503: its Retry-After in seconds, at most 60 s, else 1 s, 2 s, 4 s...
 function pauseMs(resp, attempt) {
-  const seconds = Number.parseFloat(resp?.headers.get('retry-after') ?? resp?.headers.get('x-retry-after'));
-  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, API_MAX_PAUSE_MS);
+  const seconds = Number.parseFloat(resp.headers.get('retry-after') ?? resp.headers.get('x-retry-after'));
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, API_PAUSE_MS);
   return 1000 * 2 ** attempt;
 }
 
-async function apiSlot() {
+// `cost()`: the counted requests of the call, asked when it starts.
+async function apiSlot(state, cost, onWait) {
   for (;;) {
-    const now = Date.now();
-    const wait = Math.max(apiPausedUntil, lastApiStart + API_MIN_INTERVAL_MS) - now;
+    const now = apiClock.now();
+    const paced = state.lastStart + state.lastCost * API_REQUEST_MS;
+    const wait = Math.max(state.pausedUntil, paced) - now;
     if (wait <= 0) {
-      lastApiStart = now;
+      state.lastStart = now;
+      state.lastCost = cost();
       return;
     }
+    if (state.pausedUntil > paced) onWait?.(wait);
     // eslint-disable-next-line no-await-in-loop
-    await sleep(wait);
+    await apiClock.sleep(wait);
   }
 }
 
@@ -226,16 +252,37 @@ async function apiSlot() {
 const isNetworkError = (resp) => resp.status === 500 && resp.type === 'default';
 
 /**
- * Sends a request to the API host at the page's pace (see above).
+ * Whether an answer of pacedAemApiFetch is the rate limit: a 429, or (in the
+ * browser) daFetch's network error for a refused preflight.
+ * @param {Response} resp
+ * @returns {boolean}
+ */
+export const isRateLimited = (resp) => resp.status === 429 || isNetworkError(resp);
+
+/**
+ * Sends a request to the API host at the site's pace (see above).
  * @param {Function} fetchFn - e.g. daFetch
  * @param {string} url
- * @param {RequestInit} opts
- * @returns {Promise<Response>} the answer; the last one once retries are used up
+ * @param {RequestInit} [opts]
+ * @param {Object} [options]
+ * @param {boolean} [options.idempotent] - may run twice: retried after a
+ *   network error (default: GET and HEAD)
+ * @param {boolean} [options.retry] - false: send once, still pausing the site
+ * @param {(ms: number) => void} [options.onWait] - called before each wait for the site
+ * @returns {Promise<Response>} the answer; the last one once it gives up. A
+ *   thrown network error it gives up on rejects with SITE_BUSY (`rateLimited`).
  */
-export async function pacedAemApiFetch(fetchFn, url, opts) {
+export async function pacedAemApiFetch(fetchFn, url, opts = {}, {
+  idempotent, retry = true, onWait,
+} = {}) {
+  const method = (opts.method || 'GET').toUpperCase();
+  const twice = idempotent ?? ['GET', 'HEAD'].includes(method);
+  const request = `${method} ${url}`;
+  const state = apiSite(url);
+  const began = apiClock.now();
   for (let attempt = 0; ; attempt += 1) {
     // eslint-disable-next-line no-await-in-loop
-    await apiSlot();
+    await apiSlot(state, () => (preflighted.has(request) ? 1 : 2), onWait);
     let resp;
     let failure;
     try {
@@ -244,11 +291,19 @@ export async function pacedAemApiFetch(fetchFn, url, opts) {
     } catch (error) {
       failure = error;
     }
-    if (failure || [429, 503].includes(resp.status) || isNetworkError(resp)) {
-      apiPausedUntil = Math.max(apiPausedUntil, Date.now() + pauseMs(resp, attempt));
+    if (failure && !(failure instanceof TypeError)) throw failure;
+    const blocked = !!failure || isNetworkError(resp);
+    if (!blocked) preflighted.add(request);
+    let pause = 0;
+    if (blocked) pause = API_PAUSE_MS;
+    else if ([429, 503].includes(resp.status)) pause = pauseMs(resp, attempt);
+    if (pause) state.pausedUntil = Math.max(state.pausedUntil, apiClock.now() + pause);
+    const again = retry && attempt < API_RETRIES && (blocked ? twice : resp.status === 429)
+      && apiClock.now() + pause - began < API_MAX_WAIT_MS;
+    if (!again) {
+      if (failure) throw Object.assign(new Error(SITE_BUSY), { rateLimited: true, cause: failure });
+      return resp;
     }
-    if (failure) throw failure;
-    if (resp.status !== 429 || attempt >= API_RETRIES) return resp;
   }
 }
 
