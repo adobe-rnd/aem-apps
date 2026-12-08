@@ -355,6 +355,99 @@ describe('pacedAemApiFetch and the rate limit', () => {
   });
 });
 
+// A bulk job on the API host is the only record of which pages went live, so
+// its watch waits out the rate limit instead of ending, and only reads.
+describe('watchAemApiJob', () => {
+  const job = (site) => `https://api.aem.live/org/sites/${site}/jobs/live-publish/job-1/details`;
+  const resources = [{ path: '/a', status: 200 }];
+  const running = () => Response.json({ state: 'running', data: { resources } });
+  const stopped = () => Response.json({ state: 'stopped', data: { resources } });
+
+  function reads(clock, answers) {
+    const calls = [];
+    const begin = clock.now();
+    const fetchFn = async (url, opts = {}) => {
+      calls.push({ url, method: opts.method, at: clock.now() - begin });
+      return (answers.length > 1 ? answers.shift() : answers[0])();
+    };
+    return { fetchFn, calls };
+  }
+
+  it('reads the job at the interval until it is done', async (test) => {
+    const clock = fakeApiClock(test);
+    const { fetchFn, calls } = reads(clock, [running, stopped]);
+    const result = await shared.watchAemApiJob(fetchFn, job('watch-done'), { maxWaitMs: 60000, intervalMs: 2000 });
+    assert.equal(result.state, 'done');
+    assert.deepEqual(result.job.data.resources, resources);
+    assert.deepEqual(calls.map(({ at, method }) => [at, method]), [[0, undefined], [2000, undefined]]);
+  });
+
+  it("waits out a 429's Retry-After and gives the watch that much more time", async (test) => {
+    const clock = fakeApiClock(test);
+    const limited = () => new Response(null, { status: 429, headers: { 'retry-after': '60' } });
+    const { fetchFn, calls } = reads(clock, [limited, stopped]);
+    const waits = [];
+    const result = await shared.watchAemApiJob(fetchFn, job('watch-429'), {
+      maxWaitMs: 5000, intervalMs: 1000, onWait: (ms) => waits.push(ms),
+    });
+    assert.equal(result.state, 'done');
+    assert.deepEqual(calls.map(({ at }) => at), [0, 60000]);
+    assert.deepEqual(waits, [60000]);
+  });
+
+  it('backs off 60 s after a network error, not the interval', async (test) => {
+    const clock = fakeApiClock(test);
+    const blocked = () => new Response(null, { status: 500, statusText: 'Failed to fetch' });
+    const thrown = () => { throw new TypeError('Failed to fetch'); };
+    const { fetchFn, calls } = reads(clock, [blocked, thrown, stopped]);
+    const result = await shared.watchAemApiJob(fetchFn, job('watch-net'), { maxWaitMs: 5000, intervalMs: 1000 });
+    assert.equal(result.state, 'done');
+    assert.deepEqual(calls.map(({ at }) => at), [0, 60000, 120000]);
+  });
+
+  it('gives up after about 3 minutes of rate limit, saying the site was busy, with the last job read', async (test) => {
+    const clock = fakeApiClock(test);
+    const limited = () => new Response(null, { status: 429, headers: { 'retry-after': '60' } });
+    const { fetchFn, calls } = reads(clock, [running, limited]);
+    const result = await shared.watchAemApiJob(fetchFn, job('watch-cap'), { maxWaitMs: 60000, intervalMs: 2000 });
+    assert.equal(result.state, 'timeout');
+    assert.equal(result.busy, true);
+    assert.deepEqual(result.job.data.resources, resources);
+    assert.ok(calls.at(-1).at < 180000, `last read at ${calls.at(-1).at}`);
+  });
+
+  it('reads a 5xx again after the interval and ends on any other refusal or an ended job', async (test) => {
+    const clock = fakeApiClock(test);
+    const failing = reads(clock, [() => new Response(null, { status: 503 }), () => new Response(null, { status: 404 })]);
+    const refused = await shared.watchAemApiJob(failing.fetchFn, job('watch-404'), { maxWaitMs: 60000, intervalMs: 2000 });
+    assert.deepEqual({ state: refused.state, status: refused.status }, { state: 'refused', status: 404 });
+    assert.equal(failing.calls.length, 2);
+    const cancelled = reads(clock, [() => Response.json({ state: 'cancelled', data: { resources } })]);
+    const ended = await shared.watchAemApiJob(cancelled.fetchFn, job('watch-end'), { maxWaitMs: 60000, intervalMs: 2000 });
+    assert.equal(ended.state, 'ended');
+    assert.equal(ended.job.state, 'cancelled');
+  });
+
+  it('times out while the job runs, not busy', async (test) => {
+    const clock = fakeApiClock(test);
+    const { fetchFn } = reads(clock, [running]);
+    const result = await shared.watchAemApiJob(fetchFn, job('watch-time'), { maxWaitMs: 6000, intervalMs: 2000 });
+    assert.deepEqual([result.state, result.busy], ['timeout', false]);
+  });
+});
+
+// The worker answers 503 `rate-limited` when the API host limits it on a Helix 6 site.
+describe('workerBusyMessage', () => {
+  it("is the worker's message for a 503 rate-limited, else null", () => {
+    const busy = { error: 'The site is busy right now. Try again in about a minute.', code: 'rate-limited', retryAfter: 60 };
+    assert.equal(shared.workerBusyMessage(503, busy), busy.error);
+    assert.equal(shared.workerBusyMessage(503, { code: 'rate-limited' }), shared.SITE_BUSY);
+    assert.equal(shared.workerBusyMessage(503, { code: 'permission-check-unavailable', error: 'x' }), null);
+    assert.equal(shared.workerBusyMessage(403, busy), null);
+    assert.equal(shared.workerBusyMessage(503, null), null);
+  });
+});
+
 describe('adminUrl', () => {
   const page = { org: 'org', site: 'site', path: '/drafts/x' };
 
