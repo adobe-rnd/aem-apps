@@ -477,15 +477,15 @@ async function throwIfBusy(resp) {
 
 /**
  * Resolved approvers (incl. CC, when cc.can-approve) for a path.
- * @returns {Promise<string[]>} Deduplicated authorized emails (empty if none). Throws
- *   when the worker doesn't answer them, with its busy message when the site is busy.
+ * @returns {Promise<string[]>} Deduplicated authorized emails (empty if none or the
+ *   worker refused). Throws the worker's message when the site is busy.
  */
 export async function getApproversForPath(org, site, path, token) {
   const url = `${getWorkerUrl()}/api/approvers?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}&path=${encodeURIComponent(path)}`;
   const resp = await fetch(url, getOpts(token, 'GET'));
   if (!resp.ok) {
     await throwIfBusy(resp);
-    throw new Error(`Could not check the approvers (${resp.status}).`);
+    return [];
   }
   const { approvers = [], cc = [] } = await resp.json();
   return [...approvers, ...cc];
