@@ -54,12 +54,36 @@ export function normalizeConfig(json) {
   return { ':names': [name], ':type': 'multi-sheet', [name]: sheet };
 }
 
+const isPlainObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
+const SHEET_KEYS = ['total', 'limit', 'offset', 'data'];
+
+/**
+ * Whether `doc` is in one of DA's sheet forms by its whole structure, as the worker decides
+ * (isDaSheetDocument there): `:type` `sheet` with only a sheet's keys, or `multi-sheet` whose
+ * `:names` are exactly its tabs, each with `data` rows. The editor schema allows any value,
+ * `:type` included, so a `:type` alone proves nothing.
+ */
+function isDaSheetDocument(doc) {
+  if (!isPlainObject(doc)) return false;
+  const keys = Object.keys(doc).filter((key) => !key.startsWith(':'));
+  if (doc[':type'] === 'sheet') {
+    return Array.isArray(doc.data) && keys.every((key) => SHEET_KEYS.includes(key));
+  }
+  const names = doc[':names'];
+  if (doc[':type'] !== 'multi-sheet' || !Array.isArray(names) || !names.length) return false;
+  return keys.every((key) => names.includes(key))
+    && names.every((name) => isPlainObject(doc[name]) && Array.isArray(doc[name].data));
+}
+
 /**
  * A Helix 6 site keeps its DA config in config/editor/da.json as `{ tab: rows[] }`: read in DA's
- * multi-sheet shape, as the worker reads it. A config already in DA's shape is returned as is.
+ * multi-sheet shape, as the worker reads it. A config already in one of DA's sheet forms is
+ * returned as is; any other is read as tabs of rows, whatever its `:type`.
  */
 export function daConfigToSheets(config) {
-  if (!config || typeof config !== 'object' || Array.isArray(config) || config[':type']) return config;
+  if (!config || typeof config !== 'object' || Array.isArray(config) || isDaSheetDocument(config)) {
+    return config;
+  }
   const names = Object.keys(config)
     .filter((name) => !name.startsWith(':') && Array.isArray(config[name]));
   const sheet = (data) => ({
