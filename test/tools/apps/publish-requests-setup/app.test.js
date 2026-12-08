@@ -369,6 +369,13 @@ describe('setup app site config read', () => {
     assert.deepEqual(reads, [['site', undefined], [undefined, undefined]]);
   });
 
+  it("shows the worker's busy answer in its own words", async () => {
+    const app = await loaded({
+      setup: { ok: false, status: 503, data: { error: SITE_BUSY, code: 'rate-limited', retryAfter: 60 } },
+    });
+    assert.equal(app._workflowError, SITE_BUSY);
+  });
+
   it('says the site is busy when its config read gives up', async () => {
     const app = await loaded({
       siteRead: {
