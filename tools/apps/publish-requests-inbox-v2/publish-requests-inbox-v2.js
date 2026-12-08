@@ -38,6 +38,7 @@ import {
   getSetupGap,
   emailWarning,
 } from './api.js';
+import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
 
 // Super Lite (sl-*) — Spectrum-aligned controls for DA; pairs with S2 tokens in CSS.
 // NX style pipeline matches other da.live shell apps (e.g. MSM): nx.js loadStyle + getStyle.
@@ -516,6 +517,10 @@ class PublishRequestsApp extends LitElement {
   }
 
   async approveOne(request) {
+    // A .da folder holds site config and request data: never approved or published.
+    if (isDaFolderPath(request?.path)) {
+      return { success: false, published: false, error: DA_FOLDER_REFUSAL };
+    }
     let published = false;
     try {
       const fresh = await this.prepareApproval(request);
@@ -686,9 +691,16 @@ published,
   }
 
   async handleApproveAll() {
-    const listed = this._pendingRequests.filter((r) => r.canApproveNow === true);
-    const waiting = this._pendingRequests.length - listed.length;
-    if (listed.length === 0) return;
+    const approvable = this._pendingRequests.filter((r) => r.canApproveNow === true);
+    const waiting = this._pendingRequests.length - approvable.length;
+    // A .da folder holds site config and request data: such requests are never approved.
+    const refused = approvable.filter((r) => isDaFolderPath(r.path)).map((r) => r.path);
+    const refusedError = refused.length ? `Not approved: ${refused.join(', ')}. ${DA_FOLDER_REFUSAL}` : null;
+    const listed = approvable.filter((r) => !isDaFolderPath(r.path));
+    if (listed.length === 0) {
+      if (refusedError) this._message = { type: 'error', text: refusedError };
+      return;
+    }
 
     this._approveAllProcessing = true;
     this._message = null;
@@ -753,7 +765,7 @@ published,
     const versionWarning = unversioned.length ? `DA version not created for: ${unversioned.join(', ')}.` : null;
 
     const approved = [...intermediateResult.approved, ...finalResult.approved];
-    const error = [intermediateResult.error, finalResult.error].filter(Boolean).join(' ');
+    const error = [intermediateResult.error, finalResult.error, refusedError].filter(Boolean).join(' ');
     const warning = [intermediateResult.warning, finalResult.warning, versionWarning]
       .filter(Boolean).join(' ');
 

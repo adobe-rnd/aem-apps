@@ -18,6 +18,7 @@
 import {
   adminUrl, createSourceVersion, isAemApiUrl, writeBackend,
 } from '../../shared/hlx6.js';
+import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
 
 const WORKER_URL = 'https://publish-requests.aem-poc-lab.workers.dev';
 const CI_WORKER_URL = 'https://publish-requests-ci.aem-poc-lab.workers.dev';
@@ -256,6 +257,8 @@ export async function createVersion(org, site, path) {
  * @returns {Promise<Object>} Result
  */
 export async function publishContent(org, site, path) {
+  // A .da folder holds site config and request data: never published.
+  if (isDaFolderPath(path)) return { success: false, error: DA_FOLDER_REFUSAL };
   try {
     // Ensure path starts with /
     const cleanPath = path.startsWith('/') ? path : `/${path}`;
@@ -302,6 +305,7 @@ export async function publishContent(org, site, path) {
  * @returns {Promise<Object>} Result with job info or error
  */
 export async function bulkPublishContent(org, site, paths) {
+  if (paths.some(isDaFolderPath)) return { success: false, error: DA_FOLDER_REFUSAL };
   try {
     // Normalize paths — ensure each starts with /
     const cleanPaths = paths.map((p) => (p.startsWith('/') ? p : `/${p}`));
