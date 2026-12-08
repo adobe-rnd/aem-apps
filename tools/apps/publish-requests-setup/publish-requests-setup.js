@@ -31,6 +31,7 @@ import {
   renameWorkflow, settingsDraftErrors, rulesToRename,
   DEFAULT_API_KEY_HEADER, savedRegistrationConfig,
 } from './model.js';
+import { SITE_BUSY, SITE_BUSY_WAITING } from '../../shared/hlx6.js';
 
 const NX = 'https://da.live/nx2';
 let nexter = null;
@@ -139,6 +140,7 @@ class PublishRequestsSetup extends LitElement {
     _permissionsMode: { state: true },
     _blocked: { state: true },
     _hlx6: { state: true },
+    _loadingLabel: { state: true },
   };
 
   constructor() {
@@ -153,6 +155,7 @@ class PublishRequestsSetup extends LitElement {
     this._draftErrors = {};
     this._permissionsMode = 'unknown';
     this._hlx6 = false;
+    this._loadingLabel = 'Loading…';
     // Counts workflow views, so an older read never replaces a newer save's view (and `version`).
     this._workflowSeq = 0;
   }
@@ -233,7 +236,11 @@ class PublishRequestsSetup extends LitElement {
     this._workflow = null;
     this._workflowSeq += 1;
     this._permissionsMode = 'unknown';
-    const [siteRead, orgRead] = await Promise.all([readConfig(org, site), readConfig(org)]);
+    this._loadingLabel = 'Loading…';
+    const onWait = () => { this._loadingLabel = SITE_BUSY_WAITING; };
+    const reads = [readConfig(org, site, undefined, { onWait }), readConfig(org)];
+    const [firstRead, orgRead] = await Promise.all(reads);
+    let siteRead = firstRead;
     this._siteConfig = siteRead.config;
     this._orgConfig = orgRead.config;
     // The admin ping's answer until the worker's (below).
@@ -254,6 +261,13 @@ class PublishRequestsSetup extends LitElement {
       this._state = 'site-not-found';
       return;
     }
+    // The worker knows where the site is (a pin, an operator's da override); the ping may not.
+    if (setup.backend && (setup.backend === 'hlx6') !== (siteRead.hlx6 === true)) {
+      siteRead = await readConfig(org, site, setup.backend, { onWait });
+      this._siteConfig = siteRead.config;
+    }
+    this._loadingLabel = 'Loading…';
+    if (siteRead.busy) this._message = { section: null, type: 'error', text: SITE_BUSY };
     this._hlx6 = setup.hlx6;
     this._registration = setup.registration;
     this.setWorkflow(setup.workflow);
@@ -1216,7 +1230,7 @@ class PublishRequestsSetup extends LitElement {
       return html`
         <div class="loading-container" role="status" aria-live="polite" aria-busy="true">
           <div class="spectrum-loading-indicator" aria-hidden="true"></div>
-          <p class="loading-label">Loading…</p>
+          <p class="loading-label">${this._loadingLabel}</p>
         </div>
       `;
     }
