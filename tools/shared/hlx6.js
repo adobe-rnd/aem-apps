@@ -235,8 +235,9 @@ function retryAfterMs(resp) {
 
 /**
  * Waits for the call's turn: the site's pace, its pause, and the call that goes
- * first after a pause. Null, without waiting, when the site's pause ends at or
- * after `deadline`. Else a function to run once the call has its answer.
+ * first after a pause. Null when the site's pause ends at or after `deadline`
+ * (without waiting), or when the first call hasn't answered by then. Else a
+ * function to run once the call has its answer.
  * @param {Object} state - the site's (apiSite)
  * @param {() => number} cost - the call's counted requests, asked when it starts
  * @param {(ms: number) => void} [onWait]
@@ -247,8 +248,11 @@ async function apiSlot(state, cost, onWait, deadline) {
   let waited = false;
   for (;;) {
     if (state.probing) {
+      const left = deadline - apiClock.now();
+      if (left <= 0) return null;
+      // At most a second at a time, so no long timer outlives the first call's answer.
       // eslint-disable-next-line no-await-in-loop
-      await state.probing;
+      await Promise.race([state.probing, apiClock.sleep(Math.min(left, 1000))]);
     } else {
       const now = apiClock.now();
       if (state.pausedUntil > now && state.pausedUntil >= deadline) return null;
@@ -320,7 +324,7 @@ export async function pacedAemApiFetch(fetchFn, url, opts = {}, {
     // eslint-disable-next-line no-await-in-loop
     const release = await apiSlot(state, cost, onWait, deadline);
     if (!release) {
-      const seconds = Math.ceil((state.pausedUntil - apiClock.now()) / 1000);
+      const seconds = Math.max(1, Math.ceil((state.pausedUntil - apiClock.now()) / 1000));
       return new Response(null, { status: 429, headers: { 'retry-after': String(seconds) } });
     }
     let resp;
