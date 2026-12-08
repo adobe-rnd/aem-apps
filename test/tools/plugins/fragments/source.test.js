@@ -175,6 +175,38 @@ describe('createLister (hlx6 rate limit)', () => {
     assert.ok(gaps.every((gap) => gap >= 1000 / 3), `gaps ${gaps}`);
   });
 
+  it('waits 2 s before the next listing once the site is at 7 of its 10 requests per second', async () => {
+    const clock = fakeClock();
+    const starts = [];
+    const fetchFn = async () => {
+      starts.push(clock.now());
+      return fakeResponse({ headers: { 'x-ratelimit-limit': '10', 'x-ratelimit-rate': '7.000' } });
+    };
+    const list = createLister({
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock,
+    });
+
+    await clock.run(Promise.all(['/a', '/b', '/c'].map((path) => list(path))));
+
+    assert.deepEqual(starts, [0, 2000, 4000]);
+  });
+
+  it('keeps its pace while the site stays below 7 of its 10 requests per second', async () => {
+    const clock = fakeClock();
+    const starts = [];
+    const fetchFn = async () => {
+      starts.push(clock.now());
+      return fakeResponse({ headers: { 'x-ratelimit-limit': '10', 'x-ratelimit-rate': '6.900' } });
+    };
+    const list = createLister({
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock,
+    });
+
+    await clock.run(Promise.all(['/a', '/b', '/c'].map((path) => list(path))));
+
+    assert.deepEqual(starts, [0, 334, 668]);
+  });
+
   it('pauses all listings for retry-after when the 429 is readable', async () => {
     const clock = fakeClock();
     const starts = [];
