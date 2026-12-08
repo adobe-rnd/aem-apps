@@ -39,7 +39,7 @@ The plugin is a **thin REST client of [`publish-requests-worker`](https://github
 
 ### When a Helix 6 site is busy
 
-The API host allows 10 requests per second per site and topic (`source`, `preview` and `live` count apart) and, once a site goes over, refuses every call of that site and topic for 60 s. The refusal is a `429` with `retry-after: 60`, but a call that needs a new CORS preflight fails as a network error instead, because the preflight is refused too. The plugin sends the preview at the site's pace and, when it is refused that way, waits (the `429`'s `retry-after`, at most 60 s, or 60 s after a network error) and sends it once more; the button reads "Site is busy, waiting..." meanwhile. If the site is still busy, the plugin sends no request and says "The request was not sent. The site is busy right now. Try again in about a minute." (`pacedAemApiFetch` in `tools/shared/hlx6.js`). When the worker itself is rate-limited on a Helix 6 site, it answers `503` with `code: "rate-limited"` and the same message, which the plugin shows as it is; the plugin never sends a worker request again on its own.
+While the API host rate-limits the site, the button reads "Site is busy, waiting..." and the plugin sends the preview once more after about a minute. If the site is still busy, it sends no request and says "The request was not sent. The site is busy right now. Try again in about a minute." The worker's `503` `rate-limited` answer shows as it is, also when the plugin checks for a pending request (`pacedAemApiFetch` in `tools/shared/hlx6.js` describes the limits).
 
 ### Approver resolution (server-side)
 
