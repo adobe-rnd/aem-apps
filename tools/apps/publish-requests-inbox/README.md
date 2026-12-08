@@ -15,6 +15,7 @@ The app is a **thin REST client of [`publish-requests-worker`](https://github.co
 - **Web Component**: LitElement custom element (`<publish-requests-inbox>`).
 - **DA SDK**: authentication and context.
 - **Helix Admin (client-side)**: publishes content — single `POST /live/{org}/{site}/main/{path}` or [bulk publish](https://www.aem.live/docs/admin.html#tag/publish/operation/bulkPublish) `POST /live/{org}/{site}/main/*` (Approve All) — under the approver's session.
+- **DA Admin (client-side)**: after a confirmed publish, the inbox creates an **Approved & Published** version for an existing DA page or JSON sheet. It skips media files. The approver needs DA read and write access to the source. If the source check or version fails, the inbox shows a warning without undoing the publish. The version captures the current DA source, not the published preview. Creating this version updates the source's last-modified time. DA versioning in this inbox does not support Helix 6 sites (content in the AEM source bus).
 - **publish-requests-worker (REST)** — the app calls:
   - `GET /api/requests` — pending requests the caller can approve; `?role=requester` for the caller's own
   - `GET /api/approvers`, `GET /api/config` — resolved approvers / config (display)
@@ -69,11 +70,10 @@ The landing page when no `path` is specified. Displays a list of all pending pub
 From the inbox, the approver can click **"Approve All"** to bulk-publish all visible pending requests in a single operation using the [AEM Admin bulk publish API](https://www.aem.live/docs/admin.html#tag/publish/operation/bulkPublish).
 
 **How it works:**
-1. All pending paths are sent in a single `POST` to `https://admin.hlx.page/live/{org}/{site}/main/*`
-2. The API returns a job; the app polls it to completion (up to 60 seconds, every 2 seconds)
-3. On completion, the app checks the job details for per-resource status codes
-4. For the successfully published paths, the app makes a single `POST /api/requests/approve` — the **worker** removes those pending rows and emails the authors
-5. If some paths failed, only the succeeded ones are approved and a summary is shown
+1. The inbox sends the pending paths in one `POST` to `https://admin.hlx.page/live/{org}/{site}/main/*`.
+2. The API returns a job. The inbox polls it every 2 seconds, for up to 60 seconds.
+3. The inbox sends one `POST /api/requests/approve` for the confirmed paths. The **worker** removes those pending rows and emails the authors. Unconfirmed paths remain in the inbox.
+4. The inbox then tries to create an **Approved & Published** DA version for each confirmed page or sheet.
 
 ### 3. Author Email Notification on Publish
 
@@ -107,13 +107,13 @@ If a user is not an authorized approver for the given content path (after group 
 
 If the user has no pending requests to act on, the inbox displays an empty state message.
 
-### 11. Missing Configuration
+### 11. Site Not Set Up
 
-If the `publish-workflow-config` tab is not found in the DA config at either the site level (`/config/{org}/{site}/`) or the org level (`/config/{org}/`), the app displays an error message:
+Before loading requests, the app checks that the site exists, is registered with the worker (`GET /api/site-config`), and has `publish-workflow-config` rules in the site or org config. If it isn't registered (`404` with `availableProviders`) or has no rules, it shows **Not Set Up Yet** with a link to the [Publish Requests Setup](../publish-requests-setup/README.md) app and a **Check Again** button. A site or org config that doesn't exist (`404`) counts as having no rules. If either config can't be read, or the worker can't say (no access, an outage, or no `/api/site-config` route), the app carries on and lets the worker gate each call.
 
-> *"Publish workflow configuration not found. Please ensure the "publish-workflow-config" tab exists in the DA config for site "{org}/{site}" or org "{org}"."*
+The link is always the plain production URL `https://da.live/app/adobe-rnd/aem-apps/tools/apps/publish-requests-setup/publish-requests-setup?org={org}&site={site}`, with the values URL-encoded. It never carries `ref` or `env`, even when the inbox itself was opened with them, and opens in a new tab.
 
-This prevents the app from operating without proper approver rules.
+A **Resend** whose approvers or CC include an email domain the site doesn't allow (`allowedEmailDomains` in its registration, else `adobe.com`) answers `403` ("One or more approver or CC email domains are not allowed for this org"), and nothing is sent. The inbox shows it as a recipient-domain problem, naming the domains when the worker sends them, with a hint that a config admin can allow them under Registration in the setup app; it is not a registration or setup problem.
 
 ### 12. Session/Login Issues
 
@@ -161,4 +161,6 @@ The app renders one of these states at any time:
 | `rejected` | Request successfully rejected and notifications sent |
 | `no-request` | No pending request found for the given path |
 | `unauthorized` | Current user is not an authorized approver (after group resolution) |
-| `error` | Missing required URL parameters, auth failure, or missing workflow configuration |
+| `site-not-found` | The org exists but has no such site |
+| `not-set-up` | Unregistered or no approval rules; links to the setup app |
+| `error` | Missing required URL parameters or auth failure |

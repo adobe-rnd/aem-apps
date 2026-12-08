@@ -19,6 +19,7 @@ import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { LitElement, html, nothing } from 'da-lit';
 import {
   getUserEmail,
+  createVersion,
   publishContent,
   bulkPublishContent,
   pollJobStatus,
@@ -33,7 +34,12 @@ import {
   fetchSiteConfig,
   getLiveHostFromConfig,
   fetchAccentSettings,
+  fetchDaConfigs,
+  checkSiteExists,
+  checkSiteRegistration,
 } from './api.js';
+
+const INFO_ICON = html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm0 15a1 1 0 1 1 1-1 1 1 0 0 1-1 1Zm1-4.5a1 1 0 0 1-2 0v-4a1 1 0 0 1 2 0Z" fill="currentColor"/></svg>`;
 
 // Super Lite (sl-*) — Spectrum-aligned controls for DA; pairs with S2 tokens in CSS.
 // NX style pipeline matches other da.live shell apps (e.g. MSM): nx.js loadStyle + getStyle.
@@ -84,7 +90,8 @@ class PublishRequestsApp extends LitElement {
     context: { attribute: false },
     token: { attribute: false },
     // view states: 'loading', 'idle', 'inbox', 'review', 'approved',
-    //               'rejected', 'error', 'unauthorized', 'no-request'
+    //               'rejected', 'error', 'unauthorized', 'no-request',
+    //               'site-not-found', 'not-set-up'
     _state: { state: true },
     _isProcessing: { state: true },
     _message: { state: true },
@@ -109,6 +116,7 @@ class PublishRequestsApp extends LitElement {
     _orgSiteValue: { state: true },
     // Inline reject error
     _rejectError: { state: true },
+    _setupReason: { state: true },
   };
 
   constructor() {
@@ -131,6 +139,7 @@ class PublishRequestsApp extends LitElement {
     this._requester = false;
     this._myRequestActions = new Map();
     this._orgSiteValue = '';
+    this._setupReason = '';
   }
 
   connectedCallback() {
@@ -176,6 +185,12 @@ class PublishRequestsApp extends LitElement {
     const previewUrl = `https://main--${this._site}--${this._org}.aem.page${path}`;
     params.set('preview', previewUrl);
     return `${this.appBaseUrl}?${params.toString()}`;
+  }
+
+  // Always the production setup app with only org and site: never `ref` or `env`.
+  get setupUrl() {
+    const app = 'https://da.live/app/adobe-rnd/aem-apps/tools/apps/publish-requests-setup/publish-requests-setup';
+    return `${app}?org=${encodeURIComponent(this._org)}&site=${encodeURIComponent(this._site)}`;
   }
 
   getInboxUrl() {
@@ -232,25 +247,49 @@ class PublishRequestsApp extends LitElement {
       return;
     }
 
-    await this.loadSiteSettings(this._org, this._site);
-
     // Sample RUM enhancer if the RUM script is loaded
     window.hlx?.rum?.sampleRUM?.enhance?.();
 
     sampleRUM('publish-requests-app:loaded', { source: window.location.href });
 
-    // If no path specified → inbox or my-requests mode
-    if (!this._path) {
-      if (this._requester) {
-        await this.initMyRequests();
-      } else {
-        await this.initInbox();
-      }
-      return;
-    }
+    await this.loadSite();
+  }
 
-    // Path specified → single-request review mode
-    await this.initReview();
+  /** Returns false when the site still needs onboarding; `_state` then shows that step. */
+  async checkOnboarding() {
+    const [exists, registration, { siteConfig, orgConfig }] = await Promise.all([
+      checkSiteExists(this._org, this._site),
+      checkSiteRegistration(this._org, this._site, this.token),
+      fetchDaConfigs(this._org, this._site),
+    ]);
+    if (!exists) {
+      this._state = 'site-not-found';
+      return false;
+    }
+    // A missing config reads as {}; an unreadable one (null) can't rule out org or site rules.
+    const readable = !!siteConfig && !!orgConfig;
+    const hasRules = (config) => config?.['publish-workflow-config']?.data?.length > 0;
+    if (registration.status === 'unregistered') {
+      this._setupReason = "isn't registered for publish requests";
+    } else if (readable && !hasRules(siteConfig) && !hasRules(orgConfig)) {
+      this._setupReason = 'has no approval rules';
+    } else {
+      return true;
+    }
+    this._state = 'not-set-up';
+    return false;
+  }
+
+  async loadSite() {
+    if (!await this.checkOnboarding()) return;
+    await this.loadSiteSettings(this._org, this._site);
+    if (this._path) {
+      await this.initReview();
+    } else if (this._requester) {
+      await this.initMyRequests();
+    } else {
+      await this.initInbox();
+    }
   }
 
   /**
@@ -385,18 +424,17 @@ class PublishRequestsApp extends LitElement {
     this._path = '';
     this._pendingRequests = [];
 
-    await this.loadSiteSettings(org, site);
-
     const urlParams = { org, site };
     if (this._requester) urlParams.requester = 'true';
     this.updateUrl(urlParams);
 
-    // Load inbox inline — these methods set _state to 'inbox'/'my-requests' when done
-    if (this._requester) {
-      await this.initMyRequests();
-    } else {
-      await this.initInbox();
-    }
+    await this.loadSite();
+  }
+
+  async handleRecheck() {
+    this._message = null;
+    this._state = 'loading';
+    await this.loadSite();
   }
 
   // ======== Inline review — opens detail view without page navigation ========
@@ -468,14 +506,18 @@ class PublishRequestsApp extends LitElement {
 
     try {
       // Publish the content via Helix Admin API (under the user's session)
-      const result = await publishContent(this._org, this._site, this._path);
+      const path = this._path;
+      const result = await publishContent(this._org, this._site, path);
 
       if (result.success) {
-        this._state = 'approved';
         // Record the approval server-side: removes the pending row + emails the author.
-        const bookkeep = await approveRequests(this._org, this._site, [this._path], this.token);
+        const bookkeep = await approveRequests(this._org, this._site, [path], this.token);
+        const versionWarning = await this.versionPublishedPaths([path]);
+        this._state = 'approved';
         if (!bookkeep.success) {
-          this._message = { type: 'info', text: `Published, but recording the approval failed: ${bookkeep.error}` };
+          this._message = { type: 'info', text: `Published, but recording the approval failed: ${bookkeep.error}${versionWarning}` };
+        } else if (versionWarning) {
+          this._message = { type: 'info', text: `Published.${versionWarning}` };
         }
       } else {
         this._message = { type: 'error', text: result.error };
@@ -517,6 +559,28 @@ class PublishRequestsApp extends LitElement {
 
   // ======== Inbox action handlers ========
 
+  /**
+   * Create DA versions for confirmed published paths.
+   * @returns {Promise<string>} Warning text (leading space) or '' when all succeeded.
+   */
+  async versionPublishedPaths(paths) {
+    const versions = [];
+    const batchSize = 6;
+    for (let i = 0; i < paths.length; i += batchSize) {
+      const batchPaths = paths.slice(i, i + batchSize);
+      // eslint-disable-next-line no-await-in-loop
+      const batch = await Promise.all(batchPaths.map((path) => createVersion(
+        this._org, this._site, path,
+      )));
+      versions.push(...batch);
+    }
+    const failed = paths.filter((path, i) => !versions[i].success);
+    if (!failed.length) return '';
+    return failed.length === 1 && paths.length === 1
+      ? ` DA version not created (${versions[0].error}).`
+      : ` DA version not created for: ${failed.join(', ')}.`;
+  }
+
   async handleInboxApprove(request) {
     if (this._processingPaths.has(request.path)) return; // guard against re-entry
     this._processingPaths = new Set([...this._processingPaths, request.path]);
@@ -528,9 +592,10 @@ class PublishRequestsApp extends LitElement {
       this._pendingRequests = this._pendingRequests.filter((r) => r.path !== request.path);
       // Record approval server-side (sheet removal + author email).
       const bookkeep = await approveRequests(this._org, this._site, [request.path], this.token);
+      const versionWarning = await this.versionPublishedPaths([request.path]);
       this._message = bookkeep.success
-        ? { type: 'success', text: `Published: ${request.path}` }
-        : { type: 'info', text: `Published: ${request.path}. Recording approval failed: ${bookkeep.error}` };
+        ? { type: versionWarning ? 'info' : 'success', text: `Published: ${request.path}${versionWarning}` }
+        : { type: 'info', text: `Published: ${request.path}. Recording approval failed: ${bookkeep.error}${versionWarning}` };
     } else {
       this._message = { type: 'error', text: `Failed to publish ${request.path}: ${result.error}` };
     }
@@ -562,61 +627,57 @@ class PublishRequestsApp extends LitElement {
       return;
     }
 
-    // Poll the job until it completes using the self link from the response
     const jobSelfUrl = bulkResult.links?.self;
-    if (jobSelfUrl) {
-      this._message = { type: 'info', text: 'Bulk publish job started. Waiting for completion...' };
-      this.requestUpdate();
-
-      const jobResult = await pollJobStatus(jobSelfUrl);
-
-      if (!jobResult.success) {
-        this._approveAllProcessing = false;
-        this._message = {
-          type: 'error',
-          text: `Bulk publish job did not complete in time. Some pages may still be publishing. ${jobResult.error || ''}`,
-        };
-        return;
-      }
-
-      // Check for any failures in the job details
-      const jobData = jobResult.job;
-      // 200 = published, 304 = already up-to-date — both are success
-      const failedResources = jobData?.data?.resources
-        ?.filter((r) => r.status !== 200 && r.status !== 304) || [];
-
-      if (failedResources.length > 0) {
-        const failedPaths = failedResources.map((r) => r.path);
-        const succeededPaths = allPaths.filter((p) => !failedPaths.includes(p));
-        let partialNotifyError = null;
-
-        // Record approval for the succeeded paths (sheet removal + author email).
-        if (succeededPaths.length > 0) {
-          const bookkeep = await approveRequests(this._org, this._site, succeededPaths, this.token);
-          if (!bookkeep.success) partialNotifyError = bookkeep.error;
-        }
-
-        const succeededSet = new Set(succeededPaths);
-        this._pendingRequests = this._pendingRequests.filter((r) => !succeededSet.has(r.path));
-
-        this._approveAllProcessing = false;
-        this._message = {
-          type: 'error',
-          text: `Published ${succeededPaths.length} of ${totalCount}. Failed: ${failedPaths.join(', ')}${partialNotifyError ? ` Author notification failed: ${partialNotifyError}` : ''}`,
-        };
-        return;
-      }
+    if (!jobSelfUrl) {
+      this._approveAllProcessing = false;
+      this._message = { type: 'error', text: 'Bulk publication could not be confirmed. No job link was returned. Check the live pages before retrying.' };
+      return;
     }
 
-    // All succeeded — record approval for all paths (sheet removal + author email).
-    const bookkeep = await approveRequests(this._org, this._site, allPaths, this.token);
+    this._message = { type: 'info', text: 'Bulk publish job started. Waiting for completion...' };
+    this.requestUpdate();
+
+    const jobResult = await pollJobStatus(jobSelfUrl);
+    if (!jobResult.success) {
+      this._approveAllProcessing = false;
+      this._message = {
+        type: 'error',
+        text: `Bulk publish job did not complete in time. Some pages may still be publishing. ${jobResult.error || ''}`,
+      };
+      return;
+    }
+
+    // 200 = published, 304 = already up-to-date.
+    const confirmed = new Set((jobResult.job?.data?.resources || [])
+      .filter((r) => r.status === 200 || r.status === 304)
+      .map((r) => r.path));
+    const succeededPaths = allPaths.filter((path) => confirmed.has(path));
+    const unconfirmedPaths = allPaths.filter((path) => !confirmed.has(path));
+    // Record approval only for the published paths (sheet removal + author email).
+    const bookkeep = succeededPaths.length
+      ? await approveRequests(this._org, this._site, succeededPaths, this.token)
+      : { success: true };
+    const versionWarning = await this.versionPublishedPaths(succeededPaths);
+
+    this._pendingRequests = this._pendingRequests.filter((r) => !confirmed.has(r.path));
+    this._approveAllProcessing = false;
+
+    if (unconfirmedPaths.length) {
+      this._message = {
+        type: 'error',
+        text: `Published ${succeededPaths.length} of ${totalCount}. Publication not confirmed for: ${unconfirmedPaths.join(', ')}.${bookkeep.success ? '' : ` Author notification failed: ${bookkeep.error}`}${versionWarning}`,
+      };
+      return;
+    }
+
     const bulkNotifyError = bookkeep.success ? null : bookkeep.error;
 
-    this._pendingRequests = [];
-    this._approveAllProcessing = false;
     this._message = bulkNotifyError
-      ? { type: 'info', text: `All ${totalCount} requests published. Author notification failed: ${bulkNotifyError}` }
-      : { type: 'success', text: `All ${totalCount} requests published successfully!` };
+      ? { type: 'info', text: `All ${totalCount} requests published. Author notification failed: ${bulkNotifyError}${versionWarning}` }
+      : {
+        type: versionWarning ? 'info' : 'success',
+        text: `All ${totalCount} requests published successfully!${versionWarning}`,
+      };
   }
 
   // ======== My-requests action handlers ========
@@ -726,6 +787,10 @@ class PublishRequestsApp extends LitElement {
         return this.renderUnauthorized();
       case 'no-request':
         return this.renderNoRequest();
+      case 'site-not-found':
+        return this.renderSiteNotFound();
+      case 'not-set-up':
+        return this.renderNotSetUp();
       case 'inbox':
         return this.renderInbox();
       case 'my-requests':
@@ -739,6 +804,38 @@ class PublishRequestsApp extends LitElement {
       default:
         return nothing;
     }
+  }
+
+  // ======== Onboarding renders ========
+
+  renderSiteNotFound() {
+    return html`
+      <div class="status-page">
+        <div class="status-icon status-icon--error">${INFO_ICON}</div>
+        <h2 class="status-heading">Site Not Found</h2>
+        <p class="status-body">
+          <strong>${this._org}/${this._site}</strong> doesn't exist.
+          Check the organization and site names and try again.
+        </p>
+      </div>
+    `;
+  }
+
+  renderNotSetUp() {
+    return html`
+      <div class="status-page">
+        <div class="status-icon status-icon--neutral">${INFO_ICON}</div>
+        <h2 class="status-heading">Not Set Up Yet</h2>
+        <p class="status-body">
+          <strong>${this._org}/${this._site}</strong> ${this._setupReason}.
+          A config admin for the site can finish setup.
+        </p>
+        <div class="decision-actions">
+          <a class="setup-link" href=${this.setupUrl} target="_blank" rel="noopener">Open setup</a>
+          <sl-button class="pw-quiet-secondary" @click=${this.handleRecheck}>Check Again</sl-button>
+        </div>
+      </div>
+    `;
   }
 
   // ======== Inbox renders ========

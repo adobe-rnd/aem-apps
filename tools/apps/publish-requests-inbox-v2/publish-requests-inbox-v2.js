@@ -19,6 +19,7 @@ import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { LitElement, html, nothing } from 'da-lit';
 import {
   getUserEmail,
+  createVersion,
   publishContent,
   bulkPublishContent,
   pollJobStatus,
@@ -33,6 +34,8 @@ import {
   fetchSiteConfig,
   getLiveHostFromConfig,
   fetchAccentSettings,
+  getSetupGap,
+  emailWarning,
 } from './api.js';
 
 // Super Lite (sl-*) — Spectrum-aligned controls for DA; pairs with S2 tokens in CSS.
@@ -112,6 +115,7 @@ class PublishRequestsApp extends LitElement {
     _orgSiteValue: { state: true },
     // Inline reject error
     _rejectError: { state: true },
+    _setupReason: { state: true },
   };
 
   constructor() {
@@ -179,6 +183,18 @@ class PublishRequestsApp extends LitElement {
     return `${this.appBaseUrl}?${params.toString()}`;
   }
 
+  // Always the production setup app with only org and site: never `ref` or `env`.
+  get setupUrl() {
+    const app = 'https://da.live/app/adobe-rnd/aem-apps/tools/apps/publish-requests-setup/publish-requests-setup';
+    return `${app}?org=${encodeURIComponent(this._org)}&site=${encodeURIComponent(this._site)}`;
+  }
+
+  async isSetUp() {
+    this._setupReason = await getSetupGap(this._org, this._site, this.token);
+    if (this._setupReason) this._state = 'not-set-up';
+    return !this._setupReason;
+  }
+
   navigationParams(values) {
     const current = new URLSearchParams(window.location.search);
     const params = new URLSearchParams(values);
@@ -235,6 +251,7 @@ class PublishRequestsApp extends LitElement {
       return;
     }
 
+    if (!await this.isSetUp()) return;
     await this.loadSiteSettings(this._org, this._site);
 
     // Sample RUM enhancer if the RUM script is loaded
@@ -393,11 +410,12 @@ class PublishRequestsApp extends LitElement {
     this._path = '';
     this._pendingRequests = [];
 
-    await this.loadSiteSettings(org, site);
-
     const urlParams = { org, site };
     if (this._requester) urlParams.requester = 'true';
     this.updateUrl(urlParams);
+
+    if (!await this.isSetUp()) return;
+    await this.loadSiteSettings(org, site);
 
     // Load inbox inline — these methods set _state to 'inbox'/'my-requests' when done
     if (this._requester) {
@@ -460,10 +478,11 @@ class PublishRequestsApp extends LitElement {
   // ======== Single-request action handlers ========
 
   mutationNotice(result, text) {
-    const warning = result.emailErrors?.length;
+    const warning = [emailWarning(result.emailErrors), result.versionWarning]
+      .filter(Boolean).join(' ');
     return {
       type: warning ? 'info' : 'success',
-      text: warning ? `${text} Some notification emails could not be sent.` : text,
+      text: warning ? `${text} ${warning}` : text,
     };
   }
 
@@ -491,6 +510,11 @@ class PublishRequestsApp extends LitElement {
       const result = await approveRequests(
         this._org, this._site, [fresh.path], this.token, fresh.stepInfo.current, fresh.isFinal,
       );
+      let versionWarning = null;
+      if (published) {
+        const version = await createVersion(this._org, this._site, fresh.path);
+        if (!version.success) versionWarning = `DA version not created (${version.error}).`;
+      }
       if (result.status === 409 || result.stale?.includes(fresh.path)) {
         await checkPublishRequest(this._org, this._site, fresh.path, this.token).catch(() => {});
         return { success: false, published, error: 'Approval conflict. The request changed; refresh and review its current status.' };
@@ -510,8 +534,8 @@ published,
         this._org, this._site, fresh.path, this.token,
       ).catch(() => null);
       return {
- ...result, success: true, published, nextStep: nextRequest?.stepInfo,
-};
+        ...result, success: true, published, versionWarning, nextStep: nextRequest?.stepInfo,
+      };
     } catch (error) {
       return { success: false, published, error: error.message };
     }
@@ -637,7 +661,8 @@ published,
           this._org, this._site, path, this.token,
         ).catch(() => {})));
       }
-      if (result.emailErrors?.length) warnings.push('Approval recorded, but some notification emails could not be sent.');
+      const emailed = emailWarning(result.emailErrors);
+      if (emailed) warnings.push(`Approval recorded. ${emailed}`);
     }, Promise.resolve());
 
     return { approved, error: errors.join(' ') || null, warning: warnings.join(' ') || null };
@@ -687,7 +712,7 @@ published,
             publishError = `Publication not confirmed for: ${unconfirmed.join(', ') || 'remaining job resources'}. ${jobResult.error || ''} Check the live pages before retrying.`;
           }
         } else {
-          publishedPaths = paths;
+          publishError = 'Bulk publication could not be confirmed. No job link was returned. Check the live pages before retrying.';
         }
       } catch (error) {
         publishError = `Bulk publish could not be confirmed. ${error.message}`;
@@ -696,9 +721,23 @@ published,
 
     const publishedSet = new Set(publishedPaths);
     const finalResult = await this.approveGrouped(finals.filter((r) => publishedSet.has(r.path)));
+    const versions = [];
+    const batchSize = 6;
+    for (let i = 0; i < publishedPaths.length; i += batchSize) {
+      const batchPaths = publishedPaths.slice(i, i + batchSize);
+      // eslint-disable-next-line no-await-in-loop
+      const batch = await Promise.all(batchPaths.map((path) => createVersion(
+        this._org, this._site, path,
+      )));
+      versions.push(...batch);
+    }
+    const unversioned = publishedPaths.filter((path, i) => !versions[i].success);
+    const versionWarning = unversioned.length ? `DA version not created for: ${unversioned.join(', ')}.` : null;
+
     const approved = [...intermediateResult.approved, ...finalResult.approved];
     const error = [intermediateResult.error, finalResult.error].filter(Boolean).join(' ');
-    const warning = [intermediateResult.warning, finalResult.warning].filter(Boolean).join(' ');
+    const warning = [intermediateResult.warning, finalResult.warning, versionWarning]
+      .filter(Boolean).join(' ');
 
     const approvedSet = new Set(approved);
     await this.refreshInbox();
@@ -713,7 +752,7 @@ published,
     const summary = parts.length > 0 ? `${parts.join(', ')}.` : 'Nothing was approved.';
 
     this._message = publishError || error
-      ? { type: 'error', text: `${summary} ${publishError || ''} ${error || ''}`.trim() }
+      ? { type: 'error', text: `${summary} ${publishError || ''} ${error || ''} ${versionWarning || ''}`.trim() }
       : { type: warning ? 'info' : 'success', text: `${summary} ${warning || ''}`.trim() };
   }
 
@@ -735,7 +774,9 @@ published,
     if (result.success) {
       this._message = this.mutationNotice(result, `Publish request re-sent for ${request.path}`);
     } else {
-      this._message = { type: 'error', text: `Failed to resend: ${result.error}` };
+      // A refused recipient domain is its own message, not a setup problem.
+      const text = result.code === 'recipient-domain-not-allowed' ? result.error : `Failed to resend: ${result.error}`;
+      this._message = { type: 'error', text };
     }
   }
 
@@ -836,9 +877,30 @@ published,
         return this.renderRejected();
       case 'review':
         return this.renderReview();
+      case 'not-set-up':
+        return this.renderNotSetUp();
       default:
         return nothing;
     }
+  }
+
+  renderNotSetUp() {
+    return html`
+      <div class="status-page">
+        <div class="status-icon status-icon--neutral">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm0 15a1 1 0 1 1 1-1 1 1 0 0 1-1 1Zm1-4.5a1 1 0 0 1-2 0v-4a1 1 0 0 1 2 0Z" fill="currentColor"/></svg>
+        </div>
+        <h2 class="status-heading">Not Set Up Yet</h2>
+        <p class="status-body">
+          <strong>${this._org}/${this._site}</strong> ${this._setupReason}.
+          A config admin for the site can finish setup.
+        </p>
+        <div class="decision-actions">
+          <a class="setup-link" href=${this.setupUrl} target="_blank" rel="noopener">Open setup</a>
+          <sl-button class="pw-quiet-secondary" @click=${() => { this._state = 'loading'; this.init(); }}>Check Again</sl-button>
+        </div>
+      </div>
+    `;
   }
 
   // ======== Inbox renders ========

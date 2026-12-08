@@ -8,7 +8,9 @@
   "license": "license.txt",
   "ignore": [
     "node_modules/**",
+    "**/legacy/fixtures/**",
     "tools/deps/**",
+    ".thinkrail/**",
     "**/*.css",
     "**/*.md",
     ".husky/**",
@@ -16,9 +18,14 @@
     ".editorconfig",
     ".eslintignore",
     ".eslintrc.js",
-    ".gitignore",
+    "**/.gitignore",
+    "**/.env.example",
     ".hlxignore",
     ".idea/**",
+    "**/.wrangler/**",
+    "tools/apps/workfront/adobeio/.aio",
+    "tools/apps/workfront/adobeio/.env",
+    "tools/apps/workfront/assets/icons/COPYRIGHT",
     ".DS_Store",
     "**/.DS_Store",
     "**/*.yaml",
@@ -47,6 +54,11 @@
       "append": "-->",
       "eachLine": {
         "prepend": " "
+      }
+    },
+    "toml": {
+      "eachLine": {
+        "prepend": "# "
       }
     }
   },

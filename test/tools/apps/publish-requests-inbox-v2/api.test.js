@@ -25,6 +25,7 @@ const source = readFileSync(new URL('../../../../tools/apps/publish-requests-inb
 function fixture(overrides = {}) {
   const scope = {
     ...api,
+    createVersion: async () => ({ success: true }),
     LitElement: class { requestUpdate() { return this; } },
     URL,
     URLSearchParams,
@@ -404,15 +405,19 @@ describe('inbox v2 approval handlers', () => {
         error: 'Timed out',
         job: { data: { resources: [{ path: '/page', status: 200 }] } },
       }),
+      createVersion: async (_org, _site, path) => {
+        calls.push(`version ${path}`);
+        return { success: true };
+      },
       approveRequests: async (_org, _site, paths) => {
-        calls.push(...paths);
+        calls.push(...paths.map((path) => `approve ${path}`));
         return { completed: paths };
       },
-      getAllPendingRequestsForUser: async () => rows.filter((row) => !calls.includes(row.path)),
+      getAllPendingRequestsForUser: async () => rows.filter((row) => !calls.includes(`approve ${row.path}`)),
     });
     app._pendingRequests = rows;
     await app.handleApproveAll();
-    assert.deepEqual(calls, ['/page']);
+    assert.deepEqual(calls, ['approve /page', 'version /page']);
     assert.deepEqual(Array.from(app._pendingRequests, (row) => row.path), ['/unknown']);
     assert.match(app._message.text, /1 published/);
   });
@@ -454,5 +459,314 @@ describe('inbox v2 approval handlers', () => {
     assert.equal(app._state, 'advanced');
     assert.match(app.renderContent(), /Waiting on step 2/i);
     assert.doesNotMatch(app.renderContent(), /Published!|View Published|aem.live/);
+  });
+
+  it('maps request paths to DA source paths for versioning', () => {
+    assert.equal(api.versionSourcePath('/drafts/page'), 'drafts/page.html');
+    assert.equal(api.versionSourcePath('/data/sheet.json'), 'data/sheet.json');
+    assert.equal(api.versionSourcePath('/v1.2/page'), 'v1.2/page.html');
+    assert.equal(api.versionSourcePath('/'), 'index.html');
+    assert.equal(api.versionSourcePath('/drafts/'), 'drafts/index.html');
+  });
+
+  function versionApi(daFetch) {
+    const apiSource = readFileSync(new URL('../../../../tools/apps/publish-requests-inbox-v2/api.js', import.meta.url), 'utf8');
+    const versionSource = apiSource.slice(apiSource.indexOf('// DA version'), apiSource.indexOf('// Helix publish'))
+      .replace(/^export /gm, '');
+    return vm.runInNewContext(`${versionSource}; createVersion`, {
+      DA_ADMIN: 'https://admin.da.live', daFetch, console,
+    });
+  }
+
+  it('checks for the source before posting the label and leaves media alone', async () => {
+    const calls = [];
+    const createVersion = versionApi(async (url, opts) => {
+      calls.push([url, opts.method, opts.body]);
+      return { ok: true };
+    });
+    assert.equal((await createVersion('example', 'website', '/assets/my-file.pdf')).success, true);
+    assert.equal((await createVersion('example', 'website', '/data/sheet.json')).success, true);
+    assert.deepEqual(calls, [
+      ['https://admin.da.live/source/example/website/data/sheet.json', 'HEAD', undefined],
+      ['https://admin.da.live/versionsource/example/website/data/sheet.json', 'POST', '{"label":"Approved & Published"}'],
+    ]);
+  });
+
+  it('records final approval before creating a version', async () => {
+    const calls = [];
+    const app = fixture({
+      checkPublishRequest: async () => finalRow,
+      createVersion: async (org, site, path) => {
+        calls.push(['version', path]);
+        return { success: true };
+      },
+      publishContent: async () => { calls.push(['publish']); return { success: true }; },
+      approveRequests: async () => {
+        calls.push(['approve']);
+        return { success: true, completed: ['/page'] };
+      },
+    });
+    app._reviewRequest = finalRow;
+    await app.handleApprove();
+    assert.deepEqual(calls, [['publish'], ['approve'], ['version', '/page']]);
+    assert.equal(app._message.type, 'success');
+  });
+
+  it('does not version a failed final publish', async () => {
+    const calls = [];
+    const app = fixture({
+      checkPublishRequest: async () => finalRow,
+      createVersion: async () => { calls.push('version'); return { success: true }; },
+      publishContent: async () => { calls.push('publish'); return { success: false, error: '403' }; },
+    });
+    app._reviewRequest = finalRow;
+    await app.handleApprove();
+    assert.deepEqual(calls, ['publish']);
+    assert.equal(app._message.type, 'error');
+  });
+
+  it('still publishes and warns when the version fails', async () => {
+    const calls = [];
+    const app = fixture({
+      checkPublishRequest: async () => finalRow,
+      createVersion: async () => ({ success: false, error: 'Version failed: 500' }),
+      publishContent: async () => { calls.push('publish'); return { success: true }; },
+      approveRequests: async () => ({ success: true, completed: ['/page'] }),
+    });
+    app._reviewRequest = finalRow;
+    await app.handleApprove();
+    assert.deepEqual(calls, ['publish']);
+    assert.equal(app._state, 'approved');
+    assert.equal(app._message.type, 'info');
+    assert.match(app._message.text, /DA version not created/);
+  });
+
+  it('does not version an intermediate approval', async () => {
+    let versioned = false;
+    const row = {
+      path: '/page', isFinal: false, canApproveNow: true, stepInfo: { current: 1, lastStaffed: 2 },
+    };
+    const app = fixture({
+      checkPublishRequest: async () => row,
+      createVersion: async () => { versioned = true; return { success: true }; },
+      approveRequests: async () => ({ success: true, advanced: ['/page'] }),
+    });
+    app._reviewRequest = row;
+    await app.handleApprove();
+    assert.equal(versioned, false);
+  });
+
+  it('versions confirmed final requests after a bulk publish and warns on failures', async () => {
+    const calls = [];
+    const rows = [
+      finalRow,
+      { ...finalRow, path: '/two' },
+      { ...finalRow, path: '/next', isFinal: false },
+    ];
+    const app = fixture({
+      checkPublishRequest: async (_org, _site, path) => rows.find((row) => row.path === path),
+      createVersion: async (_org, _site, path) => {
+        calls.push(`version ${path}`);
+        return { success: path !== '/two', error: 'Version failed: 500' };
+      },
+      bulkPublishContent: async () => {
+        calls.push('bulk');
+        return { success: true, links: { self: 'https://admin.example/job' } };
+      },
+      pollJobStatus: async () => {
+        calls.push('poll');
+        return {
+          success: true,
+          job: { data: { resources: [{ path: '/page', status: 200 }, { path: '/two', status: 304 }] } },
+        };
+      },
+      approveRequests: async (_org, _site, paths, _token, _step, final) => (
+        final ? { completed: paths } : { advanced: paths }),
+      getAllPendingRequestsForUser: async () => [],
+      getAllPendingRequestsByRequester: async () => [],
+    });
+    app._pendingRequests = rows;
+    await app.handleApproveAll();
+    assert.deepEqual(calls, ['bulk', 'poll', 'version /page', 'version /two']);
+    assert.match(app._message.text, /2 published/);
+    assert.match(app._message.text, /DA version not created for: \/two/);
+  });
+
+  it('limits concurrent version requests after bulk approval', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const calls = [];
+    const rows = Array.from({ length: 8 }, (_, index) => ({ ...finalRow, path: `/page-${index}` }));
+    const app = fixture({
+      checkPublishRequest: async (_org, _site, path) => rows.find((row) => row.path === path),
+      createVersion: async (_org, _site, path) => {
+        calls.push(path);
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        await Promise.resolve();
+        inFlight -= 1;
+        return { success: true };
+      },
+      bulkPublishContent: async () => ({ success: true, links: { self: 'https://admin.example/job' } }),
+      pollJobStatus: async () => ({
+        success: true,
+        job: { data: { resources: rows.map(({ path }) => ({ path, status: 200 })) } },
+      }),
+      approveRequests: async (_org, _site, paths) => ({ completed: paths }),
+      getAllPendingRequestsForUser: async () => [],
+    });
+    app._pendingRequests = rows;
+    await app.handleApproveAll();
+    assert.deepEqual(calls, rows.map(({ path }) => path));
+    assert.equal(peak, 6);
+  });
+
+  it('does not approve or version a bulk response without a job link', async () => {
+    const calls = [];
+    const app = fixture({
+      checkPublishRequest: async () => finalRow,
+      createVersion: async () => { calls.push('version'); return { success: true }; },
+      bulkPublishContent: async () => ({ success: true }),
+      approveRequests: async () => { calls.push('approve'); return { completed: ['/page'] }; },
+      getAllPendingRequestsForUser: async () => [finalRow],
+    });
+    app._pendingRequests = [finalRow];
+    await app.handleApproveAll();
+    assert.deepEqual(calls, []);
+    assert.equal(app._message.type, 'error');
+    assert.equal(app._pendingRequests.length, 1);
+  });
+});
+
+describe('inbox v2 setup link and detection', () => {
+  const SETUP = 'https://da.live/app/adobe-rnd/aem-apps/tools/apps/publish-requests-setup/publish-requests-setup';
+  const workerUrl = (href) => new URL(href).pathname;
+
+  it('links to the plain setup app with only org and site, whatever the page carries', () => {
+    const app = fixture({ window: { location: { search: '?org=x&site=y&env=ci&ref=local', pathname: '/inbox' } } });
+    app.context = { org: 'someone', repo: 'a-fork' };
+    app._org = 'my org';
+    app._site = 'a&b';
+    assert.equal(app.setupUrl, `${SETUP}?org=my%20org&site=a%26b`);
+    app._state = 'not-set-up';
+    app._setupReason = 'has no approval rules';
+    assert.ok(app.renderContent().includes(`href=${SETUP}?org=my%20org&site=a%26b target="_blank" rel="noopener"`));
+  });
+
+  const gap = async (test, responses) => {
+    global.window = { location: { hostname: 'da.live', search: '?env=ci' } };
+    test.after(() => { delete global.window; });
+    const calls = [];
+    test.mock.method(global, 'fetch', async (href) => {
+      calls.push(workerUrl(href));
+      const answer = responses[workerUrl(href)];
+      if (answer instanceof Error) throw answer;
+      const { body = {}, status = 500 } = answer || {};
+      return Response.json(body, { status });
+    });
+    return { reason: await api.getSetupGap('org', 'site', 'token'), calls };
+  };
+
+  it('reports an unregistered site from the worker\'s v2 site-config answer', async (test) => {
+    const { reason, calls } = await gap(test, {
+      '/api/v2/site-config': { status: 404, body: { error: 'Site is not registered', availableProviders: ['default'], canEdit: true } },
+    });
+    assert.equal(reason, "isn't registered for publish requests");
+    assert.deepEqual(calls, ['/api/v2/site-config']);
+  });
+
+  it('reports a registered site without rules', async (test) => {
+    const { reason } = await gap(test, {
+      '/api/v2/site-config': { status: 200, body: { org: 'org', site: 'site', availableProviders: ['default'] } },
+      '/api/v2/config': { status: 200, body: { config: null } },
+    });
+    assert.equal(reason, 'has no approval rules');
+  });
+
+  it('reports nothing for a set-up site', async (test) => {
+    const { reason } = await gap(test, {
+      '/api/v2/site-config': { status: 200, body: { org: 'org', site: 'site' } },
+      '/api/v2/config': { status: 200, body: { config: { 'publish-workflow-config': { data: [] } } } },
+    });
+    assert.equal(reason, '');
+  });
+
+  [
+    ['no preview write', { status: 403, body: { error: 'denied', code: 'preview-write-required' } }],
+    ['an unknown site', { status: 404, body: { error: 'missing', code: 'site-not-found' } }],
+    ['an outage', { status: 503, body: { error: 'later', code: 'permission-check-unavailable' } }],
+    ['a network failure', new TypeError('Failed to fetch')],
+  ].forEach(([label, siteConfig]) => {
+    it(`carries on when the worker can't say (${label})`, async (test) => {
+      const { reason } = await gap(test, {
+        '/api/v2/site-config': siteConfig,
+        '/api/v2/config': { status: 403, body: { error: 'Admin status check failed' } },
+      });
+      assert.equal(reason, '');
+    });
+  });
+});
+
+describe('inbox v2 and the worker contract of publish-requests-worker#41', () => {
+  const local = (test) => {
+    global.window = { location: { hostname: 'localhost', search: '' } };
+    test.after(() => { delete global.window; });
+  };
+  const DOMAIN_MSG = 'Some recipients were not emailed because their domains are not allowed for this site: example.org.';
+
+  it('shows a refused resend as a recipient-domain problem, naming the domains', async (test) => {
+    local(test);
+    test.mock.method(global, 'fetch', async () => Response.json({
+      error: 'One or more approver or CC email domains are not allowed for this org',
+      code: 'recipient-domain-not-allowed',
+      domains: ['example.org'],
+    }, { status: 403 }));
+    const result = await api.resendPublishRequest('org', 'site', '/page', null, 'token');
+    assert.equal(result.success, false);
+    assert.equal(result.status, 403);
+    assert.equal(result.code, 'recipient-domain-not-allowed');
+    assert.match(result.error, /email domains aren't allowed for this site: example\.org\./);
+    assert.match(result.error, /config admin can allow them under Registration/);
+    assert.doesNotMatch(result.error, /not registered/i);
+  });
+
+  it('recognises the resend refusal by its message without a code', async (test) => {
+    local(test);
+    test.mock.method(global, 'fetch', async () => Response.json({
+      error: 'One or more approver or CC email domains are not allowed for this org',
+    }, { status: 403 }));
+    const result = await api.resendPublishRequest('org', 'site', '/page', null, 'token');
+    assert.equal(result.code, 'recipient-domain-not-allowed');
+    assert.match(result.error, /^Some approver or CC email domains aren't allowed for this site\./);
+  });
+
+  it('reports an unreadable registration as an outage, not as unregistered', async (test) => {
+    local(test);
+    test.mock.method(global, 'fetch', async () => Response.json({
+      error: 'Unable to read the site registration. Please try again.', code: 'registration-unavailable',
+    }, { status: 503 }));
+    await assert.rejects(
+      api.getAllPendingRequestsForUser('org', 'site', null, 'token'),
+      (error) => error.status === 503 && /can't check this site's registration right now/i.test(error.message)
+        && !/not registered/i.test(error.message),
+    );
+  });
+
+  it('carries on when the registration can\'t be read during the setup check', async (test) => {
+    global.window = { location: { hostname: 'da.live', search: '?env=ci' } };
+    test.after(() => { delete global.window; });
+    test.mock.method(global, 'fetch', async () => Response.json({
+      error: 'Unable to read the site registration.', code: 'registration-unavailable',
+    }, { status: 503 }));
+    assert.equal(await api.getSetupGap('org', 'site', 'token'), '');
+  });
+
+  it('adds refused recipient domains to the existing email warning', () => {
+    assert.equal(api.emailWarning([]), '');
+    assert.equal(api.emailWarning([{ error: 'Mail unavailable' }]), 'Some notification emails could not be sent.');
+    assert.equal(api.emailWarning([DOMAIN_MSG]), `Some notification emails could not be sent. ${DOMAIN_MSG}`);
+    const notice = fixture().mutationNotice({ emailErrors: [DOMAIN_MSG] }, 'Request rejected.');
+    assert.equal(notice.type, 'info');
+    assert.equal(notice.text, `Request rejected. Some notification emails could not be sent. ${DOMAIN_MSG}`);
   });
 });

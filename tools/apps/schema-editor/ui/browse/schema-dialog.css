@@ -1,0 +1,58 @@
+form {
+  display: grid;
+  gap: 16px;
+}
+
+/* One width, so swapping help text for a shorter error can't resize it: nx-dialog's
+   480px maximum, as the site picker; wider to read pasted JSON. */
+nx-dialog {
+  --nx-dialog-min-width: 480px;
+}
+
+nx-dialog.is-wide {
+  --nx-dialog-min-width: 600px;
+  --nx-dialog-max-width: 600px;
+}
+
+.json {
+  --form-textarea-min-height: 200px;
+}
+
+/* What the author is told about a pasted schema: its upgrade, or a warning. */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: var(--s2-component-s-regular-font-size, 12px);
+  color: var(--s2-gray-800);
+  background: var(--s2-blue-100);
+}
+
+.notice .icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+.notice.is-warning {
+  background: var(--s2-orange-100);
+}
+
+.notice.is-warning .icon {
+  color: var(--s2-orange-900);
+}
+
+.notice-body {
+  display: grid;
+  gap: 4px;
+}
+
+.notice-body p {
+  margin: 0;
+}
+
+.notice-title {
+  font-weight: 700;
+  color: var(--s2-gray-900);
+}
