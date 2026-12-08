@@ -20,12 +20,15 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as api from '../../../../tools/apps/publish-requests-inbox-v2/api.js';
 import * as shared from '../../../../tools/shared/hlx6.js';
+import * as daFolder from '../../../../tools/shared/da-folder.js';
 
 const source = readFileSync(new URL('../../../../tools/apps/publish-requests-inbox-v2/publish-requests-inbox-v2.js', import.meta.url), 'utf8');
 
 function fixture(overrides = {}) {
   const scope = {
     ...api,
+    isDaFolderPath: daFolder.isDaFolderPath,
+    DA_FOLDER_REFUSAL: daFolder.DA_FOLDER_REFUSAL,
     createVersion: async () => ({ success: true }),
     LitElement: class { requestUpdate() { return this; } },
     URL,
@@ -182,6 +185,69 @@ describe('inbox v2 approval handlers', () => {
     canApproveNow: true,
     stepInfo: { current: 1, lastStaffed: 1 },
   };
+
+  // A .da folder holds site configuration and Request Publish data, and on
+  // Helix 6 a previewed /.da/*.json is public: the inbox never approves or
+  // publishes such a request, as the worker refuses it too.
+  describe('requests in a .da folder', () => {
+    const daRow = {
+      ...finalRow, path: '/.da/notes', created: '2026-12-01T00:00:00Z', requester: 'author@example.com',
+    };
+
+    it('refuses to approve one, before reading, publishing or recording', async () => {
+      const calls = [];
+      const app = fixture({
+        checkPublishRequest: async () => { calls.push('read'); return daRow; },
+        publishContent: async () => { calls.push('publish'); return { success: true }; },
+        approveRequests: async () => { calls.push('approve'); return { success: true, completed: [daRow.path] }; },
+      });
+      app._path = daRow.path;
+      app._reviewRequest = daRow;
+      await app.handleApprove();
+      assert.deepEqual(calls, []);
+      assert.deepEqual([app._message.type, app._message.text], ['error', daFolder.DA_FOLDER_REFUSAL]);
+    });
+
+    it('leaves them out of Approve All, approves the rest and says why', async () => {
+      const page = { ...finalRow, created: '2026-12-02T00:00:00Z', requester: 'author@example.com' };
+      const calls = [];
+      const app = fixture({
+        getAllPendingRequestsForUser: async () => (calls.includes('approve /page') ? [daRow] : [page, daRow]),
+        bulkPublishContent: async (_org, _site, paths) => {
+          calls.push(`bulk ${paths.join(' ')}`);
+          return { success: true, links: { self: 'https://admin.example/job' } };
+        },
+        pollJobStatus: async () => ({ success: true, job: { data: { resources: [{ path: '/page', status: 200 }] } } }),
+        approveRequests: async (_org, _site, paths, _token, _step, final) => {
+          calls.push(...paths.map((path) => `approve ${path}`));
+          return final ? { completed: paths } : { advanced: paths };
+        },
+      });
+      app._pendingRequests = [page, daRow];
+      await app.handleApproveAll();
+      assert.deepEqual(calls, ['bulk /page', 'approve /page']);
+      assert.equal(app._message.type, 'error');
+      assert.match(app._message.text, /^1 published\./);
+      assert.ok(app._message.text.includes(`Not approved: /.da/notes. ${daFolder.DA_FOLDER_REFUSAL}`), app._message.text);
+    });
+
+    it('approves nothing when every request it lists is in a .da folder', async () => {
+      const calls = [];
+      const app = fixture({
+        getAllPendingRequestsForUser: async () => { calls.push('list'); return [daRow]; },
+        bulkPublishContent: async () => { calls.push('bulk'); return { success: true }; },
+        approveRequests: async () => { calls.push('approve'); return {}; },
+      });
+      app._pendingRequests = [daRow];
+      await app.handleApproveAll();
+      assert.deepEqual(calls, []);
+      assert.deepEqual(
+        [app._message.type, app._message.text],
+        ['error', `Not approved: /.da/notes. ${daFolder.DA_FOLDER_REFUSAL}`],
+      );
+      assert.equal(app._approveAllProcessing, false);
+    });
+  });
 
   it('replaces spoofed review metadata with worker data and a canonical preview', async () => {
     const app = fixture({

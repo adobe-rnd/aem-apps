@@ -17,6 +17,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import describeInboxPublish from '../../../fixtures/inbox-publish-cases.js';
 import { stubDaFetch } from '../../../fixtures/da-fetch-stub.js';
+import { DA_FOLDER_REFUSAL } from '../../../../tools/shared/da-folder.js';
 
 const load = () => import('../../../../tools/apps/publish-requests-inbox-v2/api.js');
 
@@ -147,5 +148,20 @@ describe('publish-requests-inbox-v2 job polling', () => {
     const result = await api.pollJobStatus(self, 5000, 1);
     assert.equal(result.success, false);
     assert.equal(calls.length, 1);
+  });
+});
+
+// A .da folder holds site configuration and Request Publish data, and on
+// Helix 6 a previewed /.da/*.json is public: the inbox never publishes one.
+describe('publish-requests-inbox-v2 paths in a .da folder', () => {
+  it('never publishes a page in a .da folder, alone or in a bulk publish', async (test) => {
+    const api = await load();
+    test.mock.method(global, 'fetch', async () => assert.fail('nothing may be asked'));
+    const calls = stubDaFetch(() => assert.fail('nothing may be published'));
+    const single = await api.publishContent('org', 'any-site', '/.da/publish-workflow-requests.json');
+    const bulk = await api.bulkPublishContent('org', 'any-site', ['/a', '/foo/.da/b']);
+    assert.deepEqual([single.success, single.error], [false, DA_FOLDER_REFUSAL]);
+    assert.deepEqual([bulk.success, bulk.error], [false, DA_FOLDER_REFUSAL]);
+    assert.deepEqual(calls, []);
   });
 });
