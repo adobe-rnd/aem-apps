@@ -15,7 +15,8 @@
  */
 /* eslint-disable import/no-unresolved, no-console */
 
-import { adminUrl, isHlx6 } from '../../shared/hlx6.js';
+import { adminUrl, askWorkerBackend, v1Backend } from '../../shared/hlx6.js';
+import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
 
 const WORKER_URL = 'https://publish-requests.aem-poc-lab.workers.dev';
 const CI_WORKER_URL = 'https://publish-requests-ci.aem-poc-lab.workers.dev';
@@ -187,26 +188,34 @@ export async function resolveWorkflowConfig(path, org, site, token) {
 /**
  * Preview content via the AEM Admin API so the .aem.page preview is up to date
  * before the publish request notification is sent. Runs client-side under the
- * user's session (the worker never calls Helix).
+ * user's session (the worker never calls Helix). With the user's token, the
+ * worker says where the site is (GET /api/v2/backend), else the admin ping,
+ * else legacy as before (v1Backend). A page in a .da folder is never previewed.
  * @param {string} org - Organization
  * @param {string} site - Site
  * @param {string} path - Content path
- * @returns {Promise<{success: boolean, error?: string}>}
+ * @param {string} [token] - The user's token, to ask the worker
+ * @returns {Promise<{success: boolean, error?: string, backend?: 'hlx6'|'legacy'}>}
+ *   `backend` is where it previewed
  */
-export async function previewContent(org, site, path) {
+export async function previewContent(org, site, path, token) {
+  if (isDaFolderPath(path)) return { success: false, error: DA_FOLDER_REFUSAL };
+  let backend;
   try {
-    const hlx6 = await isHlx6(org, site);
+    const workerBackend = token && askWorkerBackend(getWorkerUrl(), org, site, token);
+    backend = await v1Backend(org, site, workerBackend);
+    const hlx6 = backend === 'hlx6';
     const target = adminUrl('preview', { org, site, path }, hlx6);
     // api.aem.live sends CORS headers itself; admin.hlx.page needs the proxy.
     const url = hlx6 ? target : `${CORS_PROXY}?url=${encodeURIComponent(target)}`;
     const resp = await daFetch(url, { method: 'POST' });
     if (!resp.ok) {
-      return { success: false, error: `Preview failed (${resp.status})` };
+      return { success: false, error: `Preview failed (${resp.status})`, backend };
     }
-    return { success: true };
+    return { success: true, backend };
   } catch (error) {
     console.error('Error previewing content:', error);
-    return { success: false, error: error.message || 'Preview failed' };
+    return { success: false, error: error.message || 'Preview failed', backend };
   }
 }
 
@@ -244,6 +253,7 @@ export async function submitPublishRequest(requestData, token) {
     const {
       org, site, path, comment,
     } = requestData;
+    if (isDaFolderPath(path)) return { success: false, message: DA_FOLDER_REFUSAL };
     const opts = getOpts(token, 'POST', {
       org, site, path, comment,
     });
