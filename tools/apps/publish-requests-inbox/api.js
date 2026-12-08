@@ -468,17 +468,30 @@ export async function createVersion(org, site, path, token) {
 // approver resolution, sheet I/O, and email. Publish/preview stay client-side.
 // ===========================================================================
 
-// A worker 503 `rate-limited` (the API host limited it on a Helix 6 site) as
-// an error with the worker's message (`busy`).
+// The worker's retryable 503s for a Helix 6 requests sheet or workflow config
+// read it couldn't do right now. Legacy sites never get them.
+const UNAVAILABLE_CODES = ['requests-unavailable', 'config-unavailable'];
+const UNAVAILABLE = "The site can't be read right now. Please try again.";
+
+async function readWorkerUnavailable(resp) {
+  if (resp.status !== 503) return null;
+  const body = await resp.clone().json().catch(() => null);
+  return UNAVAILABLE_CODES.includes(body?.code) ? body.error || UNAVAILABLE : null;
+}
+
+// A worker 503 `rate-limited` (the API host limited it on a Helix 6 site), or
+// one of UNAVAILABLE_CODES, as an error with the worker's message (`busy`).
+// Any other failure keeps its handling.
 async function throwIfBusy(resp) {
-  const message = await readWorkerBusy(resp);
+  const message = await readWorkerBusy(resp) ?? await readWorkerUnavailable(resp);
   if (message) throw Object.assign(new Error(message), { busy: true });
 }
 
 /**
  * Resolved approvers (incl. CC, when cc.can-approve) for a path.
  * @returns {Promise<string[]>} Deduplicated authorized emails (empty if none or the
- *   worker refused). Throws the worker's message when the site is busy.
+ *   worker refused). Throws the worker's message when the site is busy, or when
+ *   the worker can't read its config right now (see throwIfBusy).
  */
 export async function getApproversForPath(org, site, path, token) {
   const url = `${getWorkerUrl()}/api/approvers?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}&path=${encodeURIComponent(path)}`;
@@ -492,7 +505,8 @@ export async function getApproversForPath(org, site, path, token) {
 }
 
 /**
- * All pending requests the caller is authorized to approve.
+ * All pending requests the caller is authorized to approve. Throws the worker's
+ * message when the site is busy, or when it can't read the requests right now.
  * @param {string} userEmail - Unused; the worker derives identity from the token.
  */
 export async function getAllPendingRequestsForUser(org, site, userEmail, token) {
@@ -507,7 +521,8 @@ export async function getAllPendingRequestsForUser(org, site, userEmail, token) 
 }
 
 /**
- * All pending requests the caller submitted (their own queue).
+ * All pending requests the caller submitted (their own queue). Throws as
+ * getAllPendingRequestsForUser does.
  * @param {string} userEmail - Unused; the worker scopes by the token identity.
  */
 export async function getAllPendingRequestsByRequester(org, site, userEmail, token) {
@@ -523,7 +538,8 @@ export async function getAllPendingRequestsByRequester(org, site, userEmail, tok
 
 /**
  * The pending request at `path` if the caller can approve it, else null.
- * Throws the worker's message when the site is busy.
+ * Throws the worker's message when the site is busy, or when the worker can't
+ * read its requests right now (see throwIfBusy).
  * @returns {Promise<Object|null>}
  */
 export async function checkPublishRequest(org, site, path, token) {

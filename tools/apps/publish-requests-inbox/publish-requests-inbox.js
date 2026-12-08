@@ -351,7 +351,7 @@ class PublishRequestsApp extends LitElement {
     try {
       pendingRequest = await checkPublishRequest(this._org, this._site, this._path, this.token);
     } catch (error) {
-      // The worker says the site is busy.
+      // The worker says the site is busy, or can't read its requests right now.
       this._state = 'error';
       this._message = { type: 'error', text: error.message };
       return;
