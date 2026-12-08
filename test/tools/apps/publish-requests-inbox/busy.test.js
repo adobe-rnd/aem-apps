@@ -125,6 +125,7 @@ function app(overrides = {}) {
     INFO_ICON: '',
     Promise,
     SITE_BUSY_WAITING: shared.SITE_BUSY_WAITING,
+    isAemApiUrl: shared.isAemApiUrl,
     isDaFolderPath: () => false,
     approveRequests: async () => ({ success: true }),
     createVersion: async () => ({ success: true }),

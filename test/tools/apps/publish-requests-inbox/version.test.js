@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 /* eslint-disable no-underscore-dangle */
-import { describe, it } from 'node:test';
+import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -61,6 +61,7 @@ function app(overrides = {}) {
     approveRequests: async () => ({ success: true }),
     isDaFolderPath: daFolder.isDaFolderPath,
     DA_FOLDER_REFUSAL: daFolder.DA_FOLDER_REFUSAL,
+    isAemApiUrl: shared.isAemApiUrl,
     ...overrides,
   });
   return Object.assign(new App(), {
@@ -263,17 +264,24 @@ describe('v1 inbox DA versions', () => {
       success: false, partial: true, error, job,
     });
     const ended = (state, resources) => failed(`The publish job was ${state}.`, { state, data: { resources } });
-    function approveAll(pollJobStatus) {
+    let recordAs;
+    beforeEach(() => {
+      recordAs = (paths) => ({
+        success: true, approved: paths, notFound: [], unauthorized: [],
+      });
+    });
+    function approveAll(pollJobStatus, self = 'https://api.aem.live/example/sites/website/jobs/live-publish/job-1') {
       const calls = [];
       const inbox = app({
         bulkPublishContent: async () => {
           calls.push('bulk');
-          return { success: true, links: { self: 'https://api.aem.live/example/sites/website/jobs/live-publish/job-1' } };
+          return { success: true, links: { self } };
         },
         pollJobStatus,
+        // The worker's answer: what it recorded, and why it didn't record the rest.
         approveRequests: async (_org, _site, paths) => {
           calls.push(`approve ${paths.join(', ')}`);
-          return { success: true };
+          return recordAs(paths);
         },
         createVersion: async (_org, _site, path) => {
           calls.push(`version ${path}`);
@@ -355,6 +363,80 @@ describe('v1 inbox DA versions', () => {
         type: 'error',
         text: `Published 0 of 4. Publication not confirmed for: /one, /two, /three, /four. Job status check failed: 403. ${CHECK}`,
         pending: PATHS,
+        processing: false,
+      });
+    });
+
+    // The worker records only requests still pending and the caller's to
+    // approve: on Helix 6 only those leave the list, and the rest say why,
+    // never as an author notification failure.
+    it('keeps the requests the worker did not record, and says why', async () => {
+      recordAs = (paths) => ({
+        success: true, approved: paths.filter((p) => p === '/one'), notFound: ['/two'], unauthorized: [],
+      });
+      const { inbox } = approveAll(ended('cancelled', [{ path: '/one', status: 200 }, { path: '/two', status: 304 }]));
+      await inbox.handleApproveAll();
+      assert.deepEqual(outcome(inbox), {
+        type: 'error',
+        text: `Published 2 of 4. Publication not confirmed for: /three, /four. The publish job was cancelled. ${CHECK} Published, but no longer pending, so not recorded: /two.`,
+        pending: ['/two', '/three', '/four'],
+        processing: false,
+      });
+    });
+
+    it('keeps every published request when the approval was not recorded', async () => {
+      recordAs = () => ({ success: false, error: 'Publish requests changed while saving. Please retry.' });
+      const { inbox, calls } = approveAll(ended('expired', [{ path: '/one', status: 200 }, { path: '/two', status: 200 }]));
+      await inbox.handleApproveAll();
+      assert.deepEqual(calls, ['bulk', 'approve /one, /two', 'version /one', 'version /two']);
+      assert.deepEqual(outcome(inbox), {
+        type: 'error',
+        text: `Published 2 of 4. Publication not confirmed for: /three, /four. The publish job was expired. ${CHECK} Published, but the approval wasn't recorded for: /one, /two (Publish requests changed while saving. Please retry.). Refresh to check them.`,
+        pending: PATHS,
+        processing: false,
+      });
+      assert.doesNotMatch(inbox._message.text, /Author notification/);
+    });
+
+    it('keeps a request the caller may not approve after a completed job too', async () => {
+      recordAs = (paths) => ({
+        success: true, approved: paths.filter((p) => p !== '/four'), notFound: [], unauthorized: ['/four'],
+      });
+      const { inbox } = approveAll(async () => ({
+        success: true, job: { state: 'stopped', data: { resources: PATHS.map((path) => ({ path, status: 200 })) } },
+      }));
+      await inbox.handleApproveAll();
+      assert.deepEqual(outcome(inbox), {
+        type: 'error',
+        text: "All 4 requests published. Published, but not recorded: you can't approve /four.",
+        pending: ['/four'],
+        processing: false,
+      });
+    });
+
+    it('names a request the worker left out of its answer', async () => {
+      recordAs = () => ({
+        success: true, approved: ['/one'], notFound: [], unauthorized: [],
+      });
+      const { inbox } = approveAll(ended('cancelled', [{ path: '/one', status: 200 }, { path: '/two', status: 200 }]));
+      await inbox.handleApproveAll();
+      assert.match(inbox._message.text, /Published, but the approval wasn't recorded for: \/two\. Refresh to check them\.$/);
+      assert.deepEqual(inbox._pendingRequests.map((row) => row.path), ['/two', '/three', '/four']);
+    });
+
+    // Legacy sites keep their answers, the optimistic list included.
+    it('keeps the legacy answers when the worker records only some requests', async () => {
+      recordAs = (paths) => ({
+        success: true, approved: paths.filter((p) => p === '/one'), notFound: ['/two'], unauthorized: [],
+      });
+      const { inbox } = approveAll(async () => ({
+        success: true, job: { data: { resources: [{ path: '/one', status: 200 }, { path: '/two', status: 200 }] } },
+      }), 'https://admin.example/job');
+      await inbox.handleApproveAll();
+      assert.deepEqual(outcome(inbox), {
+        type: 'error',
+        text: 'Published 2 of 4. Publication not confirmed for: /three, /four.',
+        pending: ['/three', '/four'],
         processing: false,
       });
     });
