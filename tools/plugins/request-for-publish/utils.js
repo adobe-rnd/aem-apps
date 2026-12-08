@@ -15,7 +15,10 @@
  */
 /* eslint-disable import/no-unresolved, no-console */
 
-import { adminUrl, askWorkerBackend, v1Backend } from '../../shared/hlx6.js';
+import {
+  adminUrl, askWorkerBackend, isRateLimited, pacedAemApiFetch, SITE_BUSY, v1Backend,
+  workerBusyMessage,
+} from '../../shared/hlx6.js';
 import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
 
 const WORKER_URL = 'https://publish-requests.aem-poc-lab.workers.dev';
@@ -113,15 +116,17 @@ export async function resolveWorkflowConfig(path, org, site, token) {
   const configResp = await fetch(`${base}/api/config?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}`, opts);
   if (!configResp.ok) {
     const unregistered = configResp.status === 403 && await isSiteUnregistered(org, site, token);
+    const busy = configResp.status === 503
+      && workerBusyMessage(503, await configResp.json().catch(() => null));
+    let error = `Could not load the publish workflow configuration (${configResp.status}).`;
+    if (configResp.status === 403) error = 'You do not have access to this site, or it is not set up for the publish workflow.';
     return {
       approvers: [],
       cc: [],
       source: unregistered ? 'unregistered' : 'error',
       commentsRequired: false,
       commentsMinLength: 10,
-      error: configResp.status === 403
-        ? 'You do not have access to this site, or it is not set up for the publish workflow.'
-        : `Could not load the publish workflow configuration (${configResp.status}).`,
+      error: busy || error,
     };
   }
   const { config } = await configResp.json();
@@ -145,6 +150,8 @@ export async function resolveWorkflowConfig(path, org, site, token) {
   // Approvers/CC are resolved server-side (matching + DL-group expansion).
   const approversResp = await fetch(`${base}/api/approvers?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}&path=${encodeURIComponent(path)}`, opts);
   if (!approversResp.ok) {
+    const busy = approversResp.status === 503
+      && workerBusyMessage(503, await approversResp.json().catch(() => null));
     return {
       approvers: [],
       cc: [],
@@ -154,7 +161,7 @@ export async function resolveWorkflowConfig(path, org, site, token) {
       accentColor,
       accentColorHover,
       supportContact,
-      error: `Could not resolve approvers (${approversResp.status}).`,
+      error: busy || `Could not resolve approvers (${approversResp.status}).`,
     };
   }
   const { approvers = [], cc = [] } = await approversResp.json();
@@ -191,14 +198,18 @@ export async function resolveWorkflowConfig(path, org, site, token) {
  * user's session (the worker never calls Helix). With the user's token, the
  * worker says where the site is (GET /api/v2/backend), else the admin ping,
  * else legacy as before (v1Backend). A page in a .da folder is never previewed.
+ * On Helix 6 the preview goes at the site's pace and waits while the site is
+ * rate-limited (pacedAemApiFetch); `busy` says it gave up on that.
  * @param {string} org - Organization
  * @param {string} site - Site
  * @param {string} path - Content path
  * @param {string} [token] - The user's token, to ask the worker
- * @returns {Promise<{success: boolean, error?: string, backend?: 'hlx6'|'legacy'}>}
- *   `backend` is where it previewed
+ * @param {Object} [options]
+ * @param {(ms: number) => void} [options.onWait] - called before a wait for the site
+ * @returns {Promise<{success: boolean, error?: string, busy?: boolean,
+ *   backend?: 'hlx6'|'legacy'}>} `backend` is where it previewed
  */
-export async function previewContent(org, site, path, token) {
+export async function previewContent(org, site, path, token, { onWait } = {}) {
   if (isDaFolderPath(path)) return { success: false, error: DA_FOLDER_REFUSAL };
   let backend;
   try {
@@ -207,13 +218,24 @@ export async function previewContent(org, site, path, token) {
     const hlx6 = backend === 'hlx6';
     const target = adminUrl('preview', { org, site, path }, hlx6);
     // api.aem.live sends CORS headers itself; admin.hlx.page needs the proxy.
-    const url = hlx6 ? target : `${CORS_PROXY}?url=${encodeURIComponent(target)}`;
-    const resp = await daFetch(url, { method: 'POST' });
+    const resp = hlx6
+      ? await pacedAemApiFetch(daFetch, target, { method: 'POST' }, { idempotent: true, onWait })
+      : await daFetch(`${CORS_PROXY}?url=${encodeURIComponent(target)}`, { method: 'POST' });
+    if (hlx6 && isRateLimited(resp)) {
+      return {
+        success: false, busy: true, error: SITE_BUSY, backend,
+      };
+    }
     if (!resp.ok) {
       return { success: false, error: `Preview failed (${resp.status})`, backend };
     }
     return { success: true, backend };
   } catch (error) {
+    if (error.rateLimited) {
+      return {
+        success: false, busy: true, error: SITE_BUSY, backend,
+      };
+    }
     console.error('Error previewing content:', error);
     return { success: false, error: error.message || 'Preview failed', backend };
   }

@@ -145,6 +145,7 @@ class RequestForPublishPlugin extends LitElement {
 
   get _submitButtonLabel() {
     if (this._submitPhase === 'previewing') return 'Previewing content...';
+    if (this._submitPhase === 'waiting') return 'Site is busy, waiting...';
     if (this._submitPhase === 'submitting') return 'Submitting request...';
     return 'Request Publish';
   }
@@ -240,11 +241,15 @@ class RequestForPublishPlugin extends LitElement {
     // Preview content first so .aem.page is up to date for approvers. On Helix 6
     // a failed preview stops the request; legacy sites send it anyway, as before.
     this._submitPhase = 'previewing';
-    const preview = await previewContent(org, site, this.contentPath, this.token);
+    const preview = await previewContent(org, site, this.contentPath, this.token, {
+      onWait: () => { this._submitPhase = 'waiting'; },
+    });
     if (!preview.success && preview.backend === 'hlx6') {
       this._isSubmitting = false;
       this._submitPhase = '';
-      this._message = { type: 'error', text: `${preview.error}. The request was not sent.` };
+      const text = preview.busy ? `The request was not sent. ${preview.error}`
+        : `${preview.error}. The request was not sent.`;
+      this._message = { type: 'error', text };
       return;
     }
 
