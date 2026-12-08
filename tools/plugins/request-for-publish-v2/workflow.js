@@ -393,10 +393,46 @@ export function createClient({
     return backend;
   }
 
+  const invalidList = () => failure('The workflow service returned an invalid request list.');
+
   async function list(context, extra = {}) {
     const result = await json(`${API}/requests`, context, null, extra);
-    if (!Array.isArray(result.requests)) throw failure('The workflow service returned an invalid request list.');
+    if (!Array.isArray(result.requests)) throw invalidList();
     return result.requests;
+  }
+
+  // Whether the worker answered 404 for the one-call load: a worker without
+  // GET /api/v2/panel, which gets the separate loads from then on.
+  let separateLoads = false;
+
+  // The page load as [config answer, approvers answer, own, approvable, page]:
+  // one call to GET /api/v2/panel (worker#42), whose answer is the five below
+  // put together, for 3 api.aem.live calls on Helix 6 instead of 13; on its
+  // 404, the five separate loads.
+  async function loadPage(context) {
+    if (!separateLoads) {
+      try {
+        const result = await json(`${API}/panel`, context, null, { path: context.path });
+        const { requester, approver, page } = result.requests || {};
+        if (![requester, approver, page].every(Array.isArray)) throw invalidList();
+        const {
+          config, approvers, cc, workflow, steps,
+        } = result;
+        return [{ config }, {
+          approvers, cc, workflow, steps,
+        }, requester, approver, page];
+      } catch (error) {
+        if (error.status !== 404) throw error;
+        separateLoads = true;
+      }
+    }
+    return Promise.all([
+      json(`${API}/config`, context),
+      json(`${API}/approvers`, context, null, { path: context.path }),
+      list(context, { role: 'requester', path: context.path }),
+      list(context, { role: 'approver', path: context.path }),
+      list(context, { role: 'page', path: context.path }),
+    ]);
   }
 
   async function revalidate(context, expected, role) {
@@ -465,18 +501,13 @@ export function createClient({
 
   return {
     async load(context) {
-      const [configResult, people, own, approvable, page] = await Promise.all([
-        json(`${API}/config`, context),
-        json(`${API}/approvers`, context, null, { path: context.path }),
-        list(context, { role: 'requester', path: context.path }),
-        list(context, { role: 'approver', path: context.path }),
-        list(context, { role: 'page', path: context.path }),
-      ]).catch((error) => {
+      const loaded = await loadPage(context).catch((error) => {
         if (!isUnregistered(error)) throw error;
         throw failure(`This site isn't registered for publish requests yet. ${SETUP_HINT}`, {
           status: 403, code: 'site-not-registered', setup: true,
         });
       });
+      const [configResult, people, own, approvable, page] = loaded;
       if (!configResult.config) {
         throw failure(`The publish workflow is not configured for this site. ${SETUP_HINT}`, { setup: true });
       }
