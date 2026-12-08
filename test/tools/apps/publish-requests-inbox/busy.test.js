@@ -15,9 +15,9 @@
  */
 /* eslint-disable no-underscore-dangle */
 // The API host rate-limits a Helix 6 site for 60 s; a refused preflight looks
-// like a network error (daFetch's own 500). The v1 inbox waits for the site,
-// then says it is busy. The worker answers 503 `rate-limited` when it is the
-// one the API host limited.
+// like a network error (daFetch's own 500). The v1 inbox publishes at most once
+// and says the site is busy. The worker answers 503 `rate-limited` when it is
+// the one the API host limited.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -31,32 +31,33 @@ const BUSY = 'The site is busy right now. Try again in about a minute.';
 const WAITING = 'The site is busy right now. Waiting about a minute before trying again…';
 const limited = () => new Response(null, { status: 429, headers: { 'retry-after': '60' } });
 const blocked = () => new Response(null, { status: 500, statusText: 'Failed to fetch' });
-const answering = (answers) => () => (answers.length > 1 ? answers.shift() : answers[0])();
 
 describe('v1 inbox publishing while a Helix 6 site is busy', () => {
-  it('waits for the site and publishes', async (test) => {
+  // The user's next click checks the request again; a publish sent later might
+  // publish a request that changed meanwhile.
+  it('publishes at most once and says the site is busy at once, for one page and in bulk', async (test) => {
     const api = await load();
     test.mock.method(global, 'fetch', pingFetch(['org/busy-publish']));
-    fakeApiClock(test);
-    const calls = stubDaFetch(answering([limited, () => Response.json({ live: { status: 200 } })]));
-    const waits = [];
-    const result = await api.publishContent('org', 'busy-publish', '/drafts/x', undefined, { onWait: (ms) => waits.push(ms) });
-    assert.equal(result.success, true);
+    const clock = fakeApiClock(test);
+    const calls = stubDaFetch(limited);
+    assert.deepEqual(await api.publishContent('org', 'busy-publish', '/drafts/x'), { success: false, error: BUSY });
     assert.deepEqual(calls.map(({ url, opts }) => [url, opts.method]), [
       ['https://api.aem.live/org/sites/busy-publish/live/drafts/x', 'POST'],
-      ['https://api.aem.live/org/sites/busy-publish/live/drafts/x', 'POST'],
     ]);
-    assert.deepEqual(waits, [60000, 0]);
+    assert.deepEqual(clock.sleeps, []);
+    const later = stubDaFetch(blocked);
+    assert.deepEqual(await api.bulkPublishContent('org', 'busy-publish', ['/a']), { success: false, error: BUSY });
+    assert.equal(later.length, 0);
   });
 
-  it('says the site is busy when it stays busy, for one page and in bulk', async (test) => {
+  it('says the site is busy after one network error, for one page and in bulk', async (test) => {
     const api = await load();
     test.mock.method(global, 'fetch', pingFetch(['org/still-busy']));
     fakeApiClock(test);
     const calls = stubDaFetch(blocked);
     assert.deepEqual(await api.publishContent('org', 'still-busy', '/drafts/x'), { success: false, error: BUSY });
-    assert.equal(calls.length, 2);
-    stubDaFetch(limited);
+    assert.equal(calls.length, 1);
+    stubDaFetch(blocked);
     assert.deepEqual(await api.bulkPublishContent('org', 'still-busy', ['/a']), { success: false, error: BUSY });
   });
 
@@ -86,6 +87,14 @@ describe("v1 inbox and the worker's busy answer", () => {
     await assert.rejects(api.getAllPendingRequestsForUser('org', 'site', null, 'tok'), { message: BUSY });
     await assert.rejects(api.getAllPendingRequestsByRequester('org', 'site', null, 'tok'), { message: BUSY });
     await assert.rejects(api.checkPublishRequest('org', 'site', '/x', 'tok'), { message: BUSY });
+  });
+
+  it("throws the worker's busy message for the approvers, and its refusal too, never an empty list", async (test) => {
+    const api = await load();
+    worker(test, busy);
+    await assert.rejects(api.getApproversForPath('org', 'site', '/x', 'tok'), { message: BUSY });
+    worker(test, () => Response.json({ error: 'Admin status check failed' }, { status: 403 }));
+    await assert.rejects(api.getApproversForPath('org', 'site', '/x', 'tok'), { message: 'Could not check the approvers (403).' });
   });
 
   it('keeps an older worker\'s refusal as an empty list, as before', async (test) => {
@@ -134,30 +143,20 @@ describe('v1 inbox UI while the site is busy', () => {
     assert.deepEqual({ ...inbox._message }, { type: 'error', text: BUSY });
   });
 
-  it('says it waits for the site while publishing one page', async () => {
-    const seen = [];
+  it("shows the worker's busy message for the approvers, not that the user may not approve", async () => {
     const inbox = app({
-      publishContent: async (org, site, path, token, { onWait }) => {
-        onWait(60000);
-        // eslint-disable-next-line no-use-before-define
-        seen.push({ ...inbox._message });
-        return { success: true };
-      },
+      checkPublishRequest: async () => ({ path: '/page', status: 'pending' }),
+      getApproversForPath: async () => { throw new Error(BUSY); },
     });
-    await inbox.handleApprove();
-    assert.deepEqual(seen, [{ type: 'info', text: WAITING }]);
-    assert.equal(inbox._state, 'approved');
+    await inbox.initReview();
+    assert.equal(inbox._state, 'error');
+    assert.deepEqual({ ...inbox._message }, { type: 'error', text: BUSY });
   });
 
-  it('says it waits for the site while bulk publishing and watching the job', async () => {
+  it('says it waits for the site while watching the job', async () => {
     const seen = [];
     const inbox = app({
-      bulkPublishContent: async (org, site, paths, token, { onWait }) => {
-        onWait(60000);
-        // eslint-disable-next-line no-use-before-define
-        seen.push(['bulk', { ...inbox._message }]);
-        return { success: true, links: { self: 'https://api.aem.live/example/sites/website/jobs/live-publish/j' } };
-      },
+      bulkPublishContent: async () => ({ success: true, links: { self: 'https://api.aem.live/example/sites/website/jobs/live-publish/j' } }),
       pollJobStatus: async (self, { onWait }) => {
         onWait(60000);
         // eslint-disable-next-line no-use-before-define
@@ -167,6 +166,6 @@ describe('v1 inbox UI while the site is busy', () => {
     });
     inbox._pendingRequests = [{ path: '/page' }];
     await inbox.handleApproveAll();
-    assert.deepEqual(seen, [['bulk', { type: 'info', text: WAITING }], ['job', { type: 'info', text: WAITING }]]);
+    assert.deepEqual(seen, [['job', { type: 'info', text: WAITING }]]);
   });
 });

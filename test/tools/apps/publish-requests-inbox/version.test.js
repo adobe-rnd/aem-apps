@@ -20,6 +20,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as shared from '../../../../tools/shared/hlx6.js';
 import * as daFolder from '../../../../tools/shared/da-folder.js';
+import fakeApiClock from '../../../fixtures/api-clock.js';
 
 // The app and api.js import from da.live at load time, so the tests run their source in a VM.
 const read = (path) => readFileSync(new URL(`../../../../tools/apps/publish-requests-inbox/${path}`, import.meta.url), 'utf8');
@@ -38,6 +39,8 @@ function versionApi(daFetch, {
     DA_ADMIN: 'https://admin.da.live',
     siteBackend,
     createSourceVersion: shared.createSourceVersion,
+    isRateLimited: shared.isRateLimited,
+    SITE_BUSY: shared.SITE_BUSY,
     daFetch,
     console: { warn: () => {} },
     JSON,
@@ -133,6 +136,18 @@ describe('v1 inbox DA versions', () => {
     }, { hlx6: true });
     assert.equal((await createVersion('example', 'website', '/page')).success, true);
     assert.equal(count, 2);
+  });
+
+  it('says the site is busy when the API host still rate-limits the version', async (test) => {
+    fakeApiClock(test);
+    const limited = versionApi(async () => new Response(null, { status: 429, headers: { 'retry-after': '60' } }), { hlx6: true });
+    assert.deepEqual({ ...await limited.createVersion('example', 'website', '/page') }, {
+      success: false, busy: true, error: shared.SITE_BUSY,
+    });
+    const blocked = versionApi(async () => { throw new TypeError('Failed to fetch'); }, { hlx6: true });
+    assert.deepEqual({ ...await blocked.createVersion('example', 'website', '/blocked') }, {
+      success: false, busy: true, error: shared.SITE_BUSY,
+    });
   });
 
   it('versions in the source bus when the admin ping flags the site, with no sidekick read', async (test) => {
@@ -453,6 +468,22 @@ describe('v1 inbox DA versions', () => {
     assert.equal(await inbox.versionPublishedPaths(paths), '');
     assert.deepEqual(calls, paths);
     assert.equal(peak, 6);
+  });
+
+  it('stops versioning at the first busy answer and names the pages left without a version', async () => {
+    const calls = [];
+    const inbox = app({
+      createVersion: async (_org, _site, path) => {
+        calls.push(path);
+        return path === '/page-2' ? { success: false, busy: true, error: shared.SITE_BUSY } : { success: true };
+      },
+    });
+    const paths = Array.from({ length: 8 }, (_, index) => `/page-${index}`);
+    assert.equal(
+      await inbox.versionPublishedPaths(paths),
+      ' The site was busy, so no DA version was created for: /page-2, /page-6, /page-7.',
+    );
+    assert.deepEqual(calls, paths.slice(0, 6));
   });
 
   it('does not approve or version a bulk response without a job link', async () => {
