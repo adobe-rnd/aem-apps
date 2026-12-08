@@ -16,7 +16,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import describeInboxPublish from '../../../fixtures/inbox-publish-cases.js';
-import { stubDaFetch } from '../../../fixtures/da-fetch-stub.js';
+import { pingFetch, stubDaFetch } from '../../../fixtures/da-fetch-stub.js';
+import fakeApiClock from '../../../fixtures/api-clock.js';
 import { DA_FOLDER_REFUSAL } from '../../../../tools/shared/da-folder.js';
 
 const load = () => import('../../../../tools/apps/publish-requests-inbox-v2/api.js');
@@ -100,8 +101,9 @@ describe('publish-requests-inbox-v2 job polling', () => {
   const resources = [{ path: '/a', status: 200 }];
   const onlyReads = (calls) => calls.every(({ url, opts }) => url === `${self}/details` && !opts.method);
 
-  it('keeps polling through 429, 5xx and network errors until the job ends', async () => {
+  it('keeps polling through 429, 5xx and network errors until the job ends', async (test) => {
     const api = await load();
+    fakeApiClock(test);
     const answers = [
       () => new Response('', { status: 503 }),
       () => Response.json({ state: 'running', data: { resources: [] } }),
@@ -115,6 +117,37 @@ describe('publish-requests-inbox-v2 job polling', () => {
     assert.deepEqual(result.job.data.resources, resources);
     assert.equal(calls.length, 5);
     assert.equal(onlyReads(calls), true);
+  });
+
+  it('waits out the rate limit, giving the watch that much more time, and says so', async (test) => {
+    const api = await load();
+    fakeApiClock(test);
+    const answers = [
+      () => new Response(null, { status: 429, headers: { 'retry-after': '60' } }),
+      () => new Response(null, { status: 500, statusText: 'Failed to fetch' }),
+      () => Response.json({ state: 'stopped', data: { resources } }),
+    ];
+    const calls = stubDaFetch(() => answers.shift()());
+    const waits = [];
+    const result = await api.pollJobStatus(self, 5000, 1, { onWait: (ms) => waits.push(ms) });
+    assert.equal(result.success, true);
+    assert.equal(calls.length, 3);
+    assert.deepEqual(waits, [60000, 60000]);
+  });
+
+  it('says the site was busy when the rate limit outlasts the watch', async (test) => {
+    const api = await load();
+    fakeApiClock(test);
+    let first = true;
+    stubDaFetch(() => {
+      if (!first) return new Response(null, { status: 429, headers: { 'retry-after': '60' } });
+      first = false;
+      return Response.json({ state: 'running', data: { resources } });
+    });
+    const result = await api.pollJobStatus(self, 60000, 2000);
+    assert.equal(result.success, false);
+    assert.deepEqual(result.job.data.resources, resources);
+    assert.equal(result.error, 'The site is busy right now, so the publish job could not be checked.');
   });
 
   ['cancelled', 'expired'].forEach((state) => {
@@ -166,5 +199,52 @@ describe('publish-requests-inbox-v2 paths in a .da folder', () => {
     assert.deepEqual([single.success, single.error], [false, DA_FOLDER_REFUSAL]);
     assert.deepEqual([bulk.success, bulk.error], [false, DA_FOLDER_REFUSAL]);
     assert.deepEqual(calls, []);
+  });
+});
+
+// The API host rate-limits a Helix 6 site for 60 s; a refused preflight looks
+// like a network error (daFetch's own 500). The inbox waits for the site, then
+// says it is busy.
+describe('publish-requests-inbox-v2 publishing while a Helix 6 site is busy', () => {
+  const BUSY = 'The site is busy right now. Try again in about a minute.';
+  const limited = () => new Response(null, { status: 429, headers: { 'retry-after': '60' } });
+  const blocked = () => new Response(null, { status: 500, statusText: 'Failed to fetch' });
+
+  it('waits for the site and publishes', async (test) => {
+    const api = await load();
+    test.mock.method(global, 'fetch', pingFetch(['org/busy-publish']));
+    fakeApiClock(test);
+    const answers = [limited, () => Response.json({ live: { status: 200 } })];
+    const calls = stubDaFetch(() => answers.shift()());
+    const waits = [];
+    const result = await api.publishContent('org', 'busy-publish', '/drafts/x', { onWait: (ms) => waits.push(ms) });
+    assert.equal(result.success, true);
+    assert.deepEqual(calls.map(({ url }) => url), [
+      'https://api.aem.live/org/sites/busy-publish/live/drafts/x',
+      'https://api.aem.live/org/sites/busy-publish/live/drafts/x',
+    ]);
+    assert.deepEqual(waits, [60000]);
+  });
+
+  it('says the site is busy when it stays busy, for one page and in bulk', async (test) => {
+    const api = await load();
+    test.mock.method(global, 'fetch', pingFetch(['org/still-busy']));
+    fakeApiClock(test);
+    const calls = stubDaFetch(blocked);
+    assert.deepEqual(await api.publishContent('org', 'still-busy', '/drafts/x'), { success: false, error: BUSY });
+    assert.equal(calls.length, 2);
+    stubDaFetch(limited);
+    assert.deepEqual(await api.bulkPublishContent('org', 'still-busy', ['/a']), { success: false, error: BUSY });
+  });
+
+  it('keeps legacy publishing as before: no wait, no retry', async (test) => {
+    const api = await load();
+    test.mock.method(global, 'fetch', pingFetch([]));
+    fakeApiClock(test);
+    const calls = stubDaFetch(blocked);
+    const result = await api.publishContent('org', 'legacy-busy', '/drafts/x');
+    assert.equal(result.success, false);
+    assert.match(result.error, /^Publish failed: 500/);
+    assert.equal(calls.length, 1);
   });
 });

@@ -114,6 +114,33 @@ describe('inbox v2 API', () => {
     });
   });
 
+  it("shows the worker's busy answer once, in its own words", async (test) => {
+    global.window = { location: { hostname: 'localhost', search: '' } };
+    test.after(() => { delete global.window; });
+    const busy = 'The site is busy right now. Try again in about a minute.';
+    test.mock.method(global, 'fetch', async () => Response.json(
+      { error: busy, code: 'rate-limited', retryAfter: 60 },
+      { status: 503, headers: { 'retry-after': '60' } },
+    ));
+    await assert.rejects(
+      api.getAllPendingRequestsForUser('org', 'site', null, 'token'),
+      (error) => error.message === busy && error.status === 503,
+    );
+  });
+
+  it("shows a worker outage's own message once, with its status", async (test) => {
+    global.window = { location: { hostname: 'localhost', search: '' } };
+    test.after(() => { delete global.window; });
+    test.mock.method(global, 'fetch', async () => Response.json(
+      { error: "Can't check permissions right now.", code: 'permission-check-unavailable' },
+      { status: 503 },
+    ));
+    await assert.rejects(
+      api.checkPublishRequest('org', 'site', '/page', 'token'),
+      { message: "Can't check permissions right now. (503)" },
+    );
+  });
+
   it('preserves successful mutation email warnings and failure status', async (test) => {
     global.window = { location: { hostname: 'localhost', search: '' } };
     test.after(() => { delete global.window; });
@@ -185,6 +212,55 @@ describe('inbox v2 approval handlers', () => {
     canApproveNow: true,
     stepInfo: { current: 1, lastStaffed: 1 },
   };
+
+  // While a Helix 6 publish waits for the busy site, the inbox says so.
+  describe('waiting for a busy site', () => {
+    const WAITING = 'The site is busy right now. Waiting about a minute before trying again…';
+    const row = { ...finalRow, created: '2026-12-02T00:00:00Z', requester: 'author@example.com' };
+
+    it('says it waits while publishing one page', async () => {
+      const seen = [];
+      const app = fixture({
+        SITE_BUSY_WAITING: WAITING,
+        checkPublishRequest: async () => row,
+        publishContent: async (org, site, path, { onWait }) => {
+          onWait(60000);
+          // eslint-disable-next-line no-use-before-define
+          seen.push({ ...app._message });
+          return { success: true };
+        },
+        approveRequests: async () => ({ success: true, completed: ['/page'] }),
+      });
+      app._reviewRequest = row;
+      await app.handleApprove();
+      assert.deepEqual(seen, [{ type: 'info', text: WAITING }]);
+      assert.equal(app._state, 'approved');
+    });
+
+    it('says it waits while bulk publishing and watching the job', async () => {
+      const seen = [];
+      const app = fixture({
+        SITE_BUSY_WAITING: WAITING,
+        getAllPendingRequestsForUser: async () => (seen.length ? [] : [row]),
+        bulkPublishContent: async (org, site, paths, { onWait }) => {
+          onWait(60000);
+          // eslint-disable-next-line no-use-before-define
+          seen.push(['bulk', { ...app._message }]);
+          return { success: true, links: { self: 'https://api.aem.live/example/sites/website/jobs/live-publish/j' } };
+        },
+        pollJobStatus: async (self, maxWaitMs, intervalMs, { onWait }) => {
+          onWait(60000);
+          // eslint-disable-next-line no-use-before-define
+          seen.push(['job', { ...app._message }]);
+          return { success: true, job: { data: { resources: [{ path: '/page', status: 200 }] } } };
+        },
+        approveRequests: async (_org, _site, paths) => ({ completed: paths }),
+      });
+      app._pendingRequests = [row];
+      await app.handleApproveAll();
+      assert.deepEqual(seen, [['bulk', { type: 'info', text: WAITING }], ['job', { type: 'info', text: WAITING }]]);
+    });
+  });
 
   // A .da folder holds site configuration and Request Publish data, and on
   // Helix 6 a previewed /.da/*.json is public: the inbox never approves or
