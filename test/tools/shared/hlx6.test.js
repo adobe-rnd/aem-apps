@@ -309,3 +309,91 @@ describe('writeBackend', () => {
     assert.equal(await shared.writeBackend('org', 'wb-5', undefined, offline), null);
   });
 });
+
+// The v1 plugin and inbox can't read `backend` from v1 worker answers, which
+// don't change, so they ask GET /api/v2/backend (publish-requests-worker#42).
+describe('askWorkerBackend', () => {
+  const WORKER = 'https://worker.example';
+  function workerFetch(answer) {
+    const calls = [];
+    const fetchFn = async (url, init) => {
+      calls.push({ url, init });
+      return answer(url);
+    };
+    return { fetchFn, calls };
+  }
+
+  it('asks the worker with the user\'s token and takes its hlx6 or legacy', async () => {
+    const hlx6 = workerFetch(() => Response.json({ backend: 'hlx6' }));
+    assert.equal(await shared.askWorkerBackend(WORKER, 'org', 'awb-1', 'tok', hlx6.fetchFn), 'hlx6');
+    assert.equal(hlx6.calls[0].url, `${WORKER}/api/v2/backend?org=org&site=awb-1`);
+    assert.equal(hlx6.calls[0].init.headers.Authorization, 'Bearer tok');
+    assert.ok(hlx6.calls[0].init.signal, 'the ask has no time limit');
+    const legacy = workerFetch(() => Response.json({ backend: 'legacy' }));
+    assert.equal(await shared.askWorkerBackend(WORKER, 'org', 'awb-2', 'tok', legacy.fetchFn), 'legacy');
+  });
+
+  it('is null when the worker can\'t say', async () => {
+    const answers = [
+      () => Response.json({ backend: 'unknown' }),
+      () => Response.json({ error: 'Not found' }, { status: 404 }),
+      () => new Response('unavailable', { status: 503 }),
+      () => new Response('not json', { status: 200 }),
+      () => { throw new TypeError('Failed to fetch'); },
+    ];
+    const results = await Promise.all(answers.map((answer, index) => shared.askWorkerBackend(
+      WORKER,
+      'org',
+      `awb-none-${index}`,
+      'tok',
+      workerFetch(answer).fetchFn,
+    )));
+    assert.deepEqual(results, [null, null, null, null, null]);
+  });
+
+  it('asks once per site and page load, and again after no answer', async () => {
+    let backend = 'unknown';
+    const { fetchFn, calls } = workerFetch(() => Response.json({ backend }));
+    assert.equal(await shared.askWorkerBackend(WORKER, 'org', 'awb-3', 'tok', fetchFn), null);
+    backend = 'hlx6';
+    assert.equal(await shared.askWorkerBackend(WORKER, 'org', 'awb-3', 'tok', fetchFn), 'hlx6');
+    backend = 'legacy';
+    assert.equal(await shared.askWorkerBackend(WORKER, 'org', 'awb-3', 'tok', fetchFn), 'hlx6');
+    assert.equal(calls.length, 2);
+  });
+});
+
+describe('v1Backend', () => {
+  const hlx6Ping = () => pingFetch({ 'x-api-upgrade-available': 'true' });
+
+  it('takes the worker\'s hlx6 for a pinned site, even when the ping fails', async () => {
+    assert.equal(await shared.v1Backend('org', 'v1b-1', Promise.resolve('hlx6'), pingFetch({}, 503).fetchFn), 'hlx6');
+  });
+
+  it('takes the worker\'s legacy, an operator\'s da pin, over a Helix 6 ping', async () => {
+    assert.equal(await shared.v1Backend('org', 'v1b-2', 'legacy', hlx6Ping().fetchFn), 'legacy');
+  });
+
+  it('asks the ping when the worker can\'t say', async () => {
+    assert.equal(await shared.v1Backend('org', 'v1b-3', Promise.resolve(null), hlx6Ping().fetchFn), 'hlx6');
+    assert.equal(await shared.v1Backend('org', 'v1b-4', null, pingFetch().fetchFn), 'legacy');
+    assert.equal(await shared.v1Backend('org', 'v1b-5', Promise.reject(new Error('x')), hlx6Ping().fetchFn), 'hlx6');
+  });
+
+  it('falls back to legacy, as before Helix 6, when neither can say', async () => {
+    assert.equal(await shared.v1Backend('org', 'v1b-6', Promise.resolve(null), pingFetch({}, 503).fetchFn), 'legacy');
+    const offline = async () => { throw new TypeError('Failed to fetch'); };
+    assert.equal(await shared.v1Backend('org', 'v1b-7', undefined, offline), 'legacy');
+  });
+
+  it('pings while the worker is asked, so a slow worker adds no wait to the ping', async () => {
+    const ping = pingFetch();
+    let answer;
+    const worker = new Promise((resolve) => { answer = resolve; });
+    const backend = shared.v1Backend('org', 'v1b-8', worker, ping.fetchFn);
+    await new Promise((resolve) => { setImmediate(resolve); });
+    assert.equal(ping.calls.length, 1);
+    answer('hlx6');
+    assert.equal(await backend, 'hlx6');
+  });
+});
