@@ -448,9 +448,11 @@ export function createClient({
 
   // A preview or publish that gave up on a busy site (`rateLimited`) never ran.
   async function contentAction(action, context, label, onPhase) {
+    const phase = label === 'Publish' ? 'Publishing page…' : 'Updating preview…';
+    onPhase(phase);
     let resp;
     try {
-      resp = await action(context, { onWait: () => onPhase(SITE_BUSY_WAITING) });
+      resp = await action(context, { onWait: (ms) => onPhase(ms ? SITE_BUSY_WAITING : phase) });
     } catch (error) {
       if (error.rateLimited) throw failure(error.message);
       throw failure(`${label} could not be confirmed. Check the live page before taking another action.`, { publishUnknown: label === 'Publish' });
@@ -549,7 +551,6 @@ export function createClient({
         if (saved?.ok !== true) throw failure('The editor could not confirm current edits were saved.');
       }
       const backend = await backendFor(context);
-      onPhase('Updating preview…');
       await contentAction(preview, { ...context, backend }, 'Preview', onPhase);
       onPhase('Sending request…');
       return json(`${API}/requests`, context, { path: context.path, comment });
@@ -582,7 +583,6 @@ export function createClient({
       if (final) {
         // The re-read above named the backend to publish on.
         const backend = await backendFor(context);
-        onPhase('Publishing page…');
         await contentAction(publish, { ...context, backend }, 'Publish', onPhase);
       }
       onPhase('Updating request…');

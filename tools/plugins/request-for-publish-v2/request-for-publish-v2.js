@@ -34,8 +34,9 @@ function makePanel({ context, token, actions }) {
   };
   const contentRequest = actions?.daFetch || daFetch;
   // `page.backend` is where the client resolved to write (writeBackend). On
-  // Helix 6 the call goes at the site's pace and waits while the site is
-  // rate-limited (`onWait`), then throws SITE_BUSY with `rateLimited`.
+  // Helix 6 the call goes at the site's pace; a preview waits while the site is
+  // rate-limited (`onWait`), a publish goes out at most once (the workflow
+  // checks the request again before each try). Gives up with SITE_BUSY (`rateLimited`).
   const content = (operation) => async (page, { onWait } = {}) => {
     const {
       org, site, path, ref, backend,
@@ -49,7 +50,8 @@ function makePanel({ context, token, actions }) {
     }, hlx6));
     // api.aem.live sends CORS headers itself; admin.hlx.page needs the proxy.
     if (hlx6) {
-      const resp = await pacedAemApiFetch(contentRequest, href, { method: 'POST' }, { idempotent: true, onWait });
+      const options = operation === 'live' ? { retry: false } : { idempotent: true, onWait };
+      const resp = await pacedAemApiFetch(contentRequest, href, { method: 'POST' }, options);
       if (isRateLimited(resp)) throw Object.assign(new Error(SITE_BUSY), { rateLimited: true });
       return resp;
     }
