@@ -52,10 +52,12 @@ const configUrl = (org, site) => `${DA_ADMIN}/config/${org}/${site ? `${site}/` 
  * (`onWait`); `busy` says it gave up on that. The org config stays on DA.
  * @param {string} org
  * @param {string} [site]
- * @param {'hlx6'|'legacy'} [backend] - where the worker says the site is
- * @param {{ onWait?: (ms: number) => void }} [options]
+ * @param {Object} [options]
+ * @param {'hlx6'|'legacy'} [options.backend] - where the worker says the site is
+ * @param {(ms: number) => void} [options.onWait] - called before a wait for the site, and
+ *   with 0 when the read goes on
  */
-export async function readConfig(org, site, backend, { onWait } = {}) {
+export async function readConfig(org, site, { backend, onWait } = {}) {
   const hlx6 = !!site && (backend ? backend === 'hlx6' : await isHlx6(org, site));
   try {
     // The API host gets the default cache mode: no-store sends a new preflight every time.
@@ -71,12 +73,7 @@ export async function readConfig(org, site, backend, { onWait } = {}) {
     const json = await resp.json();
     const config = normalizeConfig(hlx6 ? daConfigToSheets(json) : json);
     return { config, status: resp.status, hlx6 };
-  } catch (error) {
-    if (error.rateLimited) {
-      return {
-        config: null, status: 0, hlx6, busy: true,
-      };
-    }
+  } catch {
     return { config: null, status: 0, hlx6 };
   }
 }

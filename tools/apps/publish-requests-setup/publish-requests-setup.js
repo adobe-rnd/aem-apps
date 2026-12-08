@@ -237,9 +237,10 @@ class PublishRequestsSetup extends LitElement {
     this._workflowSeq += 1;
     this._permissionsMode = 'unknown';
     this._loadingLabel = 'Loading…';
-    const onWait = () => { this._loadingLabel = SITE_BUSY_WAITING; };
-    const reads = [readConfig(org, site, undefined, { onWait }), readConfig(org)];
-    const [firstRead, orgRead] = await Promise.all(reads);
+    const onWait = (ms) => { this._loadingLabel = ms ? SITE_BUSY_WAITING : 'Loading…'; };
+    const [firstRead, orgRead] = await Promise.all([
+      readConfig(org, site, { onWait }), readConfig(org),
+    ]);
     let siteRead = firstRead;
     this._siteConfig = siteRead.config;
     this._orgConfig = orgRead.config;
@@ -262,12 +263,15 @@ class PublishRequestsSetup extends LitElement {
       return;
     }
     // The worker knows where the site is (a pin, an operator's da override); the ping may not.
-    if (setup.backend && (setup.backend === 'hlx6') !== (siteRead.hlx6 === true)) {
-      siteRead = await readConfig(org, site, setup.backend, { onWait });
+    if (setup.backend && (setup.backend === 'hlx6') !== siteRead.hlx6) {
+      siteRead = await readConfig(org, site, { backend: setup.backend, onWait });
       this._siteConfig = siteRead.config;
     }
     this._loadingLabel = 'Loading…';
-    if (siteRead.busy) this._message = { section: null, type: 'error', text: SITE_BUSY };
+    // The worker's own busy answer shows with the workflow (below).
+    if (siteRead.busy && setup.problem !== 'rate-limited') {
+      this._message = { section: null, type: 'error', text: SITE_BUSY };
+    }
     this._hlx6 = setup.hlx6;
     this._registration = setup.registration;
     this.setWorkflow(setup.workflow);
