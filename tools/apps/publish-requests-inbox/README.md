@@ -72,6 +72,8 @@ The inbox decides where to publish, version and read each site the same way, for
 
 A publish or bulk publish goes out at most once, since the next click checks the request again; while the API host rate-limits the site, the inbox says "The site is busy right now. Try again in about a minute." A job watch waits for the site with "The site is busy right now. Waiting about a minute before trying again…" and gives up after about 3 minutes with "The site is busy right now, so the publish job could not be checked." Versioning stops at the first busy answer and names the pages left without a version. The worker's `503` `rate-limited` answer shows as it is (`pacedAemApiFetch` and `watchAemApiJob` in `tools/shared/hlx6.js` describe the limits).
 
+On a Helix 6 site the worker also answers `503` `requests-unavailable` or `config-unavailable` when it couldn't read the requests sheet or the workflow config right now (publish-requests-worker#42). The inbox, the review page and the approver check show that message too, instead of an empty inbox, "No pending publish request found" or "not authorized". A refusal (`403`) keeps its handling: no requests, or not authorized. Legacy sites never get these codes.
+
 ## Use Cases Handled
 
 ### 1. View All Pending Approvals (Inbox)
