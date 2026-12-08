@@ -19,6 +19,7 @@ import {
   adminUrl, aemApiUrl, isAemApiUrl, isHlx6, pingHlx6,
 } from '../../../tools/shared/hlx6.js';
 import * as shared from '../../../tools/shared/hlx6.js';
+import { fakeApiClock } from '../../fixtures/api-clock.js';
 
 function pingFetch(headers = {}, status = 200) {
   const calls = [];
@@ -199,23 +200,36 @@ describe('pacedAemApiFetch', () => {
     assert.equal(starts.length, 1);
   });
 
-  it('does not retry a network error, which the server may have run, but pauses everything queued', async () => {
-    // A 429 without CORS headers looks like a network error. daFetch answers
-    // a failed fetch with new Response(null, { status: 500, statusText }),
+  it('does not retry a POST after a network error, which the server may have run, but pauses the site for 60 s', async (test) => {
+    // A preflight the rate limit refused fails as a network error. daFetch
+    // answers a failed fetch with new Response(null, { status: 500, statusText }),
     // type 'default'; plain fetch throws.
-    const { results: [thrown, made, sent], started, order } = await inTurn(['a', 'b', 'c'], {
-      a: () => { throw new TypeError('Failed to fetch'); },
-      b: () => new Response(null, { status: 500, statusText: 'Failed to fetch' }),
-      c: () => new Response(null, { status: 201 }),
+    const clock = fakeApiClock(test);
+    const url = (name) => `https://api.aem.live/org/sites/net-post/preview/${name}`;
+    const starts = [];
+    const answers = {
+      [url('a')]: () => { throw new TypeError('Failed to fetch'); },
+      [url('b')]: () => new Response(null, { status: 500, statusText: 'Failed to fetch' }),
+      [url('c')]: () => new Response(null, { status: 201 }),
+    };
+    const fetchFn = async (target) => {
+      starts.push([target, clock.now()]);
+      return answers[target]();
+    };
+    const begin = clock.now();
+    await assert.rejects(shared.pacedAemApiFetch(fetchFn, url('a'), { method: 'POST' }), (error) => {
+      assert.equal(error.message, shared.SITE_BUSY);
+      assert.equal(error.rateLimited, true);
+      return true;
     });
-    assert.equal(thrown.status, 'rejected');
-    assert.equal(made.value.status, 500);
-    assert.equal(sent.value.status, 201);
-    // Each started once: neither network error was retried.
-    assert.deepEqual(order, ['a', 'b', 'c']);
-    // b waited out a's thrown error, and c b's 500 from daFetch.
-    const gaps = [started.b - started.a, started.c - started.b];
-    assert.ok(gaps.every((gap) => gap >= 950), `gaps ${gaps}`);
+    const made = await shared.pacedAemApiFetch(fetchFn, url('b'), { method: 'POST' });
+    const sent = await shared.pacedAemApiFetch(fetchFn, url('c'), { method: 'POST' });
+    assert.deepEqual([made.status, sent.status], [500, 201]);
+    assert.equal(shared.isRateLimited(made), true);
+    // Each started once, the next one 60 s after the network error before it.
+    assert.deepEqual(starts.map(([target, at]) => [target, at - begin]), [
+      [url('a'), 0], [url('b'), 60000], [url('c'), 120000],
+    ]);
   });
 
   it('neither retries nor pauses for a 500 from the server', async () => {
@@ -226,6 +240,118 @@ describe('pacedAemApiFetch', () => {
     assert.deepEqual([failed.value.status, sent.value.status], [500, 201]);
     assert.deepEqual(order, ['a', 'b']);
     assert.ok(started.b - started.a < 500, `waited ${started.b - started.a} ms`);
+  });
+});
+
+// The API host counts 10 requests/s per site and topic, a browser's preflight
+// included, and answers every request of the site with 429 for 60 s once
+// tripped. A refused preflight fails as a network error.
+describe('pacedAemApiFetch and the rate limit', () => {
+  const api = (site, resource) => `https://api.aem.live/org/sites/${site}/${resource}`;
+
+  function recorder(clock, answer = () => new Response(null, { status: 200 })) {
+    const starts = [];
+    const begin = clock.now();
+    const fetchFn = async (url, opts) => {
+      starts.push(clock.now() - begin);
+      return answer(url, opts, starts.length);
+    };
+    return { fetchFn, starts };
+  }
+
+  it('paces each site on its own, a first call to a URL counting twice for its preflight', async (test) => {
+    const clock = fakeApiClock(test);
+    const begin = clock.now();
+    const starts = [];
+    const fetchFn = async (url) => {
+      starts.push([url, clock.now() - begin]);
+      return new Response(null, { status: 200 });
+    };
+    await shared.pacedAemApiFetch(fetchFn, api('pace-a', 'source/x.html'), {});
+    await shared.pacedAemApiFetch(fetchFn, api('pace-a', 'source/x.html'), {});
+    await shared.pacedAemApiFetch(fetchFn, api('pace-b', 'source/x.html'), {});
+    await shared.pacedAemApiFetch(fetchFn, api('pace-a', 'source/y.html'), {});
+    assert.deepEqual(starts, [
+      [api('pace-a', 'source/x.html'), 0], // a new URL: request and preflight
+      [api('pace-a', 'source/x.html'), 250], // its preflight is cached now
+      [api('pace-b', 'source/x.html'), 250], // another site doesn't wait
+      [api('pace-a', 'source/y.html'), 375],
+    ]);
+  });
+
+  it("waits for a 429's Retry-After, at most 60 s, and retries once within about 2 minutes", async (test) => {
+    const clock = fakeApiClock(test);
+    const { fetchFn, starts } = recorder(clock, () => new Response(null, { status: 429, headers: { 'retry-after': '120' } }));
+    const resp = await shared.pacedAemApiFetch(fetchFn, api('limit-429', 'source/x.html'), {});
+    assert.equal(resp.status, 429);
+    assert.equal(shared.isRateLimited(resp), true);
+    assert.deepEqual(starts, [0, 60000]);
+  });
+
+  it('retries a 429 once its Retry-After is over', async (test) => {
+    const clock = fakeApiClock(test);
+    const { fetchFn, starts } = recorder(clock, (url, opts, count) => (count === 1
+      ? new Response(null, { status: 429, headers: { 'retry-after': '60' } })
+      : new Response(null, { status: 201 })));
+    const resp = await shared.pacedAemApiFetch(fetchFn, api('limit-once', 'preview/x'), { method: 'POST' });
+    assert.equal(resp.status, 201);
+    assert.deepEqual(starts, [0, 60000]);
+  });
+
+  it("treats daFetch's network error on a read as the rate limit: 60 s pause, one retry", async (test) => {
+    const clock = fakeApiClock(test);
+    const { fetchFn, starts } = recorder(clock, () => new Response(null, { status: 500, statusText: 'Failed to fetch' }));
+    const resp = await shared.pacedAemApiFetch(fetchFn, api('net-read', 'config/editor/da.json'), {});
+    assert.equal(resp.status, 500);
+    assert.equal(shared.isRateLimited(resp), true);
+    assert.deepEqual(starts, [0, 60000]);
+  });
+
+  it('gives up on a thrown network error with the busy message', async (test) => {
+    const clock = fakeApiClock(test);
+    const { fetchFn, starts } = recorder(clock, () => { throw new TypeError('Failed to fetch'); });
+    await assert.rejects(
+      shared.pacedAemApiFetch(fetchFn, api('net-throw', 'source/x.html'), {}),
+      { message: 'The site is busy right now. Try again in about a minute.', rateLimited: true },
+    );
+    assert.deepEqual(starts, [0, 60000]);
+  });
+
+  it('retries a POST after a network error only when the caller says it can run twice', async (test) => {
+    const clock = fakeApiClock(test);
+    const { fetchFn, starts } = recorder(clock, (url, opts, count) => (count === 1
+      ? new Response(null, { status: 500, statusText: 'Failed to fetch' })
+      : new Response(null, { status: 200 })));
+    const resp = await shared.pacedAemApiFetch(fetchFn, api('net-idem', 'preview/x'), { method: 'POST' }, { idempotent: true });
+    assert.equal(resp.status, 200);
+    assert.deepEqual(starts, [0, 60000]);
+  });
+
+  it('says how long it waits for the site, before each wait', async (test) => {
+    const clock = fakeApiClock(test);
+    const waits = [];
+    const { fetchFn } = recorder(clock, (url, opts, count) => (count === 1
+      ? new Response(null, { status: 429, headers: { 'retry-after': '60' } })
+      : new Response(null, { status: 200 })));
+    await shared.pacedAemApiFetch(fetchFn, api('on-wait', 'source/x.html'), {}, { onWait: (ms) => waits.push(ms) });
+    assert.ok(waits.length >= 1 && waits.every((ms) => ms > 0 && ms <= 60000), `waits ${waits}`);
+    // A call queued behind the pause is told too.
+    const limited = async () => new Response(null, { status: 429, headers: { 'retry-after': '60' } });
+    await shared.pacedAemApiFetch(limited, api('on-wait-q', 'a'), {}, { retry: false });
+    const queued = [];
+    await shared.pacedAemApiFetch(fetchFn, api('on-wait-q', 'b'), {}, { onWait: (ms) => queued.push(ms) });
+    assert.deepEqual(queued, [60000]);
+  });
+
+  it('sends once with retry: false, still pausing the site', async (test) => {
+    const clock = fakeApiClock(test);
+    const { fetchFn, starts } = recorder(clock, (url, opts, count) => (count === 1
+      ? new Response(null, { status: 429, headers: { 'retry-after': '60' } })
+      : new Response(null, { status: 200 })));
+    const first = await shared.pacedAemApiFetch(fetchFn, api('no-retry', 'jobs/j/details'), {}, { retry: false });
+    assert.equal(first.status, 429);
+    await shared.pacedAemApiFetch(fetchFn, api('no-retry', 'jobs/j/details'), {});
+    assert.deepEqual(starts, [0, 60000]);
   });
 });
 
