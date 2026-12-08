@@ -191,12 +191,28 @@ describe('createLister (hlx6 rate limit)', () => {
     assert.deepEqual(starts, [0, 2000, 4000]);
   });
 
-  it('keeps its pace while the site stays below 7 of its 10 requests per second', async () => {
+  it('keeps its pace while the site stays below 70% of the limit it reports', async () => {
     const clock = fakeClock();
     const starts = [];
     const fetchFn = async () => {
       starts.push(clock.now());
-      return fakeResponse({ headers: { 'x-ratelimit-limit': '10', 'x-ratelimit-rate': '6.900' } });
+      return fakeResponse({ headers: { 'x-ratelimit-limit': '20', 'x-ratelimit-rate': '7.000' } });
+    };
+    const list = createLister({
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock,
+    });
+
+    await clock.run(Promise.all(['/a', '/b', '/c'].map((path) => list(path))));
+
+    assert.deepEqual(starts, [0, 334, 668]);
+  });
+
+  it('keeps its pace when the reported limit is 0', async () => {
+    const clock = fakeClock();
+    const starts = [];
+    const fetchFn = async () => {
+      starts.push(clock.now());
+      return fakeResponse({ headers: { 'x-ratelimit-limit': '0', 'x-ratelimit-rate': '0.100' } });
     };
     const list = createLister({
       org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock,
