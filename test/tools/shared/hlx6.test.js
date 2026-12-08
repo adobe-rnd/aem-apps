@@ -394,6 +394,30 @@ describe('pacedAemApiFetch and the rate limit', () => {
     assert.equal(sent.length, 2);
   });
 
+  it('gives up at its deadline while the first call after a pause never answers', { timeout: 5000 }, async (test) => {
+    const clock = fakeApiClock(test);
+    const limited = async () => new Response(null, { status: 429, headers: { 'retry-after': '60' } });
+    await shared.pacedAemApiFetch(limited, api('hung', 'trip'), {}, { retry: false });
+    const sent = [];
+    const hung = async (url) => {
+      sent.push(url);
+      return new Promise(() => {});
+    };
+    shared.pacedAemApiFetch(hung, api('hung', 'first'), {});
+    while (!sent.length) {
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((resolve) => { setImmediate(resolve); });
+    }
+    const begin = clock.now();
+    const once = await shared.pacedAemApiFetch(hung, api('hung', 'live/x'), { method: 'POST' }, { retry: false });
+    assert.equal(shared.isRateLimited(once), true);
+    assert.equal(clock.now(), begin);
+    const read = await shared.pacedAemApiFetch(hung, api('hung', 'source/x.html'), {});
+    assert.equal(shared.isRateLimited(read), true);
+    assert.ok(clock.now() - begin <= 120000, `took ${clock.now() - begin} ms`);
+    assert.deepEqual(sent, [api('hung', 'first')]);
+  });
+
   it('gives up without sending once the pause would outlast the call\'s 2 minutes', async (test) => {
     const clock = fakeApiClock(test);
     const begin = clock.now();

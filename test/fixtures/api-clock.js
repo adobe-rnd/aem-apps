@@ -30,11 +30,12 @@ export default function fakeApiClock(test) {
   apiClock.sites = new Map();
   apiClock.preflighted = new Set();
   apiClock.now = () => now;
-  // Sleeps that overlap end together: each moves the time to its own end.
+  // Sleeps that overlap end together: each moves the time to its own end. Each
+  // lasts one turn of the event loop, so an answer that is already due comes first.
   apiClock.sleep = async (ms) => {
     const until = now + ms;
     sleeps.push(ms);
-    await null;
+    await new Promise((resolve) => { setImmediate(resolve); });
     now = Math.max(now, until);
   };
   test.after(() => Object.assign(apiClock, saved));
