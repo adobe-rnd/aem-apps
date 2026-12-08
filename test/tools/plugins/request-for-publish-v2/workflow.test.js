@@ -17,7 +17,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalizeContext, deriveView, pageLinks, workerOrigin, createClient, buildStepModel, setupUrl,
-  emailWarning, deliveryContext,
+  emailWarning, deliveryContext, createWorkspaceActions,
 } from '../../../../tools/plugins/request-for-publish-v2/workflow.js';
 import { DA_FOLDER_REFUSAL } from '../../../../tools/shared/da-folder.js';
 
@@ -1153,5 +1153,29 @@ describe('a busy Helix 6 site', () => {
       'Publishing page…',
       'Updating request…',
     ]);
+  });
+});
+
+// Review changes on a Helix 6 site is the Page Status link (comparisonComingSoon) until
+// the native comparison can read it. The panel's load names the worker's backend, which
+// counts too: a pinned site is Helix 6 while the page's own ping fails or hasn't answered.
+describe('the comparison and the worker\'s backend', () => {
+  const actions = { openComparison: () => {} };
+
+  it('holds the comparison back for a site the worker names Helix 6', () => {
+    const workspace = createWorkspaceActions({ actions }).forBackend('hlx6');
+    assert.equal(workspace.canCompare, false);
+    assert.match(workspace.compareComingSoon, /Helix 6/);
+    assert.equal(workspace.forBackend('hlx6'), workspace);
+  });
+
+  it("keeps the ping's Helix 6 answer, and a legacy one when the worker can't say otherwise", () => {
+    const pinged = createWorkspaceActions({ actions, hlx6: true });
+    assert.equal(pinged.forBackend('legacy'), pinged);
+    const legacy = createWorkspaceActions({ actions });
+    assert.equal(legacy.forBackend('legacy'), legacy);
+    assert.equal(legacy.forBackend('unknown'), legacy);
+    assert.equal(legacy.forBackend(undefined), legacy);
+    assert.equal(legacy.canCompare, true);
   });
 });

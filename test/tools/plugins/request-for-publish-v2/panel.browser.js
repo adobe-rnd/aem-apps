@@ -202,6 +202,30 @@ await test('Helix 6 links Review changes to Page Status for pending authors and 
   await tick();
   assert(noExternalComparison() && !current.shadowRoot.querySelector('.review-links'), 'Page Status offered to an observer');
 });
+// The panel's load names the worker's backend: a site the worker names Helix 6 links
+// Review changes to Page Status even while the page's own ping hasn't answered or failed.
+const reviewWith = async (backend, workspace) => {
+  current = document.createElement('request-for-publish');
+  current.context = ctx;
+  current.workspace = workspace;
+  current.client = { load: async () => normalize({ ...structuredClone(base), backend }) };
+  mount.replaceChildren(current);
+  await tick();
+  return {
+    pageStatus: !!current.shadowRoot.querySelector('a.review-link[href*="tools.aem.live/tools/page-status/diff.html"]'),
+    native: !!button('Review changes'),
+  };
+};
+await test('a site the worker names Helix 6 links Review changes to Page Status, whatever the ping', async () => {
+  const shown = await reviewWith('hlx6', createWorkspaceActions({ actions: { openComparison: () => {} } }));
+  assert(shown.pageStatus && !shown.native, `Review changes is not the Page Status link: ${JSON.stringify(shown)}`);
+});
+await test("the worker's legacy keeps the ping's Helix 6 Page Status link, and a legacy site its comparison", async () => {
+  const pinged = await reviewWith('legacy', createWorkspaceActions({ actions: { openComparison: () => {} }, hlx6: true }));
+  assert(pinged.pageStatus && !pinged.native, `the ping's Helix 6 answer was dropped: ${JSON.stringify(pinged)}`);
+  const legacy = await reviewWith('legacy', createWorkspaceActions({ actions: { openComparison: () => {} } }));
+  assert(legacy.native && !legacy.pageStatus, `a legacy site lost its comparison: ${JSON.stringify(legacy)}`);
+});
 await test('late comparison failure cannot overwrite a new page context', async () => {
   await show();
   let fail;
