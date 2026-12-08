@@ -39,6 +39,7 @@ import {
   emailWarning,
 } from './api.js';
 import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
+import { SITE_BUSY_WAITING } from '../../shared/hlx6.js';
 
 // Super Lite (sl-*) — Spectrum-aligned controls for DA; pairs with S2 tokens in CSS.
 // NX style pipeline matches other da.live shell apps (e.g. MSM): nx.js loadStyle + getStyle.
@@ -479,6 +480,12 @@ class PublishRequestsApp extends LitElement {
 
   // ======== Single-request action handlers ========
 
+  // Shown while a Helix 6 publish waits for the busy site (`onWait`).
+  showSiteBusyWait() {
+    this._message = { type: 'info', text: SITE_BUSY_WAITING };
+    this.requestUpdate();
+  }
+
   mutationNotice(result, text) {
     const warning = [emailWarning(result.emailErrors), result.versionWarning]
       .filter(Boolean).join(' ');
@@ -525,7 +532,9 @@ class PublishRequestsApp extends LitElement {
     try {
       const fresh = await this.prepareApproval(request);
       if (fresh.isFinal) {
-        const publication = await publishContent(this._org, this._site, fresh.path);
+        const publication = await publishContent(this._org, this._site, fresh.path, {
+          onWait: () => this.showSiteBusyWait(),
+        });
         if (!publication.success) return publication;
         published = true;
       }
@@ -728,11 +737,12 @@ published,
       this.requestUpdate();
 
       try {
-        const bulkResult = await bulkPublishContent(this._org, this._site, paths);
+        const onWait = () => this.showSiteBusyWait();
+        const bulkResult = await bulkPublishContent(this._org, this._site, paths, { onWait });
         if (!bulkResult.success) {
           publishError = `Bulk publish failed: ${bulkResult.error}`;
         } else if (bulkResult.links?.self) {
-          const jobResult = await pollJobStatus(bulkResult.links.self);
+          const jobResult = await pollJobStatus(bulkResult.links.self, 60000, 2000, { onWait });
           const confirmed = new Set((jobResult.job?.data?.resources || [])
             .filter((resource) => resource.status === 200 || resource.status === 304)
             .map((resource) => resource.path));
