@@ -66,12 +66,15 @@ const DA_DENIED = { config: null, status: 403, hlx6: false };
 function setupApp({
   siteRead = { ...READ, hlx6: false }, orgRead = { config: null, status: 404, hlx6: false },
   setup = setupAnswer(), save = { ok: true, status: 200, data: VIEW }, setupFor, readConfig,
+  workerBackend = null,
 } = {}) {
   const App = vm.runInNewContext(`${appSource}; PublishRequestsSetup`, {
     ...model,
     SITE_BUSY,
     SITE_BUSY_WAITING,
     readConfig: readConfig || (async (org, site) => (site ? siteRead : orgRead)),
+    // GET /api/v2/backend: where the worker says the site is.
+    getWorkerBackend: async () => workerBackend,
     // `setupFor(version)` answers per route (v1: /api/setup, v2: /api/v2/setup).
     getSetup: async (version) => (setupFor ? setupFor(version) : setup),
     getWorkflowConfig: async () => ({ ok: false, status: 503, data: {} }),
@@ -367,6 +370,39 @@ describe('setup app site config read', () => {
     });
     await app.loadSite('org', 'site');
     assert.deepEqual(reads, [['site', undefined], [undefined, undefined]]);
+  });
+
+  // /api/setup (Single Step) names no backend, so the app asks GET /api/v2/backend.
+  // Under an operator's da pin it follows the worker to DA instead of keeping the
+  // ping's api.aem.live read and its refusal.
+  it('asks the worker where the site is when its setup answer names none', async () => {
+    const reads = [];
+    const app = setupApp({
+      readConfig: async (org, site, { backend } = {}) => {
+        reads.push([site, backend]);
+        if (!site) return { config: null, status: 404, hlx6: false };
+        return backend === 'legacy'
+          ? { ...READ, hlx6: false } : { config: null, status: 403, hlx6: true };
+      },
+      workerBackend: 'legacy',
+    });
+    await app.loadSite('org', 'site');
+    assert.deepEqual(reads, [['site', undefined], [undefined, undefined], ['site', 'legacy']]);
+    assert.deepEqual([app._readOnly, app._hlx6], [false, false]);
+  });
+
+  it('keeps the ping\'s read when the worker can\'t say', async () => {
+    const reads = [];
+    const app = setupApp({
+      readConfig: async (org, site, { backend } = {}) => {
+        reads.push([site, backend]);
+        return site
+          ? { config: null, status: 403, hlx6: true } : { config: null, status: 404, hlx6: false };
+      },
+    });
+    await app.loadSite('org', 'site');
+    assert.deepEqual(reads, [['site', undefined], [undefined, undefined]]);
+    assert.deepEqual([app._readOnly, app._hlx6], [true, true]);
   });
 
   it("shows the worker's busy answer in its own words", async () => {

@@ -23,7 +23,7 @@ import { detectVersion, rowsOf } from '../../../../tools/apps/publish-requests-s
 import fakeApiClock from '../../../fixtures/api-clock.js';
 
 // api.js loads daFetch from da.live, so it is imported once the stub is in place.
-const { readConfig } = await import('../../../../tools/apps/publish-requests-setup/api.js');
+const { readConfig, getWorkerBackend } = await import('../../../../tools/apps/publish-requests-setup/api.js');
 
 // isHlx6 remembers each site's answer, so every test uses its own site names.
 const HLX6 = ['org/hlx6-site', 'org/hlx6-denied'];
@@ -132,5 +132,22 @@ describe('setup app config reads', () => {
     assert.deepEqual({ ...await readConfig('org', 'thrown-busy', { backend: 'hlx6' }) }, {
       config: null, status: 500, hlx6: true, busy: true,
     });
+  });
+});
+
+// /api/setup (Single Step) names no backend: the app asks GET /api/v2/backend.
+describe('setup app worker backend', () => {
+  it("asks the worker's GET /api/v2/backend with the user's token, on CI with env=ci", async (test) => {
+    const seen = [];
+    test.mock.method(global, 'fetch', async (url, init) => {
+      seen.push([url, init.headers.Authorization]);
+      return Response.json({ backend: 'legacy' });
+    });
+    global.window = { location: { search: '?env=ci', hostname: 'da.live' } };
+    test.after(() => { delete global.window; });
+    assert.equal(await getWorkerBackend('org', 'setup-backend', 'tok'), 'legacy');
+    assert.deepEqual(seen, [[
+      'https://publish-requests-ci.aem-poc-lab.workers.dev/api/v2/backend?org=org&site=setup-backend', 'Bearer tok',
+    ]]);
   });
 });
