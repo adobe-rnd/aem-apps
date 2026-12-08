@@ -46,7 +46,7 @@ describe('v1 inbox publishing while a Helix 6 site is busy', () => {
       ['https://api.aem.live/org/sites/busy-publish/live/drafts/x', 'POST'],
       ['https://api.aem.live/org/sites/busy-publish/live/drafts/x', 'POST'],
     ]);
-    assert.deepEqual(waits, [60000]);
+    assert.deepEqual(waits, [60000, 0]);
   });
 
   it('says the site is busy when it stays busy, for one page and in bulk', async (test) => {

@@ -203,7 +203,7 @@ describe('pacedAemApiFetch', () => {
   it('does not retry a POST after a network error, which the server may have run, but pauses the site for 60 s', async (test) => {
     // A preflight the rate limit refused fails as a network error. daFetch
     // answers a failed fetch with new Response(null, { status: 500, statusText }),
-    // type 'default'; plain fetch throws.
+    // type 'default'; plain fetch throws, and the pacer answers as daFetch does.
     const clock = fakeApiClock(test);
     const url = (name) => `https://api.aem.live/org/sites/net-post/preview/${name}`;
     const starts = [];
@@ -217,14 +217,11 @@ describe('pacedAemApiFetch', () => {
       return answers[target]();
     };
     const begin = clock.now();
-    await assert.rejects(shared.pacedAemApiFetch(fetchFn, url('a'), { method: 'POST' }), (error) => {
-      assert.equal(error.message, shared.SITE_BUSY);
-      assert.equal(error.rateLimited, true);
-      return true;
-    });
+    const thrown = await shared.pacedAemApiFetch(fetchFn, url('a'), { method: 'POST' });
     const made = await shared.pacedAemApiFetch(fetchFn, url('b'), { method: 'POST' });
     const sent = await shared.pacedAemApiFetch(fetchFn, url('c'), { method: 'POST' });
-    assert.deepEqual([made.status, sent.status], [500, 201]);
+    assert.deepEqual([thrown.status, made.status, sent.status], [500, 500, 201]);
+    assert.equal(shared.isRateLimited(thrown), true);
     assert.equal(shared.isRateLimited(made), true);
     // Each started once, the next one 60 s after the network error before it.
     assert.deepEqual(starts.map(([target, at]) => [target, at - begin]), [
@@ -307,13 +304,20 @@ describe('pacedAemApiFetch and the rate limit', () => {
     assert.deepEqual(starts, [0, 60000]);
   });
 
-  it('gives up on a thrown network error with the busy message', async (test) => {
+  it('answers a thrown network error as daFetch does, the rate limit', async (test) => {
     const clock = fakeApiClock(test);
     const { fetchFn, starts } = recorder(clock, () => { throw new TypeError('Failed to fetch'); });
-    await assert.rejects(
-      shared.pacedAemApiFetch(fetchFn, api('net-throw', 'source/x.html'), {}),
-      { message: 'The site is busy right now. Try again in about a minute.', rateLimited: true },
-    );
+    const resp = await shared.pacedAemApiFetch(fetchFn, api('net-throw', 'source/x.html'), {});
+    assert.deepEqual([resp.status, shared.isRateLimited(resp)], [500, true]);
+    assert.deepEqual(starts, [0, 60000]);
+  });
+
+  it('pauses 60 s for a 429 without a Retry-After', async (test) => {
+    const clock = fakeApiClock(test);
+    const { fetchFn, starts } = recorder(clock, (url, opts, count) => (count === 1
+      ? new Response(null, { status: 429 })
+      : new Response(null, { status: 200 })));
+    assert.equal((await shared.pacedAemApiFetch(fetchFn, api('no-header', 'source/x.html'), {})).status, 200);
     assert.deepEqual(starts, [0, 60000]);
   });
 
@@ -327,20 +331,20 @@ describe('pacedAemApiFetch and the rate limit', () => {
     assert.deepEqual(starts, [0, 60000]);
   });
 
-  it('says how long it waits for the site, before each wait', async (test) => {
+  it('says how long it waits for the site before each wait, and 0 when it goes on', async (test) => {
     const clock = fakeApiClock(test);
     const waits = [];
     const { fetchFn } = recorder(clock, (url, opts, count) => (count === 1
       ? new Response(null, { status: 429, headers: { 'retry-after': '60' } })
       : new Response(null, { status: 200 })));
     await shared.pacedAemApiFetch(fetchFn, api('on-wait', 'source/x.html'), {}, { onWait: (ms) => waits.push(ms) });
-    assert.ok(waits.length >= 1 && waits.every((ms) => ms > 0 && ms <= 60000), `waits ${waits}`);
+    assert.deepEqual(waits, [60000, 0]);
     // A call queued behind the pause is told too.
     const limited = async () => new Response(null, { status: 429, headers: { 'retry-after': '60' } });
     await shared.pacedAemApiFetch(limited, api('on-wait-q', 'a'), {}, { retry: false });
     const queued = [];
     await shared.pacedAemApiFetch(fetchFn, api('on-wait-q', 'b'), {}, { onWait: (ms) => queued.push(ms) });
-    assert.deepEqual(queued, [60000]);
+    assert.deepEqual(queued, [60000, 0]);
   });
 
   it('sends once with retry: false, still pausing the site', async (test) => {
@@ -352,6 +356,60 @@ describe('pacedAemApiFetch and the rate limit', () => {
     assert.equal(first.status, 429);
     await shared.pacedAemApiFetch(fetchFn, api('no-retry', 'jobs/j/details'), {});
     assert.deepEqual(starts, [0, 60000]);
+  });
+
+  it('does not send a call sent at most once while the site is paused', async (test) => {
+    const clock = fakeApiClock(test);
+    const { fetchFn, starts } = recorder(clock, () => new Response(null, { status: 429, headers: { 'retry-after': '60' } }));
+    await shared.pacedAemApiFetch(fetchFn, api('paused-once', 'live/a'), { method: 'POST' }, { retry: false });
+    const resp = await shared.pacedAemApiFetch(fetchFn, api('paused-once', 'live/b'), { method: 'POST' }, { retry: false });
+    assert.deepEqual([resp.status, resp.headers.get('retry-after'), shared.isRateLimited(resp)], [429, '60', true]);
+    assert.deepEqual(starts, [0]);
+  });
+
+  it('after a pause, sends one call first and holds the others until it answers', async (test) => {
+    fakeApiClock(test);
+    const limited = async () => new Response(null, { status: 429, headers: { 'retry-after': '60' } });
+    await shared.pacedAemApiFetch(limited, api('one-first', 'trip'), {}, { retry: false });
+    const sent = [];
+    let answerFirst;
+    const fetchFn = async (url) => {
+      sent.push(url);
+      if (sent.length === 1) return new Promise((resolve) => { answerFirst = resolve; });
+      return new Response(null, { status: 200 });
+    };
+    const calls = [api('one-first', 'a'), api('one-first', 'b')]
+      .map((url) => shared.pacedAemApiFetch(fetchFn, url, {}));
+    const flush = async () => {
+      for (let i = 0; i < 20; i += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => { setImmediate(resolve); });
+      }
+    };
+    await flush();
+    assert.equal(sent.length, 1);
+    answerFirst(new Response(null, { status: 200 }));
+    const answers = await Promise.all(calls);
+    assert.deepEqual(answers.map((resp) => resp.status), [200, 200]);
+    assert.equal(sent.length, 2);
+  });
+
+  it('gives up without sending once the pause would outlast the call\'s 2 minutes', async (test) => {
+    const clock = fakeApiClock(test);
+    const begin = clock.now();
+    const { fetchFn, starts } = recorder(clock, () => new Response(null, { status: 429, headers: { 'retry-after': '60' } }));
+    await shared.pacedAemApiFetch(fetchFn, api('six', 'preview/trip'), { method: 'POST' }, { retry: false });
+    const previews = await Promise.all(Array.from({ length: 6 }, (_, i) => shared.pacedAemApiFetch(
+      fetchFn,
+      api('six', `preview/page-${i}`),
+      { method: 'POST' },
+      { idempotent: true },
+    )));
+    assert.ok(previews.every(shared.isRateLimited));
+    // The trip, then the one call that went first after the pause; it got the
+    // next pause, which the others would only see end at their limit.
+    assert.equal(starts.length, 2);
+    assert.ok(clock.now() - begin <= 60000, `took ${clock.now() - begin} ms`);
   });
 });
 

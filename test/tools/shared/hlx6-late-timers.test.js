@@ -15,7 +15,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { pacedAemApiFetch } from '../../../tools/shared/hlx6.js';
+import { apiClock, pacedAemApiFetch } from '../../../tools/shared/hlx6.js';
 
 // Mocks Date ahead of real time, which leaves the module's pace in the
 // future, so it runs in its own process (node --test runs each file alone).
@@ -31,6 +31,10 @@ describe('pacedAemApiFetch with late timers', () => {
 
   it('keeps requests apart when the timers fire late, as in a background tab', async (test) => {
     test.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() + 60000 });
+    // The pacer's clock is performance.now(), which the mock leaves alone.
+    const { now } = apiClock;
+    apiClock.now = () => Date.now();
+    test.after(() => { apiClock.now = now; });
     const { fetchFn, starts } = recorder();
     const flush = () => new Promise((resolve) => { setImmediate(resolve); });
     const sent = Promise.all([1, 2, 3].map(() => pacedAemApiFetch(fetchFn, 'u', {})));

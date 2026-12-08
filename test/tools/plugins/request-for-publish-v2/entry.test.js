@@ -318,7 +318,7 @@ it('waits for a busy Helix 6 site, then previews', async (test) => {
   }, { onWait: (ms) => waits.push(ms) });
   assert.equal(resp.status, 200);
   assert.equal(calls.length, 2);
-  assert.deepEqual(waits, [60000]);
+  assert.deepEqual(waits, [60000, 0]);
 });
 
 it('gives up on a Helix 6 site that stays busy with the busy message', async (test) => {

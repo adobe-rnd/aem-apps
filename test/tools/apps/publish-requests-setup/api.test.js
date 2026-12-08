@@ -118,7 +118,7 @@ describe('setup app config reads', () => {
     assert.deepEqual(rowsOf(read.config, 'data'), [{ key: 'editor.path', value: '/x' }]);
     // no-store would make the browser send a new preflight, which the rate limit refuses.
     assert.deepEqual(calls.map(({ opts }) => opts.cache), [undefined, undefined]);
-    assert.deepEqual(waits, [60000]);
+    assert.deepEqual(waits, [60000, 0]);
   });
 
   it('says a Helix 6 site stayed busy', async (test) => {

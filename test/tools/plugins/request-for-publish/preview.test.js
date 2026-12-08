@@ -173,7 +173,7 @@ describe('a Helix 6 preview while the site is rate-limited', () => {
     assert.deepEqual(calls.map(({ url, opts }) => [url, opts.method]), [
       [SITE('busy-then-ok'), 'POST'], [SITE('busy-then-ok'), 'POST'],
     ]);
-    assert.deepEqual(waits, [60000]);
+    assert.deepEqual(waits, [60000, 0]);
   });
 
   it('says the site is busy after one retry, never "Preview failed (500)"', async (test) => {
