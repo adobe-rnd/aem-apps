@@ -394,6 +394,17 @@ describe('pacedAemApiFetch and the rate limit', () => {
     assert.equal(sent.length, 2);
   });
 
+  it('answers a network error with any message, and lets the next call go', { timeout: 5000 }, async (test) => {
+    fakeApiClock(test);
+    const limited = async () => new Response(null, { status: 429, headers: { 'retry-after': '60' } });
+    await shared.pacedAemApiFetch(limited, api('newline', 'trip'), {}, { retry: false });
+    const failed = async () => { throw new TypeError('Failed\nto fetch'); };
+    const resp = await shared.pacedAemApiFetch(failed, api('newline', 'first'), { method: 'POST' });
+    assert.equal(shared.isRateLimited(resp), true);
+    const next = await shared.pacedAemApiFetch(async () => new Response(null, { status: 200 }), api('newline', 'next'), {});
+    assert.equal(next.status, 200);
+  });
+
   it('gives up at its deadline while the first call after a pause never answers', { timeout: 5000 }, async (test) => {
     const clock = fakeApiClock(test);
     const limited = async () => new Response(null, { status: 429, headers: { 'retry-after': '60' } });
