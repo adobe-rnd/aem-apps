@@ -374,11 +374,50 @@ export const JOB_ENDED = ['cancelled', 'expired'];
 const JOB_BUSY = 'The site is busy right now, so the publish job could not be checked.';
 
 /**
+ * One read of the job at the site's pace, its body included, given until
+ * `deadline` (the pacer's clock). A read still running then is aborted and
+ * answers null. It fails with the abort, not as a network error, so the pacer
+ * doesn't pause the site for it.
+ * @returns {Promise<{resp: Response, job?: Object}|null>}
+ */
+async function readJob(fetchFn, jobUrl, deadline) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const late = new Promise((resolve) => {
+    signal.addEventListener('abort', () => resolve(null), { once: true });
+  });
+  // A read given up while it waited for its turn is never sent.
+  const abortable = (url, opts) => new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    fetchFn(url, { ...opts, signal }).then(resolve, reject);
+  });
+  const reading = (async () => {
+    const resp = await pacedAemApiFetch(abortable, jobUrl, {}, { retry: false });
+    return { resp, job: resp.ok ? await resp.json() : undefined };
+  })();
+  // A read given up at the deadline fails later, with nobody waiting for it.
+  reading.catch(() => {});
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException('The publish job read took too long.', 'TimeoutError'));
+  }, Math.max(0, deadline - apiClock.now()));
+  try {
+    return await Promise.race([reading, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Watches a bulk job on the API host until it ends or the time is up, reading
  * `jobUrl` (its `/details`) at the site's pace. A 5xx is read again after the
  * interval, a 429 after its Retry-After and a network error after 60 s; those
  * two waits add to the time, up to 3 minutes in all. Any other refusal ends the
- * watch. It only reads the job.
+ * watch, and a read still running at the deadline is aborted (readJob). It
+ * only reads the job.
  * @param {Function} fetchFn - e.g. daFetch
  * @param {string} jobUrl
  * @param {Object} [options]
@@ -402,11 +441,13 @@ export async function watchAemApiJob(fetchFn, jobUrl, {
     busy = false;
     try {
       // eslint-disable-next-line no-await-in-loop
-      const resp = await pacedAemApiFetch(fetchFn, jobUrl, {}, { retry: false });
+      const read = await readJob(fetchFn, jobUrl, deadline);
+      // Still running at the deadline: the time is up.
+      if (!read) break;
+      const { resp } = read;
       busy = isRateLimited(resp);
       if (resp.ok) {
-        // eslint-disable-next-line no-await-in-loop
-        job = await resp.json();
+        ({ job } = read);
         if (JOB_DONE.includes(job.state)) return { state: 'done', job };
         if (JOB_ENDED.includes(job.state)) {
           return { state: 'ended', job, error: `The publish job was ${job.state}.` };
