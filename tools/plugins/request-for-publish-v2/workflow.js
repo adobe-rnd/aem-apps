@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
+import { SITE_BUSY_WAITING } from '../../shared/hlx6.js';
 
 const WORKERS = {
   prod: 'https://publish-requests.aem-poc-lab.workers.dev',
@@ -445,9 +446,13 @@ export function createClient({
     return rows[0];
   }
 
-  async function contentAction(action, context, label) {
+  // A preview or publish that gave up on a busy site (`rateLimited`) never ran.
+  async function contentAction(action, context, label, onPhase) {
     let resp;
-    try { resp = await action(context); } catch {
+    try {
+      resp = await action(context, { onWait: () => onPhase(SITE_BUSY_WAITING) });
+    } catch (error) {
+      if (error.rateLimited) throw failure(error.message);
       throw failure(`${label} could not be confirmed. Check the live page before taking another action.`, { publishUnknown: label === 'Publish' });
     }
     if (!resp?.ok) {
@@ -545,7 +550,7 @@ export function createClient({
       }
       const backend = await backendFor(context);
       onPhase('Updating preview…');
-      await contentAction(preview, { ...context, backend }, 'Preview');
+      await contentAction(preview, { ...context, backend }, 'Preview', onPhase);
       onPhase('Sending request…');
       return json(`${API}/requests`, context, { path: context.path, comment });
     },
@@ -578,7 +583,7 @@ export function createClient({
         // The re-read above named the backend to publish on.
         const backend = await backendFor(context);
         onPhase('Publishing page…');
-        await contentAction(publish, { ...context, backend }, 'Publish');
+        await contentAction(publish, { ...context, backend }, 'Publish', onPhase);
       }
       onPhase('Updating request…');
       try { return await record(context, step, fresh.isFinal); } catch (error) {

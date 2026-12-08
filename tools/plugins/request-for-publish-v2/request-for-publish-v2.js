@@ -19,7 +19,9 @@ import { daFetch, setImsDetails } from 'https://da.live/nx/utils/daFetch.js';
 import {
   createClient, workerOrigin, createWorkspaceActions, normalizeContext,
 } from './workflow.js';
-import { adminUrl, isHlx6, writeBackend } from '../../shared/hlx6.js';
+import {
+  adminUrl, isHlx6, isRateLimited, pacedAemApiFetch, SITE_BUSY, writeBackend,
+} from '../../shared/hlx6.js';
 import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
 import './panel.js';
 
@@ -31,8 +33,10 @@ function makePanel({ context, token, actions }) {
     return fetch(href, { ...options, headers });
   };
   const contentRequest = actions?.daFetch || daFetch;
-  // `page.backend` is where the client resolved to write (writeBackend).
-  const content = (operation) => async (page) => {
+  // `page.backend` is where the client resolved to write (writeBackend). On
+  // Helix 6 the call goes at the site's pace and waits while the site is
+  // rate-limited (`onWait`), then throws SITE_BUSY with `rateLimited`.
+  const content = (operation) => async (page, { onWait } = {}) => {
     const {
       org, site, path, ref, backend,
     } = page;
@@ -44,7 +48,11 @@ function makePanel({ context, token, actions }) {
       org, site, path, ref,
     }, hlx6));
     // api.aem.live sends CORS headers itself; admin.hlx.page needs the proxy.
-    if (hlx6) return contentRequest(href, { method: 'POST' });
+    if (hlx6) {
+      const resp = await pacedAemApiFetch(contentRequest, href, { method: 'POST' }, { idempotent: true, onWait });
+      if (isRateLimited(resp)) throw Object.assign(new Error(SITE_BUSY), { rateLimited: true });
+      return resp;
+    }
     return contentRequest(`https://da-etc.adobeaem.workers.dev/cors?url=${encodeURIComponent(href)}`, { method: 'POST' });
   };
   const panel = document.createElement('request-for-publish');
