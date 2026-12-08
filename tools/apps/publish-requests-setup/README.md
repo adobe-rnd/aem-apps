@@ -88,7 +88,8 @@ an older worker, an outage), an explicit answer of the other route's read still 
 otherwise the site is Helix 6 when the anonymous admin ping (`admin.hlx.page/ping/{org}/{site}`)
 sends `x-api-upgrade-available` (`isHlx6` in `tools/shared/hlx6.js`) or the worker answers
 `hlx6: true` (with `permissionsMode: "site-roles"`), as it does on every Helix 6 setup answer and
-denial. The ping also decides where the app reads the site config before the worker answers. The
+denial. The ping also decides where the app reads the site config before the worker answers;
+when the worker then names the other backend, the app reads the site config again from there. The
 worker's answer comes first because the ping's `x-api-upgrade-available` says a site can use the new
 API, not where its DA documents are: an overlay site gets it too, and no platform signal tells the
 cases apart. The worker pins such a site to Helix 6 like any other; an operator's `da` pin is the
@@ -99,6 +100,14 @@ escape hatch (see the worker README, *Helix 6 sites*). For such a site:
   shape). The org fallback stays on DA (`admin.da.live/config/{org}/`). The site is never read
   from `admin.da.live`: it answers for Helix 6 sites only after DA's own config permission check,
   which says nothing about the site's roles.
+- **Busy site:** the API host allows 10 requests per second per site and topic and, once a site
+  goes over, refuses every call of that site and topic for 60 s, often as a network error, because
+  the CORS preflight is refused too. The app reads `config/editor/da.json` at the site's pace in
+  the default cache mode (`no-store` would send a new preflight each time), waits for the site
+  (the `429`'s `retry-after`, at most 60 s, or 60 s after a network error) while the loading text
+  says so, and tries once more. If the site is still busy, it says "The site is busy right now.
+  Try again in about a minute." When the worker itself is rate-limited, it answers `503` with
+  `code: "rate-limited"` and the same message, which the app shows as it is.
 - **Read-only:** the page is read-only when the worker's `canEdit` (config write on api.aem.live)
   is `false` or api.aem.live refuses the read (`401`/`403`), never because of a DA answer.
 - **Installation:** only the site's own `library` and `apps` rows (in `config/editor/da.json`)
