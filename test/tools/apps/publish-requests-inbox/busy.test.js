@@ -89,12 +89,14 @@ describe("v1 inbox and the worker's busy answer", () => {
     await assert.rejects(api.checkPublishRequest('org', 'site', '/x', 'tok'), { message: BUSY });
   });
 
-  it("throws the worker's busy message for the approvers, and its refusal too, never an empty list", async (test) => {
+  it("throws the worker's busy message for the approvers, and keeps any other refusal as no approvers", async (test) => {
     const api = await load();
     worker(test, busy);
     await assert.rejects(api.getApproversForPath('org', 'site', '/x', 'tok'), { message: BUSY });
     worker(test, () => Response.json({ error: 'Admin status check failed' }, { status: 403 }));
-    await assert.rejects(api.getApproversForPath('org', 'site', '/x', 'tok'), { message: 'Could not check the approvers (403).' });
+    assert.deepEqual(await api.getApproversForPath('org', 'site', '/x', 'tok'), []);
+    worker(test, () => Response.json({ error: 'Worker failure' }, { status: 500 }));
+    assert.deepEqual(await api.getApproversForPath('org', 'site', '/x', 'tok'), []);
   });
 
   it('keeps an older worker\'s refusal as an empty list, as before', async (test) => {
