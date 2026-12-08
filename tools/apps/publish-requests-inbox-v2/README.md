@@ -65,11 +65,16 @@ Before an approval publishes or advances anything, the inbox re-reads the
 request and checks that it is unchanged: same requester and creation time, same
 current step and finality, and `canApproveNow: true`. A single approval re-reads
 its page (`role=page`). **Approve All** re-reads the whole inbox once
-(`role=approver`) and checks every selected row against that one answer: on
+(`role=approver`) and checks every selected row against that one answer, taking
+the first pending row for a path, as the worker approves it: on
 Helix 6 each worker read costs at least three `api.aem.live` calls, which share
 the project's limit of 10 requests per second, so one read per row could exhaust
 it before anything is published. If any row changed, Approve All does nothing
-and asks the reviewer to refresh.
+and asks the reviewer to refresh. When it records intermediate steps first, which
+takes a while with their emails, it re-reads the inbox once more right before the
+bulk publish: a final row that changed meanwhile isn't published, and is named,
+and when that read fails nothing is published. A conflict while recording is
+left to the inbox read that ends Approve All, never a read per path.
 
 ## Worker API
 
@@ -117,7 +122,8 @@ for up to a minute: a status read that answers 429 or 5xx, or fails, is read
 again; on Helix 6 a read the rate limit refused is read again after its
 `retry-after` (60 s after a network error), and that wait is added to the
 time, up to 3 minutes in all; a job that is `cancelled` or `expired` (Helix 6)
-or any other refusal ends the watch. Whatever the job last reported per path is kept, so pages it
+or any other refusal ends the watch, and a read still running when the time is
+up, its body included, is aborted. Whatever the job last reported per path is kept, so pages it
 confirmed are still recorded, and the bulk request is never sent again. Intermediate approvals perform no Helix content
 operation. Review links compare preview versus live in the Page Status diff tool.
 On Helix 6 sites the same calls go to
