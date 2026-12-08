@@ -47,13 +47,15 @@ function app(overrides = {}) {
   return Object.assign(new App(), { _org: 'example', _site: 'website', token: 'token' });
 }
 
-// hlx6: what the admin ping says. isHlx6 replaces the stub, e.g. with the real one.
+// hlx6: where the site resolves. siteBackend(org, site, token) replaces the
+// stub, e.g. with the real v1Backend: the worker's answer, else the admin ping.
 function onboarding({
-  daFetch, fetch, hlx6 = false, isHlx6 = async () => hlx6,
+  daFetch, fetch, hlx6 = false, siteBackend = async () => (hlx6 ? 'hlx6' : 'legacy'),
 } = {}) {
   return vm.runInNewContext(`${onboardingSource}; ({ fetchDaConfigs, checkSiteExists, checkSiteRegistration })`, {
     DA_ADMIN: 'https://admin.da.live',
-    isHlx6,
+    siteBackend,
+    isHlx6: async (org, site) => (await siteBackend(org, site)) === 'hlx6',
     aemApiUrl,
     daFetch,
     fetch,
@@ -97,6 +99,17 @@ describe('v1 inbox setup detection', () => {
     const ready = await inbox.checkOnboarding();
     return { ready, state: inbox._state, reason: inbox._setupReason };
   };
+
+  it('passes the user\'s token to the onboarding reads', async () => {
+    const seen = [];
+    const inbox = app({
+      checkSiteExists: async (...args) => { seen.push(['exists', args[2]]); return true; },
+      checkSiteRegistration: async () => ({ status: 'registered' }),
+      fetchDaConfigs: async (...args) => { seen.push(['configs', args[2]]); return { siteConfig: rules, orgConfig: {} }; },
+    });
+    assert.equal(await inbox.checkOnboarding(), true);
+    assert.deepEqual(seen, [['exists', 'token'], ['configs', 'token']]);
+  });
 
   it('flags an unregistered site', async () => {
     const result = await check({ registration: 'unregistered' });
@@ -204,7 +217,7 @@ describe('v1 inbox onboarding reads', () => {
       'https://admin.da.live/config/example/': { status: 404 },
     });
     const { fetchDaConfigs, checkSiteExists } = onboarding({
-      isHlx6: shared.isHlx6,
+      siteBackend: (org, site) => shared.v1Backend(org, site, null),
       daFetch: (url) => { calls.push(url); return answers(url); },
     });
     const { siteConfig } = await fetchDaConfigs('example', 'by-ping');
@@ -228,7 +241,7 @@ describe('v1 inbox onboarding reads', () => {
       'https://admin.da.live/list/example': { status: 200, body: [{ name: 'other' }] },
     });
     const { fetchDaConfigs, checkSiteExists } = onboarding({
-      isHlx6: shared.isHlx6,
+      siteBackend: (org, site) => shared.v1Backend(org, site, null),
       daFetch: (url) => { calls.push(url); return answers(url); },
     });
     const { siteConfig } = await fetchDaConfigs('example', 'ping-down');
@@ -238,6 +251,25 @@ describe('v1 inbox onboarding reads', () => {
       'https://admin.da.live/config/example/',
       'https://admin.da.live/config/example/ping-down/',
       'https://admin.da.live/list/example',
+    ]);
+  });
+
+  it('reads and finds a site where the user\'s token resolves it, the worker\'s answer first', async () => {
+    const seen = [];
+    const calls = [];
+    const { fetchDaConfigs, checkSiteExists } = onboarding({
+      siteBackend: async (...args) => {
+        seen.push(args);
+        return args[2] === 'tok' ? 'hlx6' : 'legacy';
+      },
+      daFetch: async (url) => { calls.push(url); return Response.json({}); },
+    });
+    await fetchDaConfigs('example', 'website', 'tok');
+    assert.equal(await checkSiteExists('example', 'website', 'tok'), true);
+    assert.deepEqual(seen, [['example', 'website', 'tok'], ['example', 'website', 'tok']]);
+    assert.deepEqual(calls.sort(), [
+      'https://admin.da.live/config/example/',
+      'https://api.aem.live/example/sites/website/config/editor/da.json',
     ]);
   });
 

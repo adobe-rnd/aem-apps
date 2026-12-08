@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as shared from '../../../../tools/shared/hlx6.js';
+import * as daFolder from '../../../../tools/shared/da-folder.js';
 
 // The app and api.js import from da.live at load time, so the tests run their source in a VM.
 const read = (path) => readFileSync(new URL(`../../../../tools/apps/publish-requests-inbox/${path}`, import.meta.url), 'utf8');
@@ -28,13 +29,15 @@ const appSource = between(read('publish-requests-inbox.js'), 'class PublishReque
 const versionSource = between(read('api.js'), '// DA version', '// Workflow bookkeeping')
   .replace(/^export /gm, '');
 
-// hlx6: what the admin ping says. isHlx6 replaces the stub, e.g. with the real one.
+// hlx6: where the site resolves. siteBackend(org, site, token) replaces the
+// stub, e.g. with the real v1Backend: the worker's answer, else the admin ping.
 function versionApi(daFetch, {
-  hlx6 = false, isHlx6 = async () => hlx6,
+  hlx6 = false, siteBackend = async () => (hlx6 ? 'hlx6' : 'legacy'),
 } = {}) {
   return vm.runInNewContext(`${versionSource}; ({ versionSourcePath, createVersion })`, {
     DA_ADMIN: 'https://admin.da.live',
-    isHlx6,
+    siteBackend,
+    isHlx6: async (org, site) => (await siteBackend(org, site)) === 'hlx6',
     createSourceVersion: shared.createSourceVersion,
     daFetch,
     console: { warn: () => {} },
@@ -54,6 +57,8 @@ function app(overrides = {}) {
     INFO_ICON: '',
     Promise,
     approveRequests: async () => ({ success: true }),
+    isDaFolderPath: daFolder.isDaFolderPath,
+    DA_FOLDER_REFUSAL: daFolder.DA_FOLDER_REFUSAL,
     ...overrides,
   });
   return Object.assign(new App(), {
@@ -137,7 +142,7 @@ describe('v1 inbox DA versions', () => {
     const { createVersion } = versionApi(async (url, opts) => {
       calls.push([url, opts.method]);
       return { ok: true };
-    }, { isHlx6: shared.isHlx6 });
+    }, { siteBackend: (org, site) => shared.v1Backend(org, site, null) });
     assert.equal((await createVersion('example', 'by-ping', '/page')).success, true);
     assert.deepEqual(calls, [
       ['https://api.aem.live/example/sites/by-ping/source/page.html/.versions?comment=Approved%20%26%20Published', 'POST'],
@@ -150,12 +155,86 @@ describe('v1 inbox DA versions', () => {
     const { createVersion } = versionApi(async (url, opts) => {
       calls.push([url, opts.method]);
       return { ok: true };
-    }, { isHlx6: shared.isHlx6 });
+    }, { siteBackend: (org, site) => shared.v1Backend(org, site, null) });
     assert.equal((await createVersion('example', 'ping-down', '/page')).success, true);
     assert.deepEqual(calls, [
       ['https://admin.da.live/source/example/ping-down/page.html', 'HEAD'],
       ['https://admin.da.live/versionsource/example/ping-down/page.html', 'POST'],
     ]);
+  });
+
+  it('versions where the user\'s token resolves the site, the worker\'s answer first', async () => {
+    const seen = [];
+    const calls = [];
+    const { createVersion } = versionApi(async (url) => {
+      calls.push(url);
+      return { ok: true };
+    }, {
+      siteBackend: async (...args) => {
+        seen.push(args);
+        return args[2] === 'tok' ? 'hlx6' : 'legacy';
+      },
+    });
+    assert.equal((await createVersion('example', 'website', '/page', 'tok')).success, true);
+    assert.deepEqual(seen, [['example', 'website', 'tok']]);
+    assert.match(calls[0], /^https:\/\/api\.aem\.live\/example\/sites\/website\/source\/page\.html\/\.versions/);
+  });
+
+  it('passes the user\'s token to publish, bulk publish and version', async () => {
+    const tokens = [];
+    const record = (name, index, result) => async (...args) => {
+      tokens.push([name, args[index]]);
+      return result;
+    };
+    const inbox = app({
+      publishContent: record('publish', 3, { success: true }),
+      createVersion: record('version', 3, { success: true }),
+      bulkPublishContent: record('bulk', 3, { success: true, links: { self: 'https://admin.example/job' } }),
+      pollJobStatus: async () => ({ success: true, job: { data: { resources: [{ path: '/page', status: 200 }] } } }),
+    });
+    await inbox.handleApprove();
+    inbox._pendingRequests = [{ path: '/page' }];
+    await inbox.handleApproveAll();
+    assert.deepEqual(tokens, [
+      ['publish', 'token'], ['version', 'token'], ['bulk', 'token'], ['version', 'token'],
+    ]);
+  });
+
+  // A .da folder holds site configuration and Request Publish data, and on
+  // Helix 6 a previewed /.da/*.json is public: Approve All leaves such
+  // requests out, publishes the rest, and says why.
+  it('leaves requests in a .da folder out of Approve All and says why', async () => {
+    const calls = [];
+    const inbox = app({
+      bulkPublishContent: async (_org, _site, paths) => {
+        calls.push(`bulk ${paths.join(', ')}`);
+        return { success: true, links: { self: 'https://admin.example/job' } };
+      },
+      pollJobStatus: async () => ({ success: true, job: { data: { resources: [{ path: '/one', status: 200 }] } } }),
+      approveRequests: async (_org, _site, paths) => {
+        calls.push(`approve ${paths.join(', ')}`);
+        return { success: true };
+      },
+      createVersion: async () => ({ success: true }),
+    });
+    inbox._pendingRequests = [{ path: '/one' }, { path: '/.da/notes' }];
+    await inbox.handleApproveAll();
+    assert.deepEqual(calls, ['bulk /one', 'approve /one']);
+    assert.equal(inbox._message.type, 'error');
+    assert.ok(inbox._message.text.endsWith(`Not published: /.da/notes. ${daFolder.DA_FOLDER_REFUSAL}`), inbox._message.text);
+    assert.deepEqual(inbox._pendingRequests.map((row) => row.path), ['/.da/notes']);
+  });
+
+  it('publishes nothing when every request in Approve All is in a .da folder', async () => {
+    const calls = [];
+    const inbox = app({
+      bulkPublishContent: async () => { calls.push('bulk'); return { success: true }; },
+    });
+    inbox._pendingRequests = [{ path: '/.da/notes' }];
+    await inbox.handleApproveAll();
+    assert.deepEqual(calls, []);
+    assert.deepEqual([inbox._message.type, inbox._message.text], ['error', `Not published: /.da/notes. ${daFolder.DA_FOLDER_REFUSAL}`]);
+    assert.equal(inbox._approveAllProcessing, false);
   });
 
   it('records approval before creating a version after a single publish', async () => {
