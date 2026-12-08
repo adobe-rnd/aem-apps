@@ -294,6 +294,25 @@ const isNetworkError = (resp) => resp.status === 500 && resp.type === 'default';
  */
 export const isRateLimited = (resp) => resp.status === 429 || isNetworkError(resp);
 
+// fetchFn's answer; a thrown network error as daFetch answers it.
+async function send(fetchFn, url, opts) {
+  try {
+    return await fetchFn(url, opts);
+  } catch (error) {
+    if (error instanceof TypeError) return new Response(null, { status: 500 });
+    throw error;
+  }
+}
+
+// How long the site pauses after an answer: 60 s after a network error, else
+// Retry-After (without one, 60 s for a 429 and 1 s, 2 s, 4 s... for a 503).
+function pauseMs(resp, attempt) {
+  if (isNetworkError(resp)) return API_PAUSE_MS;
+  if (resp.status === 429) return retryAfterMs(resp) ?? API_PAUSE_MS;
+  if (resp.status === 503) return retryAfterMs(resp) ?? 1000 * 2 ** attempt;
+  return 0;
+}
+
 /**
  * Sends a request to the API host at the site's pace (see above).
  * @param {Function} fetchFn - e.g. daFetch
@@ -328,27 +347,20 @@ export async function pacedAemApiFetch(fetchFn, url, opts = {}, {
       return new Response(null, { status: 429, headers: { 'retry-after': String(seconds) } });
     }
     let resp;
+    let pause;
     try {
       // eslint-disable-next-line no-await-in-loop
-      resp = await fetchFn(url, opts);
-    } catch (error) {
-      if (!(error instanceof TypeError)) {
-        release();
-        throw error;
+      resp = await send(fetchFn, url, opts);
+      pause = pauseMs(resp, attempt);
+      if (!isNetworkError(resp)) preflighted.add(request);
+      if (pause) {
+        state.pausedUntil = Math.max(state.pausedUntil, apiClock.now() + pause);
+        state.probe = true;
       }
-      resp = new Response(null, { status: 500, statusText: error.message });
+    } finally {
+      release();
     }
     const blocked = isNetworkError(resp);
-    if (!blocked) preflighted.add(request);
-    let pause = 0;
-    if (blocked) pause = API_PAUSE_MS;
-    else if (resp.status === 429) pause = retryAfterMs(resp) ?? API_PAUSE_MS;
-    else if (resp.status === 503) pause = retryAfterMs(resp) ?? 1000 * 2 ** attempt;
-    if (pause) {
-      state.pausedUntil = Math.max(state.pausedUntil, apiClock.now() + pause);
-      state.probe = true;
-    }
-    release();
     const again = retry && attempt < API_RETRIES && (blocked ? twice : resp.status === 429)
       && apiClock.now() + pause < deadline;
     if (!again) return resp;
