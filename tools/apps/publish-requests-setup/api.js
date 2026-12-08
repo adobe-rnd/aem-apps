@@ -16,7 +16,7 @@
 /* eslint-disable import/no-unresolved */
 import { normalizeConfig, daConfigToSheets } from './model.js';
 import {
-  aemApiUrl, isHlx6, isRateLimited, pacedAemApiFetch,
+  aemApiUrl, askWorkerBackend, isHlx6, isRateLimited, pacedAemApiFetch,
 } from '../../shared/hlx6.js';
 
 const WORKER_URL = 'https://publish-requests.aem-poc-lab.workers.dev';
@@ -77,6 +77,18 @@ export async function readConfig(org, site, { backend, onWait } = {}) {
     return { config: null, status: 0, hlx6 };
   }
 }
+
+/**
+ * Where the worker says the site is: `hlx6` or `legacy` from GET /api/v2/backend
+ * (askWorkerBackend), else null. It honours the site's pin and an operator's `da`
+ * override; the Single Step route's setup answer doesn't name it.
+ */
+export const getWorkerBackend = (org, site, token) => askWorkerBackend(
+  getWorkerUrl(),
+  org,
+  site,
+  token,
+);
 
 async function callWorker(path, token, body) {
   try {

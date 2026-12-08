@@ -18,7 +18,7 @@
 import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { LitElement, html, nothing } from 'da-lit';
 import {
-  readConfig, getSetup, saveRegistration, getWorkflowConfig, saveWorkflowConfig,
+  readConfig, getSetup, getWorkerBackend, saveRegistration, getWorkflowConfig, saveWorkflowConfig,
 } from './api.js';
 import {
   SETTINGS, rowsOf, toList, detectVersion, installState, effectiveInstall, rowsToReplace,
@@ -238,6 +238,8 @@ class PublishRequestsSetup extends LitElement {
     this._permissionsMode = 'unknown';
     this._loadingLabel = 'Loading…';
     const onWait = (ms) => { this._loadingLabel = ms ? SITE_BUSY_WAITING : 'Loading…'; };
+    // Asked while the config is read, for a setup answer that names no backend (below).
+    const workerBackend = getWorkerBackend(org, site, this.token).catch(() => null);
     const [firstRead, orgRead] = await Promise.all([
       readConfig(org, site, { onWait }), readConfig(org),
     ]);
@@ -263,8 +265,10 @@ class PublishRequestsSetup extends LitElement {
       return;
     }
     // The worker knows where the site is (a pin, an operator's da override); the ping may not.
-    if (setup.backend && (setup.backend === 'hlx6') !== siteRead.hlx6) {
-      siteRead = await readConfig(org, site, { backend: setup.backend, onWait });
+    // The Single Step route's answer names no backend: GET /api/v2/backend does.
+    const backend = setup.backend ?? await workerBackend;
+    if (backend && (backend === 'hlx6') !== siteRead.hlx6) {
+      siteRead = await readConfig(org, site, { backend, onWait });
       this._siteConfig = siteRead.config;
     }
     this._loadingLabel = 'Loading…';
@@ -272,14 +276,14 @@ class PublishRequestsSetup extends LitElement {
     if (siteRead.busy && setup.problem !== 'rate-limited') {
       this._message = { section: null, type: 'error', text: SITE_BUSY };
     }
-    this._hlx6 = setup.hlx6;
+    this._hlx6 = backend ? backend === 'hlx6' : setup.hlx6;
     this._registration = setup.registration;
     this.setWorkflow(setup.workflow);
     this._permissionsMode = setup.permissionsMode;
     this._workflowError = setup.workflow ? '' : this.problemText(setup.problem, setup.registration.error);
     // On Helix 6 only api.aem.live's answer counts: admin.da.live checks DA's own config
     // permission first, which says nothing about the site's roles.
-    const denied = [401, 403].includes(siteRead.status) && (siteRead.hlx6 || !setup.hlx6);
+    const denied = [401, 403].includes(siteRead.status) && (siteRead.hlx6 || !this._hlx6);
     this._readOnly = denied || setup.canEdit === false;
     this._state = 'ready';
   }
