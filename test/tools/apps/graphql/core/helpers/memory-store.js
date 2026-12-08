@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 // An in-memory store port; `published` seeds published paths,
-// `fail({ method, path })` returns a status to fail a call with, and `schemaFormat` is
+// `fail({ method, path })` returns a status to fail a call with, and `siteFormat` is
 // the format the store reports for every site (none by default).
 
 const failure = (status) => ({ error: 'Request failed.', status });
@@ -28,7 +28,7 @@ const toItem = ({ path, folder }) => {
 
 // eslint-disable-next-line import/prefer-default-export
 export function createMemoryStore({
-  files = {}, published: live = [], permissions, fail, schemaFormat,
+  files = {}, published: live = [], permissions, fail, siteFormat,
 } = {}) {
   const docs = new Map(Object.entries(files));
   const published = new Set(live);
@@ -66,6 +66,6 @@ export function createMemoryStore({
       return { ok: true };
     }),
     unpublish: ({ path }) => attempt('unpublish', path, () => (published.delete(path) ? { ok: true } : failure(404))),
-    ...(schemaFormat && { schemaFormat: () => Promise.resolve(schemaFormat) }),
+    ...(siteFormat && { siteFormat: () => Promise.resolve(siteFormat) }),
   };
 }

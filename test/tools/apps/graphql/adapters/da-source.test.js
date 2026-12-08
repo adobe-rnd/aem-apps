@@ -133,10 +133,20 @@ describe('createDaStore read, write and remove', () => {
     assert.equal(opts.headers['Content-Type'], 'text/html');
   });
 
-  it('reports JSON schemas on Helix 6 sites and codeblock documents on DA sites', async () => {
+  it('writes a Helix 6 JSON file as JSON', async () => {
+    const { store, requests } = setup({
+      hlx6: true, routes: { [`POST ${BUS}/source${AEM_DOC}.json`]: status(201) },
+    });
+    assert.deepEqual(await store.write({ path: DOC.replace(/html$/, 'json'), text: '{}' }), { ok: true });
+    const { opts } = requests()[0];
+    assert.equal(opts.body, '{}');
+    assert.equal(opts.headers['Content-Type'], 'application/json');
+  });
+
+  it('reports JSON files on Helix 6 sites and codeblock documents on DA sites', async () => {
     const site = { org: 'acme', site: 'web' };
-    assert.equal(await setup({ hlx6: true }).store.schemaFormat(site), 'json');
-    assert.equal(await setup().store.schemaFormat(site), 'html');
+    assert.equal(await setup({ hlx6: true }).store.siteFormat(site), 'json');
+    assert.equal(await setup().store.siteFormat(site), 'html');
   });
 
   it('fails a write or remove with its status', async () => {

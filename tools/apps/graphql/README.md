@@ -56,7 +56,7 @@ later.
   at `#/{org}/{site}/graphql/endpoints/{name}`. Cancel replaces the hash with
   `#/{org}/{site}/graphql/endpoints`, and so does deleting an endpoint.
 - Saving writes the config and a new SDL from the current schemas as one
-  document, publishes it so the engine serves it, then stays on the endpoint.
+  file, publishes it so the engine serves it, then stays on the endpoint.
   While it saves, the screen, its bar included, is locked (inert), navigation
   is held and leaving the page asks first; Save stays focusable in Spectrum's
   pending state, a progress circle after 1s.
@@ -136,7 +136,8 @@ All paths are relative to `/{org}/{site}`.
 | --- | --- |
 | `/.da/forms/schemas/{id}.html` | Source JSON Schemas on DA sites (read only here) |
 | `/.da/forms/schemas/{id}.json` | Source JSON Schemas on Helix 6 sites (read only here) |
-| `/.da/graphql/endpoints/{name}/endpoint.html` | Endpoint config and generated SDL |
+| `/.da/graphql/endpoints/{name}/endpoint.html` | Endpoint config and generated SDL on DA sites |
+| `/.da/graphql/endpoints/{name}/endpoint.json` | Endpoint config and generated SDL on Helix 6 sites |
 
 As in the schema editor, a DA site's schemas are codeblock documents and a
 Helix 6 site's are JSON files; only the site's format is read. A Helix 6
@@ -145,9 +146,10 @@ metadata schema, else it is shown as invalid. For a document schema, on
 either site, the SDL's `data` is generated from its `data`, and `$ref`s
 resolve against the whole file, so its root `$defs` are found.
 
-Each endpoint has its own folder. Its `endpoint.html` uses the schema
-editor's codeblock document with two code blocks: the config as JSON, then
-the generated SDL as is, so the SDL needs no JSON escaping:
+Each endpoint has its own folder, with one file in the site's format, like
+its schemas. On a DA site, `endpoint.html` uses the schema editor's
+codeblock document with two code blocks: the config as JSON, then the
+generated SDL as is, so the SDL needs no JSON escaping:
 
 ```html
 <main><div>
@@ -161,23 +163,39 @@ the generated SDL as is, so the SDL needs no JSON escaping:
 </div></main>
 ```
 
+On a Helix 6 site, `endpoint.json` is one JSON file with the same config
+and the SDL as a string, as the da-sc-graphql worker reads it:
+
+```json
+{
+  "name": "marketing",
+  "schemas": ["article", "product"],
+  "generatedAt": "2026-01-01T00:00:00.000Z",
+  "sdl": "type Article @contentType(id: \"article\") { … }\n…"
+}
+```
+
 - Endpoint names are 3–32 characters matching `^[a-z][a-z0-9-]*$`
   (`validateEndpointName`) and cannot be changed after creation. Folders
   with other names, and other files in `endpoints/`, are not listed.
 - `schemas` are schema ids, i.e. the file names without `.html` or `.json`.
-- The second code block is generated from `schemas` and is the SDL the engine
-  serves; `generatedAt` is when it was generated. Both blocks are
-  HTML-escaped (`&`, `<`, `>`) like any codeblock document.
-- The engine reads the published document,
-  `/.da/graphql/endpoints/{name}/endpoint`, from the site's delivery. Saving
-  publishes it and deleting unpublishes it.
+- The SDL, the second code block or `sdl`, is generated from `schemas` and
+  is the SDL the engine serves; `generatedAt` is when it was generated. Both
+  code blocks are HTML-escaped (`&`, `<`, `>`) like any codeblock document.
+- Only the site's format is read and written, as for schemas: an endpoint
+  saved in the other format isn't listed.
+- The engine reads the published file, `/.da/graphql/endpoints/{name}/endpoint`
+  on a DA site or `/.da/graphql/endpoints/{name}/endpoint.json` on a Helix 6
+  site, from the site's delivery. Saving publishes it and deleting
+  unpublishes it.
 - After publishing, the app notifies the reindex service set by the
   `sc.graphql.url` key of the DA site config, else of the org config (https
   only): `POST {sc.graphql.url}/{org}/{site}/reindex`, body
-  `{ "tiers": ["live"], "paths": ["/.da/graphql/endpoints/{name}/endpoint"] }`.
+  `{ "tiers": ["live"], "paths": ["/.da/graphql/endpoints/{name}/endpoint"] }`,
+  with `endpoint.json` as the path on a Helix 6 site.
   Without the key nothing is sent. The call is fire and forget: it never
   fails or delays a save (`adapters/reindex.js`).
-- Only core's `saveEndpoint` writes the document, so the config and its SDL
+- Only core's `saveEndpoint` writes the endpoint file, so the config and its SDL
   are always saved in one write (see
   [core/README.md](core/README.md#operations)).
 - The app reads only `name` and `schemas`; unknown keys are ignored.

@@ -14,7 +14,8 @@
  * limitations under the License.
  */
 import {
-  createConfig, isValidEndpointName, parseConfig, serializeEndpoint, validateConfig,
+  createConfig, isValidEndpointName, parseConfig, serializeEndpoint, serializeEndpointJson,
+  validateConfig,
 } from './endpoint.js';
 import { annotateSchemas, parseSchemaDocument, SCHEMA_FORMATS } from './schemas.js';
 import { unwrapCodeblock, wrapCodeblocks } from './codeblock.js';
@@ -23,7 +24,16 @@ const sitePath = ({ org, site }) => `/${org}/${site}`;
 const schemasPath = (args) => `${sitePath(args)}/.da/forms/schemas`;
 const endpointsPath = (args) => `${sitePath(args)}/.da/graphql/endpoints`;
 const endpointFolder = (args) => `${endpointsPath(args)}/${args.name}`;
-const endpointPath = (args) => `${endpointFolder(args)}/endpoint.html`;
+const endpointPath = ({ format, ...args }) => `${endpointFolder(args)}/endpoint.${format}`;
+
+// How each site format stores an endpoint: a codeblock document, or one JSON file.
+const ENDPOINT_FILES = {
+  html: {
+    serialize: (endpoint) => wrapCodeblocks(serializeEndpoint(endpoint)),
+    configText: (text) => unwrapCodeblock(text) ?? '',
+  },
+  json: { serialize: serializeEndpointJson, configText: (text) => text },
+};
 
 // Loaded on demand so listing endpoints never loads graphql-js.
 const loadSdl = () => import('./sdl.js');
@@ -42,33 +52,39 @@ export function createGraphqlCore({ store, loadValidator, now = () => new Date()
     return result.status === 404 ? { items: [] } : result;
   }
 
-  // Stores without `schemaFormat` keep schemas as codeblock documents.
-  async function schemaFormat({ org, site }) {
-    const format = await store.schemaFormat?.({ org, site });
+  // The site's file format, of its schemas and endpoints. Stores without `siteFormat` keep
+  // them as codeblock documents.
+  async function siteFormat({ org, site }) {
+    const format = await store.siteFormat?.({ org, site });
     return SCHEMA_FORMATS.includes(format) ? format : 'html';
   }
 
   // Only the site's format is listed, as the schema editor does.
   async function listSchemaFiles(args) {
-    const [result, format] = await Promise.all([listFolder(schemasPath(args)), schemaFormat(args)]);
+    const [result, format] = await Promise.all([listFolder(schemasPath(args)), siteFormat(args)]);
     if (result.error) return result;
     return { items: result.items.filter((item) => item.ext === format), format };
   }
 
   async function loadEndpoint({ org, site, name }) {
-    const result = await store.read({ path: endpointPath({ org, site, name }) });
+    const format = await siteFormat({ org, site });
+    const path = endpointPath({
+      org, site, name, format,
+    });
+    const result = await store.read({ path });
     if (result.status === 404) {
       return { code: 'not-found', error: `Endpoint "${name}" was not found.`, status: 404 };
     }
     if (result.error) {
       return { code: 'load-failed', error: `Could not load endpoint "${name}".`, status: result.status };
     }
-    const parsed = parseConfig({ text: unwrapCodeblock(result.text) ?? '', name });
+    const parsed = parseConfig({ text: ENDPOINT_FILES[format].configText(result.text), name });
     return parsed.error ? { code: 'invalid-config', ...parsed } : parsed;
   }
 
-  // Only endpoints whose document opens are listed: a folder without a readable, valid
-  // endpoint.html (e.g. one saved in an older format) can't be opened, so it isn't shown.
+  // Only endpoints whose file opens are listed: a folder without a readable, valid endpoint
+  // file of the site's format (e.g. one saved in an older format) can't be opened, so it isn't
+  // shown.
   async function openableEndpoints({ org, site, names }) {
     const loaded = await Promise.all(names.map((name) => loadEndpoint({ org, site, name })));
     return names.filter((name, i) => !loaded[i].code);
@@ -137,8 +153,9 @@ export function createGraphqlCore({ store, loadValidator, now = () => new Date()
     return { sdl, warnings, schemas };
   }
 
-  // The only way an endpoint is written: its config and SDL are code blocks of one document,
-  // published so the engine serves it. Missing or invalid schemas are skipped with warnings.
+  // The only way an endpoint is written: its config and SDL are one file, code blocks of a
+  // document on DA sites or one JSON file on Helix 6 sites, published so the engine serves
+  // it. Missing or invalid schemas are skipped with warnings.
   // If a schema can't be read or none is usable, nothing is written. Once they are loaded, the
   // result has the `schemas` the SDL was generated from, saved or not.
   async function saveEndpoint({ org, site, config: draft }) {
@@ -146,9 +163,13 @@ export function createGraphqlCore({ store, loadValidator, now = () => new Date()
     const generated = await generateEndpointSdl({ org, site, config });
     if (generated.error) return generated;
     const { sdl, warnings, schemas } = generated;
-    const blocks = serializeEndpoint({ config, generatedAt: now().toISOString(), sdl });
-    const path = endpointPath({ org, site, name: config.name });
-    const result = await store.write({ path, text: wrapCodeblocks(blocks) });
+    const format = await siteFormat({ org, site });
+    const generatedAt = now().toISOString();
+    const text = ENDPOINT_FILES[format].serialize({ config, generatedAt, sdl });
+    const path = endpointPath({
+      org, site, name: config.name, format,
+    });
+    const result = await store.write({ path, text });
     if (result.error) {
       return {
         code: 'save-failed', error: 'Could not save the endpoint.', status: result.status, schemas,
@@ -170,7 +191,9 @@ export function createGraphqlCore({ store, loadValidator, now = () => new Date()
 
   // A missing endpoint counts as deleted.
   async function deleteEndpoint({ org, site, name }) {
-    const path = endpointPath({ org, site, name });
+    const path = endpointPath({
+      org, site, name, format: await siteFormat({ org, site }),
+    });
     // Unpublish first, so a failure keeps the document and a retry can still find it.
     const unpublished = await store.unpublish({ path });
     if (unpublished.error && unpublished.status !== 404) {

@@ -14,7 +14,7 @@ GraphQL engine or a script could do the same.
 | `sdl.js` | `buildSdl`, `generateSdl`: JSON Schemas → Content AI SDL | graphql-js |
 | `naming.js` | GraphQL type and field names for schema ids and keys | nothing |
 | `limits.js` | checking an SDL against Content AI's limits (used by `sdl.js`) | graphql-js |
-| `endpoint.js` | endpoint names and URLs, the endpoint document format | nothing |
+| `endpoint.js` | endpoint names and URLs, the endpoint file formats | nothing |
 | `schemas.js` | parsing schema documents and document schemas, validity and readable issues | nothing |
 | `codeblock.js` | reading and writing the code blocks of DA documents | nothing |
 
@@ -67,7 +67,7 @@ and an optional seventh:
 | `remove({ path })` | `{ ok: true }` |
 | `publish({ path })` | `{ ok: true }` |
 | `unpublish({ path })` | `{ ok: true }` |
-| `schemaFormat({ org, site })` (optional) | `'json'` or `'html'` |
+| `siteFormat({ org, site })` (optional) | `'json'` or `'html'` |
 
 - Methods resolve and never throw. A failure is `{ error, status }`, with the
   HTTP status when there is one.
@@ -76,7 +76,8 @@ and an optional seventh:
   lists as empty or fails with `404`.
 - `read` of a missing document fails with status `404`; that is how the core
   tells a missing endpoint from an unreadable one.
-- `write` creates or replaces the HTML document, creating its folders.
+- `write` creates or replaces the document, HTML or, for a `.json` path,
+  JSON, creating its folders.
   `remove` of a missing document may fail with `404`; the core ignores it.
 - `publish` previews, then publishes, the document on the site's AEM
   delivery. A missing document fails with `404`.
@@ -84,10 +85,12 @@ and an optional seventh:
   in neither fails with `404`.
 - `permissions` are the actions allowed on the site folder, such as `read`
   and `write`. Without them the site counts as writable.
-- `schemaFormat` tells how the site stores its schemas, as the schema editor
-  does: `'json'` on Helix 6 sites, whose schemas are `{id}.json` document
-  schemas, else `'html'`, codeblock documents. Without it, or for any other
-  value, schemas are `'html'`. Only schemas of the site's format are listed.
+- `siteFormat` tells how the site stores its schemas and endpoints, as the
+  schema editor does: `'json'` on Helix 6 sites, whose schemas are
+  `{id}.json` document schemas and whose endpoints are `endpoint.json`
+  files, else `'html'`, codeblock documents. Without it, or for any other
+  value, the format is `'html'`. Only schemas of the site's format are
+  listed, and only endpoints of its format are read and written.
 
 Existing stores:
 
@@ -97,7 +100,7 @@ Existing stores:
 | [`memory-store.js`](../../../../test/tools/apps/graphql/core/helpers/memory-store.js) | a `Map`, with injectable failures | tests |
 
 For a script, a store over DA's admin API takes a few lines. This sketch
-covers DA sites only, so it has no `schemaFormat`; hlx6 sites use a
+covers DA sites only, so it has no `siteFormat`; hlx6 sites use a
 different API.
 
 ```js
@@ -176,8 +179,9 @@ export function createDaAdminStore({ token }) {
   comes from the store's `permissions`.
 - `saveEndpoint` is the only writer, so an endpoint's config and SDL always
   match. It creates or replaces the endpoint: it validates the config,
-  generates the SDL, writes both as code blocks of one document, then
-  publishes it so the engine serves it. Nothing is written if generation
+  generates the SDL, writes both as one file in the site's format (code
+  blocks of `endpoint.html`, or `endpoint.json` on Helix 6), then publishes
+  it so the engine serves it. Nothing is written if generation
   fails. If publishing fails, the document stays written and `saveEndpoint`
   returns `publish-failed`; saving again retries. To avoid replacing an
   endpoint, check `listEndpoints` first. Once the schemas are loaded, the

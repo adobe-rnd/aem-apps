@@ -48,10 +48,16 @@ export function validateEndpointName({ name, existing = [] }) {
 export const isValidEndpointName = (name) => typeof name === 'string'
   && !validateEndpointName({ name });
 
+// A DA site's endpoint.html: the code blocks of the config, then of the SDL.
 export const serializeEndpoint = ({ config, generatedAt, sdl }) => [
   JSON.stringify({ ...createConfig(config), generatedAt }, null, 2),
   sdl,
 ];
+
+// A Helix 6 site's endpoint.json, as the da-sc-graphql worker reads it: the config with its SDL.
+export const serializeEndpointJson = ({ config, generatedAt, sdl }) => JSON.stringify({
+  ...createConfig(config), generatedAt, sdl,
+}, null, 2);
 
 const parseJson = (text) => {
   try {

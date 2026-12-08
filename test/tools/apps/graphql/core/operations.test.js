@@ -35,10 +35,10 @@ const callsTo = (store, name) => store.calls
 const writes = (store) => callsTo(store, 'write');
 
 function setup({
-  files, published, permissions, fail, loadValidator,
+  files, published, permissions, fail, loadValidator, siteFormat,
 } = {}) {
   const store = createMemoryStore({
-    files, published, permissions, fail,
+    files, published, permissions, fail, siteFormat,
   });
   return { store, core: createGraphqlCore({ store, loadValidator, now: () => NOW }) };
 }
@@ -187,7 +187,7 @@ describe('loadSchemas', () => {
       },
     };
     const store = createMemoryStore({
-      schemaFormat: 'json',
+      siteFormat: 'json',
       files: {
         [`${SCHEMAS}/event.json`]: JSON.stringify(document),
         [`${SCHEMAS}/old.json`]: JSON.stringify(schemaJson('Old')),
@@ -383,5 +383,56 @@ describe('deleteEndpoint', () => {
 
   it('treats a missing endpoint as deleted', async () => {
     assert.deepEqual(await setup().core.deleteEndpoint({ ...args, name: 'main' }), { ok: true });
+  });
+});
+
+describe('endpoints on a Helix 6 site', () => {
+  const json = `${ENDPOINTS}/main/endpoint.json`;
+  const document = {
+    type: 'object',
+    properties: {
+      metadata: { $ref: 'https://headless.adobe.net/schemas/shared/metadata/versions/1.0.0' },
+      data: schemaJson('Product'),
+    },
+  };
+  const product = { [`${SCHEMAS}/product.json`]: JSON.stringify(document) };
+  const stored = (schemas) => JSON.stringify({
+    name: 'main', schemas, generatedAt: 'x', sdl: 'type Query',
+  });
+  const hlx6 = (options) => setup({ ...options, siteFormat: 'json' });
+
+  it('writes the config and the generated SDL as one JSON file, then publishes it', async () => {
+    const { store, core } = hlx6({ files: product });
+    const result = await core.saveEndpoint({ ...args, config: { name: 'main', schemas: ['product'] } });
+    assert.ok(result.sdl.includes('type Product @contentType(id: "product") {'));
+    assert.deepEqual(store.calls.filter(({ method }) => ['write', 'publish'].includes(method)), [
+      { method: 'write', path: json },
+      { method: 'publish', path: json },
+    ]);
+    assert.deepEqual(JSON.parse(store.docs.get(json)), {
+      name: 'main', schemas: ['product'], generatedAt: '2024-01-02T03:04:05.000Z', sdl: result.sdl,
+    });
+  });
+
+  it('lists and loads JSON endpoints only', async () => {
+    const { core } = hlx6({
+      files: {
+        [json]: stored(['b', 'a']),
+        [`${ENDPOINTS}/old/endpoint.html`]: configDoc(['a']),
+        [`${ENDPOINTS}/broken/endpoint.json`]: '{',
+      },
+    });
+    assert.deepEqual((await core.listEndpoints(args)).endpoints, ['main']);
+    assert.deepEqual(await core.loadEndpoint({ ...args, name: 'main' }), {
+      config: { name: 'main', schemas: ['a', 'b'] },
+    });
+    assert.equal((await core.loadEndpoint({ ...args, name: 'old' })).code, 'not-found');
+  });
+
+  it('unpublishes and removes the JSON file', async () => {
+    const { store, core } = hlx6({ files: { [json]: stored(['a']) }, published: [json] });
+    assert.deepEqual(await core.deleteEndpoint({ ...args, name: 'main' }), { ok: true });
+    assert.deepEqual(callsTo(store, 'unpublish'), [json]);
+    assert.deepEqual([...store.docs.keys()], []);
   });
 });

@@ -14,6 +14,9 @@
  * limitations under the License.
  */
 
+const TYPES = { html: 'text/html', json: 'application/json' };
+const typeOf = (path) => TYPES[path.slice(path.lastIndexOf('.') + 1)] ?? TYPES.html;
+
 const failure = (resp) => ({ error: 'Request failed.', status: resp?.status });
 const done = (resp) => (resp?.ok ? { ok: true } : failure(resp));
 
@@ -67,12 +70,13 @@ export function createDaStore(api, { notifyReindex = () => {} } = {}) {
   // DA takes a form upload; the source bus takes the document itself.
   async function write({ path, text }) {
     const { hlx6, source } = await api.locate(path);
+    const type = typeOf(path);
     if (hlx6) {
-      const headers = { 'Content-Type': 'text/html' };
+      const headers = { 'Content-Type': type };
       return done(await api.request(source, { method: 'POST', headers, body: text }));
     }
     const body = new FormData();
-    body.append('data', new Blob([text], { type: 'text/html' }));
+    body.append('data', new Blob([text], { type }));
     return done(await api.request(source, { method: 'POST', body }));
   }
 
@@ -99,13 +103,13 @@ export function createDaStore(api, { notifyReindex = () => {} } = {}) {
     return done(await api.request(preview, { method: 'DELETE' }));
   }
 
-  // Helix 6 sites keep schemas as JSON files, DA sites as codeblock documents.
-  async function schemaFormat({ org, site }) {
+  // Helix 6 sites keep schemas and endpoints as JSON files, DA sites as codeblock documents.
+  async function siteFormat({ org, site }) {
     const { hlx6 } = await api.locate(`/${org}/${site}`);
     return hlx6 ? 'json' : 'html';
   }
 
   return {
-    list: ({ path }) => listAll({ path }), read, write, remove, publish, unpublish, schemaFormat,
+    list: ({ path }) => listAll({ path }), read, write, remove, publish, unpublish, siteFormat,
   };
 }
