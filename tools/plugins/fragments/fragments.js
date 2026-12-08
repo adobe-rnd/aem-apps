@@ -482,7 +482,7 @@ async function loadFragments() {
       onPause: () => {
         const loadingState = fragmentsContainer.querySelector('.loading-state');
         if (loadingState) {
-          loadingState.textContent = 'Loading fragments... The site is over its API rate limit, so this takes a minute longer.';
+          loadingState.textContent = 'Loading fragments... The site may be over its API rate limit, so this takes a minute longer.';
         }
       },
       onFail: (path) => failed.add(path),

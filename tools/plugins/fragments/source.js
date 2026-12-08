@@ -133,7 +133,7 @@ export function createLister({
 
   // Check again after each sleep: a pause can move nextStart meanwhile.
   const pace = async () => {
-    for (let wait = nextStart - now(); wait > 0; wait = nextStart - now()) {
+    for (let wait = nextStart - now(); wait > 0 && !gaveUp; wait = nextStart - now()) {
       // eslint-disable-next-line no-await-in-loop
       await sleep(wait);
     }
