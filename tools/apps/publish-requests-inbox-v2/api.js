@@ -385,10 +385,18 @@ export async function pollJobStatus(jobSelfUrl, {
 
   while (Date.now() - startTime < maxWaitMs) {
     let job;
+    // A read still running when the time is up, its body included, is aborted
+    // and given up, whatever daFetch makes of the abort.
+    const controller = new AbortController();
+    const aborted = new Promise((resolve, reject) => {
+      controller.signal.addEventListener('abort', () => reject(new DOMException('The job read took too long.', 'AbortError')), { once: true });
+    });
+    aborted.catch(() => {});
+    const timer = setTimeout(() => controller.abort(), startTime + maxWaitMs - Date.now());
     try {
-      const resp = await daFetch(jobUrl);
+      const resp = await Promise.race([daFetch(jobUrl, { signal: controller.signal }), aborted]);
       if (resp.ok) {
-        job = await resp.json();
+        job = await Promise.race([resp.json(), aborted]);
       } else if (resp.status !== 429 && resp.status < 500) {
         console.warn('Job status check failed:', resp.status);
         return { success: false, job: lastJob, error: `Job status check failed: ${resp.status}` };
@@ -397,6 +405,8 @@ export async function pollJobStatus(jobSelfUrl, {
       }
     } catch (error) {
       console.warn('Job poll error, reading it again:', error);
+    } finally {
+      clearTimeout(timer);
     }
 
     if (job) {
