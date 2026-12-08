@@ -752,8 +752,12 @@ export function mergeTabs(base, mine, theirs) {
 
 // ======== Worker answers ========
 
-/** A worker error's code when it's a definite answer (4xx), `unavailable` for an outage. */
+/**
+ * A worker error's code when it's a definite answer (4xx), `rate-limited` when the API host
+ * limited the worker on a Helix 6 site (its message says so), `unavailable` for an outage.
+ */
 export function problemCode({ status, data }) {
+  if (status === 503 && data?.code === 'rate-limited') return 'rate-limited';
   if (!status || status >= 500) return 'unavailable';
   return data?.code || null;
 }
