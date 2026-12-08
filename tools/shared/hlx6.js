@@ -352,8 +352,10 @@ export async function pacedAemApiFetch(fetchFn, url, opts = {}, {
 }
 
 const API_MAX_WATCH_MS = 180000;
-const JOB_DONE = ['stopped', 'completed'];
-const JOB_ENDED = ['cancelled', 'expired'];
+// A job that is done, and one that ended early (Helix 6 cancels or expires jobs).
+export const JOB_DONE = ['stopped', 'completed'];
+export const JOB_ENDED = ['cancelled', 'expired'];
+const JOB_BUSY = 'The site is busy right now, so the publish job could not be checked.';
 
 /**
  * Watches a bulk job on the API host until it ends or the time is up, reading
@@ -366,10 +368,11 @@ const JOB_ENDED = ['cancelled', 'expired'];
  * @param {Object} [options]
  * @param {number} [options.maxWaitMs]
  * @param {number} [options.intervalMs]
- * @param {(ms: number) => void} [options.onWait] - called before a wait for the site
+ * @param {(ms: number) => void} [options.onWait] - called with the wait before
+ *   a wait for the site, and with 0 when the watch goes on
  * @returns {Promise<{state: 'done'|'ended'|'refused'|'timeout', job?: Object,
- *   status?: number, busy?: boolean}>} `job` is the last job read; `busy`, that
- *   the last read was rate-limited
+ *   status?: number, busy?: boolean, error?: string}>} `job` is the last job
+ *   read; `busy`, that the last read was rate-limited; `error`, why it isn't done
  */
 export async function watchAemApiJob(fetchFn, jobUrl, {
   maxWaitMs = 60000, intervalMs = 2000, onWait,
@@ -380,6 +383,7 @@ export async function watchAemApiJob(fetchFn, jobUrl, {
   let busy = false;
   while (apiClock.now() < deadline) {
     let wait = intervalMs;
+    busy = false;
     try {
       // eslint-disable-next-line no-await-in-loop
       const resp = await pacedAemApiFetch(fetchFn, jobUrl, {}, { retry: false });
@@ -388,24 +392,29 @@ export async function watchAemApiJob(fetchFn, jobUrl, {
         // eslint-disable-next-line no-await-in-loop
         job = await resp.json();
         if (JOB_DONE.includes(job.state)) return { state: 'done', job };
-        if (JOB_ENDED.includes(job.state)) return { state: 'ended', job };
+        if (JOB_ENDED.includes(job.state)) {
+          return { state: 'ended', job, error: `The publish job was ${job.state}.` };
+        }
       } else if (busy) {
-        wait = (resp.status === 429 ? retryAfterMs(resp) : null) ?? API_PAUSE_MS;
+        wait = retryAfterMs(resp) ?? API_PAUSE_MS;
       } else if (resp.status < 500) {
-        return { state: 'refused', status: resp.status, job };
+        return {
+          state: 'refused', status: resp.status, job, error: `Job status check failed: ${resp.status}`,
+        };
       }
-    } catch (error) {
-      busy = error.rateLimited === true;
-      if (busy) wait = API_PAUSE_MS;
-    }
+    } catch { /* an unreadable job: read again after the interval */ }
     if (busy) {
       deadline = Math.min(began + API_MAX_WATCH_MS, deadline + wait);
       onWait?.(wait);
     }
     // eslint-disable-next-line no-await-in-loop
     await apiClock.sleep(wait);
+    if (busy) onWait?.(0);
   }
-  return { state: 'timeout', job, busy };
+  const error = busy ? JOB_BUSY : 'Job polling timed out or encountered an error';
+  return {
+    state: 'timeout', job, busy, error,
+  };
 }
 
 /**
@@ -481,4 +490,15 @@ export function isAemApiUrl(url) {
   } catch {
     return false;
   }
+}
+
+/**
+ * The worker's busy message (workerBusyMessage) from its answer. Reads a copy of
+ * the body, and only on a 503.
+ * @param {Response} resp
+ * @returns {Promise<string|null>}
+ */
+export async function readWorkerBusy(resp) {
+  if (resp.status !== 503) return null;
+  return workerBusyMessage(503, await resp.clone().json().catch(() => null));
 }
