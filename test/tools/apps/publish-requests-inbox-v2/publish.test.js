@@ -202,6 +202,20 @@ describe('publish-requests-inbox-v2 job polling', () => {
     assert.equal(signal?.aborted, true);
   });
 
+  it('ends at its time when a legacy job read never answers, aborting it', { timeout: 5000 }, async (test) => {
+    const api = await load();
+    keepAlive(test);
+    let signal;
+    stubDaFetch((url, opts = {}) => {
+      ({ signal } = opts);
+      return new Promise(() => {});
+    });
+    const legacyJob = 'https://admin.hlx.page/job/org/site/main/live/job-1';
+    const result = await api.pollJobStatus(legacyJob, { maxWaitMs: 50, intervalMs: 1 });
+    assert.equal(result.success, false);
+    assert.equal(signal?.aborted, true);
+  });
+
   it('stops at once when the job read is refused', async () => {
     const api = await load();
     const calls = stubDaFetch(() => new Response('', { status: 404 }));
