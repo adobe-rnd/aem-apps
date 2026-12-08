@@ -145,7 +145,7 @@ describe('createLister (hlx6 rate limit)', () => {
     const fetchFn = async () => {
       inFlight += 1;
       maxInFlight = Math.max(maxInFlight, inFlight);
-      await clock.sleep(1000);
+      await clock.sleep(5000);
       inFlight -= 1;
       return fakeResponse({ body: [] });
     };
@@ -238,6 +238,27 @@ describe('createLister (hlx6 rate limit)', () => {
     assert.deepEqual(await clock.run(list('')), { ok: false, items: [] });
     assert.equal(starts.length, 3);
     assert.deepEqual(failed, ['/fragments', '/']);
+  });
+
+  it('fails queued listings right away once it gives up', async () => {
+    const clock = fakeClock();
+    const starts = [];
+    const fetchFn = async () => {
+      starts.push(clock.now());
+      throw new TypeError('Failed to fetch');
+    };
+    const list = createLister({
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock,
+    });
+    const done = [];
+
+    await clock.run(Promise.all(['/a', '/b', '/c'].map(async (path) => {
+      await list(path);
+      done.push(clock.now());
+    })));
+
+    assert.deepEqual(starts, [0, 60000, 120000]);
+    assert.deepEqual(done, [120000, 120000, 120000]);
   });
 
   it('retries a 503 after 1, 2 and 4 s, then reports the folder', async () => {
