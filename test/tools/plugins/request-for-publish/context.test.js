@@ -13,17 +13,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+/* eslint-disable no-underscore-dangle */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import * as daFolder from '../../../../tools/shared/da-folder.js';
 
 const source = readFileSync(new URL('../../../../tools/plugins/request-for-publish/request-for-publish.js', import.meta.url), 'utf8');
 const entrySource = source.slice(source.indexOf('function getContextOrgSite('))
   .replace('(async function initAsDialog()', 'const dialogReady = (async function initAsDialog()')
   .replace('export default async function init(', 'async function init(');
 
-async function fixture(mode, context, { config, window = {} } = {}) {
+async function fixture(mode, context, { config, window = {}, preview = { success: true } } = {}) {
   const calls = [];
   const errors = [];
   const components = [];
@@ -58,13 +60,15 @@ async function fixture(mode, context, { config, window = {} } = {}) {
     },
     previewContent: async (...args) => {
       calls.push({ action: 'preview', args });
-      return { success: true };
+      return preview;
     },
     submitPublishRequest: async (...args) => {
       calls.push({ action: 'submit', args });
       return { success: true };
     },
     sampleRUM: () => {},
+    isDaFolderPath: daFolder.isDaFolderPath,
+    DA_FOLDER_REFUSAL: daFolder.DA_FOLDER_REFUSAL,
   });
   await entry.dialogReady;
   if (mode === 'panel') {
@@ -180,5 +184,52 @@ describe('setup link', () => {
     await component.init();
     assert.match(component.render(), /Could not load \(503\)\./);
     assert.equal(component.render().includes('publish-requests-setup'), false);
+  });
+});
+
+// On Helix 6 a failed preview stops the request: approvers would review a stale
+// page. Legacy sites send it anyway, as before. The plugin passes the user's
+// token so the preview can ask the worker where the site is.
+describe('submitting', () => {
+  const context = { org: 'example', site: 'website', path: '/news/article.html' };
+  const message = (component) => [component._message?.type, component._message?.text];
+
+  it('sends the user\'s token with the preview', async () => {
+    const { component, calls } = await fixture('dialog', context);
+    await component.init();
+    await component.handleSubmit();
+    assert.equal(calls.find((call) => call.action === 'preview').args[3], 'sdk-token');
+  });
+
+  it('stops on a failed Helix 6 preview: says why and sends no request', async () => {
+    const { component, calls } = await fixture('dialog', context, {
+      preview: { success: false, error: 'Preview failed (503)', backend: 'hlx6' },
+    });
+    await component.init();
+    await component.handleSubmit();
+    assert.equal(calls.some((call) => call.action === 'submit'), false);
+    assert.deepEqual(message(component), ['error', 'Preview failed (503). The request was not sent.']);
+    assert.equal(component._isSubmitting, false);
+    assert.equal(component._submitPhase, '');
+    assert.equal(component._submitted, false);
+  });
+
+  it('still sends the request after a failed legacy preview, as before', async () => {
+    const { component, calls } = await fixture('dialog', context, {
+      preview: { success: false, error: 'Preview failed (503)', backend: 'legacy' },
+    });
+    await component.init();
+    await component.handleSubmit();
+    assert.equal(calls.some((call) => call.action === 'submit'), true);
+    assert.equal(component._submitted, true);
+  });
+
+  it('refuses a page in a .da folder before previewing or sending', async () => {
+    const { component, calls } = await fixture('dialog', { ...context, path: '/.da/notes.html' });
+    await component.init();
+    await component.handleSubmit();
+    assert.equal(calls.some((call) => ['preview', 'submit'].includes(call.action)), false);
+    assert.deepEqual(message(component), ['error', daFolder.DA_FOLDER_REFUSAL]);
+    assert.equal(component._isSubmitting, false);
   });
 });

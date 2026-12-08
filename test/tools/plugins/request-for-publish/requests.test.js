@@ -17,6 +17,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../../../tools/shared/da-folder.js';
 
 // utils.js imports from da.live at load time, so the tests run the request calls in a VM.
 const utils = readFileSync(new URL('../../../../tools/plugins/request-for-publish/utils.js', import.meta.url), 'utf8');
@@ -37,6 +38,8 @@ function client(status, body) {
     console: { error: () => {} },
     JSON,
     Array,
+    isDaFolderPath,
+    DA_FOLDER_REFUSAL,
   });
   return { api, calls };
 }
@@ -66,6 +69,13 @@ describe('v1 plugin and the recipient-domain refusal (publish-requests-worker#41
       const other = client(400, { error: 'A pending request already exists for /page.' });
       assert.equal((await other.api[name](request, 'token')).message, 'A pending request already exists for /page.');
     });
+  });
+
+  it('submitPublishRequest refuses a page in a .da folder without calling the worker', async () => {
+    const { api, calls } = client(200, { notifiedApprovers: ['a@example.com'] });
+    const result = await api.submitPublishRequest({ ...request, path: '/.da/notes' }, 'token');
+    assert.deepEqual([result.success, result.message], [false, DA_FOLDER_REFUSAL]);
+    assert.deepEqual(calls, []);
   });
 
   it('sends the same request bodies as before', async () => {
