@@ -39,6 +39,7 @@ import {
   checkSiteRegistration,
 } from './api.js';
 import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
+import { SITE_BUSY_WAITING } from '../../shared/hlx6.js';
 
 const INFO_ICON = html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm0 15a1 1 0 1 1 1-1 1 1 0 0 1-1 1Zm1-4.5a1 1 0 0 1-2 0v-4a1 1 0 0 1 2 0Z" fill="currentColor"/></svg>`;
 
@@ -346,7 +347,15 @@ class PublishRequestsApp extends LitElement {
    */
   async initReview() {
     // Check if this path has a pending publish request in the requests sheet
-    const pendingRequest = await checkPublishRequest(this._org, this._site, this._path, this.token);
+    let pendingRequest;
+    try {
+      pendingRequest = await checkPublishRequest(this._org, this._site, this._path, this.token);
+    } catch (error) {
+      // The worker says the site is busy.
+      this._state = 'error';
+      this._message = { type: 'error', text: error.message };
+      return;
+    }
     if (!pendingRequest) {
       this._state = 'no-request';
       this._message = { type: 'error', text: 'No pending publish request found for this content path.' };
@@ -494,6 +503,12 @@ class PublishRequestsApp extends LitElement {
 
   // ======== Single-request action handlers ========
 
+  // Shown while a Helix 6 publish waits for the busy site (`onWait`).
+  showSiteBusyWait() {
+    this._message = { type: 'info', text: SITE_BUSY_WAITING };
+    this.requestUpdate();
+  }
+
   async handleApprove() {
     // guard against re-entry before Lit re-render disables the button
     if (this._isProcessing) return;
@@ -508,7 +523,9 @@ class PublishRequestsApp extends LitElement {
     try {
       // Publish the content via Helix Admin API (under the user's session)
       const path = this._path;
-      const result = await publishContent(this._org, this._site, path, this.token);
+      const result = await publishContent(this._org, this._site, path, this.token, {
+        onWait: () => this.showSiteBusyWait(),
+      });
 
       if (result.success) {
         // Record the approval server-side: removes the pending row + emails the author.
@@ -587,7 +604,9 @@ class PublishRequestsApp extends LitElement {
     this._processingPaths = new Set([...this._processingPaths, request.path]);
     this.requestUpdate();
 
-    const result = await publishContent(this._org, this._site, request.path, this.token);
+    const result = await publishContent(this._org, this._site, request.path, this.token, {
+      onWait: () => this.showSiteBusyWait(),
+    });
 
     if (result.success) {
       this._pendingRequests = this._pendingRequests.filter((r) => r.path !== request.path);
@@ -632,7 +651,10 @@ class PublishRequestsApp extends LitElement {
     this._message = { type: 'info', text: `Starting bulk publish of ${totalCount} pages...` };
     this.requestUpdate();
 
-    const bulkResult = await bulkPublishContent(this._org, this._site, allPaths, this.token);
+    const onWait = () => this.showSiteBusyWait();
+    const bulkResult = await bulkPublishContent(
+      this._org, this._site, allPaths, this.token, { onWait },
+    );
 
     if (!bulkResult.success) {
       this._approveAllProcessing = false;
@@ -650,7 +672,7 @@ class PublishRequestsApp extends LitElement {
     this._message = { type: 'info', text: 'Bulk publish job started. Waiting for completion...' };
     this.requestUpdate();
 
-    const jobResult = await pollJobStatus(jobSelfUrl);
+    const jobResult = await pollJobStatus(jobSelfUrl, 60000, 2000, { onWait });
     // A failed Helix 6 watch (the job was cancelled or expired, the time ran out, or
     // its status read was refused) still says which pages went live by its last read:
     // they are recorded below, as in the v2 inbox. A failed legacy watch records

@@ -16,7 +16,8 @@
 /* eslint-disable import/no-unresolved, no-console, no-await-in-loop */
 
 import {
-  adminUrl, aemApiUrl, askWorkerBackend, createSourceVersion, isAemApiUrl, v1Backend,
+  adminUrl, aemApiUrl, askWorkerBackend, createSourceVersion, isAemApiUrl, isRateLimited,
+  pacedAemApiFetch, SITE_BUSY, v1Backend, watchAemApiJob, workerBusyMessage,
 } from '../../shared/hlx6.js';
 import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
 
@@ -164,9 +165,9 @@ export async function fetchAccentSettings(org, site, token) {
 // ===========================================================================
 
 // The JSON, `missing` on a 404, or null when it can't be read.
-async function getDaJson(url, missing = null) {
+async function getDaJson(url, missing = null, fetchFn = daFetch) {
   try {
-    const resp = await daFetch(url);
+    const resp = await fetchFn(url);
     if (resp.status === 404) return missing;
     return resp.ok ? await resp.json() : null;
   } catch {
@@ -181,7 +182,11 @@ async function getSiteConfig(org, site, token) {
   if (await siteBackend(org, site, token) !== 'hlx6') {
     return getDaJson(`${DA_ADMIN}/config/${org}/${site}/`, {});
   }
-  const config = await getDaJson(aemApiUrl(org, site, 'config/editor/da.json'), {});
+  const config = await getDaJson(
+    aemApiUrl(org, site, 'config/editor/da.json'),
+    {},
+    (url) => pacedAemApiFetch(daFetch, url),
+  );
   return config && Object.fromEntries(Object.entries(config)
     .map(([tab, rows]) => [tab, Array.isArray(rows) ? { data: rows } : rows]));
 }
@@ -222,9 +227,10 @@ export async function checkSiteRegistration(org, site, token) {
 
 // ===========================================================================
 // Helix publish (runs under the user's session). Legacy sites go through the
-// CORS proxy to admin.hlx.page; Helix 6 sites go to api.aem.live directly.
-// Where a site is comes from siteBackend. A page in a .da folder (site config
-// and request data) is never published.
+// CORS proxy to admin.hlx.page; Helix 6 sites go to api.aem.live directly, at the
+// site's pace, waiting while the site is rate-limited (`onWait`). Where a site
+// is comes from siteBackend. A page in a .da folder (site config and request
+// data) is never published.
 // ===========================================================================
 
 /**
@@ -235,9 +241,11 @@ export async function checkSiteRegistration(org, site, token) {
  * @param {string} site - Site
  * @param {string} path - Content path
  * @param {string} [token] - The user's token, to ask the worker where the site is
+ * @param {Object} [options]
+ * @param {(ms: number) => void} [options.onWait] - called before a wait for the site
  * @returns {Promise<Object>} Result
  */
-export async function publishContent(org, site, path, token) {
+export async function publishContent(org, site, path, token, { onWait } = {}) {
   if (isDaFolderPath(path)) return { success: false, error: DA_FOLDER_REFUSAL };
   try {
     // Ensure path starts with /
@@ -248,7 +256,10 @@ export async function publishContent(org, site, path, token) {
       ? adminUrl('live', { org, site, path: cleanPath }, true)
       : `${CORS_PROXY}?url=https://admin.hlx.page/live/${org}/${site}/main${cleanPath}`;
 
-    const response = await daFetch(publishUrl, { method: 'POST' });
+    const response = hlx6
+      ? await pacedAemApiFetch(daFetch, publishUrl, { method: 'POST' }, { idempotent: true, onWait })
+      : await daFetch(publishUrl, { method: 'POST' });
+    if (hlx6 && isRateLimited(response)) return { success: false, error: SITE_BUSY };
 
     if (!response.ok) {
       const errorText = await response.text();
@@ -281,9 +292,11 @@ export async function publishContent(org, site, path, token) {
  * @param {string} site - Site
  * @param {string[]} paths - Array of content paths to publish
  * @param {string} [token] - The user's token, to ask the worker where the site is
+ * @param {Object} [options]
+ * @param {(ms: number) => void} [options.onWait] - called before a wait for the site
  * @returns {Promise<Object>} Result with job info or error
  */
-export async function bulkPublishContent(org, site, paths, token) {
+export async function bulkPublishContent(org, site, paths, token, { onWait } = {}) {
   if (paths.some(isDaFolderPath)) return { success: false, error: DA_FOLDER_REFUSAL };
   try {
     // Normalize paths — ensure each starts with /
@@ -298,11 +311,16 @@ export async function bulkPublishContent(org, site, paths, token) {
     // forceAsync gives the same job and /details flow as admin.hlx.page.
     const body = hlx6 ? { paths: cleanPaths, forceAsync: true } : { paths: cleanPaths };
 
-    const response = await daFetch(bulkUrl, {
+    const opts = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-    });
+    };
+    // Sent again after a refused preflight: the same paths go live either way.
+    const response = hlx6
+      ? await pacedAemApiFetch(daFetch, bulkUrl, opts, { idempotent: true, onWait })
+      : await daFetch(bulkUrl, opts);
+    if (hlx6 && isRateLimited(response)) return { success: false, error: SITE_BUSY };
 
     if (!response.ok) {
       const errorText = await response.text();
@@ -329,56 +347,24 @@ export async function bulkPublishContent(org, site, paths, token) {
   }
 }
 
-// A Helix 6 job that is done, and one that ended early (Helix 6 cancels or expires jobs).
-const JOB_DONE = ['stopped', 'completed'];
-const JOB_ENDED = ['cancelled', 'expired'];
+const JOB_BUSY = 'The site is busy right now, so the publish job could not be checked.';
 
 /**
- * Watch a Helix 6 bulk job on api.aem.live, as the v2 inbox does: a status read
- * that answers 429 or 5xx, or fails, is read again after the interval, since
- * the job is the only record of which pages went live. Any other refusal ends
- * the watch, and so does a cancelled or expired job. Every failed result says
- * `partial: true` and keeps the last job read, with its per-path outcomes, so
- * Approve All records what it confirmed. Polling only reads the job.
+ * Watch a Helix 6 bulk job on api.aem.live (watchAemApiJob), as the v2 inbox
+ * does: through 5xx and the rate limit, until it ends, is refused or the time
+ * is up. Every failed result says `partial: true` and keeps the last job read,
+ * with its per-path outcomes, so Approve All records what it confirmed.
  */
-async function pollHlx6Job(jobUrl, maxWaitMs, intervalMs) {
-  const startTime = Date.now();
-  let lastJob;
-
-  while (Date.now() - startTime < maxWaitMs) {
-    let job;
-    try {
-      const resp = await daFetch(jobUrl);
-      if (resp.ok) {
-        job = await resp.json();
-      } else if (resp.status !== 429 && resp.status < 500) {
-        console.warn('Job status check failed:', resp.status);
-        return {
-          success: false, partial: true, job: lastJob, error: `Job status check failed: ${resp.status}`,
-        };
-      } else {
-        console.warn('Job status check failed, reading it again:', resp.status);
-      }
-    } catch (error) {
-      console.warn('Job poll error, reading it again:', error);
-    }
-
-    if (job) {
-      lastJob = job;
-      if (JOB_DONE.includes(job.state)) return { success: true, job };
-      if (JOB_ENDED.includes(job.state)) {
-        return {
-          success: false, partial: true, job, error: `The publish job was ${job.state}.`,
-        };
-      }
-    }
-
-    // Still running, or no answer this time: wait before polling again.
-    await new Promise((resolve) => { setTimeout(resolve, intervalMs); });
-  }
-
+async function pollHlx6Job(jobUrl, maxWaitMs, intervalMs, onWait) {
+  const watch = await watchAemApiJob(daFetch, jobUrl, { maxWaitMs, intervalMs, onWait });
+  if (watch.state === 'done') return { success: true, job: watch.job };
+  const errors = {
+    ended: `The publish job was ${watch.job?.state}.`,
+    refused: `Job status check failed: ${watch.status}`,
+    timeout: watch.busy ? JOB_BUSY : 'Job polling timed out or encountered an error',
+  };
   return {
-    success: false, partial: true, job: lastJob, error: 'Job polling timed out or encountered an error',
+    success: false, partial: true, job: watch.job, error: errors[watch.state],
   };
 }
 
@@ -389,11 +375,18 @@ async function pollHlx6Job(jobUrl, maxWaitMs, intervalMs) {
  * @param {string} jobSelfUrl - The links.self URL from the bulk publish response
  * @param {number} maxWaitMs - Maximum time to wait in milliseconds (default: 60s)
  * @param {number} intervalMs - Polling interval in milliseconds (default: 2s)
+ * @param {Object} [options]
+ * @param {(ms: number) => void} [options.onWait] - Helix 6: called before a wait for the site
  * @returns {Promise<Object>} Final job status
  */
-export async function pollJobStatus(jobSelfUrl, maxWaitMs = 60000, intervalMs = 2000) {
+export async function pollJobStatus(
+  jobSelfUrl,
+  maxWaitMs = 60000,
+  intervalMs = 2000,
+  { onWait } = {},
+) {
   // Helix 6 job links point at api.aem.live, which needs no proxy.
-  if (isAemApiUrl(jobSelfUrl)) return pollHlx6Job(`${jobSelfUrl}/details`, maxWaitMs, intervalMs);
+  if (isAemApiUrl(jobSelfUrl)) return pollHlx6Job(`${jobSelfUrl}/details`, maxWaitMs, intervalMs, onWait);
   const jobUrl = `${CORS_PROXY}?url=${encodeURIComponent(jobSelfUrl)}/details`;
   const startTime = Date.now();
 
@@ -487,6 +480,14 @@ export async function createVersion(org, site, path, token) {
 // approver resolution, sheet I/O, and email. Publish/preview stay client-side.
 // ===========================================================================
 
+// A worker 503 `rate-limited` (the API host limited it on a Helix 6 site) as
+// an error with the worker's message (`busy`).
+async function throwIfBusy(resp) {
+  if (resp.status !== 503) return;
+  const message = workerBusyMessage(503, await resp.json().catch(() => null));
+  if (message) throw Object.assign(new Error(message), { busy: true });
+}
+
 /**
  * Resolved approvers (incl. CC, when cc.can-approve) for a path.
  * @returns {Promise<string[]>} Deduplicated authorized emails (empty if none).
@@ -506,7 +507,10 @@ export async function getApproversForPath(org, site, path, token) {
 export async function getAllPendingRequestsForUser(org, site, userEmail, token) {
   const url = `${getWorkerUrl()}/api/requests?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}`;
   const resp = await fetch(url, getOpts(token, 'GET'));
-  if (!resp.ok) return [];
+  if (!resp.ok) {
+    await throwIfBusy(resp);
+    return [];
+  }
   const { requests = [] } = await resp.json();
   return requests;
 }
@@ -518,13 +522,17 @@ export async function getAllPendingRequestsForUser(org, site, userEmail, token) 
 export async function getAllPendingRequestsByRequester(org, site, userEmail, token) {
   const url = `${getWorkerUrl()}/api/requests?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}&role=requester`;
   const resp = await fetch(url, getOpts(token, 'GET'));
-  if (!resp.ok) return [];
+  if (!resp.ok) {
+    await throwIfBusy(resp);
+    return [];
+  }
   const { requests = [] } = await resp.json();
   return requests;
 }
 
 /**
  * The pending request at `path` if the caller can approve it, else null.
+ * Throws the worker's message when the site is busy.
  * @returns {Promise<Object|null>}
  */
 export async function checkPublishRequest(org, site, path, token) {
@@ -532,6 +540,7 @@ export async function checkPublishRequest(org, site, path, token) {
     const pending = await getAllPendingRequestsForUser(org, site, null, token);
     return pending.find((r) => r.path === path && r.status === 'pending') || null;
   } catch (error) {
+    if (error.busy) throw error;
     console.error('Error checking publish request:', error);
     return null;
   }
