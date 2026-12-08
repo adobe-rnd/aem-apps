@@ -37,7 +37,6 @@ function versionApi(daFetch, {
   return vm.runInNewContext(`${versionSource}; ({ versionSourcePath, createVersion })`, {
     DA_ADMIN: 'https://admin.da.live',
     siteBackend,
-    isHlx6: async (org, site) => (await siteBackend(org, site)) === 'hlx6',
     createSourceVersion: shared.createSourceVersion,
     daFetch,
     console: { warn: () => {} },

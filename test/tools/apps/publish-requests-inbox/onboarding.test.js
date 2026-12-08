@@ -55,7 +55,6 @@ function onboarding({
   return vm.runInNewContext(`${onboardingSource}; ({ fetchDaConfigs, checkSiteExists, checkSiteRegistration })`, {
     DA_ADMIN: 'https://admin.da.live',
     siteBackend,
-    isHlx6: async (org, site) => (await siteBackend(org, site)) === 'hlx6',
     aemApiUrl,
     daFetch,
     fetch,

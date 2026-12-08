@@ -16,8 +16,9 @@
 /* eslint-disable import/no-unresolved, no-console, no-await-in-loop */
 
 import {
-  adminUrl, aemApiUrl, createSourceVersion, isAemApiUrl, isHlx6,
+  adminUrl, aemApiUrl, askWorkerBackend, createSourceVersion, isAemApiUrl, v1Backend,
 } from '../../shared/hlx6.js';
+import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
 
 const WORKER_URL = 'https://publish-requests.aem-poc-lab.workers.dev';
 const CI_WORKER_URL = 'https://publish-requests-ci.aem-poc-lab.workers.dev';
@@ -65,6 +66,19 @@ function getOpts(token, method = 'GET', body = null) {
     opts.body = JSON.stringify(body);
   }
   return opts;
+}
+
+/**
+ * Where the inbox reads, publishes and versions a site: with the user's token,
+ * the worker's backend (GET /api/v2/backend), else the admin ping, else legacy
+ * as before Helix 6 (v1Backend). Without a token, the ping, else legacy.
+ * @param {string} org
+ * @param {string} site
+ * @param {string} [token] - the user's token, to ask the worker
+ * @returns {Promise<'hlx6'|'legacy'>}
+ */
+function siteBackend(org, site, token) {
+  return v1Backend(org, site, token && askWorkerBackend(getWorkerUrl(), org, site, token));
 }
 
 /**
@@ -163,8 +177,8 @@ async function getDaJson(url, missing = null) {
 // Sites whose content is in the source bus keep their DA site config in
 // config/editor/da.json on api.aem.live, each tab a plain row array. Returned
 // in DA's shape ({ tab: { data: rows } }).
-async function getSiteConfig(org, site) {
-  if (!await isHlx6(org, site)) {
+async function getSiteConfig(org, site, token) {
+  if (await siteBackend(org, site, token) !== 'hlx6') {
     return getDaJson(`${DA_ADMIN}/config/${org}/${site}/`, {});
   }
   const config = await getDaJson(aemApiUrl(org, site, 'config/editor/da.json'), {});
@@ -174,9 +188,9 @@ async function getSiteConfig(org, site) {
 
 // A config that doesn't exist is {} (no tabs); one that can't be read is null.
 // The org config stays on DA for Helix 6 sites too, as in the worker.
-export async function fetchDaConfigs(org, site) {
+export async function fetchDaConfigs(org, site, token) {
   const [siteConfig, orgConfig] = await Promise.all([
-    getSiteConfig(org, site),
+    getSiteConfig(org, site, token),
     getDaJson(`${DA_ADMIN}/config/${org}/`, {}),
   ]);
   return { siteConfig, orgConfig };
@@ -184,8 +198,8 @@ export async function fetchDaConfigs(org, site) {
 
 // False only when the org listing loads without the site; an unreadable listing doesn't block.
 // Source-bus sites aren't in the DA org listing.
-export async function checkSiteExists(org, site) {
-  if (await isHlx6(org, site)) return true;
+export async function checkSiteExists(org, site, token) {
+  if (await siteBackend(org, site, token) === 'hlx6') return true;
   const items = await getDaJson(`${DA_ADMIN}/list/${org}`);
   return !Array.isArray(items) || items.some((item) => item.name === site);
 }
@@ -209,6 +223,8 @@ export async function checkSiteRegistration(org, site, token) {
 // ===========================================================================
 // Helix publish (runs under the user's session). Legacy sites go through the
 // CORS proxy to admin.hlx.page; Helix 6 sites go to api.aem.live directly.
+// Where a site is comes from siteBackend. A page in a .da folder (site config
+// and request data) is never published.
 // ===========================================================================
 
 /**
@@ -218,14 +234,16 @@ export async function checkSiteRegistration(org, site, token) {
  * @param {string} org - Organization
  * @param {string} site - Site
  * @param {string} path - Content path
+ * @param {string} [token] - The user's token, to ask the worker where the site is
  * @returns {Promise<Object>} Result
  */
-export async function publishContent(org, site, path) {
+export async function publishContent(org, site, path, token) {
+  if (isDaFolderPath(path)) return { success: false, error: DA_FOLDER_REFUSAL };
   try {
     // Ensure path starts with /
     const cleanPath = path.startsWith('/') ? path : `/${path}`;
 
-    const hlx6 = await isHlx6(org, site);
+    const hlx6 = await siteBackend(org, site, token) === 'hlx6';
     const publishUrl = hlx6
       ? adminUrl('live', { org, site, path: cleanPath }, true)
       : `${CORS_PROXY}?url=https://admin.hlx.page/live/${org}/${site}/main${cleanPath}`;
@@ -262,14 +280,16 @@ export async function publishContent(org, site, path) {
  * @param {string} org - Organization
  * @param {string} site - Site
  * @param {string[]} paths - Array of content paths to publish
+ * @param {string} [token] - The user's token, to ask the worker where the site is
  * @returns {Promise<Object>} Result with job info or error
  */
-export async function bulkPublishContent(org, site, paths) {
+export async function bulkPublishContent(org, site, paths, token) {
+  if (paths.some(isDaFolderPath)) return { success: false, error: DA_FOLDER_REFUSAL };
   try {
     // Normalize paths — ensure each starts with /
     const cleanPaths = paths.map((p) => (p.startsWith('/') ? p : `/${p}`));
 
-    const hlx6 = await isHlx6(org, site);
+    const hlx6 = await siteBackend(org, site, token) === 'hlx6';
     const bulkUrl = hlx6
       ? adminUrl('live', { org, site, path: '/' }, true)
       : `${CORS_PROXY}?url=https://admin.hlx.page/live/${org}/${site}/main/*`;
@@ -309,8 +329,56 @@ export async function bulkPublishContent(org, site, paths) {
   }
 }
 
+// A Helix 6 job that is done, and one that ended early (Helix 6 cancels or expires jobs).
+const JOB_DONE = ['stopped', 'completed'];
+const JOB_ENDED = ['cancelled', 'expired'];
+
 /**
- * Poll a bulk job until it completes or times out.
+ * Watch a Helix 6 bulk job on api.aem.live, as the v2 inbox does: a status read
+ * that answers 429 or 5xx, or fails, is read again after the interval, since
+ * the job is the only record of which pages went live. Any other refusal ends
+ * the watch, and so does a cancelled or expired job. The result keeps the last
+ * job read, with its per-path outcomes. Polling only reads the job.
+ */
+async function pollHlx6Job(jobUrl, maxWaitMs, intervalMs) {
+  const startTime = Date.now();
+  let lastJob;
+
+  while (Date.now() - startTime < maxWaitMs) {
+    let job;
+    try {
+      const resp = await daFetch(jobUrl);
+      if (resp.ok) {
+        job = await resp.json();
+      } else if (resp.status !== 429 && resp.status < 500) {
+        console.warn('Job status check failed:', resp.status);
+        return { success: false, job: lastJob, error: `Job status check failed: ${resp.status}` };
+      } else {
+        console.warn('Job status check failed, reading it again:', resp.status);
+      }
+    } catch (error) {
+      console.warn('Job poll error, reading it again:', error);
+    }
+
+    if (job) {
+      lastJob = job;
+      if (JOB_DONE.includes(job.state)) return { success: true, job };
+      if (JOB_ENDED.includes(job.state)) {
+        return { success: false, job, error: `The publish job was ${job.state}.` };
+      }
+    }
+
+    // Still running, or no answer this time: wait before polling again.
+    await new Promise((resolve) => { setTimeout(resolve, intervalMs); });
+  }
+
+  return { success: false, job: lastJob, error: 'Job polling timed out or encountered an error' };
+}
+
+/**
+ * Poll a bulk job until it completes or times out. A Helix 6 job (on
+ * api.aem.live) is watched through transient errors (pollHlx6Job); a legacy
+ * job as before: its first failed read ends the watch.
  * @param {string} jobSelfUrl - The links.self URL from the bulk publish response
  * @param {number} maxWaitMs - Maximum time to wait in milliseconds (default: 60s)
  * @param {number} intervalMs - Polling interval in milliseconds (default: 2s)
@@ -318,9 +386,8 @@ export async function bulkPublishContent(org, site, paths) {
  */
 export async function pollJobStatus(jobSelfUrl, maxWaitMs = 60000, intervalMs = 2000) {
   // Helix 6 job links point at api.aem.live, which needs no proxy.
-  const jobUrl = isAemApiUrl(jobSelfUrl)
-    ? `${jobSelfUrl}/details`
-    : `${CORS_PROXY}?url=${encodeURIComponent(jobSelfUrl)}/details`;
+  if (isAemApiUrl(jobSelfUrl)) return pollHlx6Job(`${jobSelfUrl}/details`, maxWaitMs, intervalMs);
+  const jobUrl = `${CORS_PROXY}?url=${encodeURIComponent(jobSelfUrl)}/details`;
   const startTime = Date.now();
 
   while (Date.now() - startTime < maxWaitMs) {
@@ -376,14 +443,15 @@ export function versionSourcePath(path) {
  * @param {string} org - Organization
  * @param {string} site - Site
  * @param {string} path - Content path (site-relative)
+ * @param {string} [token] - The user's token, to ask the worker where the site is
  * @returns {Promise<{success: boolean, error?: string}>}
  */
-export async function createVersion(org, site, path) {
+export async function createVersion(org, site, path, token) {
   try {
     const sourcePath = versionSourcePath(path);
     if (!sourcePath) return { success: true };
 
-    if (await isHlx6(org, site)) {
+    if (await siteBackend(org, site, token) === 'hlx6') {
       const resp = await createSourceVersion(daFetch, org, site, sourcePath, PUBLISH_VERSION_LABEL);
       if (!resp.ok) return { success: false, error: `Version failed: ${resp.status}` };
       return { success: true };
