@@ -60,7 +60,7 @@ async function fixture(mode, context, { config, window = {}, preview = { success
     },
     previewContent: async (...args) => {
       calls.push({ action: 'preview', args });
-      return preview;
+      return typeof preview === 'function' ? preview(...args) : preview;
     },
     submitPublishRequest: async (...args) => {
       calls.push({ action: 'submit', args });
@@ -221,6 +221,34 @@ describe('submitting', () => {
     await component.init();
     await component.handleSubmit();
     assert.equal(calls.some((call) => call.action === 'submit'), true);
+    assert.equal(component._submitted, true);
+  });
+
+  it('says plainly that a busy Helix 6 site stopped the request', async () => {
+    const { component, calls } = await fixture('dialog', context, {
+      preview: {
+        success: false, busy: true, error: 'The site is busy right now. Try again in about a minute.', backend: 'hlx6',
+      },
+    });
+    await component.init();
+    await component.handleSubmit();
+    assert.equal(calls.some((call) => call.action === 'submit'), false);
+    assert.deepEqual(message(component), ['error', 'The request was not sent. The site is busy right now. Try again in about a minute.']);
+  });
+
+  it('shows that it waits while the site is busy', async () => {
+    const labels = [];
+    let component;
+    ({ component } = await fixture('dialog', context, {
+      preview: (org, site, path, token, { onWait }) => {
+        onWait(60000);
+        labels.push(component._submitButtonLabel);
+        return { success: true, backend: 'hlx6' };
+      },
+    }));
+    await component.init();
+    await component.handleSubmit();
+    assert.deepEqual(labels, ['Site is busy, waiting...']);
     assert.equal(component._submitted, true);
   });
 

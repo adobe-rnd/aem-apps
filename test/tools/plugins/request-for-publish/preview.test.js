@@ -17,6 +17,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { pingFetch, stubDaFetch } from '../../../fixtures/da-fetch-stub.js';
 import { DA_FOLDER_REFUSAL } from '../../../../tools/shared/da-folder.js';
+import { fakeApiClock } from '../../../fixtures/api-clock.js';
 
 const PROXY = 'https://da-etc.adobeaem.workers.dev/cors';
 const load = () => import('../../../../tools/plugins/request-for-publish/utils.js');
@@ -145,4 +146,55 @@ it('refuses a page in a .da folder without asking the worker, pinging or preview
     { success: false, error: DA_FOLDER_REFUSAL },
   );
   assert.deepEqual(calls, []);
+});
+
+// The API host rate-limits a site for 60 s; a refused preflight looks like a
+// network error (daFetch's own 500). The plugin waits for the site, then says
+// it is busy.
+describe('a Helix 6 preview while the site is rate-limited', () => {
+  const SITE = (name) => `https://api.aem.live/org/sites/${name}/preview/drafts/x`;
+
+  async function previewBusy(test, site, answers) {
+    const { previewContent } = await load();
+    test.mock.method(global, 'fetch', pingFetch([`org/${site}`]));
+    fakeApiClock(test);
+    const calls = stubDaFetch(() => (answers.length > 1 ? answers.shift() : answers[0])());
+    const waits = [];
+    const result = await previewContent('org', site, '/drafts/x', undefined, { onWait: (ms) => waits.push(ms) });
+    return { result, calls, waits };
+  }
+
+  it('waits for the site and previews', async (test) => {
+    const { result, calls, waits } = await previewBusy(test, 'busy-then-ok', [
+      () => new Response(null, { status: 429, headers: { 'retry-after': '60' } }),
+      () => new Response(null, { status: 200 }),
+    ]);
+    assert.deepEqual(result, { success: true, backend: 'hlx6' });
+    assert.deepEqual(calls.map(({ url, opts }) => [url, opts.method]), [
+      [SITE('busy-then-ok'), 'POST'], [SITE('busy-then-ok'), 'POST'],
+    ]);
+    assert.deepEqual(waits, [60000]);
+  });
+
+  it('says the site is busy after one retry, never "Preview failed (500)"', async (test) => {
+    const { result, calls } = await previewBusy(test, 'still-busy', [
+      () => new Response(null, { status: 500, statusText: 'Failed to fetch' }),
+    ]);
+    assert.deepEqual(result, {
+      success: false, busy: true, error: 'The site is busy right now. Try again in about a minute.', backend: 'hlx6',
+    });
+    assert.equal(calls.length, 2);
+  });
+
+  it('keeps a legacy preview as before: no wait, no retry', async (test) => {
+    const { previewContent } = await load();
+    test.mock.method(global, 'fetch', pingFetch([]));
+    fakeApiClock(test);
+    const calls = stubDaFetch(() => new Response(null, { status: 500, statusText: 'Failed to fetch' }));
+    assert.deepEqual(
+      await previewContent('org', 'legacy-busy', '/drafts/x'),
+      { success: false, error: 'Preview failed (500)', backend: 'legacy' },
+    );
+    assert.equal(calls.length, 1);
+  });
 });
