@@ -129,7 +129,23 @@ the site: the re-read just before a single approval, the inbox list before
 without the field) does the inbox ask the admin ping (`x-api-upgrade-available`)
 itself. When neither can tell, it publishes and versions nothing and asks the
 reviewer to try again: a failed ping is never read as legacy
-(`writeBackend` in `tools/shared/hlx6.js`).
+(`writeBackend` in `tools/shared/hlx6.js`). The ping's header says a site can
+use the new API, not where its DA documents are: an overlay site gets it too,
+and no platform signal tells the cases apart. The worker pins such a site to
+Helix 6 like any other; an operator's `da` pin is the escape hatch, and the
+inbox follows it because the worker's answer wins.
+
+**Requests in a `.da` folder.** A `.da` folder holds site configuration and
+Request Publish data, the requests sheet among them, and on Helix 6 a previewed
+`/.da/*.json` is served publicly. The inbox never approves or publishes a
+request whose page has a `.da` folder segment (in any case, also
+percent-encoded): a single approval shows the worker's message, "Request
+Publish doesn't handle paths in a .da folder: they hold site configuration and
+workflow data, which must not be previewed or published.", before anything is
+read, published or recorded; **Approve All** leaves such requests out, approves
+the rest, and names them in its result ("Not approved: {paths}. {message}"). The
+worker refuses to approve or reject them too (`400 path-not-allowed`); their
+requester can still withdraw them.
 
 After a final publish is confirmed, the inbox sends the workflow approval to the
 worker before it tries to create an **Approved & Published** DA version for each
