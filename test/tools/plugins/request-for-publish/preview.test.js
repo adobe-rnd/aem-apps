@@ -17,7 +17,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { pingFetch, stubDaFetch } from '../../../fixtures/da-fetch-stub.js';
 import { DA_FOLDER_REFUSAL } from '../../../../tools/shared/da-folder.js';
-import { fakeApiClock } from '../../../fixtures/api-clock.js';
+import fakeApiClock from '../../../fixtures/api-clock.js';
 
 const PROXY = 'https://da-etc.adobeaem.workers.dev/cors';
 const load = () => import('../../../../tools/plugins/request-for-publish/utils.js');

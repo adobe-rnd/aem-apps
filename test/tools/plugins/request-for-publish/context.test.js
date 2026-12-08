@@ -238,14 +238,15 @@ describe('submitting', () => {
 
   it('shows that it waits while the site is busy', async () => {
     const labels = [];
-    let component;
-    ({ component } = await fixture('dialog', context, {
+    const seen = {};
+    const { component } = await fixture('dialog', context, {
       preview: (org, site, path, token, { onWait }) => {
         onWait(60000);
-        labels.push(component._submitButtonLabel);
+        labels.push(seen.component._submitButtonLabel);
         return { success: true, backend: 'hlx6' };
       },
-    }));
+    });
+    seen.component = component;
     await component.init();
     await component.handleSubmit();
     assert.deepEqual(labels, ['Site is busy, waiting...']);

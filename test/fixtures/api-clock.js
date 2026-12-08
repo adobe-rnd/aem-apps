@@ -22,7 +22,7 @@ import { apiClock } from '../../tools/shared/hlx6.js';
  * @param {import('node:test').TestContext} test
  * @returns {{ now: () => number, sleeps: number[] }}
  */
-export function fakeApiClock(test) {
+export default function fakeApiClock(test) {
   const saved = { ...apiClock };
   let now = Date.now();
   const sleeps = [];

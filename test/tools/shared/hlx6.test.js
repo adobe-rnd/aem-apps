@@ -19,7 +19,7 @@ import {
   adminUrl, aemApiUrl, isAemApiUrl, isHlx6, pingHlx6,
 } from '../../../tools/shared/hlx6.js';
 import * as shared from '../../../tools/shared/hlx6.js';
-import { fakeApiClock } from '../../fixtures/api-clock.js';
+import fakeApiClock from '../../fixtures/api-clock.js';
 
 function pingFetch(headers = {}, status = 200) {
   const calls = [];
@@ -379,7 +379,8 @@ describe('watchAemApiJob', () => {
     const result = await shared.watchAemApiJob(fetchFn, job('watch-done'), { maxWaitMs: 60000, intervalMs: 2000 });
     assert.equal(result.state, 'done');
     assert.deepEqual(result.job.data.resources, resources);
-    assert.deepEqual(calls.map(({ at, method }) => [at, method]), [[0, undefined], [2000, undefined]]);
+    const sent = calls.map(({ at, method }) => [at, method]);
+    assert.deepEqual(sent, [[0, undefined], [2000, undefined]]);
   });
 
   it("waits out a 429's Retry-After and gives the watch that much more time", async (test) => {
@@ -418,7 +419,10 @@ describe('watchAemApiJob', () => {
 
   it('reads a 5xx again after the interval and ends on any other refusal or an ended job', async (test) => {
     const clock = fakeApiClock(test);
-    const failing = reads(clock, [() => new Response(null, { status: 503 }), () => new Response(null, { status: 404 })]);
+    const failing = reads(clock, [
+      () => new Response(null, { status: 503 }),
+      () => new Response(null, { status: 404 }),
+    ]);
     const refused = await shared.watchAemApiJob(failing.fetchFn, job('watch-404'), { maxWaitMs: 60000, intervalMs: 2000 });
     assert.deepEqual({ state: refused.state, status: refused.status }, { state: 'refused', status: 404 });
     assert.equal(failing.calls.length, 2);
