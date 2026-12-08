@@ -81,22 +81,34 @@ describe('v1 inbox job polling on Helix 6', () => {
     assert.equal(calls.length, 1);
   });
 
-  // Approve All records what a job that ended early confirmed: only that result says so.
-  it('says when the job ended early, and only then', async () => {
+  // Approve All records what a failed Helix 6 watch still reports, as in the v2
+  // inbox: every failed Helix 6 result says so, with the last job it read.
+  it('marks every failed watch as partial, with the last job it read', async () => {
     const api = await load();
-    const watch = async (answer, maxWaitMs = 5000) => {
-      stubDaFetch(answer);
+    const watch = async (answers, maxWaitMs = 5000) => {
+      stubDaFetch(() => (answers.length > 1 ? answers.shift() : answers[0])());
       return api.pollJobStatus(self, maxWaitMs, 1);
     };
+    const running = () => Response.json({ state: 'running', data: { resources } });
     const results = await [
-      () => Response.json({ state: 'cancelled', data: { resources } }),
-      () => Response.json({ state: 'expired', data: { resources } }),
-      () => Response.json({ state: 'stopped', data: { resources } }),
-      () => new Response('', { status: 404 }),
-    ].reduce(async (previous, answer) => [...await previous, await watch(answer)], []);
-    const timedOut = await watch(() => Response.json({ state: 'running', data: { resources } }), 30);
-    const ended = [...results, timedOut].map((result) => result.ended === true);
-    assert.deepEqual(ended, [true, true, false, false, false]);
+      [() => Response.json({ state: 'cancelled', data: { resources } })],
+      [() => Response.json({ state: 'expired', data: { resources } })],
+      [running, () => new Response('', { status: 404 })],
+      [() => new Response('', { status: 403 })],
+      [() => Response.json({ state: 'stopped', data: { resources } })],
+    ].reduce(async (previous, answers) => [...await previous, await watch(answers)], []);
+    const timedOut = await watch([running], 30);
+    const summary = [...results, timedOut].map((result) => [
+      result.success, result.partial === true, result.job?.data?.resources?.length ?? 0,
+    ]);
+    assert.deepEqual(summary, [
+      [false, true, 1], // cancelled
+      [false, true, 1], // expired
+      [false, true, 1], // refused after a read that listed a page
+      [false, true, 0], // refused at once: no job read
+      [true, false, 1], // done
+      [false, true, 1], // time up while running
+    ]);
   });
 });
 

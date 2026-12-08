@@ -236,15 +236,18 @@ describe('v1 inbox DA versions', () => {
     assert.equal(inbox._approveAllProcessing, false);
   });
 
-  // On Helix 6 a bulk job can end early, cancelled or expired, after some pages
-  // went live: Approve All records those and reports the rest as not confirmed,
-  // as the v2 inbox does. A watch that fails any other way, and every legacy one,
-  // records nothing, as before.
-  describe('Approve All after a Helix 6 job ended early', () => {
+  // On Helix 6 a watch can fail after some pages went live: the job was
+  // cancelled or expired, the time ran out while it was still running, or its
+  // status read was refused. Approve All records the pages the job had
+  // confirmed by its last read and reports the rest as not confirmed, as the v2
+  // inbox does. A failed legacy watch records nothing, as before.
+  describe('Approve All after a failed Helix 6 watch', () => {
     const PATHS = ['/one', '/two', '/three', '/four'];
-    const ended = (state, resources) => async () => ({
-      success: false, ended: true, error: `The publish job was ${state}.`, job: { state, data: { resources } },
+    const CHECK = 'Check the live pages before retrying.';
+    const failed = (error, job) => async () => ({
+      success: false, partial: true, error, job,
     });
+    const ended = (state, resources) => failed(`The publish job was ${state}.`, { state, data: { resources } });
     function approveAll(pollJobStatus) {
       const calls = [];
       const inbox = app({
@@ -281,7 +284,7 @@ describe('v1 inbox DA versions', () => {
         assert.deepEqual(calls, ['bulk', 'approve /one, /two', 'version /one', 'version /two']);
         assert.deepEqual(outcome(inbox), {
           type: 'error',
-          text: `Published 2 of 4. Publication not confirmed for: /three, /four. The publish job was ${state}.`,
+          text: `Published 2 of 4. Publication not confirmed for: /three, /four. The publish job was ${state}. ${CHECK}`,
           pending: ['/three', '/four'],
           processing: false,
         });
@@ -301,20 +304,44 @@ describe('v1 inbox DA versions', () => {
       const { inbox, calls } = approveAll(ended('expired', []));
       await inbox.handleApproveAll();
       assert.deepEqual(calls, ['bulk']);
-      assert.equal(inbox._message.text, 'Published 0 of 4. Publication not confirmed for: /one, /two, /three, /four. The publish job was expired.');
+      assert.equal(inbox._message.text, `Published 0 of 4. Publication not confirmed for: /one, /two, /three, /four. The publish job was expired. ${CHECK}`);
       assert.equal(inbox._pendingRequests.length, 4);
     });
 
-    it('still records nothing when a Helix 6 watch times out', async () => {
-      const { inbox, calls } = approveAll(async () => ({
-        success: false,
-        error: 'Job polling timed out or encountered an error',
-        job: { state: 'running', data: { resources: [{ path: '/one', status: 200 }] } },
+    it('records what the job had confirmed when the time ran out while it was running', async () => {
+      const { inbox, calls } = approveAll(failed('Job polling timed out or encountered an error', {
+        state: 'running', data: { resources: [{ path: '/one', status: 200 }] },
       }));
       await inbox.handleApproveAll();
+      assert.deepEqual(calls, ['bulk', 'approve /one', 'version /one']);
+      assert.deepEqual(outcome(inbox), {
+        type: 'error',
+        text: `Published 1 of 4. Publication not confirmed for: /two, /three, /four. Job polling timed out or encountered an error. ${CHECK}`,
+        pending: ['/two', '/three', '/four'],
+        processing: false,
+      });
+    });
+
+    it('records what the job had confirmed when its status read was refused', async () => {
+      const { inbox, calls } = approveAll(failed('Job status check failed: 404', {
+        state: 'running', data: { resources: [{ path: '/one', status: 200 }, { path: '/two', status: 304 }] },
+      }));
+      await inbox.handleApproveAll();
+      assert.deepEqual(calls, ['bulk', 'approve /one, /two', 'version /one', 'version /two']);
+      assert.equal(inbox._message.text, `Published 2 of 4. Publication not confirmed for: /three, /four. Job status check failed: 404. ${CHECK}`);
+      assert.deepEqual(inbox._pendingRequests.map((row) => row.path), ['/three', '/four']);
+    });
+
+    it('reports every page as not confirmed when the watch never read the job', async () => {
+      const { inbox, calls } = approveAll(failed('Job status check failed: 403', undefined));
+      await inbox.handleApproveAll();
       assert.deepEqual(calls, ['bulk']);
-      assert.match(inbox._message.text, /^Bulk publish job did not complete in time\./);
-      assert.equal(inbox._pendingRequests.length, 4);
+      assert.deepEqual(outcome(inbox), {
+        type: 'error',
+        text: `Published 0 of 4. Publication not confirmed for: /one, /two, /three, /four. Job status check failed: 403. ${CHECK}`,
+        pending: PATHS,
+        processing: false,
+      });
     });
 
     it('records nothing when a legacy watch fails, as before', async () => {
