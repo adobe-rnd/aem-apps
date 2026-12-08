@@ -248,7 +248,7 @@ describe('inbox v2 approval handlers', () => {
           seen.push(['bulk', { ...app._message }]);
           return { success: true, links: { self: 'https://api.aem.live/example/sites/website/jobs/live-publish/j' } };
         },
-        pollJobStatus: async (self, maxWaitMs, intervalMs, { onWait }) => {
+        pollJobStatus: async (self, { onWait }) => {
           onWait(60000);
           // eslint-disable-next-line no-use-before-define
           seen.push(['job', { ...app._message }]);

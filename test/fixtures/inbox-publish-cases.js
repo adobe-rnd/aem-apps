@@ -100,7 +100,7 @@ export default function describeInboxPublish(name, load) {
       const api = await load();
       const self = 'https://admin.hlx.page/job/org/legacy-site/main/publish/job-1';
       const calls = stubDaFetch(() => Response.json({ state: 'stopped', data: { resources: [] } }));
-      const result = await api.pollJobStatus(self, 1000, 1);
+      const result = await api.pollJobStatus(self, { maxWaitMs: 1000, intervalMs: 1 });
       assert.equal(result.success, true);
       assert.deepEqual(calls.map(({ url }) => url), [`${PROXY}?url=${encodeURIComponent(self)}/details`]);
     });
@@ -113,7 +113,7 @@ export default function describeInboxPublish(name, load) {
         polls += 1;
         return Response.json({ state: polls < 2 ? 'running' : 'stopped', data: { resources: [{ path: '/a', status: 200 }] } });
       });
-      const result = await api.pollJobStatus(self, 1000, 1);
+      const result = await api.pollJobStatus(self, { maxWaitMs: 1000, intervalMs: 1 });
       assert.equal(result.success, true);
       assert.deepEqual(result.job.data.resources, [{ path: '/a', status: 200 }]);
       assert.deepEqual(calls.map(({ url }) => url), [`${self}/details`, `${self}/details`]);

@@ -112,7 +112,7 @@ describe('publish-requests-inbox-v2 job polling', () => {
       () => Response.json({ state: 'stopped', data: { resources } }),
     ];
     const calls = stubDaFetch(() => answers.shift()());
-    const result = await api.pollJobStatus(self, 5000, 1);
+    const result = await api.pollJobStatus(self, { maxWaitMs: 5000, intervalMs: 1 });
     assert.equal(result.success, true);
     assert.deepEqual(result.job.data.resources, resources);
     assert.equal(calls.length, 5);
@@ -129,7 +129,8 @@ describe('publish-requests-inbox-v2 job polling', () => {
     ];
     const calls = stubDaFetch(() => answers.shift()());
     const waits = [];
-    const result = await api.pollJobStatus(self, 5000, 1, { onWait: (ms) => waits.push(ms) });
+    const onWait = (ms) => waits.push(ms);
+    const result = await api.pollJobStatus(self, { maxWaitMs: 5000, intervalMs: 1, onWait });
     assert.equal(result.success, true);
     assert.equal(calls.length, 3);
     assert.deepEqual(waits, [60000, 0, 60000, 0]);
@@ -144,7 +145,7 @@ describe('publish-requests-inbox-v2 job polling', () => {
       first = false;
       return Response.json({ state: 'running', data: { resources } });
     });
-    const result = await api.pollJobStatus(self, 60000, 2000);
+    const result = await api.pollJobStatus(self, { maxWaitMs: 60000, intervalMs: 2000 });
     assert.equal(result.success, false);
     assert.deepEqual(result.job.data.resources, resources);
     assert.equal(result.error, 'The site is busy right now, so the publish job could not be checked.');
@@ -154,7 +155,7 @@ describe('publish-requests-inbox-v2 job polling', () => {
     it(`ends when the job is ${state}, keeping what it reported per path`, async () => {
       const api = await load();
       const calls = stubDaFetch(() => Response.json({ state, data: { resources } }));
-      const result = await api.pollJobStatus(self, 5000, 1);
+      const result = await api.pollJobStatus(self, { maxWaitMs: 5000, intervalMs: 1 });
       assert.equal(result.success, false);
       assert.deepEqual(result.job.data.resources, resources);
       assert.match(result.error, new RegExp(state));
@@ -170,7 +171,7 @@ describe('publish-requests-inbox-v2 job polling', () => {
       first = false;
       return Response.json({ state: 'running', data: { resources } });
     });
-    const result = await api.pollJobStatus(self, 150, 1);
+    const result = await api.pollJobStatus(self, { maxWaitMs: 150, intervalMs: 1 });
     assert.equal(result.success, false);
     assert.deepEqual(result.job.data.resources, resources);
     // It read the job again after the 503 rather than stopping there.
@@ -181,7 +182,7 @@ describe('publish-requests-inbox-v2 job polling', () => {
   it('stops at once when the job read is refused', async () => {
     const api = await load();
     const calls = stubDaFetch(() => new Response('', { status: 404 }));
-    const result = await api.pollJobStatus(self, 5000, 1);
+    const result = await api.pollJobStatus(self, { maxWaitMs: 5000, intervalMs: 1 });
     assert.equal(result.success, false);
     assert.equal(calls.length, 1);
   });

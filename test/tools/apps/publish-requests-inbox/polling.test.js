@@ -41,7 +41,7 @@ describe('v1 inbox job polling on Helix 6', () => {
       () => Response.json({ state: 'stopped', data: { resources } }),
     ];
     const calls = stubDaFetch(() => answers.shift()());
-    const result = await api.pollJobStatus(self, 5000, 1);
+    const result = await api.pollJobStatus(self, { maxWaitMs: 5000, intervalMs: 1 });
     assert.equal(result.success, true);
     assert.deepEqual(result.job.data.resources, resources);
     assert.equal(calls.length, 5);
@@ -58,7 +58,8 @@ describe('v1 inbox job polling on Helix 6', () => {
     ];
     const calls = stubDaFetch(() => answers.shift()());
     const waits = [];
-    const result = await api.pollJobStatus(self, 5000, 1, { onWait: (ms) => waits.push(ms) });
+    const onWait = (ms) => waits.push(ms);
+    const result = await api.pollJobStatus(self, { maxWaitMs: 5000, intervalMs: 1, onWait });
     assert.equal(result.success, true);
     assert.equal(calls.length, 3);
     assert.deepEqual(waits, [60000, 0, 60000, 0]);
@@ -73,7 +74,7 @@ describe('v1 inbox job polling on Helix 6', () => {
       first = false;
       return Response.json({ state: 'running', data: { resources } });
     });
-    const result = await api.pollJobStatus(self, 60000, 2000);
+    const result = await api.pollJobStatus(self, { maxWaitMs: 60000, intervalMs: 2000 });
     assert.equal(result.success, false);
     assert.equal(result.partial, true);
     assert.deepEqual(result.job.data.resources, resources);
@@ -84,7 +85,7 @@ describe('v1 inbox job polling on Helix 6', () => {
     it(`ends when the job is ${state}, keeping what it reported per path`, async () => {
       const api = await load();
       const calls = stubDaFetch(() => Response.json({ state, data: { resources } }));
-      const result = await api.pollJobStatus(self, 5000, 1);
+      const result = await api.pollJobStatus(self, { maxWaitMs: 5000, intervalMs: 1 });
       assert.equal(result.success, false);
       assert.deepEqual(result.job.data.resources, resources);
       assert.match(result.error, new RegExp(state));
@@ -100,7 +101,7 @@ describe('v1 inbox job polling on Helix 6', () => {
       first = false;
       return Response.json({ state: 'running', data: { resources } });
     });
-    const result = await api.pollJobStatus(self, 150, 1);
+    const result = await api.pollJobStatus(self, { maxWaitMs: 150, intervalMs: 1 });
     assert.equal(result.success, false);
     assert.deepEqual(result.job.data.resources, resources);
     assert.equal(calls.length >= 2, true);
@@ -110,7 +111,7 @@ describe('v1 inbox job polling on Helix 6', () => {
   it('stops at once when the job read is refused', async () => {
     const api = await load();
     const calls = stubDaFetch(() => new Response('', { status: 404 }));
-    const result = await api.pollJobStatus(self, 5000, 1);
+    const result = await api.pollJobStatus(self, { maxWaitMs: 5000, intervalMs: 1 });
     assert.equal(result.success, false);
     assert.equal(calls.length, 1);
   });
@@ -121,7 +122,7 @@ describe('v1 inbox job polling on Helix 6', () => {
     const api = await load();
     const watch = async (answers, maxWaitMs = 5000) => {
       stubDaFetch(() => (answers.length > 1 ? answers.shift() : answers[0])());
-      return api.pollJobStatus(self, maxWaitMs, 1);
+      return api.pollJobStatus(self, { maxWaitMs, intervalMs: 1 });
     };
     const running = () => Response.json({ state: 'running', data: { resources } });
     const results = await [
@@ -155,21 +156,21 @@ describe('v1 inbox job polling on legacy sites', () => {
     const api = await load();
     const answers = [() => new Response('', { status: 503 }), () => Response.json({ state: 'stopped' })];
     const calls = stubDaFetch(() => answers.shift()());
-    assert.deepEqual(await api.pollJobStatus(self, 5000, 1), TIMED_OUT);
+    assert.deepEqual(await api.pollJobStatus(self, { maxWaitMs: 5000, intervalMs: 1 }), TIMED_OUT);
     assert.deepEqual(calls.map(({ url }) => url), [`${PROXY}?url=${encodeURIComponent(self)}/details`]);
   });
 
   it('ends the watch at a network error, as before', async () => {
     const api = await load();
     const calls = stubDaFetch(() => { throw new TypeError('Failed to fetch'); });
-    assert.deepEqual(await api.pollJobStatus(self, 5000, 1), TIMED_OUT);
+    assert.deepEqual(await api.pollJobStatus(self, { maxWaitMs: 5000, intervalMs: 1 }), TIMED_OUT);
     assert.equal(calls.length, 1);
   });
 
   it('keeps watching any other state until it stops or the time is up, as before', async () => {
     const api = await load();
     const calls = stubDaFetch(() => Response.json({ state: 'cancelled', data: { resources } }));
-    assert.deepEqual(await api.pollJobStatus(self, 150, 1), TIMED_OUT);
+    assert.deepEqual(await api.pollJobStatus(self, { maxWaitMs: 150, intervalMs: 1 }), TIMED_OUT);
     assert.equal(calls.length >= 2, true);
   });
 });

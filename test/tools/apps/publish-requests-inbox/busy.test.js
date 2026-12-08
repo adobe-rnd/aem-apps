@@ -158,7 +158,7 @@ describe('v1 inbox UI while the site is busy', () => {
         seen.push(['bulk', { ...inbox._message }]);
         return { success: true, links: { self: 'https://api.aem.live/example/sites/website/jobs/live-publish/j' } };
       },
-      pollJobStatus: async (self, maxWaitMs, intervalMs, { onWait }) => {
+      pollJobStatus: async (self, { onWait }) => {
         onWait(60000);
         // eslint-disable-next-line no-use-before-define
         seen.push(['job', { ...inbox._message }]);
