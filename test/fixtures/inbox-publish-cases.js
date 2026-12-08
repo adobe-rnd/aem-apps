@@ -25,12 +25,8 @@ const HLX6 = ['org/hlx6-site'];
 /**
  * @param {string} name - suite name
  * @param {() => Promise<object>} load - imports the inbox api.js
- * @param {object} [options]
- * @param {'legacy'|'refuse'} [options.onPingFailure] - what the inbox does when
- *   neither the worker nor the admin ping can say where the site is: the v1
- *   inbox publishes on admin.hlx.page as before, the v2 inbox publishes nothing
  */
-export default function describeInboxPublish(name, load, { onPingFailure = 'legacy' } = {}) {
+export default function describeInboxPublish(name, load) {
   describe(name, () => {
     it('publishes a legacy page through the proxied admin.hlx.page call', async (test) => {
       const api = await load();
@@ -87,32 +83,18 @@ export default function describeInboxPublish(name, load, { onPingFailure = 'lega
       assert.deepEqual(JSON.parse(calls[0].opts.body), { paths: ['/a', '/b'], forceAsync: true });
     });
 
-    if (onPingFailure === 'legacy') {
-      it('publishes through the proxied admin.hlx.page call when the admin ping fails', async (test) => {
-        const api = await load();
-        test.mock.method(global, 'fetch', async () => new Response(null, { status: 503, headers: { 'retry-after': '0' } }));
-        const calls = stubDaFetch(() => Response.json({ live: { status: 200 } }, { status: 202 }));
-        const single = await api.publishContent('org', 'ping-down', '/drafts/x');
-        const bulk = await api.bulkPublishContent('org', 'ping-down', ['/a']);
-        assert.deepEqual([single.success, bulk.success], [true, true]);
-        assert.deepEqual(calls.map(({ url, opts }) => [url, opts.method, opts.body]), [
-          [`${PROXY}?url=https://admin.hlx.page/live/org/ping-down/main/drafts/x`, 'POST', undefined],
-          [`${PROXY}?url=https://admin.hlx.page/live/org/ping-down/main/*`, 'POST', JSON.stringify({ paths: ['/a'] })],
-        ]);
-      });
-    } else {
-      it('publishes nothing when neither the worker nor the admin ping can say where the site is', async (test) => {
-        const api = await load();
-        test.mock.method(global, 'fetch', async () => new Response(null, { status: 503, headers: { 'retry-after': '0' } }));
-        const calls = stubDaFetch(() => Response.json({ live: { status: 200 } }, { status: 202 }));
-        const single = await api.publishContent('org', 'ping-down', '/drafts/x');
-        const bulk = await api.bulkPublishContent('org', 'ping-down', ['/a']);
-        assert.deepEqual([single.success, bulk.success], [false, false]);
-        assert.match(single.error, /try again/i);
-        assert.match(bulk.error, /try again/i);
-        assert.deepEqual(calls, []);
-      });
-    }
+    it('publishes through the proxied admin.hlx.page call when the admin ping fails', async (test) => {
+      const api = await load();
+      test.mock.method(global, 'fetch', async () => new Response(null, { status: 503, headers: { 'retry-after': '0' } }));
+      const calls = stubDaFetch(() => Response.json({ live: { status: 200 } }, { status: 202 }));
+      const single = await api.publishContent('org', 'ping-down', '/drafts/x');
+      const bulk = await api.bulkPublishContent('org', 'ping-down', ['/a']);
+      assert.deepEqual([single.success, bulk.success], [true, true]);
+      assert.deepEqual(calls.map(({ url, opts }) => [url, opts.method, opts.body]), [
+        [`${PROXY}?url=https://admin.hlx.page/live/org/ping-down/main/drafts/x`, 'POST', undefined],
+        [`${PROXY}?url=https://admin.hlx.page/live/org/ping-down/main/*`, 'POST', JSON.stringify({ paths: ['/a'] })],
+      ]);
+    });
 
     it('polls a legacy job through the proxy', async () => {
       const api = await load();

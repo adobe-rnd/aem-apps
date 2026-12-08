@@ -21,7 +21,7 @@ import { DA_FOLDER_REFUSAL } from '../../../../tools/shared/da-folder.js';
 
 const load = () => import('../../../../tools/apps/publish-requests-inbox-v2/api.js');
 
-describeInboxPublish('publish-requests-inbox-v2 publish', load, { onPingFailure: 'refuse' });
+describeInboxPublish('publish-requests-inbox-v2 publish', load);
 
 const PROXY = 'https://da-etc.adobeaem.workers.dev/cors';
 
@@ -68,15 +68,18 @@ describe('publish-requests-inbox-v2 publish backend', () => {
     ]);
   });
 
-  it('publishes nothing while the worker says unknown and the ping has no answer', async (test) => {
+  it('publishes on admin.hlx.page, as before Helix 6, while the worker says unknown and the ping has no answer', async (test) => {
     const api = await load();
     workerAndPing(test, { backend: 'unknown', ping: 503 });
     const calls = stubDaFetch(() => Response.json({}));
     await api.checkPublishRequest('org', 'nobody-knows', '/drafts/x', 'token');
     const single = await api.publishContent('org', 'nobody-knows', '/drafts/x');
     const bulk = await api.bulkPublishContent('org', 'nobody-knows', ['/drafts/x']);
-    assert.deepEqual([single.success, bulk.success], [false, false]);
-    assert.deepEqual(calls, []);
+    assert.deepEqual([single.success, bulk.success], [true, true]);
+    assert.deepEqual(calls.map(({ url }) => url), [
+      `${PROXY}?url=https://admin.hlx.page/live/org/nobody-knows/main/drafts/x`,
+      `${PROXY}?url=https://admin.hlx.page/live/org/nobody-knows/main/*`,
+    ]);
   });
 
   it('versions on the backend the worker named', async (test) => {

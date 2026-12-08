@@ -414,7 +414,7 @@ describe('pingBackend', () => {
 
 // Where a browser previews and publishes a site: the worker's answer first (it
 // honours the site's pin and an operator's da override), the page's own ping
-// only when the worker can't tell, and never legacy on a guess.
+// when the worker can't tell, else legacy, as before Helix 6.
 describe('writeBackend', () => {
   const noPing = async () => assert.fail('the worker answered: no ping');
 
@@ -429,10 +429,10 @@ describe('writeBackend', () => {
     assert.equal(await shared.writeBackend('org', 'wb-3', 'unknown', pingFetch().fetchFn), 'legacy');
   });
 
-  it('is null, not legacy, when neither can tell', async () => {
-    assert.equal(await shared.writeBackend('org', 'wb-4', 'unknown', pingFetch({}, 503).fetchFn), null);
+  it('falls back to legacy, as before Helix 6, when neither can tell', async () => {
+    assert.equal(await shared.writeBackend('org', 'wb-4', 'unknown', pingFetch({}, 503).fetchFn), 'legacy');
     const offline = async () => { throw new TypeError('Failed to fetch'); };
-    assert.equal(await shared.writeBackend('org', 'wb-5', undefined, offline), null);
+    assert.equal(await shared.writeBackend('org', 'wb-5', undefined, offline), 'legacy');
   });
 });
 

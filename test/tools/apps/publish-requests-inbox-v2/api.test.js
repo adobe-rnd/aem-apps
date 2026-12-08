@@ -538,7 +538,7 @@ describe('inbox v2 approval handlers', () => {
 
   // hlx6: what the admin ping says. isHlx6 replaces the stub, e.g. with the real one.
   // `siteBackend` is where the inbox writes for the site (the worker's answer,
-  // else the admin ping): 'hlx6', 'legacy', or null when neither can tell.
+  // else the admin ping, else legacy): 'hlx6' or 'legacy'.
   function versionApi(daFetch, {
     hlx6 = false, siteBackend = async () => (hlx6 ? 'hlx6' : 'legacy'),
   } = {}) {
@@ -605,18 +605,19 @@ describe('inbox v2 approval handlers', () => {
     ]);
   });
 
-  // Like publishing: no version on a guess (a Helix 6 site answers DA's versionsource with 410).
-  it('creates no version when neither the worker nor the admin ping can say where the site is', async (test) => {
+  // Like publishing: legacy, as before Helix 6, when nothing says where the site is.
+  it('versions on DA when neither the worker nor the admin ping can say where the site is', async (test) => {
     test.mock.method(global, 'fetch', async () => { throw new TypeError('network'); });
     const calls = [];
     const createVersion = versionApi(async (url, opts) => {
       calls.push([url, opts.method]);
       return { ok: true };
     }, { siteBackend: (org, site) => shared.writeBackend(org, site, undefined) });
-    const result = await createVersion('example', 'ping-down', '/page');
-    assert.equal(result.success, false);
-    assert.match(result.error, /try again/i);
-    assert.deepEqual(calls, []);
+    assert.equal((await createVersion('example', 'ping-down', '/page')).success, true);
+    assert.deepEqual(calls, [
+      ['https://admin.da.live/source/example/ping-down/page.html', 'HEAD'],
+      ['https://admin.da.live/versionsource/example/ping-down/page.html', 'POST'],
+    ]);
   });
 
   it('records final approval before creating a version', async () => {
