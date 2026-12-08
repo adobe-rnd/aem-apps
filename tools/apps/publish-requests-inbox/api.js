@@ -337,9 +337,9 @@ const JOB_ENDED = ['cancelled', 'expired'];
  * Watch a Helix 6 bulk job on api.aem.live, as the v2 inbox does: a status read
  * that answers 429 or 5xx, or fails, is read again after the interval, since
  * the job is the only record of which pages went live. Any other refusal ends
- * the watch, and so does a cancelled or expired job, whose result says
- * `ended: true` so Approve All records what it confirmed. The result keeps the
- * last job read, with its per-path outcomes. Polling only reads the job.
+ * the watch, and so does a cancelled or expired job. Every failed result says
+ * `partial: true` and keeps the last job read, with its per-path outcomes, so
+ * Approve All records what it confirmed. Polling only reads the job.
  */
 async function pollHlx6Job(jobUrl, maxWaitMs, intervalMs) {
   const startTime = Date.now();
@@ -353,7 +353,9 @@ async function pollHlx6Job(jobUrl, maxWaitMs, intervalMs) {
         job = await resp.json();
       } else if (resp.status !== 429 && resp.status < 500) {
         console.warn('Job status check failed:', resp.status);
-        return { success: false, job: lastJob, error: `Job status check failed: ${resp.status}` };
+        return {
+          success: false, partial: true, job: lastJob, error: `Job status check failed: ${resp.status}`,
+        };
       } else {
         console.warn('Job status check failed, reading it again:', resp.status);
       }
@@ -366,7 +368,7 @@ async function pollHlx6Job(jobUrl, maxWaitMs, intervalMs) {
       if (JOB_DONE.includes(job.state)) return { success: true, job };
       if (JOB_ENDED.includes(job.state)) {
         return {
-          success: false, ended: true, job, error: `The publish job was ${job.state}.`,
+          success: false, partial: true, job, error: `The publish job was ${job.state}.`,
         };
       }
     }
@@ -375,7 +377,9 @@ async function pollHlx6Job(jobUrl, maxWaitMs, intervalMs) {
     await new Promise((resolve) => { setTimeout(resolve, intervalMs); });
   }
 
-  return { success: false, job: lastJob, error: 'Job polling timed out or encountered an error' };
+  return {
+    success: false, partial: true, job: lastJob, error: 'Job polling timed out or encountered an error',
+  };
 }
 
 /**

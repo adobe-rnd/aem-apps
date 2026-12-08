@@ -651,10 +651,11 @@ class PublishRequestsApp extends LitElement {
     this.requestUpdate();
 
     const jobResult = await pollJobStatus(jobSelfUrl);
-    // A Helix 6 job that ended early (cancelled or expired) still says which pages went
-    // live: they are recorded below, as in the v2 inbox. Any other failed watch, and
-    // every legacy one, records nothing, as before.
-    if (!jobResult.success && !jobResult.ended) {
+    // A failed Helix 6 watch (the job was cancelled or expired, the time ran out, or
+    // its status read was refused) still says which pages went live by its last read:
+    // they are recorded below, as in the v2 inbox. A failed legacy watch records
+    // nothing, as before.
+    if (!jobResult.success && !jobResult.partial) {
       this._approveAllProcessing = false;
       report({
         type: 'error',
@@ -679,10 +680,12 @@ class PublishRequestsApp extends LitElement {
     this._approveAllProcessing = false;
 
     if (unconfirmedPaths.length) {
-      const ended = jobResult.ended ? ` ${jobResult.error}` : '';
+      // Why a failed Helix 6 watch left pages unconfirmed, in the v2 inbox's words.
+      const watch = jobResult.partial
+        ? ` ${jobResult.error.replace(/([^.!?])$/, '$1.')} Check the live pages before retrying.` : '';
       report({
         type: 'error',
-        text: `Published ${succeededPaths.length} of ${totalCount}. Publication not confirmed for: ${unconfirmedPaths.join(', ')}.${ended}${bookkeep.success ? '' : ` Author notification failed: ${bookkeep.error}`}${versionWarning}`,
+        text: `Published ${succeededPaths.length} of ${totalCount}. Publication not confirmed for: ${unconfirmedPaths.join(', ')}.${watch}${bookkeep.success ? '' : ` Author notification failed: ${bookkeep.error}`}${versionWarning}`,
       });
       return;
     }
