@@ -20,6 +20,7 @@ import {
   collides, describeCollision, firstFree, freeName, pascal, singular, toFieldName, toTypeName,
 } from './naming.js';
 import checkLimits from './limits.js';
+import { isDocumentSchema } from './schemas.js';
 
 // SC JSON Schema → graphql-js document → SDL that follows Content AI's GraphQL
 // contract; unsupported content becomes JSON with a warning. Names follow
@@ -104,11 +105,18 @@ const usableProperties = (node) => (isPlainObject(node?.properties)
   ? Object.keys(node.properties).filter((key) => !RESERVED_KEYS.has(key) && isReadableKey(key))
   : []);
 
+// What a schema describes as a document's `data`: a document schema's `data`, else the schema.
+const dataOf = (schema) => (isDocumentSchema(schema)
+  ? { data: schema.properties.data, dataPointer: '/properties/data' }
+  : { data: schema, dataPointer: '' });
+
 function registerRoots({ schemas, errors, warn }) {
   const owners = new Map();
   return [...schemas].filter((entry) => entry?.id).sort(byId).reduce((acc, { id, schema }) => {
-    if (schema?.type !== 'object' && schema?.type !== 'array') {
-      warn(id, '', 'The schema root must be an object or an array. The schema was skipped.');
+    const { data, dataPointer } = dataOf(schema);
+    if (data?.type !== 'object' && data?.type !== 'array') {
+      const what = dataPointer ? 'The schema\'s data' : 'The schema root';
+      warn(id, dataPointer, `${what} must be an object or an array. The schema was skipped.`);
       return acc;
     }
     if (!isReadableKey(id)) {
@@ -116,7 +124,7 @@ function registerRoots({ schemas, errors, warn }) {
       return acc;
     }
     const root = toTypeName(id);
-    const names = schema.type === 'object' ? [root, `${root}Data`] : [root];
+    const names = data.type === 'object' ? [root, `${root}Data`] : [root];
     const clash = names.flatMap((name) => [...owners.keys()].map((other) => [name, other]))
       .find(([name, other]) => collides(name, other));
     if (clash) {
@@ -130,7 +138,7 @@ function registerRoots({ schemas, errors, warn }) {
     }
     names.forEach((name) => owners.set(name, id));
     acc.push({
-      id, schema, root, names,
+      id, schema, data, dataPointer, root, names,
     });
     return acc;
   }, []);
@@ -175,7 +183,9 @@ const documentType = ({ id, root, dataType }) => objectDef({
 });
 
 function buildSchemaTypes({ entry, types, warn }) {
-  const { id, schema, root } = entry;
+  const {
+    id, schema, data, dataPointer, root,
+  } = entry;
   const order = [];
   const defs = new Map();
   const refCache = new Map();
@@ -290,15 +300,16 @@ function buildSchemaTypes({ entry, types, warn }) {
     }
   };
 
+  // `$ref`s resolve against the whole schema, so a document schema's root `$defs` are found.
   const rootType = () => {
-    if (schema.type === 'array') return arrayType(schema, `${root}Entry`, '');
-    if (usableProperties(schema).length) {
+    if (data.type === 'array') return arrayType(data, `${root}Entry`, dataPointer);
+    if (usableProperties(data).length) {
       const name = `${root}Data`;
       order.unshift(name);
-      defs.set(name, objectType(schema, name, '', root));
+      defs.set(name, objectType(data, name, dataPointer, root));
       return named(name);
     }
-    warn(id, '', 'The schema root has no properties; data is mapped to JSON.');
+    warn(id, dataPointer, 'The schema root has no properties; data is mapped to JSON.');
     return json();
   };
   const dataType = rootType();

@@ -99,7 +99,13 @@ export function createDaStore(api, { notifyReindex = () => {} } = {}) {
     return done(await api.request(preview, { method: 'DELETE' }));
   }
 
+  // Helix 6 sites keep schemas as JSON files, DA sites as codeblock documents.
+  async function schemaFormat({ org, site }) {
+    const { hlx6 } = await api.locate(`/${org}/${site}`);
+    return hlx6 ? 'json' : 'html';
+  }
+
   return {
-    list: ({ path }) => listAll({ path }), read, write, remove, publish, unpublish,
+    list: ({ path }) => listAll({ path }), read, write, remove, publish, unpublish, schemaFormat,
   };
 }

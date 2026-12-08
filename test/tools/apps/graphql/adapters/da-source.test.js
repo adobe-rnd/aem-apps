@@ -133,6 +133,12 @@ describe('createDaStore read, write and remove', () => {
     assert.equal(opts.headers['Content-Type'], 'text/html');
   });
 
+  it('reports JSON schemas on Helix 6 sites and codeblock documents on DA sites', async () => {
+    const site = { org: 'acme', site: 'web' };
+    assert.equal(await setup({ hlx6: true }).store.schemaFormat(site), 'json');
+    assert.equal(await setup().store.schemaFormat(site), 'html');
+  });
+
   it('fails a write or remove with its status', async () => {
     const { store } = setup({ routes: { [`POST ${DA}/source${DOC}`]: status(403) } });
     assert.deepEqual(await store.write({ path: DOC, text: '' }), { error: 'Request failed.', status: 403 });

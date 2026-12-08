@@ -256,6 +256,37 @@ describe('generateSdl', () => {
     assert.ok(messages(warnings)[0].includes('must be an object or an array'));
   });
 
+  it('maps a document schema\'s data, resolving its root $defs', () => {
+    const data = obj({ cta: { $ref: '#/$defs/link' } });
+    const asDocument = {
+      type: 'object',
+      $defs: { link: obj({ url: { type: 'string' } }) },
+      properties: {
+        metadata: { $ref: 'https://headless.adobe.net/schemas/shared/metadata/versions/1.0.0' },
+        data,
+      },
+    };
+    const plain = { ...data, $defs: asDocument.$defs };
+    const fromDocument = generateSdl({ schemas: [{ id: 'page', schema: asDocument }] });
+    assert.deepEqual([fromDocument.warnings, fromDocument.errors], [[], []]);
+    assert.equal(fromDocument.sdl, generateSdl({ schemas: [{ id: 'page', schema: plain }] }).sdl);
+  });
+
+  it('skips a document schema whose data is not an object or an array', () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        metadata: { $ref: 'https://headless.adobe.net/schemas/shared/metadata/versions/1.0.0' },
+      },
+    };
+    const { warnings } = generateSdl({ schemas: [{ id: 'page', schema }] });
+    assert.deepEqual(warnings, [{
+      schemaId: 'page',
+      pointer: '/properties/data',
+      message: 'The schema\'s data must be an object or an array. The schema was skipped.',
+    }]);
+  });
+
   it('maps an object root without properties to JSON data', () => {
     const { sdl, warnings } = generateSdl({ schemas: [{ id: 'blank', schema: obj({}) }] });
     assert.ok(sdl.includes('data: JSON'));

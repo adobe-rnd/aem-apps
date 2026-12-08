@@ -18,7 +18,18 @@ import { unwrapCodeblock } from './codeblock.js';
 const STATUS_ISSUES = {
   'invalid-json': 'The schema document does not contain valid JSON.',
   'load-failed': 'The schema document could not be loaded.',
+  'not-document': 'This site only supports schemas with the shared Metadata and a Data group. This file uses an older format.',
 };
+
+// How a site stores its schemas: Helix 6 sites as JSON files, DA sites as codeblock documents.
+export const SCHEMA_FORMATS = ['html', 'json'];
+
+const isPlainObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
+const SHARED_METADATA = /^https:\/\/headless\.adobe\.net\/schemas\/shared\/metadata\/versions\/\d+\.\d+\.\d+$/;
+
+// A document schema, `{ metadata, data }`, whose `metadata` is the SDK's shared metadata schema.
+export const isDocumentSchema = (schema) => isPlainObject(schema?.properties)
+  && SHARED_METADATA.test(schema.properties.metadata?.$ref ?? '');
 
 function describeIssues(issues = []) {
   const lines = issues.map((issue) => {
@@ -41,10 +52,15 @@ export function annotateSchemas({ schemas = [], validate }) {
   });
 }
 
-export function parseSchemaDocument({ id, text }) {
+// A `json` schema file is the schema itself and must be a document schema, as the schema
+// editor requires on Helix 6; an `html` one holds it in a code block.
+export function parseSchemaDocument({ id, text, format = 'html' }) {
+  let schema;
   try {
-    return { id, status: 'loaded', schema: JSON.parse(unwrapCodeblock(text) ?? '') };
+    schema = JSON.parse(format === 'json' ? text : unwrapCodeblock(text) ?? '');
   } catch {
     return { id, status: 'invalid-json' };
   }
+  if (format === 'json' && !isDocumentSchema(schema)) return { id, status: 'not-document' };
+  return { id, status: 'loaded', schema };
 }

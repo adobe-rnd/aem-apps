@@ -134,8 +134,16 @@ All paths are relative to `/{org}/{site}`.
 
 | Path | Content |
 | --- | --- |
-| `/.da/forms/schemas/{id}.html` | Source JSON Schemas (read only here) |
+| `/.da/forms/schemas/{id}.html` | Source JSON Schemas on DA sites (read only here) |
+| `/.da/forms/schemas/{id}.json` | Source JSON Schemas on Helix 6 sites (read only here) |
 | `/.da/graphql/endpoints/{name}/endpoint.html` | Endpoint config and generated SDL |
+
+As in the schema editor, a DA site's schemas are codeblock documents and a
+Helix 6 site's are JSON files; only the site's format is read. A Helix 6
+schema must be a document schema, `{ metadata, data }` with the SDK's shared
+metadata schema, else it is shown as invalid. For a document schema, on
+either site, the SDL's `data` is generated from its `data`, and `$ref`s
+resolve against the whole file, so its root `$defs` are found.
 
 Each endpoint has its own folder. Its `endpoint.html` uses the schema
 editor's codeblock document with two code blocks: the config as JSON, then
@@ -156,7 +164,7 @@ the generated SDL as is, so the SDL needs no JSON escaping:
 - Endpoint names are 3–32 characters matching `^[a-z][a-z0-9-]*$`
   (`validateEndpointName`) and cannot be changed after creation. Folders
   with other names, and other files in `endpoints/`, are not listed.
-- `schemas` are schema ids, i.e. the file names without `.html`.
+- `schemas` are schema ids, i.e. the file names without `.html` or `.json`.
 - The second code block is generated from `schemas` and is the SDL the engine
   serves; `generatedAt` is when it was generated. Both blocks are
   HTML-escaped (`&`, `<`, `>`) like any codeblock document.
@@ -328,7 +336,8 @@ ui/                         custom elements, UI helpers and icons
 | graphql-js | `tools/deps/graphql`, vendored (about 31 KB gzipped) |
 | DA SDK, `actions.daFetch` | `https://da.live/nx/utils/` |
 | `hashChange`, `loadStyle`, styles, toast, dialog, `sl` components | `https://da.live/nx2/` |
-| da-sc-sdk validator, CodeMirror | `https://da.live/nx/deps/` |
+| da-sc-sdk validator | `tools/deps/da-sc-sdk`, shared with the Schema Editor |
+| CodeMirror | `https://da.live/nx/deps/` |
 
 The nx2 modules are not part of nx2's public SDK, so changes in da-nx can
 break the app.

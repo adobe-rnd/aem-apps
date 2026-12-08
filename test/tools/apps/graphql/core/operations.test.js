@@ -177,6 +177,33 @@ describe('loadSchemas', () => {
       code: 'load-failed', error: 'Could not load the schemas of acme/web.', status: 500,
     });
   });
+
+  it('reads Helix 6 schemas as JSON document schemas only', async () => {
+    const document = {
+      type: 'object',
+      properties: {
+        metadata: { $ref: 'https://headless.adobe.net/schemas/shared/metadata/versions/1.0.0' },
+        data: schemaJson('Event'),
+      },
+    };
+    const store = createMemoryStore({
+      schemaFormat: 'json',
+      files: {
+        [`${SCHEMAS}/event.json`]: JSON.stringify(document),
+        [`${SCHEMAS}/old.json`]: JSON.stringify(schemaJson('Old')),
+        [`${SCHEMAS}/broken.json`]: '{',
+        [`${SCHEMAS}/product.html`]: schemaDoc('Product'),
+      },
+    });
+    const { schemas } = await createGraphqlCore({ store }).loadSchemas(args);
+    assert.deepEqual(schemas.map(({ id, status, valid }) => [id, status, valid]), [
+      ['broken', 'invalid-json', false],
+      ['event', 'loaded', true],
+      ['old', 'not-document', false],
+    ]);
+    assert.deepEqual(schemas[1].schema, document);
+    assert.match(schemas[2].issues[0], /shared Metadata and a Data group/);
+  });
 });
 
 describe('loadEndpoint', () => {

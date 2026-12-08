@@ -15,7 +15,7 @@ GraphQL engine or a script could do the same.
 | `naming.js` | GraphQL type and field names for schema ids and keys | nothing |
 | `limits.js` | checking an SDL against Content AI's limits (used by `sdl.js`) | graphql-js |
 | `endpoint.js` | endpoint names and URLs, the endpoint document format | nothing |
-| `schemas.js` | parsing schema documents, validity and readable issues | nothing |
+| `schemas.js` | parsing schema documents and document schemas, validity and readable issues | nothing |
 | `codeblock.js` | reading and writing the code blocks of DA documents | nothing |
 
 Everything except `createGraphqlCore` is a pure function. `sdl.js` and
@@ -56,7 +56,8 @@ the store, so it always works on what is stored.
 ## Store
 
 A store is the one thing a new caller has to write. It has six methods,
-which take an absolute DA `path` such as `/{org}/{site}/.da/forms/schemas`:
+which take an absolute DA `path` such as `/{org}/{site}/.da/forms/schemas`,
+and an optional seventh:
 
 | Method | Success |
 | --- | --- |
@@ -66,6 +67,7 @@ which take an absolute DA `path` such as `/{org}/{site}/.da/forms/schemas`:
 | `remove({ path })` | `{ ok: true }` |
 | `publish({ path })` | `{ ok: true }` |
 | `unpublish({ path })` | `{ ok: true }` |
+| `schemaFormat({ org, site })` (optional) | `'json'` or `'html'` |
 
 - Methods resolve and never throw. A failure is `{ error, status }`, with the
   HTTP status when there is one.
@@ -82,6 +84,10 @@ which take an absolute DA `path` such as `/{org}/{site}/.da/forms/schemas`:
   in neither fails with `404`.
 - `permissions` are the actions allowed on the site folder, such as `read`
   and `write`. Without them the site counts as writable.
+- `schemaFormat` tells how the site stores its schemas, as the schema editor
+  does: `'json'` on Helix 6 sites, whose schemas are `{id}.json` document
+  schemas, else `'html'`, codeblock documents. Without it, or for any other
+  value, schemas are `'html'`. Only schemas of the site's format are listed.
 
 Existing stores:
 
@@ -91,7 +97,8 @@ Existing stores:
 | [`memory-store.js`](../../../../test/tools/apps/graphql/core/helpers/memory-store.js) | a `Map`, with injectable failures | tests |
 
 For a script, a store over DA's admin API takes a few lines. This sketch
-covers DA sites only; hlx6 sites use a different API.
+covers DA sites only, so it has no `schemaFormat`; hlx6 sites use a
+different API.
 
 ```js
 const ADMIN = 'https://admin.da.live';

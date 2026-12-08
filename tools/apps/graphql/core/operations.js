@@ -16,7 +16,7 @@
 import {
   createConfig, isValidEndpointName, parseConfig, serializeEndpoint, validateConfig,
 } from './endpoint.js';
-import { annotateSchemas, parseSchemaDocument } from './schemas.js';
+import { annotateSchemas, parseSchemaDocument, SCHEMA_FORMATS } from './schemas.js';
 import { unwrapCodeblock, wrapCodeblocks } from './codeblock.js';
 
 const sitePath = ({ org, site }) => `/${org}/${site}`;
@@ -42,9 +42,17 @@ export function createGraphqlCore({ store, loadValidator, now = () => new Date()
     return result.status === 404 ? { items: [] } : result;
   }
 
+  // Stores without `schemaFormat` keep schemas as codeblock documents.
+  async function schemaFormat({ org, site }) {
+    const format = await store.schemaFormat?.({ org, site });
+    return SCHEMA_FORMATS.includes(format) ? format : 'html';
+  }
+
+  // Only the site's format is listed, as the schema editor does.
   async function listSchemaFiles(args) {
-    const result = await listFolder(schemasPath(args));
-    return result.error ? result : { items: result.items.filter((item) => item.ext === 'html') };
+    const [result, format] = await Promise.all([listFolder(schemasPath(args)), schemaFormat(args)]);
+    if (result.error) return result;
+    return { items: result.items.filter((item) => item.ext === format), format };
   }
 
   async function loadEndpoint({ org, site, name }) {
@@ -103,7 +111,8 @@ export function createGraphqlCore({ store, loadValidator, now = () => new Date()
     if (validator.error) return validator;
     const schemas = await Promise.all(files.items.map(async ({ name: id, path }) => {
       const result = await store.read({ path });
-      return result.error ? { id, status: 'load-failed' } : parseSchemaDocument({ id, text: result.text });
+      if (result.error) return { id, status: 'load-failed' };
+      return parseSchemaDocument({ id, text: result.text, format: files.format });
     }));
     schemas.sort((a, b) => a.id.localeCompare(b.id));
     return { schemas: annotateSchemas({ schemas, validate: validator.validate }) };

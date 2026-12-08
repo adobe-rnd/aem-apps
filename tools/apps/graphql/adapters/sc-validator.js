@@ -13,7 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/* eslint-disable import/no-unresolved */
+// The SDK bundled with the Schema Editor, so schemas validate alike, e.g. document schemas
+// whose metadata references the shared metadata schema.
 // eslint-disable-next-line import/prefer-default-export
-export const loadValidator = () => import('https://da.live/nx/deps/da-sc-sdk/dist/index.js')
+export const loadValidator = () => import('../../../deps/da-sc-sdk/dist/index.js')
   .then(({ validateSchema }) => (schema) => validateSchema({ schema }));
