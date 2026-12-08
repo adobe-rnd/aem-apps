@@ -70,7 +70,7 @@ function toDaItem(org, repo, folderPath, item) {
 // the site gets a 429 for 60 s, and a 429 on the preflight surfaces as a
 // network error. The editor and other apps share the limit, so stay well below,
 // and slow down when x-ratelimit-rate (the site's requests so far in the
-// current 10 s window, others' included) reaches 7 of the 10.
+// current 10 s window divided by 10, others' included) reaches 70% of the limit.
 const HLX6_CONCURRENCY = 4;
 const COUNTED_PER_SECOND = 6;
 const COUNTED_PER_LISTING = 2;
@@ -107,9 +107,10 @@ function getPenaltyMs(resp) {
 }
 
 function isNearLimit(resp) {
+  if (!resp) return false;
   const rate = parseFloat(resp.headers.get('x-ratelimit-rate'));
   const limit = parseFloat(resp.headers.get('x-ratelimit-limit'));
-  return rate >= limit * SLOW_AT_SHARE;
+  return limit > 0 && rate >= limit * SLOW_AT_SHARE;
 }
 
 /**
@@ -178,7 +179,7 @@ export function createLister({
       } catch {
         // a 429 on the preflight
       }
-      if (resp && isNearLimit(resp)) nextStart = Math.max(nextStart, now() + SLOW_MS);
+      if (isNearLimit(resp)) nextStart = Math.max(nextStart, now() + SLOW_MS);
       const penaltyMs = getPenaltyMs(resp);
       if (penaltyMs) {
         pause(penaltyMs);
