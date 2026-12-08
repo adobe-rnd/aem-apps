@@ -504,16 +504,27 @@ class PublishRequestsApp extends LitElement {
   }
 
   /**
-   * Approve All's freshness check: one re-read of the inbox (each worker read
-   * costs Helix 6 several api.aem.live calls against the project's rate
-   * limit), and every selected row checked against it. Throws when any row
-   * changed; returns the fresh rows otherwise.
+   * The worker's current row for each path, in one re-read of the inbox (each
+   * worker read costs Helix 6 several api.aem.live calls against the site's
+   * rate limit): the first pending row, which the worker approves.
+   * @returns {Promise<Map<string, Object>>}
    */
-  async prepareApprovals(requests) {
+  async currentRows() {
     const current = await getAllPendingRequestsForUser(
       this._org, this._site, this._userEmail, this.token,
     );
-    const byPath = new Map(current.map((row) => [row.path, row]));
+    const byPath = new Map();
+    current.forEach((row) => { if (!byPath.has(row.path)) byPath.set(row.path, row); });
+    return byPath;
+  }
+
+  /**
+   * Approve All's freshness check: every selected row against the current
+   * ones (currentRows). Throws when any row changed; returns the fresh rows
+   * otherwise.
+   */
+  async prepareApprovals(requests) {
+    const byPath = await this.currentRows();
     return requests.map((request) => {
       const fresh = byPath.get(request.path);
       if (!isUnchangedApproval(request, fresh)) {
@@ -521,6 +532,29 @@ class PublishRequestsApp extends LitElement {
       }
       return fresh;
     });
+  }
+
+  /**
+   * The final rows still unchanged right before they go live, after the
+   * intermediate steps were recorded (their writes and emails take a while),
+   * read again once; `error` names those that changed. Nothing goes live when
+   * they can't be read.
+   * @returns {Promise<{finals: Object[], error: string|null}>}
+   */
+  async recheckFinals(finals) {
+    let byPath;
+    try {
+      byPath = await this.currentRows();
+    } catch (error) {
+      return { finals: [], error: `Nothing was published: the final requests couldn't be checked again. ${error.message}` };
+    }
+    const fresh = finals
+      .filter((request) => isUnchangedApproval(request, byPath.get(request.path)));
+    const changed = finals.filter((request) => !fresh.includes(request)).map(({ path }) => path);
+    return {
+      finals: fresh.map(({ path }) => byPath.get(path)),
+      error: changed.length ? `Not published: ${changed.join(', ')} changed while the other steps were recorded. Refresh and review their current step.` : null,
+    };
   }
 
   /**
@@ -707,13 +741,9 @@ published,
       const successes = paths.filter((path) => accepted.includes(path) && !denied.has(path));
       approved.push(...successes);
       const failed = paths.filter((path) => !successes.includes(path));
+      // A conflict shows in the inbox read that ends Approve All, not a read per path.
       if (failed.length) {
         errors.push(`Not approved: ${failed.join(', ')}. ${result.error || 'Refresh to check conflicts, authorization, or requests not found.'}`);
-      }
-      if (result.status === 409 || result.stale?.length) {
-        await Promise.all(paths.map((path) => checkPublishRequest(
-          this._org, this._site, path, this.token,
-        ).catch(() => {})));
       }
       const emailed = emailWarning(result.emailErrors);
       if (emailed) warnings.push(`Approval recorded. ${emailed}`);
@@ -746,9 +776,13 @@ published,
       return;
     }
 
-    const finals = actionable.filter((r) => isFinalStep(r));
+    let finals = actionable.filter((r) => isFinalStep(r));
     const intermediates = actionable.filter((r) => !isFinalStep(r));
     const intermediateResult = await this.approveGrouped(intermediates);
+    let changedError = null;
+    if (finals.length && intermediates.length) {
+      ({ finals, error: changedError } = await this.recheckFinals(finals));
+    }
 
     let publishedPaths = [];
     let publishError = null;
@@ -787,7 +821,8 @@ published,
     const versionWarning = await this.versionPublishedPaths(publishedPaths);
 
     const approved = [...intermediateResult.approved, ...finalResult.approved];
-    const error = [intermediateResult.error, finalResult.error, refusedError].filter(Boolean).join(' ');
+    const error = [intermediateResult.error, changedError, finalResult.error, refusedError]
+      .filter(Boolean).join(' ');
     const warning = [intermediateResult.warning, finalResult.warning, versionWarning]
       .filter(Boolean).join(' ');
 
