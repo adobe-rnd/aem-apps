@@ -95,8 +95,8 @@ describe('setup app config reads', () => {
   it('reads where the worker says the site is, without a ping', async (test) => {
     const ping = test.mock.method(global, 'fetch', pingFetch(['org/da-pinned']));
     const calls = stubDaFetch(() => Response.json({}));
-    assert.equal((await readConfig('org', 'pinned', 'hlx6')).hlx6, true);
-    assert.equal((await readConfig('org', 'da-pinned', 'legacy')).hlx6, false);
+    assert.equal((await readConfig('org', 'pinned', { backend: 'hlx6' })).hlx6, true);
+    assert.equal((await readConfig('org', 'da-pinned', { backend: 'legacy' })).hlx6, false);
     assert.deepEqual(calls.map(({ url }) => url), [
       'https://api.aem.live/org/sites/pinned/config/editor/da.json',
       'https://admin.da.live/config/org/da-pinned/',
@@ -113,7 +113,7 @@ describe('setup app config reads', () => {
     ];
     const calls = stubDaFetch(() => answers.shift()());
     const waits = [];
-    const read = await readConfig('org', 'busy-config', 'hlx6', { onWait: (ms) => waits.push(ms) });
+    const read = await readConfig('org', 'busy-config', { backend: 'hlx6', onWait: (ms) => waits.push(ms) });
     assert.equal(read.status, 200);
     assert.deepEqual(rowsOf(read.config, 'data'), [{ key: 'editor.path', value: '/x' }]);
     // no-store would make the browser send a new preflight, which the rate limit refuses.
@@ -125,7 +125,11 @@ describe('setup app config reads', () => {
     test.mock.method(global, 'fetch', pingFetch([]));
     fakeApiClock(test);
     stubDaFetch(() => new Response(null, { status: 500, statusText: 'Failed to fetch' }));
-    assert.deepEqual({ ...await readConfig('org', 'still-busy', 'hlx6') }, {
+    assert.deepEqual({ ...await readConfig('org', 'still-busy', { backend: 'hlx6' }) }, {
+      config: null, status: 500, hlx6: true, busy: true,
+    });
+    stubDaFetch(() => { throw new TypeError('Failed to fetch'); });
+    assert.deepEqual({ ...await readConfig('org', 'thrown-busy', { backend: 'hlx6' }) }, {
       config: null, status: 500, hlx6: true, busy: true,
     });
   });

@@ -344,7 +344,7 @@ describe('setup app site config read', () => {
     const reads = [];
     const config = model.daConfigToSheets({ library: [{ path: '/x' }] });
     const app = setupApp({
-      readConfig: async (org, site, backend) => {
+      readConfig: async (org, site, { backend } = {}) => {
         reads.push([site, backend]);
         if (!site) return { config: null, status: 404, hlx6: false };
         return backend === 'hlx6' ? { config, status: 200, hlx6: true } : { ...READ, hlx6: false };
@@ -359,7 +359,7 @@ describe('setup app site config read', () => {
   it('reads once when the worker agrees or names no backend', async () => {
     const reads = [];
     const app = setupApp({
-      readConfig: async (org, site, backend) => {
+      readConfig: async (org, site, { backend } = {}) => {
         reads.push([site, backend]);
         return { ...READ, hlx6: false };
       },
@@ -376,6 +376,17 @@ describe('setup app site config read', () => {
     assert.equal(app._workflowError, SITE_BUSY);
   });
 
+  it('says the site is busy once when the worker and the config read both say so', async () => {
+    const app = await loaded({
+      siteRead: {
+        config: null, status: 429, hlx6: true, busy: true,
+      },
+      setup: { ok: false, status: 503, data: { error: SITE_BUSY, code: 'rate-limited', retryAfter: 60 } },
+    });
+    assert.equal(app._workflowError, SITE_BUSY);
+    assert.equal(app._message, null);
+  });
+
   it('says the site is busy when its config read gives up', async () => {
     const app = await loaded({
       siteRead: {
@@ -389,9 +400,12 @@ describe('setup app site config read', () => {
   it('shows that it waits for a busy site while loading', async () => {
     const labels = [];
     const app = setupApp({
-      readConfig: async (org, site, backend, { onWait } = {}) => {
+      readConfig: async (org, site, { onWait } = {}) => {
         if (site) {
           onWait(60000);
+          // eslint-disable-next-line no-use-before-define
+          labels.push(app.renderContent().includes(SITE_BUSY_WAITING));
+          onWait(0);
           // eslint-disable-next-line no-use-before-define
           labels.push(app.renderContent().includes(SITE_BUSY_WAITING));
         }
@@ -399,7 +413,7 @@ describe('setup app site config read', () => {
       },
     });
     await app.loadSite('org', 'site');
-    assert.deepEqual(labels, [true]);
+    assert.deepEqual(labels, [true, false]);
     app._state = 'loading';
     assert.doesNotMatch(app.renderContent(), /site is busy/);
   });
