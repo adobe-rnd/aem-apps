@@ -86,6 +86,7 @@ describe('createLister (hlx6)', () => {
       { path: '/acme/web/fragments/logo.svg', name: 'logo', ext: 'svg' },
     ]);
     assert.equal(fetchFn.calls[0].opts.headers.Authorization, 'Bearer t0k');
+    assert.notEqual(fetchFn.calls[0].opts.cache, 'no-store');
   });
 
   it('lists the site root with a single trailing slash', async () => {
@@ -113,6 +114,19 @@ describe('createLister (hlx6)', () => {
 describe('createLister (hlx6 rate limit)', () => {
   const noSleep = async () => {};
 
+  // sleep() moves the clock forward instead of waiting.
+  function fakeClock() {
+    let time = 0;
+    return {
+      now: () => time,
+      sleep: async (ms) => {
+        const until = time + ms;
+        await null;
+        time = Math.max(time, until);
+      },
+    };
+  }
+
   it('keeps at most `concurrency` requests in flight', async () => {
     let inFlight = 0;
     let maxInFlight = 0;
@@ -132,62 +146,114 @@ describe('createLister (hlx6 rate limit)', () => {
     assert.equal(maxInFlight, 3);
   });
 
-  it('spaces request starts to stay under the per-project rate limit', async () => {
+  it('spaces listings so preflight and GET stay at 6 counted requests per second', async () => {
+    const clock = fakeClock();
     const starts = [];
     const fetchFn = async () => {
-      starts.push(Date.now());
+      starts.push(clock.now());
       return fakeResponse({ body: [] });
     };
     const list = createLister({
-      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, minIntervalMs: 20, sleep: noSleep,
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock,
     });
 
     await Promise.all(Array.from({ length: 5 }, (_, i) => list(`/f${i}`)));
 
     const gaps = starts.slice(1).map((t, i) => t - starts[i]);
-    assert.ok(gaps.every((gap) => gap >= 18), `gaps ${gaps}`);
+    assert.ok(gaps.every((gap) => gap >= 1000 / 3), `gaps ${gaps}`);
   });
 
-  it('retries a 429 and returns the later result', async () => {
-    let calls = 0;
+  it('pauses all listings for retry-after when the 429 is readable', async () => {
+    const clock = fakeClock();
+    const starts = [];
     const fetchFn = async () => {
-      calls += 1;
-      return calls < 3
-        ? fakeResponse({ status: 429 })
-        : fakeResponse({ body: [{ name: 'a.html', 'content-type': 'text/html' }] });
+      starts.push(clock.now());
+      return clock.now() < 42000
+        ? fakeResponse({ status: 429, headers: { 'retry-after': '42' } })
+        : fakeResponse({ body: [] });
     };
+    const pauses = [];
     const list = createLister({
-      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, sleep: noSleep,
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock, onPause: (ms) => pauses.push(ms),
     });
 
-    const { ok, items } = await list('/fragments');
+    const results = await Promise.all(['/a', '/b', '/c'].map((path) => list(path)));
 
-    assert.equal(ok, true);
-    assert.equal(items.length, 1);
-    assert.equal(calls, 3);
+    assert.ok(results.every(({ ok }) => ok));
+    assert.equal(starts.filter((at) => at < 42000).length, 1, `starts ${starts}`);
+    assert.deepEqual(pauses, [42000]);
   });
 
-  it('retries a network error (a 429 without CORS headers looks like one)', async () => {
-    let calls = 0;
+  it('pauses all listings 60 s after a network error (a 429 on the preflight)', async () => {
+    const clock = fakeClock();
+    const starts = [];
     const fetchFn = async () => {
-      calls += 1;
-      if (calls === 1) throw new TypeError('Failed to fetch');
+      starts.push(clock.now());
+      if (clock.now() < 60000) throw new TypeError('Failed to fetch');
       return fakeResponse({ body: [] });
     };
+    const pauses = [];
     const list = createLister({
-      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, sleep: noSleep,
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock, onPause: (ms) => pauses.push(ms),
     });
 
-    assert.deepEqual(await list('/fragments'), { ok: true, items: [] });
+    const results = await Promise.all(['/a', '/b', '/c'].map((path) => list(path)));
+
+    assert.ok(results.every(({ ok }) => ok));
+    assert.equal(starts.filter((at) => at < 60000).length, 1, `starts ${starts}`);
+    assert.deepEqual(pauses, [60000]);
   });
 
-  it('gives up as not ok instead of throwing', async () => {
-    const fetchFn = async () => { throw new TypeError('Failed to fetch'); };
+  it('gives up after two pauses, reports the folders and sends nothing more', async () => {
+    const clock = fakeClock();
+    const starts = [];
+    const fetchFn = async () => {
+      starts.push(clock.now());
+      throw new TypeError('Failed to fetch');
+    };
+    const failed = [];
     const list = createLister({
-      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, sleep: noSleep,
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock, onFail: (path) => failed.push(path),
     });
 
     assert.deepEqual(await list('/fragments'), { ok: false, items: [] });
+    assert.deepEqual(starts, [0, 60000, 120000]);
+
+    assert.deepEqual(await list(''), { ok: false, items: [] });
+    assert.equal(starts.length, 3);
+    assert.deepEqual(failed, ['/fragments', '/']);
+  });
+
+  it('retries a 503 after 1, 2 and 4 s, then reports the folder', async () => {
+    const clock = fakeClock();
+    const starts = [];
+    const fetchFn = async () => {
+      starts.push(clock.now());
+      return fakeResponse({ status: 503 });
+    };
+    const failed = [];
+    const list = createLister({
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock, onFail: (path) => failed.push(path),
+    });
+
+    assert.deepEqual(await list('/fragments'), { ok: false, items: [] });
+    assert.deepEqual(starts.slice(1).map((t, i) => t - starts[i]), [1000, 2000, 4000]);
+    assert.deepEqual(failed, ['/fragments']);
+  });
+
+  it('reports folders that fail to list, not folders that do not exist', async () => {
+    const fetchFn = fakeFetch({
+      [`${API}/forbidden/`]: { status: 403 },
+      [`${API}/broken/`]: { status: 500 },
+    });
+    const failed = [];
+    const list = createLister({
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...fakeClock(), onFail: (path) => failed.push(path),
+    });
+
+    await Promise.all(['/nope', '/forbidden', '/broken'].map((path) => list(path)));
+
+    assert.deepEqual(failed.sort(), ['/broken', '/forbidden']);
   });
 });
 
@@ -200,6 +266,18 @@ describe('createLister (legacy DA)', () => {
     });
 
     assert.deepEqual(await list('/fragments'), { ok: true, items: daItems });
+  });
+
+  it('makes one request per listing, without retry or failure report', async () => {
+    const fetchFn = fakeFetch({ [`${DA}/fragments`]: { status: 429 } });
+    const failed = [];
+    const list = createLister({
+      org: 'acme', repo: 'web', token: 't', hlx6: false, fetchFn, onFail: (path) => failed.push(path),
+    });
+
+    assert.deepEqual(await list('/fragments'), { ok: false, items: [] });
+    assert.equal(fetchFn.calls.length, 1);
+    assert.deepEqual(failed, []);
   });
 });
 
