@@ -156,6 +156,8 @@ class RequestForPublish extends LitElement {
       const previous = this.state.request;
       this._data = data;
       if (data?.backend) this._backend = data.backend;
+      // A site the worker names Helix 6 compares through Page Status, whatever the page's ping.
+      if (this.workspace?.forBackend) this.workspace = this.workspace.forBackend(data?.backend);
       if (previous && !this.state.request && !this._notice && !this._receipt) {
         this._notice = { text: 'This request is no longer pending. It has been approved, rejected or withdrawn.' };
       }

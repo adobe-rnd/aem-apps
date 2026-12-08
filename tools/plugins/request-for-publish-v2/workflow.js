@@ -227,6 +227,12 @@ export function pageStatusDiffUrl({ org, site, path }) {
   return url.href;
 }
 
+/**
+ * The editor's actions for the panel: compare (held back on Helix 6, see
+ * comparisonComingSoon), save and close. `hlx6` is the page's admin ping;
+ * `forBackend(backend)` adds the worker's answer, so a site the worker names
+ * Helix 6 is held back too, while the ping fails or before it answers.
+ */
 export function createWorkspaceActions({ actions = {}, hlx6 = false } = {}) {
   const available = (action) => typeof actions[action] === 'function';
   const requireAction = (action) => {
@@ -252,6 +258,10 @@ export function createWorkspaceActions({ actions = {}, hlx6 = false } = {}) {
     },
     async close() {
       if (available('closeComparison')) actions.closeComparison();
+    },
+    // The same actions for a site the worker names `backend`: Helix 6 if either says so.
+    forBackend(backend) {
+      return backend === 'hlx6' && !hlx6 ? createWorkspaceActions({ actions, hlx6: true }) : this;
     },
   };
 }
