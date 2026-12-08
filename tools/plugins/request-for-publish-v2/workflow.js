@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
+
 const WORKERS = {
   prod: 'https://publish-requests.aem-poc-lab.workers.dev',
   ci: 'https://publish-requests-ci.aem-poc-lab.workers.dev',
@@ -533,6 +535,8 @@ export function createClient({
       };
     },
     async submit(context, comment, onPhase = () => {}) {
+      // A .da folder holds site config and request data: never previewed or requested.
+      if (isDaFolderPath(context.path)) throw failure(DA_FOLDER_REFUSAL);
       if (!context.file) {
         if (typeof beforePreview !== 'function') throw failure('The editor could not confirm current edits were saved.');
         onPhase('Saving current edits…');
@@ -563,6 +567,8 @@ export function createClient({
       return result;
     },
     async approve(context, expected, { step, final } = {}, onPhase = () => {}) {
+      // The worker refuses it at any step, and a final step would publish it.
+      if (isDaFolderPath(context.path)) throw failure(DA_FOLDER_REFUSAL);
       const fresh = await revalidate(context, expected, 'approver');
       if (fresh.canApproveNow !== true || typeof fresh.isFinal !== 'boolean'
         || fresh.isFinal !== final || fresh.stepInfo?.current !== step) {

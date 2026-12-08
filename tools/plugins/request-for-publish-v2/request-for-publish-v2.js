@@ -20,6 +20,7 @@ import {
   createClient, workerOrigin, createWorkspaceActions, normalizeContext,
 } from './workflow.js';
 import { adminUrl, isHlx6, writeBackend } from '../../shared/hlx6.js';
+import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
 import './panel.js';
 
 function makePanel({ context, token, actions }) {
@@ -35,6 +36,8 @@ function makePanel({ context, token, actions }) {
     const {
       org, site, path, ref, backend,
     } = page;
+    // The last guard: a page in a .da folder never reaches preview or publish.
+    if (isDaFolderPath(path)) throw new Error(DA_FOLDER_REFUSAL);
     if (backend !== 'hlx6' && backend !== 'legacy') throw new Error('No backend to write the page on.');
     const hlx6 = backend === 'hlx6';
     const { href } = new URL(adminUrl(operation, {
