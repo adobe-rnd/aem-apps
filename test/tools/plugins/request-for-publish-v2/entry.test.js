@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as hlx6 from '../../../../tools/shared/hlx6.js';
 import * as workflow from '../../../../tools/plugins/request-for-publish-v2/workflow.js';
+import * as daFolder from '../../../../tools/shared/da-folder.js';
 
 const source = readFileSync(new URL('../../../../tools/plugins/request-for-publish-v2/request-for-publish-v2.js', import.meta.url), 'utf8');
 const makePanelSource = source.slice(source.indexOf('function makePanel('), source.indexOf('export default'));
@@ -38,6 +39,8 @@ function loadPanel(overrides = {}) {
     adminUrl: hlx6.adminUrl,
     isHlx6: async () => false,
     writeBackend: hlx6.writeBackend,
+    isDaFolderPath: daFolder.isDaFolderPath,
+    DA_FOLDER_REFUSAL: daFolder.DA_FOLDER_REFUSAL,
     ...overrides,
   });
 }
@@ -63,6 +66,19 @@ it('previews and publishes the page content ref through Admin', async () => {
     );
     assert.equal(calls[index][1].method, 'POST');
   });
+});
+
+// The last guard before Admin: whatever the client resolved, a page in a .da folder is never sent.
+it('never previews or publishes a page in a .da folder', async () => {
+  const makePanel = loadPanel({ daFetch: () => assert.fail('A .da page reached Admin') });
+  const panel = makePanel({ context: {}, token: 'sdk-token', actions: {} });
+  await Promise.all(['hlx6', 'legacy'].map(async (backend) => {
+    const page = {
+      org: 'example', site: 'website', path: '/foo/.da/notes', ref: 'main', backend,
+    };
+    await assert.rejects(panel.client.preview(page), { message: daFolder.DA_FOLDER_REFUSAL });
+    await assert.rejects(panel.client.publish(page), { message: daFolder.DA_FOLDER_REFUSAL });
+  }));
 });
 
 it('uses plain fetch with the SDK bearer token and preserves worker JSON options', async () => {

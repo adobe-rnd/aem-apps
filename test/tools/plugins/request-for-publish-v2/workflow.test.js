@@ -19,6 +19,7 @@ import {
   normalizeContext, deriveView, pageLinks, workerOrigin, createClient, buildStepModel, setupUrl,
   emailWarning, deliveryContext,
 } from '../../../../tools/plugins/request-for-publish-v2/workflow.js';
+import { DA_FOLDER_REFUSAL } from '../../../../tools/shared/da-folder.js';
 
 const context = { org: 'example', site: 'website', path: '/drafts/page' };
 describe('content refs', () => {
@@ -846,6 +847,48 @@ describe('workflow operations', () => {
     const { client, calls } = fixture();
     await assert.rejects(client.withdraw(context, pending), /pending|changed/i);
     assert.equal(calls.length, 1);
+  });
+});
+
+// A .da folder holds site configuration and Request Publish data, and on
+// Helix 6 a previewed /.da/*.json is public. The panel never submits,
+// previews, approves or publishes such a page, as the worker refuses it too
+// (path-not-allowed); an older request can still be withdrawn.
+describe('pages in a .da folder', () => {
+  const daPage = { ...context, path: '/.da/notes' };
+  const row = { ...pending, path: daPage.path };
+
+  it('refuses to submit, before saving, previewing or sending', async () => {
+    const { client, calls } = fixture();
+    await assert.rejects(client.submit(daPage, 'A note'), { message: DA_FOLDER_REFUSAL });
+    assert.deepEqual(calls, []);
+  });
+
+  [true, false].forEach((final) => {
+    it(`refuses to approve ${final ? 'the final' : 'an earlier'} step, before reading, publishing or recording`, async () => {
+      const request = { ...row, isFinal: final };
+      const { client, calls } = fixture({ approvable: [request] });
+      await assert.rejects(
+        client.approve(daPage, request, { step: 1, final }),
+        { message: DA_FOLDER_REFUSAL },
+      );
+      assert.deepEqual(calls, []);
+    });
+  });
+
+  it('still loads and withdraws an older request for such a page', async () => {
+    const { client, calls } = fixture({ own: [row] });
+    const loaded = await client.load(daPage);
+    assert.equal(loaded.own[0].path, daPage.path);
+    const result = await client.withdraw(daPage, row);
+    assert.equal(result.success, true);
+    assert.equal(calls.at(-1).path, '/api/v2/requests/withdraw');
+  });
+
+  it('leaves look-alike paths alone', async () => {
+    const { client, calls } = fixture();
+    await client.submit({ ...context, path: '/data/report.data' }, 'A note');
+    assert.deepEqual(calls.map((call) => call.path), ['preview', '/api/v2/requests']);
   });
 });
 
