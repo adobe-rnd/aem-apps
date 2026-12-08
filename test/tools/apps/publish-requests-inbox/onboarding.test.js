@@ -20,6 +20,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { aemApiUrl } from '../../../../tools/shared/hlx6.js';
 import * as shared from '../../../../tools/shared/hlx6.js';
+import fakeApiClock from '../../../fixtures/api-clock.js';
 
 const SETUP = 'https://da.live/app/adobe-rnd/aem-apps/tools/apps/publish-requests-setup/publish-requests-setup';
 const read = (path) => readFileSync(new URL(`../../../../tools/apps/publish-requests-inbox/${path}`, import.meta.url), 'utf8');
@@ -56,6 +57,7 @@ function onboarding({
     DA_ADMIN: 'https://admin.da.live',
     siteBackend,
     aemApiUrl,
+    pacedAemApiFetch: shared.pacedAemApiFetch,
     daFetch,
     fetch,
     Object,
@@ -193,6 +195,28 @@ describe('v1 inbox onboarding reads', () => {
       'https://api.aem.live/example/sites/website/config/editor/da.json',
       'https://admin.da.live/config/example/',
     ].sort());
+  });
+
+  it('reads the Helix 6 config at the site\'s pace, waiting while the site is busy', async (test) => {
+    fakeApiClock(test);
+    const editor = 'https://api.aem.live/example/sites/busy-config/config/editor/da.json';
+    const calls = [];
+    let limited = true;
+    const { fetchDaConfigs } = onboarding({
+      hlx6: true,
+      daFetch: async (url, opts = {}) => {
+        calls.push([url, opts.cache]);
+        if (url !== editor) return Response.json({});
+        if (!limited) return Response.json({ 'publish-workflow-config': [{ pattern: '/*' }] });
+        limited = false;
+        return new Response(null, { status: 429, headers: { 'retry-after': '60' } });
+      },
+    });
+    const { siteConfig } = await fetchDaConfigs('example', 'busy-config');
+    assert.deepEqual(siteConfig['publish-workflow-config'].data, [{ pattern: '/*' }]);
+    // Twice, in the default cache mode: no-store would send a new preflight each time.
+    const reads = calls.filter(([url]) => url === editor);
+    assert.deepEqual(reads, [[editor, undefined], [editor, undefined]]);
   });
 
   it('finds a Helix 6 site, which the DA org listing does not show', async () => {

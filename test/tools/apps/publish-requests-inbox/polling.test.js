@@ -16,6 +16,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { stubDaFetch } from '../../../fixtures/da-fetch-stub.js';
+import fakeApiClock from '../../../fixtures/api-clock.js';
 
 const load = () => import('../../../../tools/apps/publish-requests-inbox/api.js');
 const PROXY = 'https://da-etc.adobeaem.workers.dev/cors';
@@ -29,8 +30,9 @@ describe('v1 inbox job polling on Helix 6', () => {
   const self = 'https://api.aem.live/org/sites/hlx6-site/jobs/live-publish/job-1';
   const onlyReads = (calls) => calls.every(({ url, opts }) => url === `${self}/details` && !opts.method);
 
-  it('keeps polling through 429, 5xx and network errors until the job ends', async () => {
+  it('keeps polling through 429, 5xx and network errors until the job ends', async (test) => {
     const api = await load();
+    fakeApiClock(test);
     const answers = [
       () => new Response('', { status: 503 }),
       () => Response.json({ state: 'running', data: { resources: [] } }),
@@ -44,6 +46,38 @@ describe('v1 inbox job polling on Helix 6', () => {
     assert.deepEqual(result.job.data.resources, resources);
     assert.equal(calls.length, 5);
     assert.equal(onlyReads(calls), true);
+  });
+
+  it('waits out the rate limit, giving the watch that much more time, and says so', async (test) => {
+    const api = await load();
+    fakeApiClock(test);
+    const answers = [
+      () => new Response(null, { status: 429, headers: { 'retry-after': '60' } }),
+      () => new Response(null, { status: 500, statusText: 'Failed to fetch' }),
+      () => Response.json({ state: 'stopped', data: { resources } }),
+    ];
+    const calls = stubDaFetch(() => answers.shift()());
+    const waits = [];
+    const result = await api.pollJobStatus(self, 5000, 1, { onWait: (ms) => waits.push(ms) });
+    assert.equal(result.success, true);
+    assert.equal(calls.length, 3);
+    assert.deepEqual(waits, [60000, 60000]);
+  });
+
+  it('says the site was busy when the rate limit outlasts the watch', async (test) => {
+    const api = await load();
+    fakeApiClock(test);
+    let first = true;
+    stubDaFetch(() => {
+      if (!first) return new Response(null, { status: 429, headers: { 'retry-after': '60' } });
+      first = false;
+      return Response.json({ state: 'running', data: { resources } });
+    });
+    const result = await api.pollJobStatus(self, 60000, 2000);
+    assert.equal(result.success, false);
+    assert.equal(result.partial, true);
+    assert.deepEqual(result.job.data.resources, resources);
+    assert.equal(result.error, 'The site is busy right now, so the publish job could not be checked.');
   });
 
   ['cancelled', 'expired'].forEach((state) => {
