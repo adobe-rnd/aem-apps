@@ -79,33 +79,19 @@ const RETRY_DELAYS_MS = [1000, 2000, 4000];
 
 const defaultSleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-function createLimiter(max, minIntervalMs, sleep, now) {
+function createLimiter(max) {
   let active = 0;
-  let nextStart = 0;
   const waiting = [];
-  return {
-    async run(task) {
-      if (active < max) active += 1;
-      else await new Promise((resolve) => { waiting.push(resolve); });
-      try {
-        return await task();
-      } finally {
-        const next = waiting.shift();
-        if (next) next();
-        else active -= 1;
-      }
-    },
-    // Check again after each sleep: a pause can move nextStart meanwhile.
-    async pace() {
-      for (let wait = nextStart - now(); wait > 0; wait = nextStart - now()) {
-        // eslint-disable-next-line no-await-in-loop
-        await sleep(wait);
-      }
-      nextStart = now() + minIntervalMs;
-    },
-    pauseUntil(time) {
-      nextStart = Math.max(nextStart, time);
-    },
+  return async (task) => {
+    if (active < max) active += 1;
+    else await new Promise((resolve) => { waiting.push(resolve); });
+    try {
+      return await task();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active -= 1;
+    }
   };
 }
 
@@ -125,48 +111,56 @@ function getPenaltyMs(resp) {
  * @param {boolean} opts.hlx6 list from the source bus instead of admin.da.live
  * @param {Function} [opts.fetchFn]
  * @param {number} [opts.concurrency] max parallel source bus requests
- * @param {number} [opts.minIntervalMs] min time between source bus request starts
  * @param {Function} [opts.sleep] delay function used for pacing and retries
  * @param {Function} [opts.now] clock used for pacing
- * @param {Function} [opts.onPause] called with the pause in ms when the source
- *   bus rate limit pauses all listings
+ * @param {Function} [opts.onPause] called when the source bus rate limit
+ *   pauses all listings
  * @param {Function} [opts.onFail] called with the site-relative path of a
  *   source bus folder that couldn't be listed
  * @returns {(path: string) => Promise<{ok: boolean, items: object[]}>} lists a
  *   site-relative folder path ('' for the root, '/fragments', ...)
  */
 export function createLister({
-  org, repo, token, hlx6, fetchFn = fetch,
-  concurrency = HLX6_CONCURRENCY, minIntervalMs = HLX6_MIN_INTERVAL_MS,
+  org, repo, token, hlx6, fetchFn = fetch, concurrency = HLX6_CONCURRENCY,
   sleep = defaultSleep, now = Date.now, onPause = () => {}, onFail = () => {},
 }) {
   const headers = { Authorization: `Bearer ${token}` };
-  const limiter = createLimiter(concurrency, minIntervalMs, sleep, now);
+  const limit = createLimiter(concurrency);
+  let nextStart = 0;
   let pausedUntil = 0;
   let pauses = 0;
   let gaveUp = false;
 
-  // Returns false once the pause budget is spent: from then on, nothing is sent.
+  // Check again after each sleep: a pause can move nextStart meanwhile.
+  const pace = async () => {
+    for (let wait = nextStart - now(); wait > 0; wait = nextStart - now()) {
+      // eslint-disable-next-line no-await-in-loop
+      await sleep(wait);
+    }
+    nextStart = now() + HLX6_MIN_INTERVAL_MS;
+  };
+
+  // Once the pause budget is spent, nothing more is sent.
   const pause = (ms) => {
     const time = now();
     if (time >= pausedUntil) {
       if (pauses >= MAX_PAUSES) {
         gaveUp = true;
-        return false;
+        return;
       }
       pauses += 1;
-      onPause(ms);
+      onPause();
     }
     pausedUntil = Math.max(pausedUntil, time + ms);
-    limiter.pauseUntil(pausedUntil);
-    return true;
+    nextStart = Math.max(nextStart, pausedUntil);
   };
 
-  const fetchSource = (url) => limiter.run(async () => {
-    for (let attempt = 0; !gaveUp; attempt += 1) {
+  const fetchSource = (url) => limit(async () => {
+    let retries = 0;
+    while (!gaveUp) {
       // eslint-disable-next-line no-await-in-loop
-      await limiter.pace();
-      if (gaveUp) break;
+      await pace();
+      if (gaveUp) return null;
       let resp = null;
       try {
         // eslint-disable-next-line no-await-in-loop
@@ -176,12 +170,13 @@ export function createLister({
       }
       const penaltyMs = getPenaltyMs(resp);
       if (penaltyMs) {
-        if (!pause(penaltyMs)) break;
-      } else if (resp.status !== 503 || attempt >= RETRY_DELAYS_MS.length) {
+        pause(penaltyMs);
+      } else if (resp.status !== 503 || retries >= RETRY_DELAYS_MS.length) {
         return resp;
       } else {
         // eslint-disable-next-line no-await-in-loop
-        await sleep(RETRY_DELAYS_MS[attempt]);
+        await sleep(RETRY_DELAYS_MS[retries]);
+        retries += 1;
       }
     }
     return null;
@@ -192,11 +187,11 @@ export function createLister({
     const resp = hlx6
       ? await fetchSource(`${AEM_API}/${org}/sites/${repo}/source${folderPath}/`)
       : await fetchFn(`${DA_ADMIN}/list/${org}/${repo}${folderPath}`, { headers });
-    if (!resp?.ok) {
+    const body = resp?.ok ? await resp.json().catch(() => undefined) : undefined;
+    if (body === undefined) {
       if (hlx6 && resp?.status !== 404) onFail(folderPath || '/');
       return { ok: false, items: [] };
     }
-    const body = await resp.json();
     if (!Array.isArray(body)) return { ok: true, items: [] };
     if (!hlx6) return { ok: true, items: body };
     const items = body
