@@ -17,7 +17,7 @@
 
 import {
   adminUrl, askWorkerBackend, isRateLimited, pacedAemApiFetch, SITE_BUSY, v1Backend,
-  workerBusyMessage,
+  readWorkerBusy,
 } from '../../shared/hlx6.js';
 import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
 
@@ -116,8 +116,7 @@ export async function resolveWorkflowConfig(path, org, site, token) {
   const configResp = await fetch(`${base}/api/config?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}`, opts);
   if (!configResp.ok) {
     const unregistered = configResp.status === 403 && await isSiteUnregistered(org, site, token);
-    const busy = configResp.status === 503
-      && workerBusyMessage(503, await configResp.json().catch(() => null));
+    const busy = await readWorkerBusy(configResp);
     let error = `Could not load the publish workflow configuration (${configResp.status}).`;
     if (configResp.status === 403) error = 'You do not have access to this site, or it is not set up for the publish workflow.';
     return {
@@ -150,8 +149,7 @@ export async function resolveWorkflowConfig(path, org, site, token) {
   // Approvers/CC are resolved server-side (matching + DL-group expansion).
   const approversResp = await fetch(`${base}/api/approvers?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}&path=${encodeURIComponent(path)}`, opts);
   if (!approversResp.ok) {
-    const busy = approversResp.status === 503
-      && workerBusyMessage(503, await approversResp.json().catch(() => null));
+    const busy = await readWorkerBusy(approversResp);
     return {
       approvers: [],
       cc: [],
@@ -231,11 +229,6 @@ export async function previewContent(org, site, path, token, { onWait } = {}) {
     }
     return { success: true, backend };
   } catch (error) {
-    if (error.rateLimited) {
-      return {
-        success: false, busy: true, error: SITE_BUSY, backend,
-      };
-    }
     console.error('Error previewing content:', error);
     return { success: false, error: error.message || 'Preview failed', backend };
   }
@@ -363,13 +356,22 @@ export async function withdrawPublishRequest(org, site, path, _requesterEmail, t
  * @param {string} path - Content path
  * @param {string} _requesterEmail - Unused; the worker scopes by the token identity.
  * @param {string} token - Authorization token
- * @returns {Promise<Object|null>} The existing pending request row, or null.
+ * @returns {Promise<Object|null>} The existing pending request row, or null. Throws the
+ *   worker's message when the site is busy (readWorkerBusy).
  */
 export async function checkExistingRequest(org, site, path, _requesterEmail, token) {
+  let resp;
   try {
     const url = `${getWorkerUrl()}/api/requests?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}&role=requester`;
-    const resp = await fetch(url, getOpts(token, 'GET'));
-    if (!resp.ok) return null;
+    resp = await fetch(url, getOpts(token, 'GET'));
+  } catch (error) {
+    console.error('Error checking existing request:', error);
+    return null;
+  }
+  const busy = await readWorkerBusy(resp);
+  if (busy) throw new Error(busy);
+  if (!resp.ok) return null;
+  try {
     const { requests = [] } = await resp.json();
     return requests.find((r) => r.path === path && r.status === 'pending') || null;
   } catch (error) {

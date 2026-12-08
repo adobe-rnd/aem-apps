@@ -196,9 +196,14 @@ class RequestForPublishPlugin extends LitElement {
 
     // Check if there's already a pending request for this path by this user
     if (this._userEmail) {
-      this._existingRequest = await checkExistingRequest(
-        org, site, this.contentPath, this._userEmail, this.token,
-      );
+      try {
+        this._existingRequest = await checkExistingRequest(
+          org, site, this.contentPath, this._userEmail, this.token,
+        );
+      } catch (error) {
+        // The worker says the site is busy.
+        this._message = { type: 'error', text: error.message };
+      }
     }
 
     // Sample RUM enhancer if the RUM script is loaded
@@ -242,7 +247,7 @@ class RequestForPublishPlugin extends LitElement {
     // a failed preview stops the request; legacy sites send it anyway, as before.
     this._submitPhase = 'previewing';
     const preview = await previewContent(org, site, this.contentPath, this.token, {
-      onWait: () => { this._submitPhase = 'waiting'; },
+      onWait: (ms) => { this._submitPhase = ms ? 'waiting' : 'previewing'; },
     });
     if (!preview.success && preview.backend === 'hlx6') {
       this._isSubmitting = false;
