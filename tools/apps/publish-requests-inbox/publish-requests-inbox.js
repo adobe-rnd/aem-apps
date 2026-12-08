@@ -523,9 +523,7 @@ class PublishRequestsApp extends LitElement {
     try {
       // Publish the content via Helix Admin API (under the user's session)
       const path = this._path;
-      const result = await publishContent(this._org, this._site, path, this.token, {
-        onWait: () => this.showSiteBusyWait(),
-      });
+      const result = await publishContent(this._org, this._site, path, this.token);
 
       if (result.success) {
         // Record the approval server-side: removes the pending row + emails the author.
@@ -578,13 +576,14 @@ class PublishRequestsApp extends LitElement {
   // ======== Inbox action handlers ========
 
   /**
-   * Create DA versions for confirmed published paths.
+   * Create DA versions for confirmed published paths, stopping at the first
+   * batch the busy site refused.
    * @returns {Promise<string>} Warning text (leading space) or '' when all succeeded.
    */
   async versionPublishedPaths(paths) {
     const versions = [];
     const batchSize = 6;
-    for (let i = 0; i < paths.length; i += batchSize) {
+    for (let i = 0; i < paths.length && !versions.some((v) => v.busy); i += batchSize) {
       const batchPaths = paths.slice(i, i + batchSize);
       // eslint-disable-next-line no-await-in-loop
       const batch = await Promise.all(batchPaths.map((path) => createVersion(
@@ -592,11 +591,12 @@ class PublishRequestsApp extends LitElement {
       )));
       versions.push(...batch);
     }
-    const failed = paths.filter((path, i) => !versions[i].success);
-    if (!failed.length) return '';
-    return failed.length === 1 && paths.length === 1
-      ? ` DA version not created (${versions[0].error}).`
-      : ` DA version not created for: ${failed.join(', ')}.`;
+    if (paths.length === 1 && !versions[0].success) return ` DA version not created (${versions[0].error}).`;
+    const busy = paths.filter((path, i) => !versions[i] || versions[i].busy);
+    const failed = paths.filter((path, i) => !busy.includes(path) && !versions[i].success);
+    const failedText = failed.length ? ` DA version not created for: ${failed.join(', ')}.` : '';
+    const busyText = busy.length ? ` The site was busy, so no DA version was created for: ${busy.join(', ')}.` : '';
+    return `${failedText}${busyText}`;
   }
 
   async handleInboxApprove(request) {
@@ -604,9 +604,7 @@ class PublishRequestsApp extends LitElement {
     this._processingPaths = new Set([...this._processingPaths, request.path]);
     this.requestUpdate();
 
-    const result = await publishContent(this._org, this._site, request.path, this.token, {
-      onWait: () => this.showSiteBusyWait(),
-    });
+    const result = await publishContent(this._org, this._site, request.path, this.token);
 
     if (result.success) {
       this._pendingRequests = this._pendingRequests.filter((r) => r.path !== request.path);
@@ -651,10 +649,7 @@ class PublishRequestsApp extends LitElement {
     this._message = { type: 'info', text: `Starting bulk publish of ${totalCount} pages...` };
     this.requestUpdate();
 
-    const onWait = () => this.showSiteBusyWait();
-    const bulkResult = await bulkPublishContent(
-      this._org, this._site, allPaths, this.token, { onWait },
-    );
+    const bulkResult = await bulkPublishContent(this._org, this._site, allPaths, this.token);
 
     if (!bulkResult.success) {
       this._approveAllProcessing = false;
@@ -672,7 +667,7 @@ class PublishRequestsApp extends LitElement {
     this._message = { type: 'info', text: 'Bulk publish job started. Waiting for completion...' };
     this.requestUpdate();
 
-    const jobResult = await pollJobStatus(jobSelfUrl, { onWait });
+    const jobResult = await pollJobStatus(jobSelfUrl, { onWait: () => this.showSiteBusyWait() });
     // A failed Helix 6 watch (the job was cancelled or expired, the time ran out, or
     // its status read was refused) still says which pages went live by its last read:
     // they are recorded below, as in the v2 inbox. A failed legacy watch records

@@ -17,7 +17,7 @@
 
 import {
   adminUrl, aemApiUrl, askWorkerBackend, createSourceVersion, isAemApiUrl, isRateLimited,
-  pacedAemApiFetch, SITE_BUSY, v1Backend, watchAemApiJob, workerBusyMessage,
+  pacedAemApiFetch, readWorkerBusy, SITE_BUSY, v1Backend, watchAemApiJob,
 } from '../../shared/hlx6.js';
 import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
 
@@ -241,11 +241,9 @@ export async function checkSiteRegistration(org, site, token) {
  * @param {string} site - Site
  * @param {string} path - Content path
  * @param {string} [token] - The user's token, to ask the worker where the site is
- * @param {Object} [options]
- * @param {(ms: number) => void} [options.onWait] - called before a wait for the site
  * @returns {Promise<Object>} Result
  */
-export async function publishContent(org, site, path, token, { onWait } = {}) {
+export async function publishContent(org, site, path, token) {
   if (isDaFolderPath(path)) return { success: false, error: DA_FOLDER_REFUSAL };
   try {
     // Ensure path starts with /
@@ -256,8 +254,9 @@ export async function publishContent(org, site, path, token, { onWait } = {}) {
       ? adminUrl('live', { org, site, path: cleanPath }, true)
       : `${CORS_PROXY}?url=https://admin.hlx.page/live/${org}/${site}/main${cleanPath}`;
 
+    // Sent at most once: the user's next click checks the request again.
     const response = hlx6
-      ? await pacedAemApiFetch(daFetch, publishUrl, { method: 'POST' }, { idempotent: true, onWait })
+      ? await pacedAemApiFetch(daFetch, publishUrl, { method: 'POST' }, { retry: false })
       : await daFetch(publishUrl, { method: 'POST' });
     if (hlx6 && isRateLimited(response)) return { success: false, error: SITE_BUSY };
 
@@ -292,11 +291,9 @@ export async function publishContent(org, site, path, token, { onWait } = {}) {
  * @param {string} site - Site
  * @param {string[]} paths - Array of content paths to publish
  * @param {string} [token] - The user's token, to ask the worker where the site is
- * @param {Object} [options]
- * @param {(ms: number) => void} [options.onWait] - called before a wait for the site
  * @returns {Promise<Object>} Result with job info or error
  */
-export async function bulkPublishContent(org, site, paths, token, { onWait } = {}) {
+export async function bulkPublishContent(org, site, paths, token) {
   if (paths.some(isDaFolderPath)) return { success: false, error: DA_FOLDER_REFUSAL };
   try {
     // Normalize paths — ensure each starts with /
@@ -316,9 +313,9 @@ export async function bulkPublishContent(org, site, paths, token, { onWait } = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     };
-    // Sent again after a refused preflight: the same paths go live either way.
+    // Sent at most once: the user's next click checks the requests again.
     const response = hlx6
-      ? await pacedAemApiFetch(daFetch, bulkUrl, opts, { idempotent: true, onWait })
+      ? await pacedAemApiFetch(daFetch, bulkUrl, opts, { retry: false })
       : await daFetch(bulkUrl, opts);
     if (hlx6 && isRateLimited(response)) return { success: false, error: SITE_BUSY };
 
@@ -433,7 +430,8 @@ export function versionSourcePath(path) {
  * @param {string} site - Site
  * @param {string} path - Content path (site-relative)
  * @param {string} [token] - The user's token, to ask the worker where the site is
- * @returns {Promise<{success: boolean, error?: string}>}
+ * @returns {Promise<{success: boolean, busy?: boolean, error?: string}>} `busy`: the
+ *   API host still rate-limits the site
  */
 export async function createVersion(org, site, path, token) {
   try {
@@ -442,6 +440,7 @@ export async function createVersion(org, site, path, token) {
 
     if (await siteBackend(org, site, token) === 'hlx6') {
       const resp = await createSourceVersion(daFetch, org, site, sourcePath, PUBLISH_VERSION_LABEL);
+      if (isRateLimited(resp)) return { success: false, busy: true, error: SITE_BUSY };
       if (!resp.ok) return { success: false, error: `Version failed: ${resp.status}` };
       return { success: true };
     }
@@ -472,19 +471,22 @@ export async function createVersion(org, site, path, token) {
 // A worker 503 `rate-limited` (the API host limited it on a Helix 6 site) as
 // an error with the worker's message (`busy`).
 async function throwIfBusy(resp) {
-  if (resp.status !== 503) return;
-  const message = workerBusyMessage(503, await resp.json().catch(() => null));
+  const message = await readWorkerBusy(resp);
   if (message) throw Object.assign(new Error(message), { busy: true });
 }
 
 /**
  * Resolved approvers (incl. CC, when cc.can-approve) for a path.
- * @returns {Promise<string[]>} Deduplicated authorized emails (empty if none).
+ * @returns {Promise<string[]>} Deduplicated authorized emails (empty if none). Throws
+ *   when the worker doesn't answer them, with its busy message when the site is busy.
  */
 export async function getApproversForPath(org, site, path, token) {
   const url = `${getWorkerUrl()}/api/approvers?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}&path=${encodeURIComponent(path)}`;
   const resp = await fetch(url, getOpts(token, 'GET'));
-  if (!resp.ok) return [];
+  if (!resp.ok) {
+    await throwIfBusy(resp);
+    throw new Error(`Could not check the approvers (${resp.status}).`);
+  }
   const { approvers = [], cc = [] } = await resp.json();
   return [...approvers, ...cc];
 }
