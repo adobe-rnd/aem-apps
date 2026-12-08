@@ -59,7 +59,8 @@ Refused saves are shown in plain words: a change too large to send (`413 payload
 site config that would grow over 2 MiB (`413 config-too-large`), a workflow none of whose steps
 can be approved (`unstaffed-workflow`), a `library` or `apps` sheet with the same column twice
 (`install-sheet-incompatible`), and org rules that can't be read when the site uses or would use
-them (`org-config-unreadable`, on an install, a copy or when removing the site's rules). Errors
+them (`org-config-unreadable`, on an install, a copy or when removing the site's rules; on a Helix 6
+site this covers a Multi Step install too). Errors
 in the org rules a site would inherit (`field` starting `orgTabs.`) are labelled as the org's
 rules. The `single-sheet-inactive` and `org-config-unreadable` warnings show under the rules.
 
@@ -87,8 +88,11 @@ an older worker, an outage), an explicit answer of the other route's read still 
 otherwise the site is Helix 6 when the anonymous admin ping (`admin.hlx.page/ping/{org}/{site}`)
 sends `x-api-upgrade-available` (`isHlx6` in `tools/shared/hlx6.js`) or the worker answers
 `hlx6: true` (with `permissionsMode: "site-roles"`), as it does on every Helix 6 setup answer and
-denial. The ping also decides where the app reads the site config before the worker answers. For
-such a site:
+denial. The ping also decides where the app reads the site config before the worker answers. The
+worker's answer comes first because the ping's `x-api-upgrade-available` says a site can use the new
+API, not where its DA documents are: an overlay site gets it too, and no platform signal tells the
+cases apart. The worker pins such a site to Helix 6 like any other; an operator's `da` pin is the
+escape hatch (see the worker README, *Helix 6 sites*). For such a site:
 
 - **Config:** the site config is the site's `editor.da` config, read with the user's token from
   `api.aem.live/{org}/sites/{site}/config/editor/da.json` (`{ tab: rows[] }`, read in DA's sheet
@@ -102,8 +106,11 @@ such a site:
   the site's `apps` tab, so org rows install nothing there. App Version reports "Not installed"
   until the site has its rows, even if the org has them or an older worker counts them. The
   workflow still falls back to the org's **rules**, which the worker reads from the DA org config
-  with each requester's and approver's token: they need DA read access to it too, which the
-  worker's `inherited-rules-need-da-access` warning says.
+  with each requester's and approver's token: they need DA read access to it too, which the site's
+  roles don't give. So installing Multi Step on a site without its own rules is refused, as for
+  Single Step, when the installer can't read those org rules (`org-config-unreadable`: `403` when DA
+  denies the read, `503` when it can't answer); the app says so under the install and nothing is
+  saved. **Use site-specific rules** removes the dependency.
 - **Roles:** there's no DA permissions sheet and there are no `basic_*` roles. Changing the setup
   needs the site's `admin` or `config_admin` role. Requesters and approvers of earlier steps need
   `author`, the smallest role that can write `/.da/publish-workflow-requests.json`; final
