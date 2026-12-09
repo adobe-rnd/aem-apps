@@ -160,8 +160,14 @@ class PublishRequestsApp extends LitElement {
   }
 
   get liveUrl() {
-    const path = this._path?.replace(/\/index$/, '') || '';
+    const path = this._path?.replace(/\/index$/, '/') || '';
     return `https://${this._liveHost}${path}`;
+  }
+
+  getPreviewUrl(path) {
+    const preview = new URL(`https://main--${this._site}--${this._org}.aem.page`);
+    preview.pathname = path?.replace(/\.html$/, '').replace(/\/index$/, '/') || '/';
+    return preview.href;
   }
 
   get diffUrl() {
@@ -366,9 +372,7 @@ class PublishRequestsApp extends LitElement {
       this._message = { type: 'error', text: 'Invalid organization or site.' };
       return;
     }
-    const preview = new URL(`https://main--${this._site}--${this._org}.aem.page`);
-    preview.pathname = this._path.replace(/\.html$/, '').replace(/\/index$/, '/');
-    this._previewUrl = preview.href;
+    this._previewUrl = this.getPreviewUrl(this._path);
 
     this._state = 'review';
   }
@@ -1068,8 +1072,7 @@ published,
   }
 
   renderMyRequestItem(request) {
-    const path = request.path?.replace(/\/index$/, '') || '';
-    const previewUrl = `https://main--${this._site}--${this._org}.aem.page${path}`;
+    const previewUrl = this.getPreviewUrl(request.path);
     const action = this._myRequestActions.get(request.path);
     const isBusy = !!action;
 
