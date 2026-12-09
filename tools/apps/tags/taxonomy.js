@@ -57,8 +57,30 @@
  */
 
 export const DA_ORIGIN = 'https://admin.da.live';
+export const INVALID_TAXONOMY_LOCATION = 'Use a site-relative path or an HTTPS DA Admin source URL for the taxonomy.';
 
 const DEFAULT_TAXONOMY_PATH = '/taxonomy.json';
+
+function parseSourceLocation(value) {
+  if (!/^https:\/\//i.test(value)) return null;
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  const {
+    origin, username, password, pathname,
+  } = url;
+  if (origin !== DA_ORIGIN || username || password || /%(2f|5c)/i.test(pathname)) return null;
+  const match = pathname.match(/^\/source\/([^/]+)\/([^/]+)(\/[^/]+(?:\/[^/]+)*)$/);
+  if (!match) return null;
+  const [, org, repo, path] = match;
+  url.hash = '';
+  return {
+    org, repo, path, sourceUrl: url.href,
+  };
+}
 
 /**
  * Splits a DA source URL (`…/source/{org}/{repo}/{path}`) into its parts,
@@ -68,15 +90,9 @@ const DEFAULT_TAXONOMY_PATH = '/taxonomy.json';
  *   isn't a DA source URL
  */
 export function parseDaSourceUrl(url) {
-  let pathname;
-  try {
-    ({ pathname } = new URL(url));
-  } catch {
-    return null;
-  }
-  const match = pathname.match(/^\/source\/([^/]+)\/([^/]+)(\/.+)$/);
-  if (!match) return null;
-  const [, org, repo, path] = match;
+  const location = parseSourceLocation(url);
+  if (!location) return null;
+  const { org, repo, path } = location;
   return { org, repo, path };
 }
 
@@ -88,38 +104,20 @@ export function parseDaSourceUrl(url) {
  * separately (not just the fetch URL), so save/preview/publish can target
  * the right site even when a full cross-site URL was given.
  *
- * A full URL that isn't a DA source URL is still fetched and saved as
- * given, but has no site to preview or publish on: `org` and `repo` are
- * `null`, and `path` is the URL itself, for display.
+ * An invalid override never falls back to the default sheet.
  * @param {string} org Current org (used when no override, or a bare path)
  * @param {string} repo Current repo (used when no override, or a bare path)
  * @param {string} customPath Optional override: bare path or full DA source URL
- * @returns {{ org: string|null, repo: string|null, path: string, sourceUrl: string }}
+ * @returns {{ org: string, repo: string, path: string, sourceUrl: string }|null}
  */
 export function resolveTaxonomyLocation(org, repo, customPath) {
-  const trimmed = (customPath || '').trim();
+  const value = (customPath || '').trim() || DEFAULT_TAXONOMY_PATH;
+  if (value.startsWith('//') || value.includes('\\')) return null;
+  if (/^[a-z][a-z\d+.-]*:/i.test(value)) return parseSourceLocation(value);
 
-  if (!trimmed) {
-    return {
-      org,
-      repo,
-      path: DEFAULT_TAXONOMY_PATH,
-      sourceUrl: `${DA_ORIGIN}/source/${org}/${repo}${DEFAULT_TAXONOMY_PATH}`,
-    };
-  }
-
-  if (/^https?:\/\//i.test(trimmed)) {
-    const source = parseDaSourceUrl(trimmed);
-    if (source) return { ...source, sourceUrl: trimmed };
-    return {
-      org: null, repo: null, path: trimmed, sourceUrl: trimmed,
-    };
-  }
-
-  const path = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-  return {
-    org, repo, path, sourceUrl: `${DA_ORIGIN}/source/${org}/${repo}${path}`,
-  };
+  const path = value.startsWith('/') ? value : `/${value}`;
+  const location = parseSourceLocation(`${DA_ORIGIN}/source/${org}/${repo}${path}`);
+  return location?.org === org && location?.repo === repo ? location : null;
 }
 
 /**
@@ -136,8 +134,10 @@ export function resolveTaxonomyLocation(org, repo, customPath) {
  * @returns {Promise<{ok: boolean, status: number, sheet: Object|null}>}
  */
 export async function fetchTaxonomySheet(daFetchFn, sourceUrl) {
+  const location = parseSourceLocation(sourceUrl);
+  if (!location) return { ok: false, status: 400, sheet: null };
   try {
-    const response = await daFetchFn(sourceUrl);
+    const response = await daFetchFn(location.sourceUrl, { redirect: 'error' });
     if (!response.ok) return { ok: false, status: response.status, sheet: null };
     return { ok: true, status: response.status, sheet: await response.json() };
   } catch (error) {
