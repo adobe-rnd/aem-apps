@@ -207,7 +207,9 @@ class SeDialog extends LitElement {
   }
 
   render() {
-    const showNameError = this._submitted || this._nameTouched;
+    // A taken name is reported while typing; format errors wait for blur so typing isn't nagged.
+    const nameTaken = !!this._name && this._knownNames.includes(this._name);
+    const showNameError = this._submitted || this._nameTouched || nameTaken;
     const jsonError = this._submitted || this._jsonTouched ? this._jsonResult.error : '';
     const reviewing = this._reviewing && this._needsReview;
     let label = this._needsReview && !reviewing ? 'Next' : this.confirmLabel;
