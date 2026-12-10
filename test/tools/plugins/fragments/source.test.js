@@ -16,7 +16,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  isHlx6, createLister, crawlHtml, discoverFragmentRoots,
+  isHlx6, createLister, createPacedFetch, crawlHtml, discoverFragmentRoots,
 } from '../../../../tools/plugins/fragments/source.js';
 
 function fakeResponse({ status = 200, headers = {}, body = [] } = {}) {
@@ -188,6 +188,39 @@ describe('createLister (hlx6 rate limit)', () => {
     });
 
     assert.deepEqual(await list('/fragments'), { ok: false, items: [] });
+  });
+});
+
+describe('createPacedFetch', () => {
+  const noSleep = async () => {};
+
+  it('spaces request starts and passes the request options on', async () => {
+    const starts = [];
+    const fetchFn = async (url, opts) => {
+      starts.push(Date.now());
+      assert.equal(opts.headers.Accept, 'text/html');
+      return fakeResponse();
+    };
+    const pacedFetch = createPacedFetch({ fetchFn, minIntervalMs: 20, sleep: noSleep });
+
+    await Promise.all(Array.from({ length: 4 }, (_, i) => pacedFetch(`${API}/p${i}.html`, { headers: { Accept: 'text/html' } })));
+
+    const gaps = starts.slice(1).map((t, i) => t - starts[i]);
+    assert.ok(gaps.every((gap) => gap >= 18), `gaps ${gaps}`);
+  });
+
+  it('retries a 429 and returns the later response', async () => {
+    let calls = 0;
+    const fetchFn = async () => {
+      calls += 1;
+      return fakeResponse({ status: calls < 2 ? 429 : 200 });
+    };
+    const pacedFetch = createPacedFetch({ fetchFn, sleep: noSleep });
+
+    const resp = await pacedFetch(`${API}/page.html`);
+
+    assert.equal(resp.status, 200);
+    assert.equal(calls, 2);
   });
 });
 
