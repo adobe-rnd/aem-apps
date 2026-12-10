@@ -44,6 +44,9 @@ elsewhere with a `taxonomy` query param on the plugin URL, set in the
   sites/orgs, e.g.
   `/tools/plugins/tags/tags.html?taxonomy=https://admin.da.live/source/{org}/{repo}/taxonomy.json`
 
+The override must be a site-relative path or an HTTPS `admin.da.live` source
+URL. The picker reports invalid overrides without fetching a sheet.
+
 ## Registration
 
 DA discovers plugins via a row in the site's DA config sheet (Site

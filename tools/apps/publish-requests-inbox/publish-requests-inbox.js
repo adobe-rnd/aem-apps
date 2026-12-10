@@ -163,8 +163,13 @@ class PublishRequestsApp extends LitElement {
   }
 
   get liveUrl() {
-    const path = this._path?.replace(/\/index$/, '') || '';
+    const path = this._path?.replace(/\/index$/, '/') || '';
     return `https://${this._liveHost}${path}`;
+  }
+
+  getPreviewUrl(path) {
+    const deliveryPath = path?.replace(/\/index$/, '/') || '';
+    return `https://main--${this._site}--${this._org}.aem.page${deliveryPath}`;
   }
 
   get diffUrl() {
@@ -182,10 +187,7 @@ class PublishRequestsApp extends LitElement {
     params.set('site', this._site);
     params.set('path', request.path);
     if (request.requester) params.set('author', request.requester);
-    // Build preview URL for the request path
-    const path = request.path?.replace(/\/index$/, '') || '';
-    const previewUrl = `https://main--${this._site}--${this._org}.aem.page${path}`;
-    params.set('preview', previewUrl);
+    params.set('preview', this.getPreviewUrl(request.path));
     return `${this.appBaseUrl}?${params.toString()}`;
   }
 
@@ -237,6 +239,11 @@ class PublishRequestsApp extends LitElement {
     this._path = urlParams.get('path') || '';
     this._authorEmail = urlParams.get('author') || '';
     this._previewUrl = urlParams.get('preview') || '';
+    if (this._path.endsWith('/index')) {
+      const canonicalPreview = this.getPreviewUrl(this._path);
+      // Correct previews from older Review links, without overriding custom URLs.
+      if (this._previewUrl === canonicalPreview.slice(0, -1)) this._previewUrl = canonicalPreview;
+    }
     this._comment = urlParams.get('comment') || '';
     this._requester = urlParams.get('requester') || false;
 
@@ -453,8 +460,7 @@ class PublishRequestsApp extends LitElement {
     this._path = request.path;
     this._authorEmail = request.requester || request.authorEmail || '';
     this._comment = request.comment || '';
-    const path = request.path?.replace(/\/index$/, '') || '';
-    this._previewUrl = `https://main--${this._site}--${this._org}.aem.page${path}`;
+    this._previewUrl = this.getPreviewUrl(request.path);
     this._message = null;
     this._state = 'loading';
 
@@ -1049,8 +1055,7 @@ class PublishRequestsApp extends LitElement {
   }
 
   renderMyRequestItem(request) {
-    const path = request.path?.replace(/\/index$/, '') || '';
-    const previewUrl = `https://main--${this._site}--${this._org}.aem.page${path}`;
+    const previewUrl = this.getPreviewUrl(request.path);
     const action = this._myRequestActions.get(request.path);
     const isBusy = !!action;
 
