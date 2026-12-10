@@ -81,4 +81,39 @@ describe('createDaApi request', () => {
     assert.equal((await request('https://admin.da.live/source/acme/web/a.html')).status, 403);
     assert.equal(await request('https://admin.da.live/source/acme/web/b.html'), undefined);
   });
+
+  it('paces each Helix 6 site through nx2\'s rate limiter, and nothing else', async () => {
+    const paced = [];
+    const rateLimit = {
+      createLimiter: () => ({ id: paced.length }),
+      withRetry: async (task, { limit, cost }) => {
+        paced.push({ limit, cost });
+        return task();
+      },
+    };
+    const fake = createFakeSdk();
+    const { request } = createDaApi(fake.sdk, { rateLimit: Promise.resolve(rateLimit) });
+    await request('https://api.aem.live/acme/sites/web/source/a.json');
+    await request('https://api.aem.live/acme/sites/web/source/b.json', { method: 'POST' });
+    await request('https://api.aem.live/acme/sites/blog/source/a.json');
+    await request('https://admin.da.live/source/acme/web/a.html');
+    await request('https://admin.hlx.page/preview/acme/web/main/a');
+    assert.equal(fake.calls.length, 5);
+    assert.equal(paced.length, 3);
+    assert.ok(paced.every(({ cost }) => cost === 2));
+    assert.equal(paced[0].limit, paced[1].limit);
+    assert.notEqual(paced[0].limit, paced[2].limit);
+  });
+
+  it('resolves undefined when the retries give up, and sends unpaced when nx2 doesn\'t load', async () => {
+    const fake = createFakeSdk();
+    const giveUp = {
+      createLimiter: () => ({}),
+      withRetry: async () => { throw new TypeError('Failed to fetch'); },
+    };
+    const url = 'https://api.aem.live/acme/sites/web/source/a.json';
+    assert.equal(await createDaApi(fake.sdk, { rateLimit: giveUp }).request(url), undefined);
+    const unloaded = createDaApi(fake.sdk, { rateLimit: Promise.reject(new Error('offline')) });
+    assert.equal((await unloaded.request(url)).status, 404);
+  });
 });

@@ -211,6 +211,8 @@ export class SchemaCatalog {
    * and an import is kept as it is (`importNotice`).
    */
   async create({ name, title, json }) {
+    const taken = await this.taken(name);
+    if (taken) return { ok: false, error: taken };
     const { document, error } = await this.layout();
     if (error) return { ok: false, error };
     let model;
@@ -227,9 +229,21 @@ export class SchemaCatalog {
 
   /** Copies a schema; a document schema gets its fixed parts (if it can't, it's copied as is). */
   async duplicate({ from, name }) {
+    const taken = await this.taken(name);
+    if (taken) return { ok: false, error: taken };
     const { json, document, error } = await this.read(from);
     if (error) return { ok: false, error };
     return this.write(name, (document && toDocument(json)) || json);
+  }
+
+  /**
+   * Why `name` can't be a new schema's (its schema is stored, maybe unlisted yet), or undefined.
+   * A save replaces a stored schema without asking.
+   */
+  async taken(name) {
+    const result = await this.repository.exists({ org: this.org, site: this.site, name });
+    if (result.error) return result.error;
+    return result.exists ? `A schema named "${name}" already exists.` : undefined;
   }
 
   async remove({ name }) {
