@@ -32,6 +32,7 @@ import {
   isLegacyTagList,
   convertLegacyTagList,
   parseDaSourceUrl,
+  INVALID_TAXONOMY_LOCATION,
 } from './taxonomy.js';
 import { icon } from './icons.js';
 
@@ -241,6 +242,11 @@ class TaggerApp extends LitElement {
     this._orgValue = org;
     this._siteValue = site;
     this._taxonomyPathValue = taxonomyPath;
+    if (!location) {
+      this._state = 'error';
+      this._message = { type: 'error', text: INVALID_TAXONOMY_LOCATION };
+      return;
+    }
     this.persistLocation(org, site, taxonomyPath);
 
     const { ok, status, sheet } = await fetchTaxonomy(location.sourceUrl);
@@ -286,7 +292,7 @@ class TaggerApp extends LitElement {
   // ---- Save / Publish ----
 
   async handleSave() {
-    if (this._saving) return;
+    if (this._saving || !this._taxonomyLocation) return;
     this._saving = true;
     this._message = null;
 
@@ -305,7 +311,7 @@ class TaggerApp extends LitElement {
   }
 
   async handlePublish() {
-    if (this._publishing || this._dirty || !this.canPublish()) return;
+    if (this._publishing || this._dirty || !this._taxonomyLocation) return;
     this._publishing = true;
     this._message = null;
 
@@ -322,12 +328,6 @@ class TaggerApp extends LitElement {
     this._message = live.success
       ? { type: 'success', text: 'Published.' }
       : { type: 'error', text: `Publish failed (${live.status || live.error}).` };
-  }
-
-  // Preview/publish need a site to run on, which a taxonomy URL outside DA
-  // source doesn't have (see `resolveTaxonomyLocation`).
-  canPublish() {
-    return !!this._taxonomyLocation?.org;
   }
 
   // ---- Tree editing ----
@@ -649,6 +649,7 @@ class TaggerApp extends LitElement {
     if (!name || !path) return;
 
     const location = resolveTaxonomyLocation(this._org, this._site, path);
+    if (!location) return;
 
     if (!warnExists) {
       this._convertModal = { ...this._convertModal, checking: true };
@@ -791,11 +792,10 @@ class TaggerApp extends LitElement {
             ${this._saving ? 'Saving…' : 'Save'}
           </sl-button>
           <sl-button class="pw-quiet-secondary" @click=${() => this.handlePublish()}
-            ?disabled=${this._publishing || this._dirty || !this.canPublish()}>
+            ?disabled=${this._publishing || this._dirty}>
             ${this._publishing ? 'Publishing…' : 'Publish'}
           </sl-button>
           ${this._dirty ? html`<span class="dirty-hint">Unsaved changes (dots mark what changed) — publish is disabled until you save.</span>` : nothing}
-          ${this.canPublish() ? nothing : html`<span class="dirty-hint">Publish is only available for taxonomies in DA source.</span>`}
           ${this.renderMessage()}
           ${this.renderSheetLink()}
         </div>
@@ -1053,7 +1053,9 @@ class TaggerApp extends LitElement {
     const {
       namespaceName, targetPath, checking, warnExists,
     } = this._convertModal;
-    const canConvert = namespaceName.trim().length > 0 && targetPath.trim().length > 0 && !checking;
+    const path = targetPath.trim();
+    const location = path && resolveTaxonomyLocation(this._org, this._site, path);
+    const canConvert = namespaceName.trim().length > 0 && !!location && !checking;
     let convertLabel = 'Convert';
     if (checking) convertLabel = 'Checking…';
     else if (warnExists) convertLabel = 'Convert anyway';
@@ -1075,9 +1077,9 @@ class TaggerApp extends LitElement {
               rename, or remove here afterward. Those should be updated to work with the new taxonomy format.
               Proceed with caution?
             </p>
-            ${warnExists ? html`
+            ${warnExists && location ? html`
               <p class="modal-warning">
-                A file already exists at ${resolveTaxonomyLocation(this._org, this._site, targetPath.trim()).path}.
+                A file already exists at ${location.path}.
                 Converting won't overwrite it yet — that only happens if you Save afterward — but click Convert
                 again to confirm you want to proceed toward that.
               </p>
@@ -1092,6 +1094,7 @@ class TaggerApp extends LitElement {
               <sl-input type="text" .value=${targetPath}
                 @input=${(e) => this.updateConvertField('targetPath', e.target.value)}></sl-input>
             </label>
+            ${path && !location ? html`<p class="modal-warning">${INVALID_TAXONOMY_LOCATION}</p>` : nothing}
             <div class="modal-actions">
               <sl-button class="pw-quiet-secondary" @click=${() => this.closeConvertModal()}>Cancel</sl-button>
               <sl-button class="pw-fill-accent" ?disabled=${!canConvert} @click=${() => this.handleConvertClick()}>

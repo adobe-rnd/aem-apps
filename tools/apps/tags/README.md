@@ -30,8 +30,9 @@ Register the app in a site's DA config sheet, **apps** tab (`title` /
 e.g. `/app/adobe-rnd/aem-apps/tools/apps/tags/tags?org=toyota-motor-north-america&site=aemeds-toyota-racing`
 
 Append `&taxonomy={path-or-url}` to that same `path` for sites that keep
-`taxonomy.json` somewhere other than the default location — same override
-as the tags plugin's own `?taxonomy=` param (see its README).
+`taxonomy.json` somewhere other than the default location. As in the
+[Tags plugin](../../plugins/tags/README.md#taxonomy-location), use a
+site-relative path or an HTTPS `admin.da.live` source URL.
 
 The app also works opened directly with no params (enter org/site and
 **Load**), and remembers the most recently loaded location in
