@@ -281,7 +281,7 @@ describe('schema catalog', () => {
   it('creates or duplicates no schema over a stored one, even one not listed yet', async () => {
     const repository = memoryRepository({ person: PERSON, faq: PERSON });
     const catalog = new SchemaCatalog({ ...SITE, repository });
-    const taken = (name) => ({ ok: false, error: `A schema named "${name}" already exists.` });
+    const taken = (name) => ({ ok: false, nameTaken: true, error: `A schema named "${name}" already exists.` });
     expect(await catalog.create({ name: 'faq', title: 'FAQ' })).to.deep.equal(taken('faq'));
     expect(await catalog.duplicate({ from: 'person', name: 'faq' })).to.deep.equal(taken('faq'));
     expect(repository.store.faq).to.deep.equal(PERSON);
