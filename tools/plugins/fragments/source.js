@@ -65,49 +65,52 @@ function toDaItem(org, repo, folderPath, item) {
   return { path, name: name.substring(0, dot), ext: name.substring(dot + 1) };
 }
 
-// The admin API (api.aem.live, incl. source listing) is limited to 10 requests
-// per second per project (https://www.aem.live/docs/limits). Its 429 carries no
-// CORS headers, so in the browser it surfaces as a network error.
+// The source bus allows 10 requests per second per site, averaged over 10 s.
+// A new URL also costs a counted CORS preflight. Over the limit, every call of
+// the site gets a 429 for 60 s, and a 429 on the preflight surfaces as a
+// network error. The editor and other apps share the limit, so stay well below,
+// and slow down when x-ratelimit-rate (the site's requests so far in the
+// current 10 s window divided by 10, others' included) reaches 70% of the limit.
 const HLX6_CONCURRENCY = 4;
-const HLX6_MIN_INTERVAL_MS = 125; // at most 8 request starts per second
+const COUNTED_PER_SECOND = 6;
+const COUNTED_PER_LISTING = 2;
+const HLX6_MIN_INTERVAL_MS = Math.ceil((1000 * COUNTED_PER_LISTING) / COUNTED_PER_SECOND);
+const SLOW_AT_SHARE = 0.7;
+const SLOW_MS = 2000;
+const PENALTY_MS = 60000;
+const MAX_PAUSES = 2;
 const RETRY_DELAYS_MS = [1000, 2000, 4000];
 
 const defaultSleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-function createLimiter(max, minIntervalMs) {
+function createLimiter(max) {
   let active = 0;
-  let nextStart = 0;
   const waiting = [];
   return async (task) => {
-    if (active >= max) await new Promise((resolve) => { waiting.push(resolve); });
-    active += 1;
-    const now = Date.now();
-    const wait = Math.max(0, nextStart - now);
-    nextStart = Math.max(now, nextStart) + minIntervalMs;
-    if (wait) await defaultSleep(wait);
+    if (active < max) active += 1;
+    else await new Promise((resolve) => { waiting.push(resolve); });
     try {
       return await task();
     } finally {
-      active -= 1;
-      waiting.shift()?.();
+      const next = waiting.shift();
+      if (next) next();
+      else active -= 1;
     }
   };
 }
 
-async function fetchWithRetry(fetchFn, url, opts, sleep) {
-  for (let attempt = 0; ; attempt += 1) {
-    let resp;
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      resp = await fetchFn(url, opts);
-    } catch (e) {
-      resp = null;
-    }
-    const retryable = !resp || resp.status === 429 || resp.status === 503;
-    if (!retryable || attempt >= RETRY_DELAYS_MS.length) return resp;
-    // eslint-disable-next-line no-await-in-loop
-    await sleep(RETRY_DELAYS_MS[attempt]);
-  }
+function getPenaltyMs(resp) {
+  if (!resp) return PENALTY_MS;
+  if (resp.status !== 429) return 0;
+  const seconds = parseInt(resp.headers.get('retry-after'), 10);
+  return seconds > 0 ? seconds * 1000 : PENALTY_MS;
+}
+
+function isNearLimit(resp) {
+  if (!resp) return false;
+  const rate = parseFloat(resp.headers.get('x-ratelimit-rate'));
+  const limit = parseFloat(resp.headers.get('x-ratelimit-limit'));
+  return limit > 0 && rate >= limit * SLOW_AT_SHARE;
 }
 
 /**
@@ -119,27 +122,88 @@ async function fetchWithRetry(fetchFn, url, opts, sleep) {
  * @param {boolean} opts.hlx6 list from the source bus instead of admin.da.live
  * @param {Function} [opts.fetchFn]
  * @param {number} [opts.concurrency] max parallel source bus requests
- * @param {number} [opts.minIntervalMs] min time between source bus request starts
- * @param {Function} [opts.sleep] delay function used between retries
+ * @param {Function} [opts.sleep] delay function used for pacing and retries
+ * @param {Function} [opts.now] clock used for pacing
+ * @param {Function} [opts.onPause] called when the source bus rate limit
+ *   pauses all listings
+ * @param {Function} [opts.onFail] called with the site-relative path of a
+ *   source bus folder that couldn't be listed
  * @returns {(path: string) => Promise<{ok: boolean, items: object[]}>} lists a
  *   site-relative folder path ('' for the root, '/fragments', ...)
  */
 export function createLister({
-  org, repo, token, hlx6, fetchFn = fetch,
-  concurrency = HLX6_CONCURRENCY, minIntervalMs = HLX6_MIN_INTERVAL_MS, sleep = defaultSleep,
+  org, repo, token, hlx6, fetchFn = fetch, concurrency = HLX6_CONCURRENCY,
+  sleep = defaultSleep, now = Date.now, onPause = () => {}, onFail = () => {},
 }) {
   const headers = { Authorization: `Bearer ${token}` };
-  const limit = createLimiter(concurrency, minIntervalMs);
+  const limit = createLimiter(concurrency);
+  let nextStart = 0;
+  let pausedUntil = 0;
+  let pauses = 0;
+  let gaveUp = false;
+
+  // Check again after each sleep: a pause can move nextStart meanwhile.
+  const pace = async () => {
+    for (let wait = nextStart - now(); wait > 0 && !gaveUp; wait = nextStart - now()) {
+      // eslint-disable-next-line no-await-in-loop
+      await sleep(wait);
+    }
+    nextStart = now() + HLX6_MIN_INTERVAL_MS;
+  };
+
+  // Once the pause budget is spent, nothing more is sent.
+  const pause = (ms) => {
+    const time = now();
+    if (time >= pausedUntil) {
+      if (pauses >= MAX_PAUSES) {
+        gaveUp = true;
+        return;
+      }
+      pauses += 1;
+      onPause();
+    }
+    pausedUntil = Math.max(pausedUntil, time + ms);
+    nextStart = Math.max(nextStart, pausedUntil);
+  };
+
+  const fetchSource = (url) => limit(async () => {
+    let retries = 0;
+    while (!gaveUp) {
+      // eslint-disable-next-line no-await-in-loop
+      await pace();
+      if (gaveUp) return null;
+      let resp = null;
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        resp = await fetchFn(url, { headers });
+      } catch {
+        // a 429 on the preflight
+      }
+      if (isNearLimit(resp)) nextStart = Math.max(nextStart, now() + SLOW_MS);
+      const penaltyMs = getPenaltyMs(resp);
+      if (penaltyMs) {
+        pause(penaltyMs);
+      } else if (resp.status !== 503 || retries >= RETRY_DELAYS_MS.length) {
+        return resp;
+      } else {
+        // eslint-disable-next-line no-await-in-loop
+        await sleep(RETRY_DELAYS_MS[retries]);
+        retries += 1;
+      }
+    }
+    return null;
+  });
+
   return async (path) => {
     const folderPath = (path || '').replace(/\/$/, '');
-    const url = hlx6
-      ? `${AEM_API}/${org}/sites/${repo}/source${folderPath}/`
-      : `${DA_ADMIN}/list/${org}/${repo}${folderPath}`;
     const resp = hlx6
-      ? await limit(() => fetchWithRetry(fetchFn, url, { headers }, sleep))
-      : await fetchFn(url, { headers });
-    if (!resp?.ok) return { ok: false, items: [] };
-    const body = await resp.json();
+      ? await fetchSource(`${AEM_API}/${org}/sites/${repo}/source${folderPath}/`)
+      : await fetchFn(`${DA_ADMIN}/list/${org}/${repo}${folderPath}`, { headers });
+    const body = resp?.ok ? await resp.json().catch(() => undefined) : undefined;
+    if (body === undefined) {
+      if (hlx6 && resp?.status !== 404) onFail(folderPath || '/');
+      return { ok: false, items: [] };
+    }
     if (!Array.isArray(body)) return { ok: true, items: [] };
     if (!hlx6) return { ok: true, items: body };
     const items = body

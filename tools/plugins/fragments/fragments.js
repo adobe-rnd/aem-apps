@@ -473,8 +473,19 @@ async function loadFragments() {
 
     const { org, repo } = loadContext;
     const hlx6 = await isHlx6(org, repo);
+    const failed = new Set();
     const list = createLister({
-      org, repo, token, hlx6,
+      org,
+      repo,
+      token,
+      hlx6,
+      onPause: () => {
+        const loadingState = fragmentsContainer.querySelector('.loading-state');
+        if (loadingState) {
+          loadingState.textContent = 'Loading fragments... The site may be over its API rate limit, so this takes a minute longer.';
+        }
+      },
+      onFail: (path) => failed.add(path),
     });
 
     // Discover all fragment roots
@@ -518,12 +529,18 @@ async function loadFragments() {
 
     fragmentsContainer.innerHTML = '';
 
+    if (failed.size) {
+      const paths = [...failed].sort();
+      const more = paths.length > 5 ? ` and ${paths.length - 5} more` : '';
+      showMessage(`The list is incomplete. These folders couldn't be loaded: ${paths.slice(0, 5).join(', ')}${more}. Reopen the picker in a minute to try again.`, true);
+    }
+
     const rootsWithContent = rootsWithFiles.filter((r) => r.files.length > 0);
 
     if (rootsWithContent.length === 0) {
       const emptyState = document.createElement('div');
       emptyState.className = 'empty-state';
-      emptyState.textContent = 'No fragments found';
+      emptyState.textContent = failed.size ? 'Fragments couldn\'t be loaded' : 'No fragments found';
       fragmentsContainer.appendChild(emptyState);
       return;
     }
