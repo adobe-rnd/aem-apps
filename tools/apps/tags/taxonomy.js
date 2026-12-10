@@ -57,10 +57,23 @@
  */
 
 export const DA_ORIGIN = 'https://admin.da.live';
-export const INVALID_TAXONOMY_LOCATION = 'Use a site-relative path or an HTTPS DA Admin source URL for the taxonomy.';
+export const AEM_API = 'https://api.aem.live';
+export const AEM_ADMIN = 'https://admin.hlx.page';
+export const INVALID_TAXONOMY_LOCATION = 'Use a site-relative path or an HTTPS source URL on admin.da.live or api.aem.live for the taxonomy.';
 export const INVALID_SITE = 'Enter a valid organization and site.';
 
 const DEFAULT_TAXONOMY_PATH = '/taxonomy.json';
+
+// Source URLs of legacy DA (`/source/{org}/{repo}/{path}`) and of the Helix 6
+// source bus (`/{org}/sites/{repo}/source/{path}`).
+const SOURCE_PATHS = {
+  [DA_ORIGIN]: /^\/source\/([^/]+)\/([^/]+)(\/[^/]+(?:\/[^/]+)*)$/,
+  [AEM_API]: /^\/([^/]+)\/sites\/([^/]+)\/source(\/[^/]+(?:\/[^/]+)*)$/,
+};
+
+function isSourceBus({ sourceUrl }) {
+  return sourceUrl.startsWith(`${AEM_API}/`);
+}
 
 function parseSourceLocation(value) {
   if (!/^https:\/\//i.test(value)) return null;
@@ -73,8 +86,9 @@ function parseSourceLocation(value) {
   const {
     origin, username, password, pathname,
   } = url;
-  if (origin !== DA_ORIGIN || username || password || /%(2f|5c)/i.test(pathname)) return null;
-  const match = pathname.match(/^\/source\/([^/]+)\/([^/]+)(\/[^/]+(?:\/[^/]+)*)$/);
+  const pattern = SOURCE_PATHS[origin];
+  if (!pattern || username || password || /%(2f|5c)/i.test(pathname)) return null;
+  const match = pathname.match(pattern);
   if (!match) return null;
   const [, org, repo, path] = match;
   url.hash = '';
@@ -84,7 +98,8 @@ function parseSourceLocation(value) {
 }
 
 /**
- * Splits a DA source URL (`…/source/{org}/{repo}/{path}`) into its parts,
+ * Splits a DA source URL (`…/source/{org}/{repo}/{path}`) or a Helix 6
+ * source bus URL (`…/{org}/sites/{repo}/source/{path}`) into its parts,
  * ignoring any query string or hash.
  * @param {string} url
  * @returns {{ org: string, repo: string, path: string }|null} `null` if `url`
@@ -108,17 +123,35 @@ export function parseDaSourceUrl(url) {
  * An invalid override never falls back to the default sheet.
  * @param {string} org Current org (used when no override, or a bare path)
  * @param {string} repo Current repo (used when no override, or a bare path)
- * @param {string} customPath Optional override: bare path or full DA source URL
+ * @param {string} customPath Optional override: bare path or full source URL
+ * @param {boolean} [hlx6] The current site runs on Helix 6: its default and
+ *   bare paths resolve to the source bus instead of DA source
  * @returns {{ org: string, repo: string, path: string, sourceUrl: string }|null}
  */
-export function resolveTaxonomyLocation(org, repo, customPath) {
+export function resolveTaxonomyLocation(org, repo, customPath, hlx6 = false) {
   const value = (customPath || '').trim() || DEFAULT_TAXONOMY_PATH;
   if (value.startsWith('//') || value.includes('\\')) return null;
   if (/^[a-z][a-z\d+.-]*:/i.test(value)) return parseSourceLocation(value);
 
   const path = value.startsWith('/') ? value : `/${value}`;
-  const location = parseSourceLocation(`${DA_ORIGIN}/source/${org}/${repo}${path}`);
+  const base = hlx6 ? `${AEM_API}/${org}/sites/${repo}/source` : `${DA_ORIGIN}/source/${org}/${repo}`;
+  const location = parseSourceLocation(`${base}${path}`);
   return location?.org === org && location?.repo === repo ? location : null;
+}
+
+/**
+ * The admin API URL that previews (`preview`) or publishes (`live`) a
+ * taxonomy. A source bus taxonomy goes through api.aem.live, since the
+ * preview on admin.hlx.page can't read the source bus.
+ * @param {'preview'|'live'} operation
+ * @param {{ org: string, repo: string, path: string, sourceUrl: string }} location
+ * @returns {string}
+ */
+export function taxonomyAdminUrl(operation, location) {
+  const { org, repo, path } = location;
+  return isSourceBus(location)
+    ? `${AEM_API}/${org}/sites/${repo}/${operation}${path}`
+    : `${AEM_ADMIN}/${operation}/${org}/${repo}/main${path}`;
 }
 
 /**
@@ -159,6 +192,15 @@ export async function fetchTaxonomySheet(daFetchFn, sourceUrl) {
   }
 }
 
+// The source bus stores the request body as it is; DA source takes a form.
+function sheetRequest(location, sheet) {
+  const json = JSON.stringify(sheet);
+  if (isSourceBus(location)) return { body: json, headers: { 'Content-Type': 'application/json' } };
+  const body = new FormData();
+  body.append('data', new Blob([json], { type: 'application/json' }));
+  return { body };
+}
+
 /**
  * Saves a taxonomy sheet to its DA source, after the same check as
  * `fetchTaxonomySheet`, and to the URL that check returns.
@@ -171,9 +213,9 @@ export async function saveTaxonomySheet(daFetchFn, sourceUrl, sheet) {
   const location = parseSourceLocation(sourceUrl);
   if (!location) return { success: false, status: 400 };
   try {
-    const formData = new FormData();
-    formData.append('data', new Blob([JSON.stringify(sheet)], { type: 'application/json' }));
-    const response = await daFetchFn(location.sourceUrl, { method: 'PUT', body: formData, redirect: 'error' });
+    const response = await daFetchFn(location.sourceUrl, {
+      method: 'PUT', redirect: 'error', ...sheetRequest(location, sheet),
+    });
     return { success: response.ok, status: response.status };
   } catch (error) {
     return { success: false, error: error.message };

@@ -16,15 +16,16 @@
 /* eslint-disable import/no-unresolved */
 
 import {
-  DA_ORIGIN, resolveTaxonomyLocation, fetchTaxonomySheet, saveTaxonomySheet,
+  DA_ORIGIN, AEM_API, resolveTaxonomyLocation, fetchTaxonomySheet, saveTaxonomySheet,
+  taxonomyAdminUrl,
 } from './taxonomy.js';
+import { createLister, createPacedFetch, crawlHtml } from '../../plugins/fragments/source.js';
 
 // daFetch ensures a fresh IMS token is used on every request (handles token expiry)
 const { daFetch } = await import('https://da.live/nx/utils/daFetch.js');
 const { crawl } = await import('https://da.live/nx/public/utils/tree.js');
 
 export { DA_ORIGIN, resolveTaxonomyLocation };
-export const AEM_ADMIN = 'https://admin.hlx.page';
 
 // Bounded page-fetch concurrency for bulk search, and crawl's own request
 // throttle — kept modest so a large-site search doesn't hammer DA admin.
@@ -55,13 +56,11 @@ export async function saveTaxonomy(sourceUrl, sheet) {
 /**
  * Runs the AEM Admin API preview step for a resource, so `.aem.page` (and,
  * after `publishTaxonomy`, `.aem.live`) reflect the saved source.
- * @param {string} org
- * @param {string} repo
- * @param {string} path Site-relative path, e.g. `/taxonomy.json`
+ * @param {Object} location From `resolveTaxonomyLocation`
  */
-export async function previewTaxonomy(org, repo, path) {
+export async function previewTaxonomy(location) {
   try {
-    const response = await daFetch(`${AEM_ADMIN}/preview/${org}/${repo}/main${path}`, { method: 'POST' });
+    const response = await daFetch(taxonomyAdminUrl('preview', location), { method: 'POST' });
     return { success: response.ok, status: response.status };
   } catch (error) {
     return { success: false, error: error.message };
@@ -70,13 +69,11 @@ export async function previewTaxonomy(org, repo, path) {
 
 /**
  * Publishes a previewed resource live.
- * @param {string} org
- * @param {string} repo
- * @param {string} path Site-relative path, e.g. `/taxonomy.json`
+ * @param {Object} location From `resolveTaxonomyLocation`
  */
-export async function publishTaxonomy(org, repo, path) {
+export async function publishTaxonomy(location) {
   try {
-    const response = await daFetch(`${AEM_ADMIN}/live/${org}/${repo}/main${path}`, { method: 'POST' });
+    const response = await daFetch(taxonomyAdminUrl('live', location), { method: 'POST' });
     return { success: response.ok, status: response.status };
   } catch (error) {
     return { success: false, error: error.message };
@@ -129,23 +126,35 @@ function pageHasTag(html, tagPath) {
  * @param {string} params.tagPath Exact tag path to search for
  * @param {Function} [params.onProgress] Called with `{ checked, total, matched, failed }`
  *   after each page is checked
+ * @param {boolean} [params.hlx6] The site runs on Helix 6: list and read pages
+ *   on the source bus, at its rate limit
+ * @param {string} [params.token] IMS token, for the source bus lister
  * @returns {Promise<{ total: number, matches: string[], failed: number }>}
  */
 export async function searchPagesForTag({
-  org, repo, rootPath = '/', tagPath, onProgress,
+  org, repo, rootPath = '/', tagPath, onProgress, hlx6 = false, token,
 }) {
   const scoped = rootPath === '/' ? '' : rootPath.replace(/\/$/, '');
-  const files = [];
+  let files = [];
 
-  const { results } = crawl({
-    path: `/${org}/${repo}${scoped}`,
-    callback: (file) => {
-      if (file.path.endsWith('.html')) files.push(file);
-    },
-    throttle: CRAWL_THROTTLE,
-  });
-  await results;
+  if (hlx6) {
+    const list = createLister({
+      org, repo, token, hlx6, fetchFn: daFetch,
+    });
+    files = await crawlHtml(list, org, repo, scoped);
+  } else {
+    const { results } = crawl({
+      path: `/${org}/${repo}${scoped}`,
+      callback: (file) => {
+        if (file.path.endsWith('.html')) files.push(file);
+      },
+      throttle: CRAWL_THROTTLE,
+    });
+    await results;
+  }
 
+  const readSource = hlx6 ? createPacedFetch({ fetchFn: daFetch }) : daFetch;
+  const sourceRoot = hlx6 ? `${AEM_API}/${org}/sites/${repo}/source` : `${DA_ORIGIN}/source/${org}/${repo}`;
   const orgRepoPrefix = new RegExp(`^/${org}/${repo}`);
   const matches = [];
   let checked = 0;
@@ -154,8 +163,8 @@ export async function searchPagesForTag({
   async function checkFile(file) {
     const relativePath = file.path.replace(orgRepoPrefix, '');
     try {
-      const response = await daFetch(`${DA_ORIGIN}/source/${org}/${repo}${relativePath}`);
-      if (!response.ok) {
+      const response = await readSource(`${sourceRoot}${relativePath}`);
+      if (!response?.ok) {
         failed += 1;
         return;
       }
