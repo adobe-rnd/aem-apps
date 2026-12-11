@@ -19,6 +19,7 @@ import { generateNotes as notes } from '@semantic-release/release-notes-generato
 import { classify } from './targets.mjs';
 
 const conventional = { preset: 'conventionalcommits' };
+const skipRelease = /\[skip\s+release]|\[release\s+skip]/i;
 
 export function commitPaths(cwd, hash) {
   const output = execFileSync('git', [
@@ -38,7 +39,17 @@ export function createAttributionPlugin(target) {
   return {
     async analyzeCommits(config, context) {
       if (!context.lastRelease.version) return 'patch';
-      const entries = relevant(context);
+      const range = `${context.lastRelease.gitHead}..HEAD`;
+      const output = execFileSync('git', ['log', '-z', '--format=%H%x00%B', range], {
+        cwd: context.cwd, encoding: 'utf8',
+      });
+      const fields = output.split('\0');
+      const skipped = [];
+      for (let i = 0; i + 1 < fields.length; i += 2) {
+        if (skipRelease.test(fields[i + 1])) skipped.push({ hash: fields[i], message: fields[i + 1] });
+      }
+      const sharedSkipped = relevant({ ...context, commits: skipped }).filter(({ dependency }) => dependency);
+      const entries = [...relevant(context), ...sharedSkipped];
       const commits = entries.map(({ commit }) => commit);
       const type = await analyze(conventional, { ...context, commits });
       return type || (entries.some(({ dependency }) => dependency) ? 'patch' : null);
@@ -47,7 +58,9 @@ export function createAttributionPlugin(target) {
       if (!context.lastRelease.version) {
         return `Initial 1.0.0 baseline for ${target.id}. This release represents the source snapshot at this tag, not previous deployment history.`;
       }
-      const entries = relevant(context);
+      const entries = relevant(context).filter(({ commit, dependency }) => (
+        dependency || !skipRelease.test(commit.message)
+      ));
       const generated = await notes(conventional, { ...context, commits: entries.map(({ commit }) => commit) });
       const dependencies = entries.filter(({ dependency }) => dependency);
       if (!dependencies.length) return generated;

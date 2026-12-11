@@ -17,7 +17,7 @@
     "license:add": "license-check-and-add add -f license-check-and-add-config.json",
     "license:remove": "license-check-and-add remove -f license-check-and-add-config.json",
     "prepare": "husky",
-    "release:targets": "node scripts/releases/release.mjs"
+    "release:targets": "node .github/scripts/releases/release.mjs"
   },
   "repository": {
     "type": "git",
