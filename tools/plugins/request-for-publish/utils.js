@@ -15,6 +15,12 @@
  */
 /* eslint-disable import/no-unresolved, no-console */
 
+import {
+  adminUrl, askWorkerBackend, isRateLimited, pacedAemApiFetch, SITE_BUSY, v1Backend,
+  readWorkerBusy,
+} from '../../shared/hlx6.js';
+import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
+
 const WORKER_URL = 'https://publish-requests.aem-poc-lab.workers.dev';
 const CI_WORKER_URL = 'https://publish-requests-ci.aem-poc-lab.workers.dev';
 const LOCAL_WORKER_URL = 'http://localhost:8787';
@@ -110,15 +116,16 @@ export async function resolveWorkflowConfig(path, org, site, token) {
   const configResp = await fetch(`${base}/api/config?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}`, opts);
   if (!configResp.ok) {
     const unregistered = configResp.status === 403 && await isSiteUnregistered(org, site, token);
+    const busy = await readWorkerBusy(configResp);
+    let error = `Could not load the publish workflow configuration (${configResp.status}).`;
+    if (configResp.status === 403) error = 'You do not have access to this site, or it is not set up for the publish workflow.';
     return {
       approvers: [],
       cc: [],
       source: unregistered ? 'unregistered' : 'error',
       commentsRequired: false,
       commentsMinLength: 10,
-      error: configResp.status === 403
-        ? 'You do not have access to this site, or it is not set up for the publish workflow.'
-        : `Could not load the publish workflow configuration (${configResp.status}).`,
+      error: busy || error,
     };
   }
   const { config } = await configResp.json();
@@ -142,6 +149,7 @@ export async function resolveWorkflowConfig(path, org, site, token) {
   // Approvers/CC are resolved server-side (matching + DL-group expansion).
   const approversResp = await fetch(`${base}/api/approvers?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}&path=${encodeURIComponent(path)}`, opts);
   if (!approversResp.ok) {
+    const busy = await readWorkerBusy(approversResp);
     return {
       approvers: [],
       cc: [],
@@ -151,7 +159,7 @@ export async function resolveWorkflowConfig(path, org, site, token) {
       accentColor,
       accentColorHover,
       supportContact,
-      error: `Could not resolve approvers (${approversResp.status}).`,
+      error: busy || `Could not resolve approvers (${approversResp.status}).`,
     };
   }
   const { approvers = [], cc = [] } = await approversResp.json();
@@ -185,24 +193,44 @@ export async function resolveWorkflowConfig(path, org, site, token) {
 /**
  * Preview content via the AEM Admin API so the .aem.page preview is up to date
  * before the publish request notification is sent. Runs client-side under the
- * user's session (the worker never calls Helix).
+ * user's session (the worker never calls Helix). With the user's token, the
+ * worker says where the site is (GET /api/v2/backend), else the admin ping,
+ * else legacy as before (v1Backend). A page in a .da folder is never previewed.
+ * On Helix 6 the preview goes at the site's pace and waits while the site is
+ * rate-limited (pacedAemApiFetch); `busy` says it gave up on that.
  * @param {string} org - Organization
  * @param {string} site - Site
  * @param {string} path - Content path
- * @returns {Promise<{success: boolean, error?: string}>}
+ * @param {string} [token] - The user's token, to ask the worker
+ * @param {Object} [options]
+ * @param {(ms: number) => void} [options.onWait] - called before a wait for the site
+ * @returns {Promise<{success: boolean, error?: string, busy?: boolean,
+ *   backend?: 'hlx6'|'legacy'}>} `backend` is where it previewed
  */
-export async function previewContent(org, site, path) {
+export async function previewContent(org, site, path, token, { onWait } = {}) {
+  if (isDaFolderPath(path)) return { success: false, error: DA_FOLDER_REFUSAL };
+  let backend;
   try {
-    const pathForUrl = path.startsWith('/') ? path : `/${path}`;
-    const url = `${CORS_PROXY}?url=${encodeURIComponent(`https://admin.hlx.page/preview/${org}/${site}/main${pathForUrl}`)}`;
-    const resp = await daFetch(url, { method: 'POST' });
-    if (!resp.ok) {
-      return { success: false, error: `Preview failed (${resp.status})` };
+    const workerBackend = token && askWorkerBackend(getWorkerUrl(), org, site, token);
+    backend = await v1Backend(org, site, workerBackend);
+    const hlx6 = backend === 'hlx6';
+    const target = adminUrl('preview', { org, site, path }, hlx6);
+    // api.aem.live sends CORS headers itself; admin.hlx.page needs the proxy.
+    const resp = hlx6
+      ? await pacedAemApiFetch(daFetch, target, { method: 'POST' }, { idempotent: true, onWait })
+      : await daFetch(`${CORS_PROXY}?url=${encodeURIComponent(target)}`, { method: 'POST' });
+    if (hlx6 && isRateLimited(resp)) {
+      return {
+        success: false, busy: true, error: SITE_BUSY, backend,
+      };
     }
-    return { success: true };
+    if (!resp.ok) {
+      return { success: false, error: `Preview failed (${resp.status})`, backend };
+    }
+    return { success: true, backend };
   } catch (error) {
     console.error('Error previewing content:', error);
-    return { success: false, error: error.message || 'Preview failed' };
+    return { success: false, error: error.message || 'Preview failed', backend };
   }
 }
 
@@ -240,6 +268,7 @@ export async function submitPublishRequest(requestData, token) {
     const {
       org, site, path, comment,
     } = requestData;
+    if (isDaFolderPath(path)) return { success: false, message: DA_FOLDER_REFUSAL };
     const opts = getOpts(token, 'POST', {
       org, site, path, comment,
     });
@@ -327,13 +356,22 @@ export async function withdrawPublishRequest(org, site, path, _requesterEmail, t
  * @param {string} path - Content path
  * @param {string} _requesterEmail - Unused; the worker scopes by the token identity.
  * @param {string} token - Authorization token
- * @returns {Promise<Object|null>} The existing pending request row, or null.
+ * @returns {Promise<Object|null>} The existing pending request row, or null. Throws the
+ *   worker's message when the site is busy (readWorkerBusy).
  */
 export async function checkExistingRequest(org, site, path, _requesterEmail, token) {
+  let resp;
   try {
     const url = `${getWorkerUrl()}/api/requests?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}&role=requester`;
-    const resp = await fetch(url, getOpts(token, 'GET'));
-    if (!resp.ok) return null;
+    resp = await fetch(url, getOpts(token, 'GET'));
+  } catch (error) {
+    console.error('Error checking existing request:', error);
+    return null;
+  }
+  const busy = await readWorkerBusy(resp);
+  if (busy) throw new Error(busy);
+  if (!resp.ok) return null;
+  try {
     const { requests = [] } = await resp.json();
     return requests.find((r) => r.path === path && r.status === 'pending') || null;
   } catch (error) {

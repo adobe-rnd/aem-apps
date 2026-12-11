@@ -105,6 +105,138 @@ describe('review step controls', () => {
     assert.doesNotMatch(markup, /Review changes<|Compare the current|not available in this editor/);
     assert.match(markup, /aem\.page\/docs\/brochure\.pdf[\s\S]*aem\.live\/docs\/brochure\.pdf/);
   });
+
+  const pendingRow = {
+    path: '/page', status: 'pending', requester: 'author@example.com', isFinal: true, canApproveNow: true, stepInfo: { current: 1 },
+  };
+  const loaded = (rows) => ({
+    own: [],
+    approvable: [],
+    page: [],
+    approvers: ['reviewer@example.com'],
+    steps: [{ index: 1, approvers: ['reviewer@example.com'] }],
+    settings: {},
+    ...rows,
+  });
+
+  // On Helix 6, Review changes is a plain new-tab link to the Page Status diff of the page,
+  // labelled as the optional last-preview comparison it is, with its sign-in and access caveat.
+  const CAVEAT = 'It signs in with the AEM Sidekick extension and may refuse access when your role on this site comes only from a group.';
+  const REQUEST_HINT = `Optional. Opens AEM Page Status in a new tab, which compares the last preview with the live page, so unsaved or unpreviewed edits aren't included. ${CAVEAT}`;
+  const PENDING_HINT = `Optional. Opens AEM Page Status in a new tab, which compares the last preview with the live page. ${CAVEAT}`;
+  const pageStatusLink = /<a class="review-link" href=https:\/\/tools\.aem\.live\/tools\/page-status\/diff\.html\?org=example&site=website&path=%2Fpage target="_blank" rel="noopener noreferrer" aria-describedby="review-hint">Compare last preview with live <span aria-hidden="true">↗<\/span><\/a>/;
+  const pageLinksShown = /href=https:\/\/main--website--example\.aem\.page\/page[\s\S]*href=https:\/\/main--website--example\.aem\.live\/page[^>]*>Open live page</;
+
+  it('links Review changes to Page Status on Helix 6 before submission, and says it shows the last preview', async () => {
+    const opened = [];
+    let saves = 0;
+    const workspace = workflow.createWorkspaceActions({
+      actions: {
+        openComparison: (selection) => { opened.push(selection); },
+        saveDocument: async () => { saves += 1; return { ok: true }; },
+      },
+      hlx6: true,
+    });
+    const panel = await panelFixture();
+    Object.assign(panel, { context: { org: 'example', site: 'website', path: '/page' }, workspace, _data: loaded() });
+    const markup = panel.renderContent();
+    assert.match(markup, pageStatusLink);
+    assert.ok(markup.includes(`<p class="hint" id="review-hint">${REQUEST_HINT}</p>`), 'wrong Review changes hint');
+    assert.match(markup, pageLinksShown);
+    assert.doesNotMatch(markup, />Review changes<\/button>|Coming soon|Compare preview with live|Compare the current|not available in this editor/);
+    await panel.reviewChanges();
+    assert.equal(Reflect.get(panel, '_notice'), undefined);
+    assert.deepEqual(opened, []);
+    assert.equal(saves, 0);
+  });
+
+  it('links Review changes to Page Status on Helix 6 for pending authors and approvers, with a brief hint', async () => {
+    const opened = [];
+    const workspace = workflow.createWorkspaceActions({
+      actions: { openComparison: (selection) => { opened.push(selection); } },
+      hlx6: true,
+    });
+    const views = [loaded({ own: [pendingRow] }), loaded({ approvable: [pendingRow] })];
+    await Promise.all(views.map(async (data) => {
+      const panel = await panelFixture();
+      Object.assign(panel, { context: { org: 'example', site: 'website', path: '/page' }, workspace, _data: data });
+      const markup = panel.renderContent();
+      assert.match(markup, pageStatusLink);
+      assert.ok(markup.includes(`<p class="hint" id="review-hint">${PENDING_HINT}</p>`), 'wrong Review changes hint');
+      assert.match(markup, pageLinksShown);
+      assert.doesNotMatch(markup, />Review changes<\/button>|Coming soon|Compare preview with live|Compare the current|not available in this editor|unpreviewed/);
+      await panel.reviewChanges();
+      assert.equal(Reflect.get(panel, '_notice'), undefined);
+    }));
+    assert.deepEqual(opened, []);
+  });
+
+  it('never links to Page Status on legacy sites, for observers or in an editor that cannot compare', async () => {
+    const openComparison = () => {};
+    const views = [loaded(), loaded({ own: [pendingRow] }), loaded({ approvable: [pendingRow] })];
+    const cases = [
+      ...views.flatMap((data) => [
+        // Legacy sites keep the native comparison.
+        { workspace: workflow.createWorkspaceActions({ actions: { openComparison } }), data },
+        {
+          workspace: workflow.createWorkspaceActions({ actions: { openComparison }, hlx6: false }),
+          data,
+        },
+        // Without openComparison there is no native comparison to stand in for, Helix 6 or not.
+        { workspace: workflow.createWorkspaceActions({ hlx6: true }), data },
+        { workspace: workflow.createWorkspaceActions(), data },
+      ]),
+      // An observer gets no review links, on Helix 6 either.
+      {
+        workspace: workflow.createWorkspaceActions({ actions: { openComparison }, hlx6: true }),
+        data: loaded({ page: [pendingRow] }),
+      },
+    ];
+    await Promise.all(cases.map(async ({ workspace, data }) => {
+      const panel = await panelFixture();
+      Object.assign(panel, { context: { org: 'example', site: 'website', path: '/page' }, workspace, _data: data });
+      assert.doesNotMatch(panel.renderContent(), /tools\.aem\.live|Page Status/);
+    }));
+  });
+
+  it('keeps the native Review changes, without a badge or Page Status, on legacy sites', async () => {
+    const workspace = workflow.createWorkspaceActions({
+      actions: { openComparison: () => {} }, hlx6: false,
+    });
+    const views = [
+      [loaded(), 'document'], [loaded({ own: [pendingRow] }), 'document'], [loaded({ approvable: [pendingRow] }), 'preview'],
+    ];
+    await Promise.all(views.map(async ([data, candidate]) => {
+      const panel = await panelFixture();
+      Object.assign(panel, { context: { org: 'example', site: 'website', path: '/page' }, workspace, _data: data });
+      const markup = panel.renderContent();
+      assert.match(markup, /<button class="review-link" \?disabled=false[\s\S]*>Review changes<\/button>/);
+      assert.match(markup, new RegExp(`Compare the current ${candidate} with the live page\\.`));
+      assert.doesNotMatch(markup, /Coming soon|Helix 6|Open live page|tools\.aem\.live|Page Status/);
+    }));
+  });
+
+  it('keeps the file links for a /media file on Helix 6', async () => {
+    const panel = await panelFixture();
+    panel.workspace = workflow.createWorkspaceActions({
+      actions: { openComparison: () => {} }, hlx6: true,
+    });
+    panel.context = {
+      org: 'example', site: 'website', path: '/docs/brochure.pdf', view: 'media',
+    };
+    const markup = panel.renderLinks();
+    assert.doesNotMatch(markup, /Review changes|Coming soon|Helix 6|tools\.aem\.live|Page Status/);
+    assert.match(markup, /Open the preview and live file to compare\./);
+  });
+
+  it('keeps the editor hint on Helix 6 when the editor cannot compare', async () => {
+    const panel = await panelFixture();
+    panel.context = { org: 'example', site: 'website', path: '/page' };
+    panel.workspace = workflow.createWorkspaceActions({ hlx6: true });
+    const markup = panel.renderLinks();
+    assert.match(markup, /Comparison is not available in this editor/);
+    assert.doesNotMatch(markup, /Review changes|Coming soon|Helix 6/);
+  });
 });
 
 describe('mutation notification results', () => {
@@ -224,6 +356,51 @@ describe('native workspace comparison adapter', () => {
     assert.equal(present.canCompare, true);
   });
 
+  it('holds the comparison back on Helix 6 and says why, without dispatching it', async () => {
+    const opened = [];
+    const workspace = workflow.createWorkspaceActions({
+      actions: { openComparison: (selection) => { opened.push(selection); } },
+      hlx6: true,
+    });
+    assert.equal(workspace.canCompare, false);
+    assert.equal(workspace.compareComingSoon, "Comparing changes isn't available on Helix 6 sites yet.");
+    await assert.rejects(workspace.review('request'), /Helix 6/);
+    await assert.rejects(workspace.review('approver'), /Helix 6/);
+    assert.deepEqual(opened, []);
+  });
+
+  it('has nothing coming soon on legacy sites or in an editor that cannot compare', () => {
+    const openComparison = () => {};
+    [
+      workflow.createWorkspaceActions({ actions: { openComparison } }),
+      workflow.createWorkspaceActions({ actions: { openComparison }, hlx6: false }),
+    ].forEach((workspace) => {
+      assert.equal(workspace.canCompare, true);
+      assert.equal(workspace.compareComingSoon, '');
+    });
+    const editorOnly = workflow.createWorkspaceActions({ hlx6: true });
+    assert.equal(editorOnly.canCompare, false);
+    assert.equal(editorOnly.compareComingSoon, '');
+  });
+
+  it('keeps the Helix 6 condition in comparisonComingSoon until helix-api-service#525 ships', () => {
+    assert.equal(workflow.comparisonComingSoon(true), "Comparing changes isn't available on Helix 6 sites yet.");
+    assert.equal(workflow.comparisonComingSoon(false), '');
+  });
+
+  it('builds the Page Status diff of the delivered page, without a content ref', () => {
+    const url = new URL(workflow.pageStatusDiffUrl({ org: 'example', site: 'site', path: '/drafts/page.html' }));
+    assert.equal(`${url.origin}${url.pathname}`, 'https://tools.aem.live/tools/page-status/diff.html');
+    assert.deepEqual(Object.fromEntries(url.searchParams), { org: 'example', site: 'site', path: '/drafts/page' });
+    const index = new URL(workflow.pageStatusDiffUrl({ org: 'example', site: 'site', path: '/drafts/index' }));
+    assert.equal(index.searchParams.get('path'), '/drafts/');
+    // Helix 6 has no content ref: Page Status compares main, whatever the editor's ref.
+    const ref = new URL(workflow.pageStatusDiffUrl({
+      org: 'example', site: 'site', path: '/page', ref: 'release-42',
+    }));
+    assert.deepEqual([...ref.searchParams.keys()], ['org', 'site', 'path']);
+  });
+
   it('dispatches synchronous undefined close actions with safe catch callers', async () => {
     let closed = 0;
     const workspace = workflow.createWorkspaceActions({
@@ -271,12 +448,15 @@ describe('native workspace comparison adapter', () => {
     }));
   });
 
-  it('does not retain capability declarations or an external comparator fallback', async () => {
+  it('does not retain capability declarations or an external comparator beyond the Helix 6 Page Status link', async () => {
     const paths = ['request-for-publish-v2.js', 'workflow.js', 'panel.js'];
-    const sources = await Promise.all(paths.map((path) => readFile(new URL(`../../../../tools/plugins/request-for-publish-v2/${path}`, import.meta.url), 'utf8')));
-    sources.forEach((source) => {
-      assert.doesNotMatch(source, /capabilities|tools\.aem\.live|links\.diff/);
+    const [entry, workflowSource, panel] = await Promise.all(paths.map((path) => readFile(new URL(`../../../../tools/plugins/request-for-publish-v2/${path}`, import.meta.url), 'utf8')));
+    [entry, workflowSource, panel].forEach((source) => {
+      assert.doesNotMatch(source, /capabilities|links\.diff/);
     });
+    [entry, panel].forEach((source) => assert.doesNotMatch(source, /tools\.aem\.live/));
+    // Until helix-api-service#525 ships, the Page Status diff (pageStatusDiffUrl) is the only one.
+    assert.deepEqual(workflowSource.match(/tools\.aem\.live[^\s'"`]*/g), ['tools.aem.live/tools/page-status/diff.html']);
     assert.equal(Object.hasOwn(workflow.pageLinks({ org: 'example', site: 'site', path: '/page' }), 'diff'), false);
   });
 });
@@ -299,6 +479,7 @@ describe('save before preview sequencing', () => {
     const client = workflow.createClient({
       base: 'https://workflow.example',
       beforePreview: () => workspace.save(),
+      resolveBackend: async () => 'legacy',
       preview: async () => { calls.push('preview'); return new Response(''); },
       request: async () => { calls.push('submit'); return new Response('{}'); },
     });
@@ -373,6 +554,7 @@ describe('save before preview sequencing', () => {
       const client = workflow.createClient({
         base: 'https://workflow.example',
         beforePreview: async () => { throw new Error('Approval must not save'); },
+        resolveBackend: async () => 'legacy',
         preview: async () => { throw new Error('Approval must not preview'); },
         publish: async () => { calls.push('publish'); return new Response(''); },
         request: async (href) => {

@@ -20,7 +20,12 @@ The plugin is a **thin REST client of [`publish-requests-worker`](https://github
   - `POST /api/requests` — submit a request (worker resolves approvers, records the row, emails approvers + CC)
   - `POST /api/requests/withdraw` — cancel the author's own pending request
   - `GET /api/requests?role=requester` — the author's own pending requests
-- **Helix Admin (client-side)**: previews the page under the user's session before submitting; the worker never calls Helix.
+  - `GET /api/v2/backend` — where the site is (see below); v1 answers don't say
+- **Helix Admin (client-side)**: previews the page under the user's session before submitting (admin.hlx.page, or api.aem.live on Helix 6 sites); the worker never calls Helix. Where to preview comes from the worker first:
+  - The plugin asks `GET /api/v2/backend` (publish-requests-worker#42) with the user's token, once per page load, and uses its `hlx6` or `legacy`. That answer honours the site's Helix 6 pin and an operator's `da` pin, so a pinned Helix 6 site never goes to admin.hlx.page when the page's own admin ping fails.
+  - When the worker can't say (`unknown`, an error, no answer within 5 s, or an older worker without the route), the admin ping decides, and when that fails too, the plugin previews on admin.hlx.page, as it did before Helix 6 support. A legacy site previews exactly as before.
+  - The ping runs while the worker is asked, so this adds no wait. `v1Backend` and `askWorkerBackend` in `tools/shared/hlx6.js` implement it.
+  - The ping's `x-api-upgrade-available` says a site can use the new API, not where its DA documents are: an overlay site gets it too. Only the worker's `da` pin can keep such a site on admin.hlx.page; see the worker README, *Helix 6 sites*.
 - **Adobe IMS**: the user's IMS token is sent to the worker, which **derives the caller's identity from it** (the plugin never sends an email/approver list). The plugin also reads the user's email from the IMS profile for display.
 - **Dual Mode**: fullsize-dialog (HTML entry point) or DA panel plugin (exported `init`).
 
@@ -30,7 +35,11 @@ The plugin is a **thin REST client of [`publish-requests-worker`](https://github
 2. It calls `GET /api/config` (display settings) and `GET /api/approvers` (resolved approvers + CC). If the worker reports missing config or no matching rule, an error is shown and the form is hidden.
 3. It calls `GET /api/requests?role=requester` to detect an existing pending request by this user for this path; if found, a "Request Pending" state is shown instead of the form.
 4. The author optionally reviews the diff, adds a note, and clicks **Request Publish**.
-5. The plugin previews the page via Helix (client-side), then `POST /api/requests` — the worker resolves approvers, records the pending row, and emails approvers + CC. A success confirmation lists the notified recipients.
+5. The plugin previews the page via Helix (client-side), then `POST /api/requests` — the worker resolves approvers, records the pending row, and emails approvers + CC. A success confirmation lists the notified recipients. On a Helix 6 site a failed preview stops here: the plugin shows the error ("Preview failed (503). The request was not sent.") and sends nothing, as approvers would otherwise review a stale preview. On a legacy site the request is still sent after a failed preview, as before.
+
+### When a Helix 6 site is busy
+
+While the API host rate-limits the site, the button reads "Site is busy, waiting..." and the plugin sends the preview once more after about a minute. If the site is still busy, it sends no request and says "The request was not sent. The site is busy right now. Try again in about a minute." The worker's `503` `rate-limited` answer shows as it is, also when the plugin checks for a pending request (`pacedAemApiFetch` in `tools/shared/hlx6.js` describes the limits).
 
 ### Approver resolution (server-side)
 
@@ -87,6 +96,10 @@ If the config exists but no rule matches the current content path, an error is s
 > *"No approver rule found matching path "{path}". Please add a matching pattern to the "publish-workflow-config" tab."*
 
 In all cases, the submission form is not rendered and the author cannot submit a request.
+
+### Paths in a `.da` folder
+
+A `.da` folder holds site configuration and Request Publish data, the requests sheet among them, and on Helix 6 a previewed `/.da/*.json` is served publicly. The plugin never previews or submits a page with a `.da` folder segment (in any case, also percent-encoded): **Request Publish** shows the worker's message, "Request Publish doesn't handle paths in a .da folder: they hold site configuration and workflow data, which must not be previewed or published.", before anything is previewed or sent. The worker refuses such requests too (`400 path-not-allowed`). Look-alike paths such as `/data` or `/report.data.json` are unaffected. An older pending request for such a page can still be withdrawn.
 
 ### 7. Session/Auth Issues
 

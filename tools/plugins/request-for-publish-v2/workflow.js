@@ -13,6 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
+import { SITE_BUSY_WAITING } from '../../shared/hlx6.js';
+
 const WORKERS = {
   prod: 'https://publish-requests.aem-poc-lab.workers.dev',
   ci: 'https://publish-requests-ci.aem-poc-lab.workers.dev',
@@ -21,6 +24,8 @@ const WORKERS = {
 const INBOX = 'https://da.live/app/adobe-rnd/aem-apps/tools/apps/publish-requests-inbox-v2/publish-requests-inbox-v2';
 const SETUP = 'https://da.live/app/adobe-rnd/aem-apps/tools/apps/publish-requests-setup/publish-requests-setup';
 const SETUP_HINT = 'A config admin for the site can finish setup.';
+// Helix 6 only, until helix-api-service#525 ships: see pageStatusDiffUrl.
+const PAGE_STATUS_DIFF = 'https://tools.aem.live/tools/page-status/diff.html';
 // Multi-step approvals are served by the worker's v2 API only.
 const API = '/api/v2';
 
@@ -165,11 +170,22 @@ export function setupUrl({ org, site }) {
   return `${SETUP}?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}`;
 }
 
+const deliveredPath = (path) => path.replace(/\.html$/, '').replace(/\/index$/, '/');
+
+/**
+ * The page as its preview and live links should show it. api.aem.live previews and publishes a
+ * Helix 6 page (`backend` 'hlx6') without a ref, that is on main, so its links use main too.
+ * Elsewhere the context's content ref, as before.
+ */
+export function deliveryContext(context, backend) {
+  return backend === 'hlx6' && context?.ref !== 'main' ? { ...context, ref: 'main' } : context;
+}
+
 export function pageLinks(context, env, moduleUrl = import.meta.url) {
   const {
     org, site, path, ref: contentRef = 'main',
   } = context;
-  const delivered = path.replace(/\.html$/, '').replace(/\/index$/, '/');
+  const delivered = deliveredPath(path);
   const query = new URLSearchParams({ org, site });
   if (env === 'ci') query.set('env', env);
   const codeHost = new URL(moduleUrl).hostname;
@@ -184,15 +200,52 @@ export function pageLinks(context, env, moduleUrl = import.meta.url) {
   };
 }
 
-export function createWorkspaceActions({ actions = {} } = {}) {
+/**
+ * Why the native comparison isn't offered on a site yet, or '' when it is. On Helix 6,
+ * api.aem.live answers a page's preview or live `.md` with status JSON, so the comparison
+ * shows that instead of the page. Meanwhile the panel's Review changes opens the Page Status
+ * diff (pageStatusDiffUrl) in a new tab. Return '' here once helix-api-service#525 ships.
+ * @param {boolean} hlx6 - whether the site runs on Helix 6 (`isHlx6`)
+ * @returns {string}
+ */
+export function comparisonComingSoon(hlx6) {
+  return hlx6 ? "Comparing changes isn't available on Helix 6 sites yet." : '';
+}
+
+/**
+ * The AEM Page Status diff of a page's preview with its live version, which Review changes
+ * opens in a new tab while comparisonComingSoon holds the native comparison back. Page Status
+ * reads through admin.hlx.page, which serves Helix 6 sites, and signs in with AEM Sidekick.
+ * It takes no content ref: it compares main. Delete it with the Helix 6 condition in
+ * comparisonComingSoon.
+ * @param {{org: string, site: string, path: string}} context
+ * @returns {string}
+ */
+export function pageStatusDiffUrl({ org, site, path }) {
+  const url = new URL(PAGE_STATUS_DIFF);
+  url.search = new URLSearchParams({ org, site, path: deliveredPath(path) }).toString();
+  return url.href;
+}
+
+/**
+ * The editor's actions for the panel: compare (held back on Helix 6, see
+ * comparisonComingSoon), save and close. `hlx6` is the page's admin ping;
+ * `forBackend(backend)` adds the worker's answer, so a site the worker names
+ * Helix 6 is held back too, while the ping fails or before it answers.
+ */
+export function createWorkspaceActions({ actions = {}, hlx6 = false } = {}) {
   const available = (action) => typeof actions[action] === 'function';
   const requireAction = (action) => {
     if (!available(action)) throw new Error('The editor could not complete this action.');
   };
+  // Only an editor that can compare has a comparison to hold back.
+  const comingSoon = available('openComparison') ? comparisonComingSoon(hlx6) : '';
   return {
-    canCompare: available('openComparison'),
+    canCompare: available('openComparison') && !comingSoon,
+    compareComingSoon: comingSoon,
     async review(view) {
       requireAction('openComparison');
+      if (comingSoon) throw new Error(comingSoon);
       actions.openComparison({
         candidate: view === 'approver' ? 'preview' : 'document', baseline: 'live',
       });
@@ -206,12 +259,21 @@ export function createWorkspaceActions({ actions = {} } = {}) {
     async close() {
       if (available('closeComparison')) actions.closeComparison();
     },
+    // The same actions for a site the worker names `backend`: Helix 6 if either says so.
+    forBackend(backend) {
+      return backend === 'hlx6' && !hlx6 ? createWorkspaceActions({ actions, hlx6: true }) : this;
+    },
   };
 }
 
 function failure(message, details = {}) {
   return Object.assign(new Error(message), details);
 }
+
+// Neither the worker nor the page's admin ping could say where the site is.
+const BACKEND_UNKNOWN = "Can't tell where this site's content is right now, so nothing was previewed or published. Refresh and try again in a moment.";
+
+const siteKey = ({ org, site }) => `${org}/${site}`;
 
 const RECIPIENT_DOMAINS = 'recipient-domain-not-allowed';
 const DOMAIN_HINT = 'A config admin can allow them under Registration in the Request Publish setup app.';
@@ -281,9 +343,21 @@ function settingsFrom(config) {
   };
 }
 
+/**
+ * The v2 workflow client. `preview` and `publish` get the page with the
+ * `backend` to write on ('hlx6' or 'legacy'), which `resolveBackend(page,
+ * workerBackend)` picks from the `backend` of the worker's latest answer for
+ * the site (the entry passes writeBackend: then the admin ping, then legacy).
+ * Without a resolver only a backend the worker named counts. When none can be
+ * picked, nothing is previewed, published or submitted.
+ */
 export function createClient({
   base, request, preview, publish, beforePreview,
+  resolveBackend = async (page, workerBackend) => workerBackend,
 }) {
+  // The `backend` of the worker's latest answer for each site (worker#42).
+  const named = new Map();
+
   async function json(route, context, body, extra = {}) {
     const { org, site } = context;
     const url = new URL(route, base);
@@ -318,13 +392,60 @@ export function createClient({
         ...(typeof result.code === 'string' && { code: result.code }),
       });
     }
+    if (typeof result?.backend === 'string') named.set(siteKey(context), result.backend);
     return result;
   }
 
+  // Where to preview or publish, before anything is written: unknown stops here.
+  async function backendFor(context) {
+    let backend = null;
+    try {
+      backend = await resolveBackend(context, named.get(siteKey(context)));
+    } catch { /* no answer is no backend */ }
+    if (backend !== 'hlx6' && backend !== 'legacy') throw failure(BACKEND_UNKNOWN, { backendUnknown: true });
+    return backend;
+  }
+
+  const invalidList = () => failure('The workflow service returned an invalid request list.');
+
   async function list(context, extra = {}) {
     const result = await json(`${API}/requests`, context, null, extra);
-    if (!Array.isArray(result.requests)) throw failure('The workflow service returned an invalid request list.');
+    if (!Array.isArray(result.requests)) throw invalidList();
     return result.requests;
+  }
+
+  // Whether the worker answered 404 for the one-call load: a worker without
+  // GET /api/v2/panel, which gets the separate loads from then on.
+  let separateLoads = false;
+
+  // The page load as [config answer, approvers answer, own, approvable, page]:
+  // one call to GET /api/v2/panel (worker#42), whose answer is the five below
+  // put together, for 3 api.aem.live calls on Helix 6 instead of 13; on its
+  // 404, the five separate loads.
+  async function loadPage(context) {
+    if (!separateLoads) {
+      try {
+        const result = await json(`${API}/panel`, context, null, { path: context.path });
+        const { requester, approver, page } = result.requests || {};
+        if (![requester, approver, page].every(Array.isArray)) throw invalidList();
+        const {
+          config, approvers, cc, workflow, steps,
+        } = result;
+        return [{ config }, {
+          approvers, cc, workflow, steps,
+        }, requester, approver, page];
+      } catch (error) {
+        if (error.status !== 404) throw error;
+        separateLoads = true;
+      }
+    }
+    return Promise.all([
+      json(`${API}/config`, context),
+      json(`${API}/approvers`, context, null, { path: context.path }),
+      list(context, { role: 'requester', path: context.path }),
+      list(context, { role: 'approver', path: context.path }),
+      list(context, { role: 'page', path: context.path }),
+    ]);
   }
 
   async function revalidate(context, expected, role) {
@@ -335,9 +456,15 @@ export function createClient({
     return rows[0];
   }
 
-  async function contentAction(action, context, label) {
+  // A preview or publish that gave up on a busy site (`rateLimited`) never ran.
+  async function contentAction(action, context, label, onPhase) {
+    const phase = label === 'Publish' ? 'Publishing page…' : 'Updating preview…';
+    onPhase(phase);
     let resp;
-    try { resp = await action(context); } catch {
+    try {
+      resp = await action(context, { onWait: (ms) => onPhase(ms ? SITE_BUSY_WAITING : phase) });
+    } catch (error) {
+      if (error.rateLimited) throw failure(error.message);
       throw failure(`${label} could not be confirmed. Check the live page before taking another action.`, { publishUnknown: label === 'Publish' });
     }
     if (!resp?.ok) {
@@ -393,18 +520,13 @@ export function createClient({
 
   return {
     async load(context) {
-      const [configResult, people, own, approvable, page] = await Promise.all([
-        json(`${API}/config`, context),
-        json(`${API}/approvers`, context, null, { path: context.path }),
-        list(context, { role: 'requester', path: context.path }),
-        list(context, { role: 'approver', path: context.path }),
-        list(context, { role: 'page', path: context.path }),
-      ]).catch((error) => {
+      const loaded = await loadPage(context).catch((error) => {
         if (!isUnregistered(error)) throw error;
         throw failure(`This site isn't registered for publish requests yet. ${SETUP_HINT}`, {
           status: 403, code: 'site-not-registered', setup: true,
         });
       });
+      const [configResult, people, own, approvable, page] = loaded;
       if (!configResult.config) {
         throw failure(`The publish workflow is not configured for this site. ${SETUP_HINT}`, { setup: true });
       }
@@ -425,17 +547,21 @@ export function createClient({
         cc: people.cc,
         steps,
         settings: settingsFrom(configResult.config),
+        // What the worker named for the site, if anything (`hlx6`, `legacy`, `unknown`).
+        backend: named.get(siteKey(context)) ?? null,
       };
     },
     async submit(context, comment, onPhase = () => {}) {
+      // A .da folder holds site config and request data: never previewed or requested.
+      if (isDaFolderPath(context.path)) throw failure(DA_FOLDER_REFUSAL);
       if (!context.file) {
         if (typeof beforePreview !== 'function') throw failure('The editor could not confirm current edits were saved.');
         onPhase('Saving current edits…');
         const saved = await beforePreview(context);
         if (saved?.ok !== true) throw failure('The editor could not confirm current edits were saved.');
       }
-      onPhase('Updating preview…');
-      await contentAction(preview, context, 'Preview');
+      const backend = await backendFor(context);
+      await contentAction(preview, { ...context, backend }, 'Preview', onPhase);
       onPhase('Sending request…');
       return json(`${API}/requests`, context, { path: context.path, comment });
     },
@@ -457,14 +583,17 @@ export function createClient({
       return result;
     },
     async approve(context, expected, { step, final } = {}, onPhase = () => {}) {
+      // The worker refuses it at any step, and a final step would publish it.
+      if (isDaFolderPath(context.path)) throw failure(DA_FOLDER_REFUSAL);
       const fresh = await revalidate(context, expected, 'approver');
       if (fresh.canApproveNow !== true || typeof fresh.isFinal !== 'boolean'
         || fresh.isFinal !== final || fresh.stepInfo?.current !== step) {
         throw failure('This request changed. Refresh and review its current step before approving.');
       }
       if (final) {
-        onPhase('Publishing page…');
-        await contentAction(publish, context, 'Publish');
+        // The re-read above named the backend to publish on.
+        const backend = await backendFor(context);
+        await contentAction(publish, { ...context, backend }, 'Publish', onPhase);
       }
       onPhase('Updating request…');
       try { return await record(context, step, fresh.isFinal); } catch (error) {

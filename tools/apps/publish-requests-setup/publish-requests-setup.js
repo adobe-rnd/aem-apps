@@ -18,11 +18,11 @@
 import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { LitElement, html, nothing } from 'da-lit';
 import {
-  readConfig, getSetup, saveRegistration, getWorkflowConfig, saveWorkflowConfig,
+  readConfig, getSetup, getWorkerBackend, saveRegistration, getWorkflowConfig, saveWorkflowConfig,
 } from './api.js';
 import {
-  SETTINGS, rowsOf, toList, detectVersion, installState, rowsToReplace, tabsToConfig,
-  suggestVersion, activeConfigOf, readRules, readWorkflows, readGroups,
+  SETTINGS, rowsOf, toList, detectVersion, installState, effectiveInstall, rowsToReplace,
+  tabsToConfig, suggestVersion, activeConfigOf, readRules, readWorkflows, readGroups,
   missingGroups, emailAddresses, suggestDomains, describeProblem, tabLabel,
   blankRule, draftFromConfig, draftToTabs, mergeTabs, readSetup, problemCode,
   parseOrgSite, siteFromParams, registrationForm, registrationBody, saveErrorText,
@@ -31,6 +31,7 @@ import {
   renameWorkflow, settingsDraftErrors, rulesToRename,
   DEFAULT_API_KEY_HEADER, savedRegistrationConfig,
 } from './model.js';
+import { SITE_BUSY, SITE_BUSY_WAITING } from '../../shared/hlx6.js';
 
 const NX = 'https://da.live/nx2';
 let nexter = null;
@@ -66,6 +67,10 @@ const SITE_PROBLEMS = {
   'preview-write-required': html`You need at least the <code>basic_author</code> role on the Edge Delivery Services site.`,
 };
 const ROLES_DOCS = 'https://www.aem.live/docs/authentication-setup-authoring#admin-roles';
+// Helix 6 roles, and the tool that assigns them (da.live's permissions page sends Helix 6 sites
+// there): Helix 6 has no DA permissions sheet and no basic_* roles.
+const HLX6_ROLES_DOCS = 'https://www.aem.live/docs/roles-permissions';
+const userAdminUrl = (org, site) => `https://tools.aem.live/tools/user-admin/index.html?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}`;
 const DEFAULT_PROVIDER_WARNING = "Adobe's default email provider is for proof-of-concept, demos and non-production use only. Production sites must use their own email provider (custom-api).";
 const VERSION_LABELS = { v1: 'Request Publish - Single Step', v2: 'Request Publish - Multi Step' };
 const VERSION_DOCS = {
@@ -81,6 +86,7 @@ const permissionsApp = (org, site) => `https://da.live/config/permissions#/${org
 // The workflow picker's "Add a workflow" option: not a workflow name (names are trimmed).
 const ADD_WORKFLOW = ' add';
 const NO_ACCESS = 'You need config admin rights for this site to change its setup. Ask a config admin.';
+const HLX6_NO_ACCESS = html`You need the <code>admin</code> or <code>config_admin</code> role on this site to change its setup. Ask a site admin.`;
 // Worker registration `field`s and the inputs that edit them.
 const FIELD_INPUTS = {
   apiUrl: 'apiUrl',
@@ -133,6 +139,8 @@ class PublishRequestsSetup extends LitElement {
     _draftErrors: { state: true },
     _permissionsMode: { state: true },
     _blocked: { state: true },
+    _hlx6: { state: true },
+    _loadingLabel: { state: true },
   };
 
   constructor() {
@@ -146,6 +154,8 @@ class PublishRequestsSetup extends LitElement {
     this._readOnly = false;
     this._draftErrors = {};
     this._permissionsMode = 'unknown';
+    this._hlx6 = false;
+    this._loadingLabel = 'Loading…';
     // Counts workflow views, so an older read never replaces a newer save's view (and `version`).
     this._workflowSeq = 0;
   }
@@ -161,10 +171,11 @@ class PublishRequestsSetup extends LitElement {
   }
 
   // The worker's view wins: it is what the last save wrote, while a DA read can be a minute old.
+  // On Helix 6 only the site's rows install anything (effectiveInstall).
   get version() {
     const installed = this._workflow?.installed;
-    if (installed) return installed.version;
-    return detectVersion(this._siteConfig) || detectVersion(this._orgConfig);
+    if (installed) return effectiveInstall(installed, this._hlx6).version;
+    return detectVersion(this._siteConfig) || (this._hlx6 ? null : detectVersion(this._orgConfig));
   }
 
   // Nothing installed: Single Step, unless the rules use workflows.
@@ -210,8 +221,8 @@ class PublishRequestsSetup extends LitElement {
     this._permissionsMode = permissionsModeOf(view, this._permissionsMode);
   }
 
-  // Reads the DA config (fast, in parallel) to pick the version, then makes one worker call.
-  // The setup routes refuse uppercase org/site, so both are lowercased first.
+  // Reads the site and org config (fast, in parallel) to pick the version, then makes one worker
+  // call. The setup routes refuse uppercase org/site, so both are lowercased first.
   async loadSite(rawOrg, rawSite) {
     const { org, site } = parseOrgSite(`/${rawOrg}/${rawSite}`) || { org: rawOrg, site: rawSite };
     this._org = org;
@@ -221,29 +232,59 @@ class PublishRequestsSetup extends LitElement {
     this.closeSection();
     this._message = null;
     this._readOnly = false;
+    this._hlx6 = false;
     this._workflow = null;
     this._workflowSeq += 1;
     this._permissionsMode = 'unknown';
-    const [siteRead, orgRead] = await Promise.all([readConfig(org, site), readConfig(org)]);
+    this._loadingLabel = 'Loading…';
+    const onWait = (ms) => { this._loadingLabel = ms ? SITE_BUSY_WAITING : 'Loading…'; };
+    // Asked while the config is read, for a setup answer that names no backend (below).
+    const workerBackend = getWorkerBackend(org, site, this.token).catch(() => null);
+    const [firstRead, orgRead] = await Promise.all([
+      readConfig(org, site, { onWait }), readConfig(org),
+    ]);
+    let siteRead = firstRead;
     this._siteConfig = siteRead.config;
     this._orgConfig = orgRead.config;
+    // The admin ping's answer until the worker's (below).
+    this._hlx6 = siteRead.hlx6 === true;
+    // Helix 6 from the admin ping, which also picked where the site config was read, else from
+    // the worker.
+    const options = { hlx6: siteRead.hlx6 };
     let route = this.apiVersion;
-    let setup = readSetup(await getSetup(route, org, site, this.token));
+    let setup = readSetup(await getSetup(route, org, site, this.token), options);
     // A DA read up to a minute old can pick the wrong route; the worker's `installed` is current.
-    const installed = setup.workflow?.installed?.version;
+    const installed = effectiveInstall(setup.workflow?.installed, setup.hlx6).version;
     if (['v1', 'v2'].includes(installed) && installed !== route) {
       route = installed;
-      setup = readSetup(await getSetup(route, org, site, this.token));
+      // What the first answer said about Helix 6 holds unless this one says otherwise.
+      setup = readSetup(await getSetup(route, org, site, this.token), { ...options, prior: setup });
     }
     if (setup.problem === 'site-not-found') {
       this._state = 'site-not-found';
       return;
     }
+    // The worker knows where the site is (a pin, an operator's da override); the ping may not.
+    // The Single Step route's answer names no backend: GET /api/v2/backend does.
+    const backend = setup.backend ?? await workerBackend;
+    if (backend && (backend === 'hlx6') !== siteRead.hlx6) {
+      siteRead = await readConfig(org, site, { backend, onWait });
+      this._siteConfig = siteRead.config;
+    }
+    this._loadingLabel = 'Loading…';
+    // The worker's own busy answer shows with the workflow (below).
+    if (siteRead.busy && setup.problem !== 'rate-limited') {
+      this._message = { section: null, type: 'error', text: SITE_BUSY };
+    }
+    this._hlx6 = backend ? backend === 'hlx6' : setup.hlx6;
     this._registration = setup.registration;
     this.setWorkflow(setup.workflow);
     this._permissionsMode = setup.permissionsMode;
     this._workflowError = setup.workflow ? '' : this.problemText(setup.problem, setup.registration.error);
-    this._readOnly = [401, 403].includes(siteRead.status) || setup.canEdit === false;
+    // On Helix 6 only api.aem.live's answer counts: admin.da.live checks DA's own config
+    // permission first, which says nothing about the site's roles.
+    const denied = [401, 403].includes(siteRead.status) && (siteRead.hlx6 || !this._hlx6);
+    this._readOnly = denied || setup.canEdit === false;
     this._state = 'ready';
   }
 
@@ -258,6 +299,10 @@ class PublishRequestsSetup extends LitElement {
   }
 
   problemText(code, error) {
+    // On Helix 6, readSetup names the role in `error`: there are no basic_* roles.
+    if (code === 'preview-write-required' && this._hlx6) {
+      return html`${error} <a href=${HLX6_ROLES_DOCS} target="_blank" rel="noopener">Roles and permissions</a>`;
+    }
     if (code === 'preview-write-required') {
       return html`${SITE_PROBLEMS[code]} <a href=${ROLES_DOCS} target="_blank" rel="noopener">Admin roles</a>`;
     }
@@ -469,7 +514,7 @@ class PublishRequestsSetup extends LitElement {
     }
     const { error, code } = result.data;
     if (code === 'config-write-required') this._readOnly = true;
-    const problems = saveErrorText(result, section);
+    const problems = saveErrorText(result, section, { hlx6: this._hlx6 });
     const definite = SITE_PROBLEMS[problemCode(result)];
     this.showResult(section, 'error', problems || definite || error || `Couldn't save (${result.status}).`);
   }
@@ -574,7 +619,7 @@ class PublishRequestsSetup extends LitElement {
       const { code, error, field } = result.data;
       if (code === 'config-write-required') this._readOnly = true;
       const input = FIELD_INPUTS[/^[A-Za-z]+/.exec(field || '')?.[0]] || CODE_INPUTS[code];
-      this.registrationError(input, saveErrorText(result, 'registration')
+      this.registrationError(input, saveErrorText(result, 'registration', { hlx6: this._hlx6 })
         || SITE_PROBLEMS[problemCode(result)] || error || `Registration failed (${result.status}).`);
       return;
     }
@@ -606,10 +651,10 @@ class PublishRequestsSetup extends LitElement {
     if (!version) return todo('Not installed');
     if (version === 'mixed') return todo('Single Step and Multi Step are both installed');
     const installed = this._workflow?.installed;
+    const configs = this._hlx6 ? [this._siteConfig] : [this._siteConfig, this._orgConfig];
     const has = installed
-      ? (tab) => [installed.site?.[tab], installed.org?.[tab]].some((v) => v === version || v === 'mixed')
-      : (tab) => [this._siteConfig, this._orgConfig]
-        .some((config) => installState(config, version)[tab]);
+      ? (tab) => effectiveInstall(installed, this._hlx6).has(tab, version)
+      : (tab) => configs.some((config) => installState(config, version)[tab]);
     if (!has('library')) return todo(`${VERSION_LABELS[version]}: extension missing`);
     if (!has('apps')) return todo(`${VERSION_LABELS[version]}: app missing`);
     return ok(VERSION_LABELS[version]);
@@ -804,7 +849,7 @@ class PublishRequestsSetup extends LitElement {
     const description = {
       registered: 'Onboards the site to use Request Publish.',
       unregistered: 'Register the site so the publish requests service can send approval emails.',
-      unknown: SITE_PROBLEMS[reg.code] ? this.problemText(reg.code) : `${UNAVAILABLE} The other sections still work.`,
+      unknown: SITE_PROBLEMS[reg.code] ? this.problemText(reg.code, reg.error) : `${UNAVAILABLE} The other sections still work.`,
     }[reg.status];
     return this.renderSection({
       key: 'registration',
@@ -850,12 +895,28 @@ class PublishRequestsSetup extends LitElement {
       ${otherOnSite && installed && !replacing.length ? html`
         <div class="message info">Saving replaces the ${VERSION_LABELS[other]} extension and app rows.</div>
       ` : nothing}
+      ${this._hlx6 ? this.renderSiteRolesHint() : html`
       <p class="form-hint">
         Adds the Request Publish extension and app to this site's Experience Workspace config.
         Authors and approvers also need write access to <code>/.da/publish-workflow-requests.json</code>
         in the org's <a href=${permissionsApp(this._org, this._site)} target="_blank" rel="noopener">Experience Workspace permissions</a>.
       </p>
+      `}
       ${this.renderEditorActions('install', () => this.saveInstall())}
+    `;
+  }
+
+  // Helix 6 has no permission for the requests sheet itself: the site's roles cover it.
+  renderSiteRolesHint() {
+    return html`
+      <p class="form-hint">
+        Adds the Request Publish extension and app to this site's Experience Workspace config.
+        This site has no separate permission for <code>/.da/publish-workflow-requests.json</code>:
+        requesters and approvers of earlier steps need the <code>author</code> role,
+        and final approvers, who publish, need <code>publish</code>.
+        Roles apply to the whole site until path permissions are available.
+        Assign them in <a href=${userAdminUrl(this._org, this._site)} target="_blank" rel="noopener">User Admin</a>.
+      </p>
     `;
   }
 
@@ -1154,14 +1215,22 @@ class PublishRequestsSetup extends LitElement {
         editable: workflowReady && this.source !== 'org',
       },
     ];
-    const openPermissions = permissionsNotice(this._permissionsMode);
+    const openPermissions = permissionsNotice(this._permissionsMode, this._hlx6);
     return html`
       ${openPermissions ? html`<div class="message warning" role="status">${openPermissions}
         <a href=${PERMISSIONS_DOCS} target="_blank" rel="noopener">Set up DA permissions</a></div>` : nothing}
-      ${this._readOnly ? html`<div class="message info" role="status">${NO_ACCESS}</div>` : nothing}
+      ${this._readOnly && !this._hlx6 ? html`<div class="message info" role="status">${NO_ACCESS}</div>` : nothing}
+      ${this._hlx6 ? this.renderSiteRolesNote() : nothing}
       ${this.renderRegistration()}
       ${sections.map((section) => this.renderSection(section))}
     `;
+  }
+
+  // Helix 6, instead of the DA permissions warning: who may change the setup.
+  renderSiteRolesNote() {
+    const text = this._readOnly ? HLX6_NO_ACCESS : html`Changing this setup needs the <code>admin</code> or <code>config_admin</code> role on this site, assigned in
+      <a href=${userAdminUrl(this._org, this._site)} target="_blank" rel="noopener">User Admin</a>.`;
+    return html`<div class="message info" role="status">${text}</div>`;
   }
 
   renderContent() {
@@ -1169,7 +1238,7 @@ class PublishRequestsSetup extends LitElement {
       return html`
         <div class="loading-container" role="status" aria-live="polite" aria-busy="true">
           <div class="spectrum-loading-indicator" aria-hidden="true"></div>
-          <p class="loading-label">Loading…</p>
+          <p class="loading-label">${this._loadingLabel}</p>
         </div>
       `;
     }
