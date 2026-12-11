@@ -17,6 +17,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../../../tools/shared/da-folder.js';
+import { readWorkerBusy } from '../../../../tools/shared/hlx6.js';
 
 // utils.js imports from da.live at load time, so the tests run the request calls in a VM.
 const utils = readFileSync(new URL('../../../../tools/plugins/request-for-publish/utils.js', import.meta.url), 'utf8');
@@ -37,6 +39,8 @@ function client(status, body) {
     console: { error: () => {} },
     JSON,
     Array,
+    isDaFolderPath,
+    DA_FOLDER_REFUSAL,
   });
   return { api, calls };
 }
@@ -68,6 +72,13 @@ describe('v1 plugin and the recipient-domain refusal (publish-requests-worker#41
     });
   });
 
+  it('submitPublishRequest refuses a page in a .da folder without calling the worker', async () => {
+    const { api, calls } = client(200, { notifiedApprovers: ['a@example.com'] });
+    const result = await api.submitPublishRequest({ ...request, path: '/.da/notes' }, 'token');
+    assert.deepEqual([result.success, result.message], [false, DA_FOLDER_REFUSAL]);
+    assert.deepEqual(calls, []);
+  });
+
   it('sends the same request bodies as before', async () => {
     const { api, calls } = client(200, { notifiedApprovers: ['a@example.com'] });
     await api.submitPublishRequest({ ...request, comment: 'Note' }, 'token');
@@ -76,5 +87,30 @@ describe('v1 plugin and the recipient-domain refusal (publish-requests-worker#41
       { ...request, comment: 'Note' },
       { ...request, resend: true },
     ]);
+  });
+});
+
+// A Helix 6 site the API host rate-limited: the worker answers 503 rate-limited.
+describe('v1 plugin pending request check while the site is busy', () => {
+  const checkSource = utils.slice(utils.indexOf('/**\n * Check whether the caller already has a pending request'), utils.indexOf('/**\n * Fetch the current user'))
+    .replace(/^export /gm, '');
+  const check = (status, body) => vm.runInNewContext(`${checkSource}; checkExistingRequest`, {
+    getWorkerUrl: () => 'https://publish-requests-ci.aem-poc-lab.workers.dev',
+    getOpts: () => ({}),
+    encodeURIComponent,
+    fetch: async () => Response.json(body, { status }),
+    readWorkerBusy,
+    console: { error: () => {} },
+  });
+
+  it("shows the worker's busy message instead of no pending request", async () => {
+    const busy = 'The site is busy right now. Try again in about a minute.';
+    const checkExistingRequest = check(503, { error: busy, code: 'rate-limited', retryAfter: 60 });
+    await assert.rejects(checkExistingRequest('example', 'website', '/page', null, 'token'), { message: busy });
+  });
+
+  it('keeps any other refusal as no pending request, as before', async () => {
+    const checkExistingRequest = check(403, { error: 'Admin status check failed' });
+    assert.equal(await checkExistingRequest('example', 'website', '/page', null, 'token'), null);
   });
 });

@@ -385,4 +385,6 @@ test('problemCode keeps definite worker answers apart from outages', () => {
   assert.equal(problemCode({ status: 403, data: { error: 'not registered' } }), null);
   assert.equal(problemCode({ status: 502, data: {} }), 'unavailable');
   assert.equal(problemCode({ status: 0, data: {} }), 'unavailable');
+  // The API host limited the worker on a Helix 6 site: its own message, not an outage.
+  assert.equal(problemCode({ status: 503, data: { code: 'rate-limited', error: 'busy' } }), 'rate-limited');
 });
