@@ -36,6 +36,7 @@ import {
   INVALID_TAXONOMY_LOCATION,
 } from './taxonomy.js';
 import { icon } from './icons.js';
+import { isHlx6 } from '../../plugins/fragments/source.js';
 
 // NX style pipeline matches other da.live shell apps: nx.js loadStyle + getStyle.
 const NX = 'https://da.live/nx2';
@@ -149,6 +150,8 @@ class TaggerApp extends LitElement {
     this._org = '';
     this._site = '';
     this._taxonomyLocation = null;
+    // Whether the loaded site runs on Helix 6 (content on the source bus).
+    this._hlx6 = false;
     this._sheetExists = false;
     this._tree = { namespaces: [] };
     this._dirty = false;
@@ -235,7 +238,8 @@ class TaggerApp extends LitElement {
     this._legacyConvert = null;
     this._convertModal = null;
 
-    const location = resolveTaxonomyLocation(org, site, taxonomyPath);
+    this._hlx6 = await isHlx6(org, site);
+    const location = resolveTaxonomyLocation(org, site, taxonomyPath, this._hlx6);
     this._taxonomyLocation = location;
     this._sheetExists = false;
     this._org = org;
@@ -316,15 +320,14 @@ class TaggerApp extends LitElement {
     this._publishing = true;
     this._message = null;
 
-    const { org, repo, path } = this._taxonomyLocation;
-    const preview = await previewTaxonomy(org, repo, path);
+    const preview = await previewTaxonomy(this._taxonomyLocation);
     if (!preview.success) {
       this._publishing = false;
       this._message = { type: 'error', text: `Preview failed (${preview.status || preview.error}).` };
       return;
     }
 
-    const live = await publishTaxonomy(org, repo, path);
+    const live = await publishTaxonomy(this._taxonomyLocation);
     this._publishing = false;
     this._message = live.success
       ? { type: 'success', text: 'Published.' }
@@ -598,6 +601,8 @@ class TaggerApp extends LitElement {
     const result = await searchPagesForTag({
       org: this._org,
       repo: this._site,
+      hlx6: this._hlx6,
+      token: this.token,
       rootPath,
       tagPath: this._searchModalTag.path,
       onProgress: (progress) => {
@@ -649,7 +654,7 @@ class TaggerApp extends LitElement {
     const path = targetPath.trim();
     if (!name || !path) return;
 
-    const location = resolveTaxonomyLocation(this._org, this._site, path);
+    const location = resolveTaxonomyLocation(this._org, this._site, path, this._hlx6);
     if (!location) return;
 
     if (!warnExists) {
@@ -1055,7 +1060,7 @@ class TaggerApp extends LitElement {
       namespaceName, targetPath, checking, warnExists,
     } = this._convertModal;
     const path = targetPath.trim();
-    const location = path && resolveTaxonomyLocation(this._org, this._site, path);
+    const location = path && resolveTaxonomyLocation(this._org, this._site, path, this._hlx6);
     const canConvert = namespaceName.trim().length > 0 && !!location && !checking;
     let convertLabel = 'Convert';
     if (checking) convertLabel = 'Checking…';

@@ -23,6 +23,7 @@ import {
   resolveTaxonomyLocation, fetchTaxonomySheet, parseTaxonomyTree, flattenTaxonomyTags,
   invalidLocationMessage,
 } from '../../apps/tags/taxonomy.js';
+import { isHlx6 } from '../fragments/source.js';
 
 /**
  * Renders the (already-filtered) tag list, grouped under a collapsible
@@ -433,7 +434,8 @@ async function init() {
   try {
     const { context, actions } = await DA_SDK;
     const taxonomyParam = new URLSearchParams(window.location.search).get('taxonomy');
-    const location = resolveTaxonomyLocation(context.org, context.repo, taxonomyParam);
+    const hlx6 = await isHlx6(context.org, context.repo);
+    const location = resolveTaxonomyLocation(context.org, context.repo, taxonomyParam, hlx6);
     if (!location) {
       showError(invalidLocationMessage(context.org, context.repo));
       return;

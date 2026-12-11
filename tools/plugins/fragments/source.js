@@ -111,6 +111,25 @@ async function fetchWithRetry(fetchFn, url, opts, sleep) {
 }
 
 /**
+ * Creates a fetch for source bus requests at the pace and with the retries
+ * of `createLister`.
+ * @param {object} [opts]
+ * @param {Function} [opts.fetchFn]
+ * @param {number} [opts.concurrency] max parallel requests
+ * @param {number} [opts.minIntervalMs] min time between request starts
+ * @param {Function} [opts.sleep] delay function used between retries
+ * @returns {(url: string, init?: object) => Promise<Response|null>} null after
+ *   network errors on every try
+ */
+export function createPacedFetch({
+  fetchFn = fetch, concurrency = HLX6_CONCURRENCY, minIntervalMs = HLX6_MIN_INTERVAL_MS,
+  sleep = defaultSleep,
+} = {}) {
+  const limit = createLimiter(concurrency, minIntervalMs);
+  return (url, init) => limit(() => fetchWithRetry(fetchFn, url, init, sleep));
+}
+
+/**
  * Creates a folder lister for the site.
  * @param {object} opts
  * @param {string} opts.org
@@ -129,14 +148,16 @@ export function createLister({
   concurrency = HLX6_CONCURRENCY, minIntervalMs = HLX6_MIN_INTERVAL_MS, sleep = defaultSleep,
 }) {
   const headers = { Authorization: `Bearer ${token}` };
-  const limit = createLimiter(concurrency, minIntervalMs);
+  const pacedFetch = createPacedFetch({
+    fetchFn, concurrency, minIntervalMs, sleep,
+  });
   return async (path) => {
     const folderPath = (path || '').replace(/\/$/, '');
     const url = hlx6
       ? `${AEM_API}/${org}/sites/${repo}/source${folderPath}/`
       : `${DA_ADMIN}/list/${org}/${repo}${folderPath}`;
     const resp = hlx6
-      ? await limit(() => fetchWithRetry(fetchFn, url, { headers }, sleep))
+      ? await pacedFetch(url, { headers })
       : await fetchFn(url, { headers });
     if (!resp?.ok) return { ok: false, items: [] };
     const body = await resp.json();

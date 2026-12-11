@@ -32,7 +32,9 @@ e.g. `/app/adobe-rnd/aem-apps/tools/apps/tags/tags?org=toyota-motor-north-americ
 Append `&taxonomy={path-or-url}` to that same `path` for sites that keep
 `taxonomy.json` somewhere other than the default location. As in the
 [Tags plugin](../../plugins/tags/README.md#taxonomy-location), use a
-site-relative path or an HTTPS `admin.da.live` source URL.
+site-relative path or an HTTPS source URL on `admin.da.live` or
+`api.aem.live`. On a Helix 6 site, the app loads, saves, previews, publishes
+and searches pages on the source bus of api.aem.live.
 
 The app also works opened directly with no params (enter org/site and
 **Load**), and remembers the most recently loaded location in
