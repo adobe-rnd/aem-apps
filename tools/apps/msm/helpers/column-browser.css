@@ -109,11 +109,6 @@
 }
 
 /* Ancestor folders on the path to the current column (previous columns) */
-.item.path-ancestor .item-label {
-  font-weight: 700;
-  color: var(--s2-gray-900);
-}
-
 .item.path-ancestor.selected {
   background: var(--s2-gray-100, #f0f0f0);
   border-left: 3px solid var(--s2-gray-700, #4b4b4b);
@@ -205,6 +200,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.item.path-ancestor .item-label {
+  font-weight: 700;
+  color: var(--s2-gray-900);
 }
 
 .item-arrow {

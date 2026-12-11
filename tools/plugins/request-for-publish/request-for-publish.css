@@ -29,14 +29,14 @@ sl-button.pw-fill-accent::part(base) {
   color: var(--s2-gray-75);
 }
 
-sl-button.pw-fill-accent::part(base):hover:not(:disabled) {
-  background: var(--pw-accent-hover);
-  border-color: var(--pw-accent-hover);
-}
-
 sl-button.pw-fill-accent::part(base):disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+sl-button.pw-fill-accent::part(base):hover:not(:disabled) {
+  background: var(--pw-accent-hover);
+  border-color: var(--pw-accent-hover);
 }
 
 sl-button.pw-fill-negative::part(base) {
@@ -45,13 +45,13 @@ sl-button.pw-fill-negative::part(base) {
   color: var(--s2-gray-75);
 }
 
-sl-button.pw-fill-negative::part(base):hover:not(:disabled) {
-  filter: brightness(0.92);
-}
-
 sl-button.pw-fill-negative::part(base):disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+sl-button.pw-fill-negative::part(base):hover:not(:disabled) {
+  filter: brightness(0.92);
 }
 
 .form-group sl-textarea {
@@ -234,7 +234,7 @@ sl-button.pw-fill-negative::part(base):disabled {
 .action-icon {
   width: 14px;
   height: 14px;
-  fill: currentColor;
+  fill: currentcolor;
   flex-shrink: 0;
 }
 

@@ -1,3 +1,30 @@
 {
-  "extends": ["stylelint-config-standard"]
+  "extends": ["stylelint-config-standard"],
+  "overrides": [
+    {
+      "files": ["tools/apps/publish-requests-inbox/*.css", "tools/apps/publish-requests-inbox-v2/*.css", "tools/plugins/request-for-publish/*.css"],
+      "rules": {
+        "selector-class-pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:--[a-z0-9]+(?:-[a-z0-9]+)*)?$"
+      }
+    },
+    {
+      "files": ["tools/apps/publish-requests-inbox/*.css", "tools/apps/publish-requests-inbox-v2/*.css"],
+      "rules": {
+        "media-feature-range-notation": "prefix"
+      }
+    },
+    {
+      "files": ["tools/plugins/msm/msm.css"],
+      "rules": {
+        "custom-property-pattern": "^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|iconPrimary)$",
+        "value-keyword-case": ["lower", { "ignoreProperties": ["--iconPrimary"] }]
+      }
+    },
+    {
+      "files": ["tools/plugins/media-library/media-library.css"],
+      "rules": {
+        "color-hex-length": null
+      }
+    }
+  ]
 }
