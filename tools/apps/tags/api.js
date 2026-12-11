@@ -16,7 +16,7 @@
 /* eslint-disable import/no-unresolved */
 
 import {
-  DA_ORIGIN, resolveTaxonomyLocation, fetchTaxonomySheet, parseDaSourceUrl,
+  DA_ORIGIN, resolveTaxonomyLocation, fetchTaxonomySheet, saveTaxonomySheet,
 } from './taxonomy.js';
 
 // daFetch ensures a fresh IMS token is used on every request (handles token expiry)
@@ -49,15 +49,7 @@ export async function fetchTaxonomy(sourceUrl) {
  * @returns {Promise<{success: boolean, status?: number, error?: string}>}
  */
 export async function saveTaxonomy(sourceUrl, sheet) {
-  if (!parseDaSourceUrl(sourceUrl)) return { success: false, status: 400 };
-  try {
-    const formData = new FormData();
-    formData.append('data', new Blob([JSON.stringify(sheet)], { type: 'application/json' }));
-    const response = await daFetch(sourceUrl, { method: 'PUT', body: formData, redirect: 'error' });
-    return { success: response.ok, status: response.status };
-  } catch (error) {
-    return { success: false, error: error.message };
-  }
+  return saveTaxonomySheet(daFetch, sourceUrl, sheet);
 }
 
 /**
