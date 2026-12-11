@@ -34,7 +34,7 @@ const { createAttributionPlugin, commitPaths } = await import(
 const { targets, shared, classify } = await import(
   new URL('../../.github/scripts/releases/targets.mjs', import.meta.url)
 );
-const { validateReleaseState, verifyMainHead } = await import(
+const { githubPages, validateReleaseState, verifyMainHead } = await import(
   new URL('../../.github/scripts/releases/release.mjs', import.meta.url)
 );
 
@@ -135,6 +135,22 @@ if (!isMainThread) {
     });
   });
 
+  test('attribution handles root commits, renames into exclusions, and shared deletions', (t) => {
+    const { cwd, git, commit } = fixture(t);
+    const root = commit('tools/apps/workfront/app.js', 'initial', 'feat: initial');
+    assert.deepEqual(commitPaths(cwd, root), ['tools/apps/workfront/app.js']);
+    mkdirSync(join(cwd, 'tools/apps/workfront/cors'), { recursive: true });
+    git('mv', 'tools/apps/workfront/app.js', 'tools/apps/workfront/cors/app.js');
+    git('-c', 'core.hooksPath=/dev/null', 'commit', '-m', 'fix: move example');
+    const moved = commitPaths(cwd, git('rev-parse', 'HEAD'));
+    assert.equal(classify(target('app-workfront'), moved).owned, true);
+    const sharedHash = commit('tools/shared/hlx6.js', 'shared', 'chore: add runtime');
+    assert.equal(classify(target('plugin-fragments'), commitPaths(cwd, sharedHash)).dependency, true);
+    git('rm', 'tools/shared/hlx6.js');
+    git('-c', 'core.hooksPath=/dev/null', 'commit', '-m', 'chore: remove runtime');
+    assert.equal(classify(target('plugin-fragments'), commitPaths(cwd, git('rev-parse', 'HEAD'))).dependency, true);
+  });
+
   test('semantic-release applies shared patch floor despite skip markers, without unrelated bumps', async (t) => {
     const {
       cwd, remote, git, commit,
@@ -174,6 +190,17 @@ if (!isMainThread) {
     assert.doesNotMatch(fix.nextRelease.notes, /unrelated feature/);
     commit('tools/apps/msm/app.js', 'breaking', 'feat!: incompatible app change');
     assert.equal((await runRelease(cwd, remote, 'group-msm')).nextRelease.version, '2.0.0');
+  });
+
+  test('GitHub API pagination collects every page and reports failures', async () => {
+    const calls = [];
+    const fetcher = async (url) => {
+      calls.push(url);
+      return { ok: true, json: async () => (calls.length === 1 ? Array(100).fill({}) : [{ name: 'last' }]) };
+    };
+    assert.equal((await githubPages('https://api.example/tags', 'token', fetcher)).length, 101);
+    assert.match(calls[1], /page=2/);
+    await assert.rejects(githubPages('https://api.example/tags', 'token', async () => ({ ok: false, status: 403 })), /403/);
   });
 
   test('recovery requires published releases and matching local tags', async () => {
