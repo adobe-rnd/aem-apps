@@ -32,14 +32,11 @@ In your pull request, outline:
 * What the changes intend
 * How they change the existing code
 * If (and what) they breaks
-* Start the pull request with the GitHub issue ID, e.g. #123
+* Use a conventional pull request title, such as `fix(msm): correct the source path`, and reference the issue in the description
 
 Lastly, please follow the [pull request template](.github/pull_request_template.md) when submitting a pull request!
 
-Each commit message that is not part of a pull request:
-
-* Should contain the issue ID like `#123`
-* Can contain the tag `[trivial]` for trivial changes that don't relate to an issue
+Squash merge pull requests and use the pull request title as the commit subject. Semantic release uses conventional commit types to select versions: `fix` for patches, `feat` for minor versions, and a breaking-change marker for major versions. Direct commits to `main` must also use conventional commit messages. Include an issue reference such as `#123` where applicable.
 
 
 
