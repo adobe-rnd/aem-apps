@@ -76,36 +76,31 @@ function fixture(t) {
 
 const target = (id) => targets.find((entry) => entry.id === id);
 const logger = { log() {} };
-function context(cwd, commits, lastRelease = { version: '1.0.0', gitTag: 'release/app-msm/v1.0.0' }) {
+function context(cwd, commits, lastRelease = { version: '1.0.0', gitTag: 'release/group-msm/v1.0.0' }) {
   return {
     cwd,
     commits,
     lastRelease,
     logger,
-    nextRelease: { version: '1.1.0', gitTag: 'release/app-msm/v1.1.0' },
+    nextRelease: { version: '1.1.0', gitTag: 'release/group-msm/v1.1.0' },
     options: { repositoryUrl: 'https://github.com/example/repo.git' },
   };
 }
 
-test('manifest includes 20 unique targets and exact dependency consumers', () => {
-  assert.equal(targets.length, 20);
-  assert.equal(new Set(targets.map(({ id }) => id)).size, 20);
+test('manifest includes 14 unique targets and exact dependency consumers', () => {
+  assert.equal(targets.length, 14);
+  assert.equal(new Set(targets.map(({ id }) => id)).size, 14);
   const inventory = {
-    'tools/shared/hlx6.js': ['app-publish-requests-inbox', 'app-publish-requests-inbox-v2',
-      'app-publish-requests-setup', 'plugin-fragments', 'plugin-request-for-publish',
-      'plugin-request-for-publish-v2'],
-    'tools/shared/da-folder.js': ['app-publish-requests-inbox', 'app-publish-requests-inbox-v2',
-      'plugin-request-for-publish', 'plugin-request-for-publish-v2'],
-    'tools/deps/lit/dist/index.js': ['app-msm', 'app-publish-requests-inbox',
-      'app-publish-requests-inbox-v2', 'app-publish-requests-setup', 'app-schema-editor', 'app-tags',
-      'plugin-developer', 'plugin-msm', 'plugin-request-for-publish',
-      'plugin-request-for-publish-v2', 'plugin-snapshots'],
-    'tools/deps/rum.js': ['app-msm', 'app-publish-requests-inbox', 'app-publish-requests-inbox-v2',
-      'app-publish-requests-setup', 'app-schema-editor', 'plugin-request-for-publish',
-      'plugin-request-for-publish-v2', 'plugin-snapshots'],
+    'tools/shared/hlx6.js': ['group-request-publish', 'group-request-publish-v2',
+      'app-publish-requests-setup', 'plugin-fragments'],
+    'tools/shared/da-folder.js': ['group-request-publish', 'group-request-publish-v2'],
+    'tools/deps/lit/dist/index.js': ['group-msm', 'group-request-publish', 'group-request-publish-v2',
+      'app-publish-requests-setup', 'app-schema-editor', 'group-tags', 'plugin-developer', 'plugin-snapshots'],
+    'tools/deps/rum.js': ['group-msm', 'group-request-publish', 'group-request-publish-v2',
+      'app-publish-requests-setup', 'app-schema-editor', 'plugin-snapshots'],
     'tools/deps/da-sc-sdk/dist/index.js': ['app-schema-editor'],
-    'tools/apps/tags/taxonomy.js': ['plugin-tags'],
-    'tools/apps/msm/core/': ['plugin-msm'],
+    'tools/apps/tags/taxonomy.js': ['group-tags'],
+    'tools/apps/msm/core/': ['group-msm'],
   };
   assert.equal(shared.length, Object.keys(inventory).length);
   shared.forEach(({ path, consumers }) => {
@@ -114,16 +109,54 @@ test('manifest includes 20 unique targets and exact dependency consumers', () =>
       .map(({ id }) => id).sort();
     assert.deepEqual(actual, [...consumers].sort());
     consumers.forEach((id) => assert.ok(target(id), id));
+    assert.equal(new Set(consumers).size, consumers.length);
   });
-  assert.equal(classify(target('app-workfront'), ['tools/apps/workfront/cors/worker.js']).owned, false);
-  assert.equal(classify(target('proxy-workfront-cors'), ['tools/apps/workfront/cors/worker.js']).owned, true);
-  assert.equal(classify(target('app-workfront'), ['tools/apps/workfront/adobeio/actions/proxy/index.js']).owned, false);
-  assert.equal(classify(target('proxy-workfront-adobeio'), ['tools/apps/workfront/adobeio/actions/proxy/index.js']).owned, true);
-  assert.equal(classify(target('app-msm'), ['tools/apps/msm-other/a.js']).owned, false);
-  assert.equal(classify(target('plugin-tags'), ['tools/apps/tags/taxonomy.js.bak']).dependency, false);
+  assert.equal(classify(target('group-msm'), ['tools/apps/msm-other/a.js']).owned, false);
+  assert.equal(classify(target('group-tags'), ['tools/apps/tags/taxonomy.js.bak']).dependency, false);
 });
 
-test('git attribution covers root, rename, delete, nested ownership and shared fanout', (t) => {
+test('each paired app and plugin belongs only to its group; setup remains separate', () => {
+  const groups = {
+    'group-msm': ['tools/apps/msm/a.js', 'tools/plugins/msm/a.js'],
+    'group-tags': ['tools/apps/tags/a.js', 'tools/plugins/tags/a.js'],
+    'group-request-publish': ['tools/apps/publish-requests-inbox/a.js', 'tools/plugins/request-for-publish/a.js'],
+    'group-request-publish-v2': ['tools/apps/publish-requests-inbox-v2/a.js', 'tools/plugins/request-for-publish-v2/a.js'],
+    'app-publish-requests-setup': ['tools/apps/publish-requests-setup/a.js'],
+  };
+  Object.entries(groups).forEach(([id, paths]) => {
+    paths.forEach((path) => {
+      const owners = targets.filter((entry) => classify(entry, [path]).owned)
+        .map((entry) => entry.id);
+      assert.deepEqual(owners, [id]);
+    });
+    const owners = targets.filter((entry) => classify(entry, paths).owned).map((entry) => entry.id);
+    assert.deepEqual(owners, [id]);
+  });
+  ['tools/apps/msm/core/index.js', 'tools/apps/tags/taxonomy.js'].forEach((path) => {
+    const classified = targets.filter((entry) => {
+      const { owned, dependency } = classify(entry, [path]);
+      return owned || dependency;
+    });
+    assert.equal(classified.length, 1);
+    assert.deepEqual(classify(classified[0], [path]), { owned: true, dependency: true });
+  });
+});
+
+test('Workfront proxy examples are not release targets or owned dependencies', () => {
+  ['tools/apps/workfront/cors/worker.js', 'tools/apps/workfront/adobeio/actions/proxy/index.js']
+    .forEach((path) => {
+      assert.deepEqual(targets.filter((entry) => {
+        const { owned, dependency } = classify(entry, [path]);
+        return owned || dependency;
+      }), []);
+    });
+  assert.deepEqual(
+    classify(target('app-workfront'), ['tools/apps/workfront/workfront.js']),
+    { owned: true, dependency: false },
+  );
+});
+
+test('git attribution covers root, rename, delete, exclusions and shared fanout', (t) => {
   const { cwd, commit } = fixture(t);
   const initial = commit({ 'tools/apps/workfront/a.js': 'a', 'tools/shared/hlx6.js': 'x' }, 'feat: initial');
   assert.deepEqual(commitPaths(cwd, initial.hash).sort(), ['tools/apps/workfront/a.js', 'tools/shared/hlx6.js']);
@@ -131,12 +164,12 @@ test('git attribution covers root, rename, delete, nested ownership and shared f
   const paths = commitPaths(cwd, rename.hash);
   assert.deepEqual(paths.sort(), ['tools/apps/workfront/a.js', 'tools/apps/workfront/cors/a.js']);
   assert.equal(classify(target('app-workfront'), paths).owned, true);
-  assert.equal(classify(target('proxy-workfront-cors'), paths).owned, true);
+  assert.equal(classify(target('app-workfront'), ['tools/apps/workfront/cors/a.js']).owned, false);
   const removed = commit({ 'tools/apps/workfront/cors/a.js': 'a' }, 'chore: remove runtime', rename.hash);
   const removedPaths = commitPaths(cwd, removed.hash);
   assert.deepEqual(removedPaths, ['tools/shared/hlx6.js']);
   assert.equal(classify(target('plugin-fragments'), removedPaths).dependency, true);
-  assert.equal(classify(target('plugin-msm'), removedPaths).dependency, false);
+  assert.equal(classify(target('group-msm'), removedPaths).dependency, false);
 });
 
 test('analyzer filters other targets and honors conventional versions and shared patch floor', async (t) => {
@@ -146,23 +179,58 @@ test('analyzer filters other targets and honors conventional versions and shared
   const otherFeat = commit({ 'tools/apps/msm/a.js': 'b', 'tools/apps/tags/a.js': 'x' }, 'feat: other feature', ownFix.hash);
   const sharedChore = commit({ 'tools/apps/msm/a.js': 'b', 'tools/apps/tags/a.js': 'x', 'tools/deps/rum.js': 'a' }, 'chore: shared runtime', otherFeat.hash);
   const breaking = commit({ 'tools/apps/msm/a.js': 'c', 'tools/apps/tags/a.js': 'x', 'tools/deps/rum.js': 'a' }, 'feat!: incompatible change', sharedChore.hash);
-  const plugin = createAttributionPlugin(target('app-msm'));
+  const plugin = createAttributionPlugin(target('group-msm'));
   assert.equal(await plugin.analyzeCommits({}, context(cwd, [first])), null);
   assert.equal(await plugin.analyzeCommits({}, context(cwd, [otherFeat])), null);
   assert.equal(await plugin.analyzeCommits({}, context(cwd, [ownFix, otherFeat])), 'patch');
   assert.equal(await plugin.analyzeCommits({}, context(cwd, [sharedChore])), 'patch');
   assert.equal(await plugin.analyzeCommits({}, context(cwd, [breaking])), 'major');
-  assert.equal(await createAttributionPlugin(target('app-tags')).analyzeCommits({}, context(cwd, [otherFeat])), 'minor');
+  assert.equal(await createAttributionPlugin(target('group-tags')).analyzeCommits({}, context(cwd, [otherFeat])), 'minor');
   const notes = await plugin.generateNotes({}, context(cwd, [ownFix, otherFeat, sharedChore]));
   assert.match(notes, /app correction/);
   assert.match(notes, /shared runtime/);
   assert.doesNotMatch(notes, /other feature/);
 });
 
+test('each group releases once for either or both sides and retains the shared runtime floor', async (t) => {
+  const { cwd, commit } = fixture(t);
+  const groups = [
+    ['group-msm', 'tools/apps/msm/a.js', 'tools/plugins/msm/a.js'],
+    ['group-tags', 'tools/apps/tags/a.js', 'tools/plugins/tags/a.js'],
+    ['group-request-publish', 'tools/apps/publish-requests-inbox/a.js', 'tools/plugins/request-for-publish/a.js'],
+    ['group-request-publish-v2', 'tools/apps/publish-requests-inbox-v2/a.js', 'tools/plugins/request-for-publish-v2/a.js'],
+  ];
+  await Promise.all(groups.map(async ([id, app, pluginPath]) => {
+    const initial = commit({ [app]: 'a', [pluginPath]: 'a' }, 'chore: initial');
+    const appFix = commit({ [app]: 'b', [pluginPath]: 'a' }, 'fix: app fix', initial.hash);
+    const pluginFeat = commit({ [app]: 'b', [pluginPath]: 'b' }, 'feat: plugin feature', appFix.hash);
+    const both = commit({ [app]: 'c', [pluginPath]: 'c' }, 'fix: both sides', pluginFeat.hash);
+    const attribution = createAttributionPlugin(target(id));
+    assert.equal(await attribution.analyzeCommits({}, context(cwd, [appFix])), 'patch', id);
+    assert.equal(await attribution.analyzeCommits({}, context(cwd, [pluginFeat])), 'minor', id);
+    assert.equal(await attribution.analyzeCommits({}, context(cwd, [both])), 'patch', id);
+    assert.equal(targets.filter((entry) => classify(entry, [app, pluginPath]).owned).length, 1);
+    const notes = await attribution.generateNotes({}, context(cwd, [appFix, pluginFeat, both]));
+    assert.match(notes, /app fix/);
+    assert.match(notes, /plugin feature/);
+    assert.equal((notes.match(/both sides/g) || []).length, 1);
+  }));
+  await Promise.all([['group-msm', 'tools/apps/msm/core/index.js'],
+    ['group-tags', 'tools/apps/tags/taxonomy.js']].map(async ([id, path]) => {
+    const sharedChore = commit({ [path]: 'a' }, 'chore: group runtime');
+    assert.equal(await createAttributionPlugin(target(id)).analyzeCommits({}, context(cwd, [sharedChore])), 'patch');
+  }));
+  const proxy = commit({
+    'tools/apps/workfront/cors/worker.js': 'a',
+    'tools/apps/workfront/adobeio/actions/proxy/index.js': 'a',
+  }, 'feat: proxy examples');
+  assert.equal(await createAttributionPlugin(target('app-workfront')).analyzeCommits({}, context(cwd, [proxy])), null);
+});
+
 test('first release is 1.0.0 baseline even without qualifying commits', async (t) => {
   const { cwd, commit } = fixture(t);
   const unrelated = commit({ 'other.txt': 'x' }, 'chore: unrelated');
-  const plugin = createAttributionPlugin(target('app-msm'));
+  const plugin = createAttributionPlugin(target('group-msm'));
   const ctx = context(cwd, [unrelated], {});
   assert.equal(await plugin.analyzeCommits({}, ctx), 'patch');
   const notes = await plugin.generateNotes({}, ctx);
@@ -172,13 +240,13 @@ test('first release is 1.0.0 baseline even without qualifying commits', async (t
 });
 
 test('release engine uses only GitHub and detects incomplete or inconsistent releases', () => {
-  const opts = releaseOptions(target('app-msm'), 'owner/repo');
-  assert.equal(opts.tagFormat, ['release/app-msm/v$', '{version}'].join(''));
+  const opts = releaseOptions(target('group-msm'), 'owner/repo');
+  assert.equal(opts.tagFormat, ['release/group-msm/v$', '{version}'].join(''));
   assert.deepEqual(opts.branches, ['main']);
   assert.equal(opts.plugins[1][0], '@semantic-release/github');
   assert.equal(opts.plugins[1][1].successCommentCondition, false);
   assert.equal(opts.plugins[1][1].failCommentCondition, false);
-  const tag = 'release/app-msm/v1.0.0';
+  const tag = 'release/group-msm/v1.0.0';
   assert.throws(() => validateReleaseState([tag], [tag], []), /Recreate each release.*Do not move or delete tags/);
   assert.throws(() => validateReleaseState([tag], [tag], [{ tag_name: tag, draft: true }]), /without published/);
   assert.throws(() => validateReleaseState([tag], [], [{ tag_name: tag }]), /fresh full-history checkout/);

@@ -57,9 +57,11 @@ npm run license:remove
 
 ## Releases
 
-Apps, plugins, and the two Workfront proxies have independent GitHub releases. Tags use the format `release/<target>/v<version>`, such as `release/app-msm/v1.0.0`. Releases record source snapshots; existing app URLs still serve main-branch code and are not version-pinned.
+There are 14 independently versioned GitHub release targets. MSM, Tags, Request Publish v1, and Request Publish v2 each group their app and plugin into one target; changes to either side release the group together. The Request Publish setup app and the remaining standalone apps and plugins have separate targets. The Workfront Cloudflare and Adobe I/O proxies are examples, not release targets; changes only to these examples do not release the Workfront plugin.
 
-After checks pass on `main`, the release job creates missing 1.0.0 baselines. Later releases use conventional commit types: `fix` produces a patch, `feat` a minor version, and breaking changes a major version. Changes to shared runtime dependencies release each mapped consumer, with at least a patch bump. The dependency map and target IDs live in [`scripts/releases/targets.mjs`](scripts/releases/targets.mjs). Update that map and its tests when adding a target or changing shared imports.
+Tags use the format `release/<target>/v<version>`, such as `release/group-msm/v1.0.0`, `release/group-tags/v1.0.0`, `release/group-request-publish/v1.0.0`, and `release/group-request-publish-v2/v1.0.0`. Releases record source snapshots; existing app URLs still serve main-branch code and are not version-pinned.
+
+After checks pass on `main`, the release job creates missing 1.0.0 baselines. Later releases use conventional commit types: `fix` produces a patch, `feat` a minor version, and breaking changes a major version. Changes to shared runtime dependencies release each mapped consumer, with at least a patch bump. The dependency map and target IDs live in [`scripts/releases/targets.mjs`](scripts/releases/targets.mjs). Update the target paths, exclusions, dependency map, and tests when adding a target or changing shared imports.
 
 If a run fails after creating a tag but before publishing its GitHub release, recreate the release for the existing tag with accurate notes, then retry the workflow. Do not move or delete the tag. A partially completed baseline run can result in different baseline snapshots if `main` advances before retry; each baseline describes the snapshot at its own tag. The release job also fails if `main` advances during a run; retry from a fresh checkout.
 

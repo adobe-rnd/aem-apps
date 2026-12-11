@@ -13,42 +13,49 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 */
-const apps = [
-  'findreplace-pro', 'msm', 'publish-requests-inbox', 'publish-requests-inbox-v2',
-  'publish-requests-setup', 'schema-editor', 'tags', 'workfront',
-];
-
+const apps = ['findreplace-pro', 'publish-requests-setup', 'schema-editor'];
 const plugins = [
-  'anchor-links', 'cug', 'developer', 'fragments', 'media-library', 'msm',
-  'request-for-publish', 'request-for-publish-v2', 'snapshots', 'tags',
+  'anchor-links', 'cug', 'developer', 'fragments', 'media-library', 'snapshots',
 ];
 
 export const targets = [
-  ...apps.map((name) => ({ id: `app-${name}`, path: `tools/apps/${name}/` })),
-  ...plugins.map((name) => ({ id: `plugin-${name}`, path: `tools/plugins/${name}/` })),
-  { id: 'proxy-workfront-cors', path: 'tools/apps/workfront/cors/' },
-  { id: 'proxy-workfront-adobeio', path: 'tools/apps/workfront/adobeio/' },
+  ...apps.map((name) => ({ id: `app-${name}`, paths: [`tools/apps/${name}/`] })),
+  ...plugins.map((name) => ({ id: `plugin-${name}`, paths: [`tools/plugins/${name}/`] })),
+  {
+    id: 'app-workfront',
+    paths: ['tools/apps/workfront/'],
+    exclude: ['tools/apps/workfront/cors/', 'tools/apps/workfront/adobeio/'],
+  },
+  { id: 'group-msm', paths: ['tools/apps/msm/', 'tools/plugins/msm/'] },
+  { id: 'group-tags', paths: ['tools/apps/tags/', 'tools/plugins/tags/'] },
+  {
+    id: 'group-request-publish',
+    paths: ['tools/apps/publish-requests-inbox/', 'tools/plugins/request-for-publish/'],
+  },
+  {
+    id: 'group-request-publish-v2',
+    paths: ['tools/apps/publish-requests-inbox-v2/', 'tools/plugins/request-for-publish-v2/'],
+  },
 ];
 
-const inboxes = ['app-publish-requests-inbox', 'app-publish-requests-inbox-v2'];
-const requests = ['plugin-request-for-publish', 'plugin-request-for-publish-v2'];
+const requests = ['group-request-publish', 'group-request-publish-v2'];
 
 export const shared = [
-  { path: 'tools/shared/hlx6.js', consumers: [...inboxes, 'app-publish-requests-setup', 'plugin-fragments', ...requests] },
-  { path: 'tools/shared/da-folder.js', consumers: [...inboxes, ...requests] },
+  { path: 'tools/shared/hlx6.js', consumers: [...requests, 'app-publish-requests-setup', 'plugin-fragments'] },
+  { path: 'tools/shared/da-folder.js', consumers: requests },
   {
     path: 'tools/deps/lit/dist/index.js',
-    consumers: ['app-msm', ...inboxes, 'app-publish-requests-setup', 'app-schema-editor', 'app-tags',
-      'plugin-developer', 'plugin-msm', ...requests, 'plugin-snapshots'],
+    consumers: ['group-msm', ...requests, 'app-publish-requests-setup', 'app-schema-editor', 'group-tags',
+      'plugin-developer', 'plugin-snapshots'],
   },
   {
     path: 'tools/deps/rum.js',
-    consumers: ['app-msm', ...inboxes, 'app-publish-requests-setup', 'app-schema-editor',
-      ...requests, 'plugin-snapshots'],
+    consumers: ['group-msm', ...requests, 'app-publish-requests-setup', 'app-schema-editor',
+      'plugin-snapshots'],
   },
   { path: 'tools/deps/da-sc-sdk/dist/index.js', consumers: ['app-schema-editor'] },
-  { path: 'tools/apps/tags/taxonomy.js', consumers: ['plugin-tags'] },
-  { path: 'tools/apps/msm/core/', consumers: ['plugin-msm'] },
+  { path: 'tools/apps/tags/taxonomy.js', consumers: ['group-tags'] },
+  { path: 'tools/apps/msm/core/', consumers: ['group-msm'] },
 ];
 
 export function matchesPath(path, pattern) {
@@ -56,9 +63,8 @@ export function matchesPath(path, pattern) {
 }
 
 export function classify(target, paths) {
-  const nested = targets.filter((other) => other.id !== target.id && other.path.startsWith(target.path));
-  const owned = paths.some((path) => matchesPath(path, target.path)
-    && !nested.some((other) => matchesPath(path, other.path)));
+  const owned = paths.some((path) => target.paths.some((pattern) => matchesPath(path, pattern))
+    && !(target.exclude || []).some((pattern) => matchesPath(path, pattern)));
   const dependency = paths.some((path) => shared.some((entry) => entry.consumers.includes(target.id)
     && matchesPath(path, entry.path)));
   return { owned, dependency };
