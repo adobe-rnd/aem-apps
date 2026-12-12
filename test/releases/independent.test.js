@@ -66,6 +66,7 @@ function fixture(t) {
 
 async function releaseInWorker(cwd, remote, id) {
   const sink = new Writable({ write(chunk, encoding, callback) { callback(); } });
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GITHUB_')));
   return semanticRelease({
     branches: ['main'],
     repositoryUrl: pathToFileURL(remote).href,
@@ -74,7 +75,7 @@ async function releaseInWorker(cwd, remote, id) {
     dryRun: true,
     ci: false,
   }, {
-    cwd, env: { ...process.env, CI: 'false' }, stdout: sink, stderr: sink,
+    cwd, env: { ...env, CI: 'false' }, stdout: sink, stderr: sink,
   });
 }
 
@@ -120,7 +121,7 @@ if (!isMainThread) {
     const inventory = {
       'tools/shared/hlx6.js': ['group-request-publish', 'group-request-publish-v2', 'app-publish-requests-setup', 'plugin-fragments'],
       'tools/shared/da-folder.js': ['group-request-publish', 'group-request-publish-v2'],
-      'tools/deps/lit/dist/index.js': ['group-msm', 'group-request-publish', 'group-request-publish-v2', 'app-publish-requests-setup', 'app-schema-editor', 'group-tags', 'plugin-developer', 'plugin-snapshots'],
+      'tools/deps/lit/dist/index.js': ['group-msm', 'group-request-publish', 'group-request-publish-v2', 'app-publish-requests-setup', 'app-schema-editor', 'app-workfront', 'group-tags', 'plugin-developer', 'plugin-snapshots'],
       'tools/deps/rum.js': ['group-msm', 'group-request-publish', 'group-request-publish-v2', 'app-publish-requests-setup', 'app-schema-editor', 'plugin-snapshots'],
       'tools/deps/da-sc-sdk/dist/index.js': ['app-schema-editor'],
       'tools/apps/tags/taxonomy.js': ['group-tags'],
@@ -149,6 +150,18 @@ if (!isMainThread) {
     git('rm', 'tools/shared/hlx6.js');
     git('-c', 'core.hooksPath=/dev/null', 'commit', '-m', 'chore: remove runtime');
     assert.equal(classify(target('plugin-fragments'), commitPaths(cwd, git('rev-parse', 'HEAD'))).dependency, true);
+  });
+
+  test('merge attribution excludes changes already on the first parent', (t) => {
+    const { cwd, git, commit } = fixture(t);
+    commit('initial.txt', 'initial', 'chore: initial');
+    git('checkout', '-b', 'topic');
+    commit('tools/apps/msm/app.js', 'topic', 'feat: update msm');
+    git('checkout', 'main');
+    commit('tools/shared/hlx6.js', 'main', 'fix: update shared runtime');
+    git('-c', 'core.hooksPath=/dev/null', 'merge', '--no-ff', 'topic', '-m', 'Merge topic');
+    const paths = commitPaths(cwd, git('rev-parse', 'HEAD'));
+    assert.deepEqual(paths, ['tools/apps/msm/app.js']);
   });
 
   test('semantic-release applies shared patch floor despite skip markers, without unrelated bumps', async (t) => {

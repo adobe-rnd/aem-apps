@@ -45,8 +45,8 @@ export const shared = [
   { path: 'tools/shared/da-folder.js', consumers: requests },
   {
     path: 'tools/deps/lit/dist/index.js',
-    consumers: ['group-msm', ...requests, 'app-publish-requests-setup', 'app-schema-editor', 'group-tags',
-      'plugin-developer', 'plugin-snapshots'],
+    consumers: ['group-msm', ...requests, 'app-publish-requests-setup', 'app-schema-editor', 'app-workfront',
+      'group-tags', 'plugin-developer', 'plugin-snapshots'],
   },
   {
     path: 'tools/deps/rum.js',

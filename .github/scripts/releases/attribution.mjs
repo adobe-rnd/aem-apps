@@ -22,8 +22,10 @@ const conventional = { preset: 'conventionalcommits' };
 const skipRelease = /\[skip\s+release]|\[release\s+skip]/i;
 
 export function commitPaths(cwd, hash) {
+  const parents = execFileSync('git', ['show', '-s', '--format=%P', hash], { cwd, encoding: 'utf8' }).trim().split(' ').filter(Boolean);
+  const revisions = parents.length > 1 ? [parents[0], hash] : [hash];
   const output = execFileSync('git', [
-    'diff-tree', '--root', '-m', '-r', '--no-commit-id', '--no-renames', '--name-only', '-z', hash,
+    'diff-tree', '--root', '-r', '--no-commit-id', '--no-renames', '--name-only', '-z', ...revisions,
   ], { cwd, encoding: 'utf8' });
   return [...new Set(output.split('\0').filter(Boolean))];
 }
