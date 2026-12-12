@@ -4,7 +4,8 @@ A Cloudflare Worker that lets the Workfront plugin call its configured Workfront
 
 - Only forwards `/attask/api/vX.Y/...` paths to the fixed `WORKFRONT_ORIGIN`; it is not an open proxy.
 - Only answers requests whose `Origin` is in `ALLOWED_ORIGINS` (exact match, or `*` for one hostname label).
-- Allows `GET`, `POST`, `PUT` and preflight `OPTIONS` with the `Authorization` and `Content-Type` headers.
+- Allows `GET`, `POST`, `PUT` and preflight `OPTIONS` with the `Authorization`, `Content-Type`, and `X-Workfront-Origin` headers.
+- Accepts but ignores the app's `X-Workfront-Origin` routing header; this Worker still uses the fixed `WORKFRONT_ORIGIN`. Use the Adobe I/O proxy for request-selected tenants without proxy-specific environment variables.
 - Forwards only `Authorization`, `Content-Type` and `Accept`; no cookies or credentials are stored. Upstream redirects are rejected.
 
 ## Configure

@@ -17,41 +17,25 @@
 /* global globalThis */
 /* eslint-disable no-underscore-dangle -- I/O Runtime passes the raw request as __ow_* params. */
 const ALLOWED_METHODS = 'GET, POST, PUT, OPTIONS';
-const ALLOWED_HEADERS = 'Authorization, Content-Type';
+const ALLOWED_HEADERS = 'Authorization, Content-Type, X-Workfront-Origin';
 const API_PATH = /^\/attask\/api\/v\d+\.\d+\//;
 // raw-http passes form bodies as plain strings and JSON bodies base64-encoded.
 const FORM_BODY = /^application\/x-www-form-urlencoded\s*(;|$)/i;
 const JSON_BODY = /^application\/json\s*(;|$)/i;
 
-function parseOrigins(value = '') {
-  return value.split(',').map((origin) => origin.trim()).filter(Boolean);
-}
-
-function isAllowedOrigin(origin, allowed) {
-  if (!origin) return false;
-  return allowed.some((pattern) => {
-    if (pattern === origin) return true;
-    if (!pattern.includes('*')) return false;
-    // "*" matches exactly one hostname label, e.g. https://*.aem.page
-    const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[a-z0-9-]+');
-    return new RegExp(`^${escaped}$`, 'i').test(origin);
-  });
-}
-
-function corsHeaders(origin) {
+function corsHeaders() {
   return {
-    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': ALLOWED_METHODS,
     'Access-Control-Allow-Headers': ALLOWED_HEADERS,
     'Access-Control-Max-Age': '86400',
-    Vary: 'Origin',
   };
 }
 
-function reject(statusCode, message, origin) {
+function reject(statusCode, message) {
   return {
     statusCode,
-    headers: { 'Content-Type': 'application/json', ...(origin ? corsHeaders(origin) : {}) },
+    headers: { 'Content-Type': 'application/json', ...corsHeaders() },
     body: JSON.stringify({ error: { message } }),
   };
 }
@@ -65,26 +49,28 @@ function decodeBody(body, contentType = '') {
 async function main(params) {
   const headers = params.__ow_headers || {};
   const method = (params.__ow_method || 'get').toUpperCase();
-  const { origin } = headers;
-  const corsOrigin = isAllowedOrigin(origin, parseOrigins(params.ALLOWED_ORIGINS)) ? origin : null;
-
-  if (!corsOrigin) return reject(403, 'Origin not allowed.');
-  if (method === 'OPTIONS') return { statusCode: 204, headers: corsHeaders(corsOrigin) };
-  if (!['GET', 'POST', 'PUT'].includes(method)) return reject(405, 'Method not allowed.', corsOrigin);
+  if (method === 'OPTIONS') return { statusCode: 204, headers: corsHeaders() };
+  if (!['GET', 'POST', 'PUT'].includes(method)) return reject(405, 'Method not allowed.');
 
   let upstreamUrl;
   try {
-    upstreamUrl = new URL(new URL(params.WORKFRONT_ORIGIN).origin);
+    const target = new URL(headers['x-workfront-origin']);
+    if (target.protocol !== 'https:' || !target.hostname.endsWith('.workfront.com')
+      || target.username || target.password || target.port
+      || target.pathname !== '/' || target.search || target.hash) {
+      return reject(400, 'A valid HTTPS Workfront origin is required.');
+    }
+    upstreamUrl = new URL(target.origin);
   } catch {
-    return reject(500, 'The proxy is not configured.', corsOrigin);
+    return reject(400, 'A valid HTTPS Workfront origin is required.');
   }
   // Setting pathname keeps the tenant host and resolves "..", so the final path is checked.
   upstreamUrl.pathname = params.__ow_path || '/';
-  if (!API_PATH.test(upstreamUrl.pathname)) return reject(404, 'Not found.', corsOrigin);
+  if (!API_PATH.test(upstreamUrl.pathname)) return reject(404, 'Not found.');
   if (params.__ow_query) upstreamUrl.search = params.__ow_query;
 
   if (!/^Bearer \S+$/.test(headers.authorization || '')) {
-    return reject(401, 'A bearer token is required.', corsOrigin);
+    return reject(401, 'A bearer token is required.');
   }
   const forwarded = { authorization: headers.authorization };
   if (headers['content-type']) forwarded['content-type'] = headers['content-type'];
@@ -93,7 +79,7 @@ async function main(params) {
   let body;
   if (method !== 'GET' && params.__ow_body) {
     body = decodeBody(params.__ow_body, headers['content-type']);
-    if (body === null) return reject(415, 'Only form or JSON request bodies are supported.', corsOrigin);
+    if (body === null) return reject(415, 'Only form or JSON request bodies are supported.');
   }
 
   let upstream;
@@ -105,17 +91,17 @@ async function main(params) {
       redirect: 'manual',
     });
   } catch {
-    return reject(502, 'Workfront could not be reached.', corsOrigin);
+    return reject(502, 'Workfront could not be reached.');
   }
 
   if (upstream.status >= 300 && upstream.status < 400) {
-    return reject(502, 'Workfront returned an unexpected redirect.', corsOrigin);
+    return reject(502, 'Workfront returned an unexpected redirect.');
   }
 
   return {
     statusCode: upstream.status,
     headers: {
-      ...corsHeaders(corsOrigin),
+      ...corsHeaders(),
       'Content-Type': upstream.headers.get('Content-Type') || 'application/json',
       'Cache-Control': 'no-store',
     },
@@ -123,4 +109,4 @@ async function main(params) {
   };
 }
 
-module.exports = { main, isAllowedOrigin };
+module.exports = { main };

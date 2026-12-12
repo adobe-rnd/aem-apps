@@ -24,6 +24,14 @@ The plugin connects through the official [EW/DA SDK](https://da.live/nx/utils/sd
 - [cors](./cors/README.md): a Cloudflare Worker.
 - [adobeio](./adobeio/README.md): an Adobe App Builder (I/O Runtime) web action, for organizations entitled to App Builder.
 
+The app sends `workfront.origin` in an `X-Workfront-Origin` header on every
+proxied request (never in direct mode). The Adobe I/O proxy validates that header
+as an HTTPS `*.workfront.com` origin on the default port and allows any caller
+origin, so no tenant or CORS environment variables are needed. One deployment
+can serve multiple tenants; Workfront still validates each author's bearer token.
+Deploy the updated proxy before publishing this client. The Cloudflare example
+allows the new header but retains its configured tenant and caller-origin allowlist.
+
 ## Demo mode
 
 Append `?demo` to the app URL (or `&demo` if it already has query

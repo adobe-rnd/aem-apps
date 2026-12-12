@@ -39,7 +39,8 @@ test('proxy mode sends API calls to the proxy but keeps tenant links', async () 
   const client = createWorkfrontClient({
     ...options,
     proxyOrigin: 'https://wf-proxy.example.workers.dev/',
-    fetchImpl: async (url) => {
+    fetchImpl: async (url, init) => {
+      assert.equal(init.headers['X-Workfront-Origin'], options.workfrontOrigin);
       urls.push(url);
       if (isCurrentUser(url)) return response([{ ID: 'alex', name: 'Alex' }]);
       if (url.includes('/task/')) return response([task]);
@@ -79,6 +80,7 @@ test('catalog calls the tenant API with the host bearer token and normalizes rec
       assert.equal(init.credentials, 'omit');
       assert.equal(init.headers.Authorization, 'Bearer ims-access-token');
       assert.equal(init.headers.SessionID, undefined);
+      assert.equal(init.headers['X-Workfront-Origin'], undefined);
       assert.match(url, /^https:\/\/northstar\.my\.workfront\.com\/attask\/api\/v21\.0\//);
       if (isCurrentUser(url)) {
         return response([{
