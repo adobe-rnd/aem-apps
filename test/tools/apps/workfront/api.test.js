@@ -386,6 +386,7 @@ test('new write operations surface permission failures and flag unconfirmed resp
           return failure === 'permission' ? response(null, 403) : response({ ID: 'task-1' });
         },
       });
+
       await assert.rejects(operation(client), (error) => (failure === 'permission'
         ? error.status === 403 && !error.uncertain : error.uncertain));
       assert.equal(calls, 1);
@@ -394,6 +395,99 @@ test('new write operations surface permission failures and flag unconfirmed resp
   /* eslint-enable no-restricted-syntax, no-await-in-loop */
 });
 
+test('mention directory paginates all users and groups and includes home and other group members', async () => {
+  const calls = [];
+  const client = createWorkfrontClient({
+    ...options,
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      calls.push(parsed);
+      const offset = Number(parsed.searchParams.get('$$FIRST'));
+      if (parsed.pathname.includes('/user/')) {
+        if (offset) return response([{ ID: 'other', name: 'Other member', userGroups: [{ groupID: 'group-100' }] }]);
+        return response(Array.from({ length: 100 }, (_, index) => ({
+          ID: `user-${index}`, name: `User ${index}`, homeGroupID: 'group-100',
+        })));
+      }
+      return response(offset ? [{ ID: 'group-100', name: 'Marketing' }]
+        : Array.from({ length: 100 }, (_, index) => ({ ID: `group-${index}`, name: `Group ${index}` })));
+    },
+  });
+  const targets = await client.loadMentionTargets();
+  assert.equal(targets.filter((target) => target.type === 'user').length, 101);
+  assert.equal(targets.filter((target) => target.type === 'group').length, 101);
+  assert.equal(targets.find((target) => target.id === 'group-100').memberIds.length, 101);
+  assert.ok(calls.every((url) => url.searchParams.get('$$LIMIT') === '100'));
+  assert.ok(calls.some((url) => url.searchParams.get('fields') === 'ID,name,homeGroupID,userGroups:groupID'));
+  await client.loadMentionTargets();
+  assert.equal(calls.length, 4);
+});
+
+test('mention tags and note text are posted atomically with deduplicated group recipients', async () => {
+  let writes = 0;
+  const client = createWorkfrontClient({
+    ...options,
+    fetchImpl: async (url, init) => {
+      if (url.includes('/user/search')) {
+        return response([
+          { ID: 'alex', name: 'Alex', homeGroupID: 'marketing' },
+          { ID: 'sam', name: 'Sam', userGroups: [{ groupID: 'marketing' }, { groupID: 'design' }] },
+        ]);
+      }
+      if (url.includes('/group/search')) {
+        return response([
+          { ID: 'marketing', name: 'Marketing' }, { ID: 'design', name: 'Design' },
+        ]);
+      }
+      writes += 1;
+      assert.equal(init.method, 'POST');
+      assert.deepEqual(JSON.parse(init.body.get('updates')), {
+        objID: 'task-1',
+        noteObjCode: 'TASK',
+        noteText: '@Alex @Marketing @Design please review',
+        tags: [
+          { objID: 'alex', objObjCode: 'USER', userID: 'alex' },
+          { objID: 'sam', objObjCode: 'USER', userID: 'sam' },
+        ],
+      });
+      return response({ ID: 'note-1', noteText: '@Alex @Marketing @Design please review' });
+    },
+  });
+  await client.addNote('task-1', '@Alex @Marketing @Design please review', [
+    { id: 'alex', type: 'user' }, { id: 'marketing', type: 'group' }, { id: 'design', type: 'group' },
+  ]);
+  assert.equal(writes, 1);
+});
+
+test('unavailable mentions and groups without accessible members prevent posting', async () => {
+  let writes = 0;
+  const client = createWorkfrontClient({
+    ...options,
+    fetchImpl: async (url, init) => {
+      if (init.method === 'POST') writes += 1;
+      return response(url.includes('/group/search') ? [{ ID: 'empty', name: 'Empty group' }] : []);
+    },
+  });
+  await assert.rejects(client.addNote('task-1', '@Empty group', [{ id: 'empty', type: 'group' }]), /no accessible members/);
+  await assert.rejects(client.addNote('task-1', '@Missing', [{ id: 'missing', type: 'user' }]), /no longer available/);
+  assert.equal(writes, 0);
+});
+
+test('directory errors remain visible and retryable without breaking plain-text updates', async () => {
+  let denied = true;
+  const client = createWorkfrontClient({
+    ...options,
+    fetchImpl: async (url, init) => {
+      if (init.method === 'POST') return response({ ID: 'note-1', noteText: 'Plain update' });
+      if (denied) return response(null, 403);
+      return response(url.includes('/user/search') ? [{ ID: 'alex', name: 'Alex' }] : []);
+    },
+  });
+  await assert.rejects(client.loadMentionTargets(), { status: 403 });
+  assert.equal((await client.addNote('task-1', 'Plain update')).text, 'Plain update');
+  denied = false;
+  assert.deepEqual(await client.loadMentionTargets(), [{ id: 'alex', name: 'Alex', type: 'user' }]);
+});
 test('authentication and permission errors have actionable messages', async () => {
   // Test each status sequentially.
   /* eslint-disable no-restricted-syntax, no-await-in-loop */

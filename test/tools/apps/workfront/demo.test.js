@@ -111,6 +111,7 @@ test('demo catalog supports the existing scopes and exposes no Workfront record 
   ['page', 'site', 'all', 'me', 'completed'].forEach((scope) => {
     assert.ok(filterCatalog(catalog, context, scope).tasks.length, `No demo tasks in ${scope}`);
   });
+
   assert.equal(filterCatalog(catalog, context, 'requested').tasks.length, 0);
   assert.ok(filterCatalog(catalog, context, 'user', 'demo-designer').tasks.length);
   const created = await client.createTask({
@@ -121,6 +122,17 @@ test('demo catalog supports the existing scopes and exposes no Workfront record 
   [...catalog.projects, ...catalog.tasks].forEach((item) => assert.equal(item.url, ''));
 });
 
+test('demo mentions include users and groups and persist deduplicated recipients only in memory', async () => {
+  const client = createDemoClient(page);
+  const targets = await client.loadMentionTargets();
+  const group = targets.find((target) => target.type === 'group');
+  const user = targets.find((target) => target.type === 'user');
+  const catalog = await client.load();
+  const note = await client.addNote(catalog.tasks[0].id, '@Marketing @Demo Author please review', [group, user]);
+  assert.deepEqual(note.recipientIds, group.memberIds);
+  assert.deepEqual((await client.load()).tasks[0].notes[0], note);
+  await assert.rejects(client.addNote(catalog.tasks[0].id, '@Missing', [{ id: 'missing', type: 'user' }]), /available demo user/);
+});
 test('the shared view-only demo task rejects edits and completion but remains readable', async () => {
   const client = createDemoClient(page);
   const catalog = await client.load();

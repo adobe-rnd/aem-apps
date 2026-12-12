@@ -112,6 +112,7 @@ export function createWorkfrontClient({
   }
   const base = `${apiBase}/attask/api/${API_VERSION}`;
   const pendingLinks = new Map();
+  let mentionTargets;
 
   async function request(resource, parameters = {}, method = 'GET') {
     const controller = new AbortController();
@@ -177,6 +178,30 @@ export function createWorkfrontClient({
     return normalize(raw, 'task', origin);
   }
 
+  async function loadMentionTargets() {
+    if (mentionTargets) return mentionTargets;
+    const [users, groups] = await Promise.all([
+      readAll('user', 'ID,name,homeGroupID,userGroups:groupID'),
+      readAll('group', 'ID,name'),
+    ]);
+    if ([...users, ...groups].some((entry) => !entry.ID || typeof entry.name !== 'string')) {
+      throw new WorkfrontError('Workfront returned an incomplete mention directory.');
+    }
+    mentionTargets = [
+      ...users.map((user) => ({ id: user.ID, name: user.name, type: 'user' })),
+      ...groups.map((group) => ({
+        id: group.ID,
+        name: group.name,
+        type: 'group',
+        memberIds: users.filter((user) => user.homeGroupID === group.ID
+          || (user.userGroups || []).some((membership) => membership.groupID === group.ID))
+          .map((user) => user.ID),
+      })),
+    ].sort((first, second) => first.name.localeCompare(second.name)
+      || first.type.localeCompare(second.type));
+    return mentionTargets;
+  }
+
   // Workfront has no conditional writes, so these checks narrow, but cannot close, the race window.
   async function verifyLink(taskId, page) {
     let verified;
@@ -204,7 +229,9 @@ export function createWorkfrontClient({
   return {
     mode: 'live',
     origin,
+    loadMentionTargets,
     async load() {
+      mentionTargets = null;
       const [currentUsers, projects, tasks, users] = await Promise.all([
         request('user/search', { ID: '$$USER.ID', fields: CURRENT_USER_FIELDS }),
         readAll('project', PROJECT_FIELDS),
@@ -255,12 +282,33 @@ export function createWorkfrontClient({
     completeTask(taskId) {
       return writeTask(taskId, { status: 'CPL', percentComplete: 100 });
     },
-    async addNote(taskId, text) {
+    async addNote(taskId, text, mentions = []) {
       if (!text.trim()) throw new WorkfrontError('Enter an update before posting.');
+      const recipients = new Set();
+      if (mentions.length) {
+        const directory = await loadMentionTargets();
+        mentions.forEach((mention) => {
+          const target = directory.find((entry) => entry.id === mention.id
+            && entry.type === mention.type);
+          if (!target) throw new WorkfrontError('A mentioned user or group is no longer available. Refresh and select the mention again.');
+          if (target.type === 'group' && !target.memberIds.length) {
+            throw new WorkfrontError(`The group "${target.name}" has no accessible members. Remove its mention before posting.`);
+          }
+          (target.type === 'group' ? target.memberIds : [target.id])
+            .forEach((userId) => recipients.add(userId));
+        });
+      }
+      const values = { noteObjCode: 'TASK', objID: taskId, noteText: text.trim() };
+      const updates = recipients.size ? {
+        updates: JSON.stringify({
+          ...values,
+          tags: [...recipients].map((userId) => ({
+            objID: userId, objObjCode: 'USER', userID: userId,
+          })),
+        }),
+      } : values;
       const raw = await request('note', {
-        noteObjCode: 'TASK',
-        objID: taskId,
-        noteText: text.trim(),
+        ...updates,
         fields: 'ID,noteText,owner:name,entryDate',
       }, 'POST');
       if (!raw?.ID || typeof raw.noteText !== 'string') {

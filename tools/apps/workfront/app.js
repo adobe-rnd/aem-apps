@@ -16,6 +16,7 @@
 /* eslint no-use-before-define: ["error", { "functions": false }] */
 import { connectWorkfront } from './api.js';
 import { connectToHost, putBriefInChat } from './host.js';
+import { attachMentionPicker } from './mentions.js';
 import {
   dateInputValue, defaultScope, filterCatalog, formatBrief, isLinkedToPage, isOverdue, pageKey,
   parseWorkfrontDate, PRIORITIES, removeProjectFilter, searchTitles, searchUsers,
@@ -511,18 +512,28 @@ function noteForm(task) {
   const input = node('textarea', 'nx-input');
   input.rows = 3;
   input.required = true;
-  input.value = state.noteDrafts.get(task.id) || '';
-  input.addEventListener('input', () => state.noteDrafts.set(task.id, input.value));
+  const draft = state.noteDrafts.get(task.id) || { text: '', mentions: [] };
+  input.value = draft.text;
+  const help = node('p', 'mention-help', 'Type @ to mention a user or group. Groups notify all accessible members.');
+  help.id = `note-${task.id}-help`;
+  input.setAttribute('aria-describedby', help.id);
+  const picker = attachMentionPicker(input, {
+    draft,
+    id: `note-${task.id}`,
+    loadTargets: () => state.client.loadMentionTargets(),
+    saveDraft: (value) => state.noteDrafts.set(task.id, value),
+  });
   const submit = button('Post update', 'message-square');
   submit.type = 'submit';
   input.disabled = taskBusy(task);
   submit.disabled = taskBusy(task);
   label.append(input);
-  form.append(label, submit);
+  form.append(label, help, picker, submit);
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (taskBusy(task)) return;
     const text = input.value.trim();
+    const mentions = state.noteDrafts.get(task.id)?.mentions || [];
     if (!text) {
       notify('Enter an update before posting.', true);
       return;
@@ -530,7 +541,7 @@ function noteForm(task) {
     state.writing.add(task.id);
     render();
     try {
-      const note = await state.client.addNote(task.id, text);
+      const note = await state.client.addNote(task.id, text, mentions);
       task.notes.unshift(note);
       state.noteDrafts.delete(task.id);
       notifyWrite('Update posted to Workfront.', 'Update posted');

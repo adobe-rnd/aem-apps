@@ -114,6 +114,25 @@ Mark complete sets status to Complete and progress to 100%; tasks requiring an
 approval workflow may need to be completed in Workfront instead.
 Notes remain readable on both tasks and projects; posting is task-only.
 
+In **New update**, type `@` to browse all users and groups accessible to your
+Workfront account, then type a name to filter. Suggestions float beside the
+typing caret without moving the form, and flip above it when space below is
+limited. Click a result or use Up/Down
+and Enter to select it; Escape closes the picker. Selecting inserts `@Name`
+and lists the intended recipients below the field. Editing or deleting the
+mention text removes that selection; typing a name without selecting a result
+does not notify anyone.
+
+Workfront supports user tags, not organizational-group tags. A selected group
+expands to its accessible users, including home-group and other-group members;
+overlapping groups and individual mentions notify each user only once.
+Groups with no accessible members cannot be posted as mentions. The directory
+is loaded on demand and cached until **Refresh**. Directory failures are shown
+in the picker and can be retried by typing `@` again; plain-text updates still
+work. Mention tags and note text are submitted together in one write.
+Workfront controls access and notification delivery. Demo mode includes sample
+users and a Marketing group, but never sends notifications.
+
 New tasks can also have a due date, priority, and optional **Assign to me**.
 They still require a project and the current page, saved in the Workfront URL
 field rather than appended to the description.
@@ -172,7 +191,8 @@ Or run `npm test` inside this directory. The repository-root `npm test` also
 includes these tests. No `npm install` is needed.
 
 For browser regression tests, open the local app with `?demo` and run in the
-browser console (this creates a demo task and edits it in memory):
+browser console (this creates and edits a demo task and tests user/group
+mentions and posting in memory):
 
 ```js
 const { default: runFormTests } = await import('/test/tools/apps/workfront/forms.browser.js');

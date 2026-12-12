@@ -35,6 +35,12 @@ export function createDemoClient(context = DEMO_CONTEXT) {
     { id: 'demo-designer', name: 'Jamie Rivera', roleIds: [] },
   ];
   const [me, peer] = users;
+  const mentionTargets = [
+    ...users.map((user) => ({ ...user, type: 'user' })),
+    {
+      id: 'demo-marketing', name: 'Marketing', type: 'group', memberIds: [me.id, peer.id],
+    },
+  ];
   const baseItem = (id, name, type, extra = {}) => ({
     id,
     type,
@@ -141,6 +147,9 @@ export function createDemoClient(context = DEMO_CONTEXT) {
 
   return {
     mode: 'demo',
+    async loadMentionTargets() {
+      return clone(mentionTargets);
+    },
     async load() {
       return clone({
         userId: me.id,
@@ -173,10 +182,23 @@ export function createDemoClient(context = DEMO_CONTEXT) {
         ...findTask(taskId), statusCode: 'CPL', status: TASK_STATUSES.CPL, percentComplete: 100,
       });
     },
-    async addNote(taskId, text) {
+    async addNote(taskId, text, mentions = []) {
       const item = findTask(taskId);
       if (!text.trim()) throw new WorkfrontError('Enter an update before posting.');
-      const note = { text: text.trim(), author: me.name, date: date(0) };
+      const recipients = new Set();
+      mentions.forEach((mention) => {
+        const target = mentionTargets.find((entry) => entry.id === mention.id
+          && entry.type === mention.type);
+        if (!target) throw new WorkfrontError('Select an available demo user or group.');
+        (target.type === 'group' ? target.memberIds : [target.id])
+          .forEach((userId) => recipients.add(userId));
+      });
+      const note = {
+        text: text.trim(),
+        author: me.name,
+        date: date(0),
+        ...(recipients.size ? { recipientIds: [...recipients] } : {}),
+      };
       save({ ...item, notes: [note, ...item.notes] });
       return clone(note);
     },

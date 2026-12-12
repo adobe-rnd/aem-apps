@@ -647,6 +647,54 @@
     justify-self: start;
   }
 
+  .mention-picker {
+    min-width: 0;
+  }
+
+  .mention-options {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    max-height: 240px;
+    overflow-y: auto;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: var(--s2-corner-radius-300);
+    background: var(--s2-gray-25);
+    box-shadow: 0 4px 12px #0000001a;
+  }
+
+  .mention-option {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 12px;
+    padding: 8px;
+    border-radius: var(--s2-corner-radius-200);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+
+  .mention-option:hover,
+  .mention-option[aria-selected="true"] {
+    background: var(--s2-gray-100);
+  }
+
+  .mention-type,
+  .mention-help,
+  .mention-status,
+  .mention-recipients {
+    color: var(--muted);
+    font-size: var(--s2-component-xs-regular-font-size);
+    overflow-wrap: anywhere;
+  }
+
+  .mention-status:empty,
+  .mention-recipients:empty {
+    display: none;
+  }
+
   .row-chevron {
     grid-column: 2;
     grid-row: 1 / span 2;
