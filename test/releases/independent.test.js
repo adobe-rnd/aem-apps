@@ -21,12 +21,14 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Writable } from 'node:stream';
 import {
   Worker, isMainThread, parentPort, workerData,
 } from 'node:worker_threads';
 import semanticRelease from 'semantic-release';
+
+Object.keys(process.env).filter((key) => key.startsWith('GIT_')).forEach((key) => { delete process.env[key]; });
 
 const { createAttributionPlugin, commitPaths } = await import(
   new URL('../../.github/scripts/releases/attribution.mjs', import.meta.url)
@@ -150,6 +152,17 @@ if (!isMainThread) {
     git('rm', 'tools/shared/hlx6.js');
     git('-c', 'core.hooksPath=/dev/null', 'commit', '-m', 'chore: remove runtime');
     assert.equal(classify(target('plugin-fragments'), commitPaths(cwd, git('rev-parse', 'HEAD'))).dependency, true);
+  });
+
+  test('fixture ignores inherited Git repository paths', () => {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'NODE_TEST_CONTEXT'));
+    const output = execFileSync(process.execPath, [
+      '--test', '--test-name-pattern=attribution handles root', fileURLToPath(import.meta.url),
+    ], {
+      env: { ...env, GIT_DIR: '/dev/null', GIT_INDEX_FILE: '/dev/null' },
+      encoding: 'utf8',
+    });
+    assert.match(output, /attribution handles root/);
   });
 
   test('merge attribution excludes changes already on the first parent', (t) => {
