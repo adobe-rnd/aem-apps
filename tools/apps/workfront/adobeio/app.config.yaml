@@ -11,12 +11,9 @@ application:
             annotations:
               # Receive the raw request (__ow_path, __ow_query, __ow_body) instead of parsed parameters.
               raw-http: true
-              # Answer CORS preflights in the action so only ALLOWED_ORIGINS get CORS headers.
+              # Answer CORS preflights, including the tenant-routing header.
               web-custom-options: true
-              # Request parameters cannot override the inputs below.
+              # Request parameters cannot override action inputs.
               final: true
               # The EW token is issued to another client ID; Workfront validates it instead.
               require-adobe-auth: false
-            inputs:
-              WORKFRONT_ORIGIN: $WORKFRONT_ORIGIN
-              ALLOWED_ORIGINS: $ALLOWED_ORIGINS
