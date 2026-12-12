@@ -56,6 +56,7 @@ class SeDialog extends LitElement {
     _submitted: { state: true },
     _busy: { state: true },
     _error: { state: true },
+    _takenNames: { state: true },
     _reviewing: { state: true },
   };
 
@@ -64,14 +65,20 @@ class SeDialog extends LitElement {
     this.shadowRoot.adoptedStyleSheets = [buttons, form, shared, style];
     this._title = '';
     this._name = this.initialName ?? '';
+    this._takenNames = [];
+  }
+
+  /** The listed names, and any the site turned down on submit (stored but not listed yet). */
+  get _knownNames() {
+    return [...(this.existingNames ?? []), ...this._takenNames];
   }
 
   _nameFor(title) {
-    return title.trim() ? deriveSchemaName(title, this.existingNames ?? []) : '';
+    return title.trim() ? deriveSchemaName(title, this._knownNames) : '';
   }
 
   get _nameError() {
-    return validateSchemaName(this._name ?? '', this.existingNames ?? []);
+    return validateSchemaName(this._name ?? '', this._knownNames);
   }
 
   get _jsonResult() {
@@ -140,7 +147,10 @@ class SeDialog extends LitElement {
     const result = await this.onSubmit({ title: this._title?.trim(), name: this._name, json });
     this._busy = false;
     if (result?.ok) this._close();
-    else this._error = result?.error ?? 'Something went wrong.';
+    else if (result?.nameTaken) {
+      this._takenNames = [...this._takenNames, this._name];
+      this._reviewing = false;
+    } else this._error = result?.error ?? 'Something went wrong.';
   }
 
   /**
@@ -197,7 +207,9 @@ class SeDialog extends LitElement {
   }
 
   render() {
-    const showNameError = this._submitted || this._nameTouched;
+    // A taken name is reported while typing; format errors wait for blur so typing isn't nagged.
+    const nameTaken = !!this._name && this._knownNames.includes(this._name);
+    const showNameError = this._submitted || this._nameTouched || nameTaken;
     const jsonError = this._submitted || this._jsonTouched ? this._jsonResult.error : '';
     const reviewing = this._reviewing && this._needsReview;
     let label = this._needsReview && !reviewing ? 'Next' : this.confirmLabel;

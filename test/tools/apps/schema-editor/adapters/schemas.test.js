@@ -98,4 +98,19 @@ describe('createSchemaRepository', () => {
     const { repository } = setup({ routes: { [`DELETE ${SCHEMAS}/article.json`]: status(204) } });
     assert.deepEqual(await repository.remove({ ...SITE, name: 'article' }), { ok: true });
   });
+
+  it('tells whether a schema is stored, and when the site is too busy to tell', async () => {
+    const { repository } = setup({
+      routes: {
+        [`GET ${SCHEMAS}/article.json`]: () => new Response(JSON.stringify(ARTICLE)),
+        [`GET ${SCHEMAS}/busy.json`]: status(429),
+      },
+    });
+    assert.deepEqual(await repository.exists({ ...SITE, name: 'article' }), { exists: true });
+    assert.deepEqual(await repository.exists({ ...SITE, name: 'gone' }), { exists: false });
+    assert.deepEqual(
+      await repository.exists({ ...SITE, name: 'busy' }),
+      { error: 'The site is busy. Try again in a minute.' },
+    );
+  });
 });

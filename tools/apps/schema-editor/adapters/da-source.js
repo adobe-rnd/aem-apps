@@ -13,7 +13,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-const failure = (resp) => ({ error: 'Request failed.', status: resp?.status });
+const TOO_MANY_REQUESTS = 429;
+const failure = (resp) => ({
+  error: resp?.status === TOO_MANY_REQUESTS
+    ? 'The site is busy. Try again in a minute.'
+    : 'Request failed.',
+  status: resp?.status,
+});
 const done = (resp) => (resp?.ok ? { ok: true } : failure(resp));
 
 // The media type of a document follows its extension, as in nx2's `TYPE_MAP`. `html` is the media
