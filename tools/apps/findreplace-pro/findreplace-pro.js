@@ -23,9 +23,11 @@
 import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { crawl } from 'https://da.live/nx/public/utils/tree.js';
 import { getColorScheme } from 'https://da.live/nx2/scripts/nx.js';
+import { isHlx6, isRateLimited, SITE_BUSY } from '../../shared/hlx6.js';
 import {
   isPageEmpty, getMatchContext, createSearchRegex, createHTMLSearchRegex, formatHTML,
 } from './findreplace-pro-utils.js';
+import { createHlx6Client } from './findreplace-pro-hlx6.js';
 
 // CONFIGURATION - Easily configurable settings
 const CONFIG = {
@@ -66,6 +68,14 @@ const API = {
   PREVIEW: 'https://admin.hlx.page/preview',
   LIVE: 'https://admin.hlx.page/live',
 };
+
+// Helix 6 sites (content in the source bus on api.aem.live) go through
+// findreplace-pro-hlx6.js: the loaded site's client is app.orgSiteCache.hlx6,
+// null for a site on DA. The calls on API above are those for a site on DA.
+const authFetch = (url, opts = {}) => fetch(url, {
+  ...opts,
+  headers: { ...opts.headers, Authorization: `Bearer ${app.token}` },
+});
 
 // Multi-Path Management Functions
 function addSearchPath(path) {
@@ -236,16 +246,25 @@ async function loadSite(event) {
   updateSiteToolbar();
 
   try {
-    const response = await fetch(`${API.LIST}/${target.org}/${target.site}/`, {
-      headers: { Authorization: `Bearer ${app.token}` },
-    });
-    if (!response.ok) {
-      throw new Error(`Site access failed (HTTP ${response.status}). Check the path and your permissions.`);
+    let hlx6 = null;
+    if (await isHlx6(target.org, target.site)) {
+      hlx6 = createHlx6Client({ org: target.org, site: target.site, fetchFn: authFetch });
+      const { ok, status, error } = await hlx6.list(`/${target.org}/${target.site}`);
+      if (!ok) {
+        throw new Error(error || `Site access failed (HTTP ${status}). Check the path and your permissions.`);
+      }
+    } else {
+      const response = await fetch(`${API.LIST}/${target.org}/${target.site}/`, {
+        headers: { Authorization: `Bearer ${app.token}` },
+      });
+      if (!response.ok) {
+        throw new Error(`Site access failed (HTTP ${response.status}). Check the path and your permissions.`);
+      }
+      const items = await response.json();
+      if (!Array.isArray(items)) throw new Error('The site returned an invalid folder listing.');
     }
-    const items = await response.json();
-    if (!Array.isArray(items)) throw new Error('The site returned an invalid folder listing.');
 
-    app.orgSiteCache = target;
+    app.orgSiteCache = { ...target, hlx6 };
     app.results = [];
     app.selectedFiles.clear();
     app.fileCache.clear();
@@ -357,6 +376,17 @@ function updateProgress(percent, text) {
 // List the files directly inside a folder (no subfolders).
 // DA returns large folders in pages, so keep requesting until there is no next page.
 async function listFolderFiles(folderPath) {
+  const hlx6 = app.orgSiteCache?.hlx6;
+  if (hlx6) {
+    const {
+      ok, status, items, error,
+    } = await hlx6.list(folderPath);
+    // The source bus answers 404 for a folder with nothing in it
+    if (status === 404) return [];
+    if (!ok) throw new Error(error || `Folder listing failed for ${folderPath}: HTTP ${status}`);
+    return items.filter((item) => item.ext);
+  }
+
   const files = [];
   let nextPageToken = null;
 
@@ -387,11 +417,12 @@ async function fetchContent(path, useCache = true) {
   }
 
   const { token } = app;
+  const hlx6 = app.orgSiteCache?.hlx6;
   const cleanPath = path.startsWith('/') ? path.substring(1) : path;
   const url = `${API.SOURCE}/${cleanPath}`;
 
   try {
-    const response = await fetch(url, {
+    const response = hlx6 ? await hlx6.read(path) : await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
     });
 
@@ -414,10 +445,17 @@ async function fetchContent(path, useCache = true) {
 
 async function createVersion(path, description = 'Version created by FindReplace Pro') {
   const { token } = app;
+  const hlx6 = app.orgSiteCache?.hlx6;
   const cleanPath = path.startsWith('/') ? path.substring(1) : path;
   const url = `${API.VERSION_CREATE}/${cleanPath}`;
 
   try {
+    if (hlx6) {
+      const created = await hlx6.createVersion(path, description);
+      if (!created.ok) console.error('Version creation failed:', path, created.status);
+      return { success: created.ok, status: created.status };
+    }
+
     const response = await fetch(url, {
       method: 'POST',
       headers: {
@@ -458,10 +496,17 @@ async function createVersion(path, description = 'Version created by FindReplace
 
 async function getVersionList(path) {
   const { token } = app;
+  const hlx6 = app.orgSiteCache?.hlx6;
   const cleanPath = path.startsWith('/') ? path.substring(1) : path;
   const url = `${API.VERSION_LIST}/${cleanPath}`;
 
   try {
+    if (hlx6) {
+      const versions = await hlx6.listVersions(path);
+      if (!versions) console.error('Version listing failed:', path);
+      return versions;
+    }
+
     const response = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -489,13 +534,16 @@ async function getVersionList(path) {
 
 async function getVersionContentByUrl(versionUrl) {
   const { token } = app;
-  // DA version-list entries contain API-relative versionsource URLs.
+  // DA version-list entries contain API-relative versionsource URLs;
+  // those of a Helix 6 site are the source bus URLs of the versions.
   const url = `https://admin.da.live${versionUrl}`;
 
   try {
-    const response = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const response = app.orgSiteCache?.hlx6
+      ? await app.orgSiteCache.hlx6.readUrl(versionUrl)
+      : await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
 
     if (response.ok) {
       const content = await response.text();
@@ -511,10 +559,17 @@ async function getVersionContentByUrl(versionUrl) {
 
 async function saveContent(path, content) {
   const { token } = app;
+  const hlx6 = app.orgSiteCache?.hlx6;
   const cleanPath = path.startsWith('/') ? path.substring(1) : path;
   const url = `${API.SOURCE}/${cleanPath}`;
 
   try {
+    if (hlx6) {
+      const saved = await hlx6.save(path, content);
+      if (!saved.ok) console.error('Content save failed:', path, saved.status);
+      return saved.ok;
+    }
+
     const body = new FormData();
     body.append('data', new Blob([content], { type: 'text/html' }));
 
@@ -1033,6 +1088,8 @@ async function scanFiles() {
     app.results = [];
     let filesScanned = 0;
     let matchesFound = 0;
+    let unreadFiles = 0;
+    let crawlErrors = [];
 
     // Get org/site configuration to build proper paths for crawl
     const orgSite = parseOrgSite();
@@ -1077,9 +1134,12 @@ async function scanFiles() {
         const cleanPath = item.path.startsWith('/') ? item.path.substring(1) : item.path;
         const url = `${API.SOURCE}/${cleanPath}`;
         try {
-          const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+          const response = orgSite.hlx6
+            ? await orgSite.hlx6.read(item.path)
+            : await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
           if (!response.ok) {
             console.error('JSON source fetch failed:', item.path, response.status);
+            unreadFiles += 1;
             return;
           }
           const contentText = await response.text();
@@ -1159,13 +1219,15 @@ async function scanFiles() {
         // Use cache for all searches for better performance
         const fetchResult = await fetchContent(item.path, true);
 
+        // Skip files that failed to fetch (network errors, throttling, etc.): they
+        // are no empty pages and no matches, but the scan says it missed them
+        if (!fetchResult.success) {
+          unreadFiles += 1;
+          return;
+        }
+
         // Handle blank page search
         if (findBlankPages) {
-          // Skip files that failed to fetch (network errors, throttling, etc.)
-          if (!fetchResult.success) {
-            return; // Don't include fetch failures as empty pages
-          }
-
           // For blank page search, check if source API returns no content
           const isBlank = isPageEmpty(fetchResult.content);
           if (isBlank) {
@@ -1193,7 +1255,7 @@ async function scanFiles() {
         }
 
         // Regular search logic
-        if (!fetchResult.success || !fetchResult.content) return;
+        if (!fetchResult.content) return;
 
         const result = searchInContent(fetchResult.content, searchTerm, replaceTerm);
         if (result.matches.length > 0) {
@@ -1213,7 +1275,10 @@ async function scanFiles() {
     }
 
     const includeSubfolders = document.getElementById('include-subfolders')?.checked || false;
-    if (includeSubfolders) {
+    if (includeSubfolders && orgSite.hlx6) {
+      // Helix 6: the source bus client lists the folders at the site's pace
+      ({ errors: crawlErrors } = await orgSite.hlx6.crawl(crawlPaths, processItem));
+    } else if (includeSubfolders) {
       // Process each crawl path using DA's crawl function (includes all subfolders)
       const crawlPromises = crawlPaths.map(async (crawlPath) => {
         const { results } = crawl({
@@ -1305,7 +1370,15 @@ async function scanFiles() {
       message = `Found ${matchesFound} matches in ${app.results.length} files (searching: ${targetLabel})`;
     }
 
-    showMessage(message, 'success');
+    // A scan that missed files or folders says so: the results are not the whole site
+    const missed = [];
+    if (unreadFiles > 0) missed.push(`${unreadFiles} files could not be read`);
+    if (crawlErrors.length > 0) missed.push(`${crawlErrors.length} folders could not be listed`);
+    if (missed.length > 0) {
+      showMessage(`${message}. Results may be incomplete: ${missed.join(', ')}.`, 'warning');
+    } else {
+      showMessage(message, 'success');
+    }
   } catch (error) {
     showMessage(`Error: ${error.message}`, 'error');
     updateProgress(0, '');
@@ -1883,7 +1956,11 @@ async function executeReplace() {
 }
 
 // Publishing copies the current preview to live, so preview the latest content first (same as DA)
-async function previewAndPublish(path, org, site, token) {
+async function previewAndPublish(path, org, site, token, hlx6) {
+  if (hlx6) {
+    const previewed = await hlx6.preview(path);
+    return previewed.ok ? hlx6.publish(path) : previewed;
+  }
   const options = { method: 'POST', headers: { Authorization: `Bearer ${token}` } };
   const previewResponse = await fetch(`${API.PREVIEW}/${org}/${site}/main${path}`, options);
   if (!previewResponse.ok) return previewResponse;
@@ -1891,7 +1968,27 @@ async function previewAndPublish(path, org, site, token) {
 }
 
 // Bulk jobs run in the background, so wait for the preview job to finish before publishing
-async function previewBeforeBulkPublish(paths, org, site, token) {
+async function previewBeforeBulkPublish(paths, org, site, token, hlx6) {
+  if (hlx6) {
+    const started = await hlx6.bulk('preview', paths);
+    if (isRateLimited(started)) throw new Error(SITE_BUSY);
+    if (!started.ok) {
+      throw new Error(`Bulk preview failed: ${started.status} ${started.statusText}`);
+    }
+    updateProgress(30, `Previewing ${paths.length} files...`);
+    const { links } = await started.json();
+    const {
+      state, job, busy,
+    } = await hlx6.watchJob(links?.self, { maxWaitMs: 5 * 60 * 1000, intervalMs: 1000 });
+    if (state === 'timeout') {
+      throw new Error(busy ? SITE_BUSY : 'Preview is taking too long, so nothing was published. Try again in a few minutes.');
+    }
+    if (state !== 'done' || job.progress?.failed || job.error || job.cancelled) {
+      throw new Error('Preview did not complete for all files, so nothing was published');
+    }
+    return;
+  }
+
   const headers = { Authorization: `Bearer ${token}` };
   const response = await fetch(`${API.PREVIEW}/${org}/${site}/main/*`, {
     method: 'POST',
@@ -1929,7 +2026,7 @@ async function previewBeforeBulkPublish(paths, org, site, token) {
   throw new Error('Preview is taking too long, so nothing was published. Try again in a few minutes.');
 }
 
-async function handleSingleFileOperation(operationType, path, context, org, site, token) {
+async function handleSingleFileOperation(operationType, path, context, org, site, token, hlx6) {
   let apiUrl;
   const method = operationType === 'unpublish' ? 'DELETE' : 'POST';
 
@@ -1944,16 +2041,22 @@ async function handleSingleFileOperation(operationType, path, context, org, site
 
   updateProgress(50, `${operationType}ing single file: ${path}`);
 
-  const response = operationType === 'publish'
-    ? await previewAndPublish(path, org, site, token)
-    : await fetch(apiUrl, {
+  let response;
+  if (operationType === 'publish') {
+    response = await previewAndPublish(path, org, site, token, hlx6);
+  } else if (hlx6) {
+    response = await (operationType === 'preview' ? hlx6.preview(path) : hlx6.unpublish(path));
+  } else {
+    response = await fetch(apiUrl, {
       method,
       headers: {
         Authorization: `Bearer ${token}`,
       },
     });
+  }
 
   if (!response.ok) {
+    if (hlx6 && isRateLimited(response)) throw new Error(SITE_BUSY);
     throw new Error(`${operationType} failed: ${response.status} ${response.statusText}`);
   }
 
@@ -1961,7 +2064,7 @@ async function handleSingleFileOperation(operationType, path, context, org, site
   showMessage(`Successfully ${operationType}ed: ${path}`, 'success');
 }
 
-async function handleBulkUnpublish(paths, org, site, token) {
+async function handleBulkUnpublish(paths, org, site, token, hlx6) {
   updateProgress(30, 'Processing unpublish requests...');
 
   // Use 'main' for unpublish operations
@@ -1970,7 +2073,7 @@ async function handleBulkUnpublish(paths, org, site, token) {
   const unpublishPromises = paths.map(async (path, index) => {
     const url = `${API.LIVE}/${org}/${site}/${branch}${path}`;
     try {
-      const response = await fetch(url, {
+      const response = hlx6 ? await hlx6.unpublish(path) : await fetch(url, {
         method: 'DELETE',
         headers: {
           Authorization: `Bearer ${token}`,
@@ -1993,7 +2096,7 @@ async function handleBulkUnpublish(paths, org, site, token) {
   showMessage(`Unpublished ${successful}/${paths.length} files`, successful === paths.length ? 'success' : 'warning');
 }
 
-async function handleBulkOperation(operationType, paths, context, org, site, token) {
+async function handleBulkOperation(operationType, paths, context, org, site, token, hlx6) {
   const method = 'POST';
   let apiUrl;
 
@@ -2005,12 +2108,12 @@ async function handleBulkOperation(operationType, paths, context, org, site, tok
   } else if (operationType === 'publish') {
     apiUrl = `${API.LIVE}/${org}/${site}/${branch}/*`;
   } else if (operationType === 'unpublish') {
-    return handleBulkUnpublish(paths, org, site, token);
+    return handleBulkUnpublish(paths, org, site, token, hlx6);
   }
 
   if (operationType === 'publish') {
     updateProgress(30, 'Previewing files before publishing...');
-    await previewBeforeBulkPublish(paths, org, site, token);
+    await previewBeforeBulkPublish(paths, org, site, token, hlx6);
   }
 
   updateProgress(30, `Sending bulk ${operationType} request...`);
@@ -2021,16 +2124,19 @@ async function handleBulkOperation(operationType, paths, context, org, site, tok
     delete: false,
   };
 
-  const response = await fetch(apiUrl, {
-    method,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(payload),
-  });
+  const response = hlx6
+    ? await hlx6.bulk(operationType === 'publish' ? 'live' : 'preview', paths)
+    : await fetch(apiUrl, {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
 
   if (!response.ok) {
+    if (hlx6 && isRateLimited(response)) throw new Error(SITE_BUSY);
     const errorText = await response.text();
     throw new Error(`Bulk ${operationType} failed: ${response.status} ${response.statusText} - ${errorText}`);
   }
@@ -2074,7 +2180,7 @@ async function bulkOperation() {
   if (!confirmed) return;
 
   const { context, token } = app;
-  const { org, site } = parseOrgSite();
+  const { org, site, hlx6 } = parseOrgSite();
 
   try {
     updateProgress(10, 'Starting operation...');
@@ -2100,10 +2206,10 @@ async function bulkOperation() {
     // Decide between single file API vs bulk API based on count
     if (selected.length === 1) {
       // Use single file API for one file
-      await handleSingleFileOperation(operationType, paths[0], context, org, site, token);
+      await handleSingleFileOperation(operationType, paths[0], context, org, site, token, hlx6);
     } else {
       // Use bulk API for multiple files
-      await handleBulkOperation(operationType, paths, context, org, site, token);
+      await handleBulkOperation(operationType, paths, context, org, site, token, hlx6);
     }
 
     // Hide progress after delay
@@ -2303,31 +2409,43 @@ async function loadFolderTree() {
     const { org, site } = orgSite;
     const path = `/${org}/${site}`;
 
-    const { results } = crawl({
-      path,
-      callback: (file) => {
-        // Extract folder path from file path
-        const filePath = file.path.replace(`/${org}/${site}`, '');
-        const folderPath = filePath.substring(0, filePath.lastIndexOf('/'));
-        if (folderPath && folderPath !== '/') {
-          folders.add(folderPath);
+    const collectFolders = (file) => {
+      // Extract folder path from file path
+      const filePath = file.path.replace(`/${org}/${site}`, '');
+      const folderPath = filePath.substring(0, filePath.lastIndexOf('/'));
+      if (folderPath && folderPath !== '/') {
+        folders.add(folderPath);
 
-          // Also add parent paths
-          const parts = folderPath.split('/').filter(Boolean);
-          for (let i = 1; i < parts.length; i++) {
-            const parentPath = `/${parts.slice(0, i).join('/')}`;
-            folders.add(parentPath);
-          }
+        // Also add parent paths
+        const parts = folderPath.split('/').filter(Boolean);
+        for (let i = 1; i < parts.length; i++) {
+          const parentPath = `/${parts.slice(0, i).join('/')}`;
+          folders.add(parentPath);
         }
-      },
-      throttle: 10,
-      method: 'GET',
-      headers: { Authorization: `Bearer ${token}` },
-    });
+      }
+    };
+
+    // A Helix 6 site lists at its own pace (about 4 folders a second), and a
+    // crawl that is given up stops listing, so it doesn't use up the site's rate limit
+    const { hlx6 } = orgSite;
+    const controller = new AbortController();
+    const results = hlx6
+      ? hlx6.crawl([path], collectFolders, { signal: controller.signal })
+      : crawl({
+        path,
+        callback: collectFolders,
+        throttle: 10,
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+      }).results;
 
     // Add timeout protection
     const timeoutPromise = new Promise((_, reject) => {
-      timeoutId = setTimeout(() => reject(new Error('Folder tree load timeout')), 30000);
+      timeoutId = setTimeout(() => {
+        // Reject first: the aborted crawl ends without an error
+        reject(new Error('Folder tree load timeout'));
+        controller.abort();
+      }, hlx6 ? 120000 : 30000);
     });
 
     await Promise.race([results, timeoutPromise]);
