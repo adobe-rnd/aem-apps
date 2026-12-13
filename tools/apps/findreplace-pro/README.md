@@ -144,7 +144,9 @@ A site on Helix 6 keeps its content in the AEM source bus on `api.aem.live`.
 When you load a site, the app asks the admin ping (`/ping/{org}/{site}`) whether
 it runs on Helix 6, and if it does, sends listing, reading, saving, versions,
 preview and publish to `api.aem.live` instead of `admin.da.live` and
-`admin.hlx.page`. A ping that fails counts as a site on DA.
+`admin.hlx.page`. When the ping gets no answer, the site does not load and the
+app asks you to try again, because a Helix 6 site loaded as a site on DA would
+preview and publish on the wrong backend.
 
 | Action | Call on `api.aem.live/{org}/sites/{site}` |
 | --- | --- |
@@ -160,8 +162,9 @@ preview and publish to `api.aem.live` instead of `admin.da.live` and
 - The API host allows 10 requests per second per site. The app sends at the
   site's pace (a scan reads about 4 files a second), waits while the site is
   limited and sends the call again. Large sites take longer to scan than sites on DA.
-- The folder autocomplete lists the site's folders at the same pace and gives up
-  after 2 minutes (30 seconds on DA); folders it has not reached are not suggested.
+- The folder autocomplete lists the site's folders at the same pace. If it has
+  not finished after 2 minutes (30 seconds on DA), it stops and suggests no
+  folders; any path can still be typed.
 - Folders that start with a dot, such as `.da`, are not scanned.
 - The source bus refuses HTML it can't parse and pages without a `<main>`. Such a
   replacement counts as a failed save and leaves the file as it was; its backup

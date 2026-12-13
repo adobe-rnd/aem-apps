@@ -23,7 +23,7 @@
 import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { crawl } from 'https://da.live/nx/public/utils/tree.js';
 import { getColorScheme } from 'https://da.live/nx2/scripts/nx.js';
-import { isHlx6, isRateLimited, SITE_BUSY } from '../../shared/hlx6.js';
+import { isRateLimited, pingBackend, SITE_BUSY } from '../../shared/hlx6.js';
 import {
   isPageEmpty, getMatchContext, createSearchRegex, createHTMLSearchRegex, formatHTML,
 } from './findreplace-pro-utils.js';
@@ -247,7 +247,13 @@ async function loadSite(event) {
 
   try {
     let hlx6 = null;
-    if (await isHlx6(target.org, target.site)) {
+    // A site loaded as DA by mistake would preview and publish on the wrong
+    // backend, so a ping without an answer stops the load.
+    const backend = await pingBackend(target.org, target.site);
+    if (!backend) {
+      throw new Error(`Could not tell whether /${target.org}/${target.site} runs on Helix 6. Try again.`);
+    }
+    if (backend === 'hlx6') {
       hlx6 = createHlx6Client({ org: target.org, site: target.site, fetchFn: authFetch });
       const { ok, status, error } = await hlx6.list(`/${target.org}/${target.site}`);
       if (!ok) {
@@ -1206,6 +1212,7 @@ async function scanFiles() {
           matchesFound += matches.length;
         } catch (error) {
           console.error('JSON scan failed:', item.path, error);
+          unreadFiles += 1;
         }
       };
     } else {
@@ -1372,8 +1379,11 @@ async function scanFiles() {
 
     // A scan that missed files or folders says so: the results are not the whole site
     const missed = [];
+    // A folder error has the status of its listing; a failed callback has not
+    const unlisted = crawlErrors.filter((error) => error.status !== undefined);
+    unreadFiles += crawlErrors.length - unlisted.length;
     if (unreadFiles > 0) missed.push(`${unreadFiles} files could not be read`);
-    if (crawlErrors.length > 0) missed.push(`${crawlErrors.length} folders could not be listed`);
+    if (unlisted.length > 0) missed.push(`${unlisted.length} folders could not be listed`);
     if (missed.length > 0) {
       showMessage(`${message}. Results may be incomplete: ${missed.join(', ')}.`, 'warning');
     } else {

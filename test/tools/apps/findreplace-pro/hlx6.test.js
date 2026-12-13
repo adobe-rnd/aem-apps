@@ -204,7 +204,7 @@ describe('crawl', () => {
     });
     const { errors } = await client(fetchFn).crawl(['/org/site'], (item) => { seen.push(item.path); });
     assert.deepEqual(seen, ['/org/site/a.html']);
-    assert.deepEqual(errors, [{ path: '/org/site/broken', error: 'boom' }]);
+    assert.deepEqual(errors, [{ path: '/org/site/broken', status: 0, error: 'boom' }]);
   });
 
   it('reports a folder with an unreadable listing', async (test) => {

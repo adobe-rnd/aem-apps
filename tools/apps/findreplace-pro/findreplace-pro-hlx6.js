@@ -122,20 +122,25 @@ export function createHlx6Client({ org, site, fetchFn = fetch }) {
       }
     };
     const expand = async (folder) => {
-      const {
-        ok, status, items, error,
-      } = await list(folder);
-      if (!ok) {
-        if (status !== 404) errors.push({ path: folder, status, ...(error && { error }) });
-        return;
-      }
-      items.forEach((item) => {
-        if (!item.ext) folders.push(item.path);
-        else if (!seen.has(item.path)) {
-          seen.add(item.path);
-          files.push(item);
+      try {
+        const {
+          ok, status, items, error,
+        } = await list(folder);
+        if (!ok) {
+          if (status !== 404) errors.push({ path: folder, status, ...(error && { error }) });
+          return;
         }
-      });
+        items.forEach((item) => {
+          if (!item.ext) folders.push(item.path);
+          else if (!seen.has(item.path)) {
+            seen.add(item.path);
+            files.push(item);
+          }
+        });
+      } catch (error) {
+        // No answer at all, as a status of 0
+        errors.push({ path: folder, status: 0, error: error.message });
+      }
     };
 
     await new Promise((resolve) => {
