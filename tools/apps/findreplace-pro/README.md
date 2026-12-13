@@ -135,13 +135,16 @@ The DA SDK session token is forwarded as a Bearer token; no separate Admin API
 login or token refresh is performed. The session must have the required access
 to the target site. Bulk responses report job initiation, not verified completion
 of each resource.
+A scan that could not read some files, or list some folders, says that its
+results may be incomplete.
 
 ### Helix 6 sites
 
 A site on Helix 6 keeps its content in the AEM source bus on `api.aem.live`.
 When you load a site, the app asks the admin ping (`/ping/{org}/{site}`) whether
-it runs on Helix 6, and if it does, sends everything to `api.aem.live` instead of
-`admin.da.live` and `admin.hlx.page`. A ping that fails counts as a site on DA.
+it runs on Helix 6, and if it does, sends listing, reading, saving, versions,
+preview and publish to `api.aem.live` instead of `admin.da.live` and
+`admin.hlx.page`. A ping that fails counts as a site on DA.
 
 | Action | Call on `api.aem.live/{org}/sites/{site}` |
 | --- | --- |
@@ -152,21 +155,25 @@ it runs on Helix 6, and if it does, sends everything to `api.aem.live` instead o
 | Find and read the version to restore | `GET /source/{path}/.versions`, then `GET /source/{path}/.versions/{version}` |
 | Preview, publish, unpublish one file | `POST /preview/{path}`, `POST /live/{path}`, `DELETE /live/{path}` |
 | Preview or publish several files | `POST /preview/` or `POST /live/` with `paths`, as a job |
+| Unpublish several files | `DELETE /live/{path}` for each file, no job |
 
 - The API host allows 10 requests per second per site. The app sends at the
   site's pace (a scan reads about 4 files a second), waits while the site is
   limited and sends the call again. Large sites take longer to scan than sites on DA.
-- When a scan could not list some folders or read some files, the result message
-  says the results may be incomplete.
+- The folder autocomplete lists the site's folders at the same pace and gives up
+  after 2 minutes (30 seconds on DA); folders it has not reached are not suggested.
 - Folders that start with a dot, such as `.da`, are not scanned.
 - The source bus refuses HTML it can't parse and pages without a `<main>`. Such a
   replacement counts as a failed save and leaves the file as it was; its backup
-  version stays. It also copies images from other hosts into the site's media.
+  version stays. The source bus also copies images from other hosts into the
+  site's media.
 - There are no branches: preview and publish work on `main`.
 - Revert restores the newest version that has a comment, which is the label the
   app gives its backups.
 - **Preview & Publish** for several files watches the preview job through its
-  `/details` for up to 5 minutes before it publishes.
+  `/details` for up to 5 minutes and publishes only when the job lists every
+  file as previewed (status 200 or 304). The publish job is not watched: the
+  app reports that it started.
 
 
 ## Examples

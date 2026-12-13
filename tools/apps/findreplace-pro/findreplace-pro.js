@@ -27,7 +27,7 @@ import { isHlx6, isRateLimited, SITE_BUSY } from '../../shared/hlx6.js';
 import {
   isPageEmpty, getMatchContext, createSearchRegex, createHTMLSearchRegex, formatHTML,
 } from './findreplace-pro-utils.js';
-import { createHlx6Client } from './findreplace-pro-hlx6.js';
+import { createHlx6Client, toBulkPath } from './findreplace-pro-hlx6.js';
 
 // CONFIGURATION - Easily configurable settings
 const CONFIG = {
@@ -1985,6 +1985,18 @@ async function previewBeforeBulkPublish(paths, org, site, token, hlx6) {
     }
     if (state !== 'done' || job.progress?.failed || job.error || job.cancelled) {
       throw new Error('Preview did not complete for all files, so nothing was published');
+    }
+    // A page the job could not find (deleted since the scan) is answered with a
+    // 404 that does not count as failed, and publishing would copy its old preview.
+    const confirmed = new Set((job.data?.resources || [])
+      .filter((resource) => resource.status === 200 || resource.status === 304)
+      .map((resource) => resource.path));
+    const unconfirmed = paths.filter((path) => !confirmed.has(toBulkPath(path)));
+    if (unconfirmed.length) {
+      const named = unconfirmed.length > 3
+        ? `${unconfirmed.slice(0, 3).join(', ')} and ${unconfirmed.length - 3} more`
+        : unconfirmed.join(', ');
+      throw new Error(`Preview did not complete for ${named}, so nothing was published`);
     }
     return;
   }

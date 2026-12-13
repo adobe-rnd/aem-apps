@@ -23,6 +23,7 @@ import { isRateLimited, SITE_BUSY } from '../../../../tools/shared/hlx6.js';
 import {
   createSearchRegex, getMatchContext,
 } from '../../../../tools/apps/findreplace-pro/findreplace-pro-utils.js';
+import { toBulkPath } from '../../../../tools/apps/findreplace-pro/findreplace-pro-hlx6.js';
 
 const source = readFileSync(new URL('../../../../tools/apps/findreplace-pro/findreplace-pro.js', import.meta.url), 'utf8');
 
@@ -45,7 +46,7 @@ const silent = { error() {}, warn() {}, log() {} };
 // from `answers` by method name; a method without an answer fails the test.
 function fakeClient(answers = {}) {
   const calls = [];
-  const client = { org: 'org', site: 'site' };
+  const client = {};
   [
     'list', 'crawl', 'read', 'save', 'createVersion', 'listVersions', 'readUrl',
     'preview', 'publish', 'unpublish', 'bulk', 'watchJob',
@@ -533,6 +534,7 @@ describe('preview and publish', () => {
         setTimeout: (callback) => callback(),
         fetch: legacyFetch,
         isRateLimited,
+        toBulkPath,
         SITE_BUSY,
         console: silent,
       },
@@ -634,7 +636,8 @@ describe('preview and publish', () => {
 
   it('does not publish a page the preview job did not confirm, though no page counts as failed', async () => {
     const self = 'https://api.aem.live/org/sites/site/jobs/preview/job-1';
-    // A page deleted after the job collected it is answered with a bare 404, which the job does not count as failed.
+    // A page deleted after the job collected it is answered with a bare 404,
+    // which the job does not count as failed.
     const unconfirmed = [
       [[{ path: '/drafts/first', status: 200 }, { path: '/drafts/second', status: 404 }], '/drafts/second'],
       [[{ path: '/drafts/first', status: 200 }], '/drafts/second'],
