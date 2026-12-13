@@ -591,7 +591,14 @@ describe('preview and publish', () => {
     const self = 'https://api.aem.live/org/sites/site/jobs/preview/job-1';
     const { client, calls } = fakeClient({
       bulk: (operation) => Response.json({ job: { name: `${operation}-job` }, links: { self } }),
-      watchJob: { state: 'done', job: { state: 'stopped', progress: { processed: 2, failed: 0 } } },
+      watchJob: {
+        state: 'done',
+        job: {
+          state: 'stopped',
+          progress: { processed: 2, failed: 0 },
+          data: { resources: [{ path: '/drafts/first', status: 200 }, { path: '/drafts/second', status: 304 }] },
+        },
+      },
     });
     const { messages } = await run('publish', two, client);
     assert.deepEqual(calls.map(([name, ...args]) => [name, ...args.filter((arg) => typeof arg !== 'object' || Array.isArray(arg))]), [
@@ -623,6 +630,51 @@ describe('preview and publish', () => {
         type: 'error',
       });
     }
+  });
+
+  it('does not publish a page the preview job did not confirm, though no page counts as failed', async () => {
+    const self = 'https://api.aem.live/org/sites/site/jobs/preview/job-1';
+    // A page deleted after the job collected it is answered with a bare 404, which the job does not count as failed.
+    const unconfirmed = [
+      [[{ path: '/drafts/first', status: 200 }, { path: '/drafts/second', status: 404 }], '/drafts/second'],
+      [[{ path: '/drafts/first', status: 200 }], '/drafts/second'],
+      [undefined, '/drafts/first, /drafts/second'],
+    ];
+    // eslint-disable-next-line no-restricted-syntax
+    for (const [resources, named] of unconfirmed) {
+      const { client, calls } = fakeClient({
+        bulk: () => Response.json({ job: { name: 'job-1' }, links: { self } }),
+        watchJob: {
+          state: 'done',
+          job: { state: 'stopped', progress: { processed: 2, failed: 0 }, data: { resources } },
+        },
+      });
+      // eslint-disable-next-line no-await-in-loop
+      const { messages } = await run('publish', two, client);
+      assert.equal(calls.filter(([name, operation]) => name === 'bulk' && operation === 'live').length, 0);
+      assert.deepEqual(messages.at(-1), {
+        text: `publish failed: Preview did not complete for ${named}, so nothing was published`,
+        type: 'error',
+      });
+    }
+  });
+
+  it('confirms an index page by its folder path, as the job lists it', async () => {
+    const self = 'https://api.aem.live/org/sites/site/jobs/preview/job-1';
+    const { client, calls } = fakeClient({
+      bulk: () => Response.json({ job: { name: 'job-1' }, links: { self } }),
+      watchJob: {
+        state: 'done',
+        job: {
+          state: 'stopped',
+          progress: { processed: 2, failed: 0 },
+          data: { resources: [{ path: '/drafts/', status: 200 }, { path: '/drafts/second', status: 200 }] },
+        },
+      },
+    });
+    const { messages } = await run('publish', ['/org/site/drafts/index.html', '/org/site/drafts/second.html'], client);
+    assert.equal(calls.filter(([name, operation]) => name === 'bulk' && operation === 'live').length, 1);
+    assert.equal(messages.at(-1).type, 'success');
   });
 
   it('does not publish when the preview job takes too long', async () => {

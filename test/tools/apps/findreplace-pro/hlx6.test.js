@@ -17,7 +17,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fakeApiClock from '../../../fixtures/api-clock.js';
 import { SITE_BUSY } from '../../../../tools/shared/hlx6.js';
-import { createHlx6Client, toDaItem } from '../../../../tools/apps/findreplace-pro/findreplace-pro-hlx6.js';
+import { createHlx6Client, toBulkPath, toDaItem } from '../../../../tools/apps/findreplace-pro/findreplace-pro-hlx6.js';
 
 const API = 'https://api.aem.live/org/sites/site';
 const json = (body, init = {}) => Response.json(body, init);
@@ -100,6 +100,16 @@ describe('list', () => {
   });
 });
 
+describe('list errors', () => {
+  it('reports a listing it cannot read as a failure, not as an empty folder', async (test) => {
+    fakeApiClock(test);
+    const result = await client(fakeFetch({ [`${API}/source/en/`]: new Response('nope') }).fetchFn).list('/org/site/en');
+    assert.deepEqual(result, {
+      ok: false, status: 200, items: [], error: 'The site returned an invalid folder listing.',
+    });
+  });
+});
+
 describe('crawl', () => {
   const tree = {
     [`${API}/source/`]: json([
@@ -179,14 +189,16 @@ describe('crawl', () => {
     const controller = new AbortController();
     const { fetchFn, calls } = fakeFetch(tree);
     await client(fetchFn).crawl(['/org/site'], () => { controller.abort(); }, { signal: controller.signal });
-    assert.equal(calls.length < 3, true, `${calls.length} listings`);
+    assert.equal(calls.length, 1);
   });
 
-  it('treats an unreadable listing as empty', async (test) => {
+  it('reports a folder with an unreadable listing', async (test) => {
     fakeApiClock(test);
     const { errors } = await client(fakeFetch({ [`${API}/source/`]: new Response('nope') }).fetchFn)
       .crawl(['/org/site'], () => {});
-    assert.deepEqual(errors, []);
+    assert.deepEqual(errors, [{
+      path: '/org/site', status: 200, error: 'The site returned an invalid folder listing.',
+    }]);
   });
 });
 
@@ -214,12 +226,13 @@ describe('source', () => {
     ]);
   });
 
-  it('retries a save after a rate limit', async (test) => {
+  it('sends a save again after a network error, as the save can run twice', async (test) => {
     fakeApiClock(test);
     let calls = 0;
     const fetchFn = async () => {
       calls += 1;
-      return calls < 2 ? limited() : new Response(null, { status: 201 });
+      if (calls < 2) throw new TypeError('Failed to fetch');
+      return new Response(null, { status: 201 });
     };
     assert.equal((await client(fetchFn).save('/org/site/p.html', '<main></main>')).status, 201);
     assert.equal(calls, 2);
@@ -238,6 +251,19 @@ describe('versions', () => {
     assert.equal(calls.length, 1);
   });
 
+  it('lists versions newest first, the later version id first when they share a second', async (test) => {
+    fakeApiClock(test);
+    const { fetchFn } = fakeFetch({
+      [`${API}/source/p.html/.versions`]: json([
+        { version: '01A', 'version-date': '2026-12-02T10:00:00.000Z', 'version-comment': 'Backup' },
+        { version: '01B', 'version-date': '2026-12-02T10:00:00.000Z', 'version-comment': 'Backup' },
+        { version: '01C', 'version-date': '2026-12-01T10:00:00.000Z', 'version-comment': 'Backup' },
+      ]),
+    });
+    const versions = await client(fetchFn).listVersions('/org/site/p.html');
+    assert.deepEqual(versions.map(({ url }) => url.split('/').pop()), ['01B', '01A', '01C']);
+  });
+
   it('lists versions as { url, label, timestamp } with the version URL', async (test) => {
     fakeApiClock(test);
     const { fetchFn, calls } = fakeFetch({
@@ -249,8 +275,8 @@ describe('versions', () => {
       ]),
     });
     assert.deepEqual(await client(fetchFn).listVersions('/org/site/en/index.html'), [
-      { url: `${API}/source/en/index.html/.versions/01A`, label: undefined, timestamp: Date.parse('2026-12-01T10:00:00.000Z') },
       { url: `${API}/source/en/index.html/.versions/01B`, label: 'Backup', timestamp: Date.parse('2026-12-02T10:00:00.000Z') },
+      { url: `${API}/source/en/index.html/.versions/01A`, label: undefined, timestamp: Date.parse('2026-12-01T10:00:00.000Z') },
     ]);
     assert.equal(calls.length, 1);
   });
@@ -308,6 +334,17 @@ describe('preview and publish', () => {
     assert.deepEqual(JSON.parse(calls[0].opts.body), { forceUpdate: true, forceAsync: true, paths: ['/a', '/b'] });
   });
 
+  it('names an index page by its folder in a bulk request, as the source bus lists it', async (test) => {
+    assert.deepEqual(
+      ['/index', '/en/index', '/en/index-old', '/en/data.json', '/en/index.json', '/reindex'].map(toBulkPath),
+      ['/', '/en/', '/en/index-old', '/en/data.json', '/en/index.json', '/reindex'],
+    );
+    fakeApiClock(test);
+    const { fetchFn, calls } = fakeFetch({ [`POST ${API}/preview/`]: json({ links: { self: `${API}/jobs/preview/job-1` } }) });
+    await client(fetchFn).bulk('preview', ['/index', '/en/index', '/en/about']);
+    assert.deepEqual(JSON.parse(calls[0].opts.body).paths, ['/', '/en/', '/en/about']);
+  });
+
   it('watches a bulk job through its details until it is done', async (test) => {
     fakeApiClock(test);
     const self = `${API}/jobs/preview/job-1`;
@@ -327,5 +364,43 @@ describe('preview and publish', () => {
     const result = await client(fetchFn).watchJob('https://example.com/job');
     assert.equal(result.state, 'refused');
     assert.equal(calls.length, 0);
+  });
+});
+
+describe('paths with characters a URL treats specially', () => {
+  const odd = '/org/site/en/my page#1?.html';
+  const encoded = 'en/my%20page%231%3F.html';
+
+  it('addresses the page it names when reading, saving and versioning', async (test) => {
+    fakeApiClock(test);
+    const { fetchFn, calls } = fakeFetch({
+      [`${API}/source/${encoded}`]: new Response('<main></main>'),
+      [`POST ${API}/source/${encoded}`]: new Response(null, { status: 201 }),
+      [`POST ${API}/source/${encoded}/.versions?comment=Backup`]: new Response(null, { status: 201 }),
+      [`${API}/source/${encoded}/.versions`]: json([]),
+    });
+    const hlx6 = client(fetchFn);
+    await hlx6.read(odd);
+    await hlx6.save(odd, '<main></main>');
+    await hlx6.createVersion(odd, 'Backup');
+    await hlx6.listVersions(odd);
+    assert.deepEqual(calls.map(({ opts, url }) => `${opts.method || 'GET'} ${url}`), [
+      `GET ${API}/source/${encoded}`,
+      `POST ${API}/source/${encoded}`,
+      `POST ${API}/source/${encoded}/.versions?comment=Backup`,
+      `GET ${API}/source/${encoded}/.versions`,
+    ]);
+  });
+
+  it('lists a folder and previews a page by their encoded paths', async (test) => {
+    fakeApiClock(test);
+    const { fetchFn, calls } = fakeFetch({
+      [`${API}/source/en/a%20b/`]: json([]),
+      [`POST ${API}/preview/en/a%20b/p%23q`]: new Response('{}'),
+    });
+    const hlx6 = client(fetchFn);
+    await hlx6.list('/org/site/en/a b');
+    await hlx6.preview('/en/a b/p#q');
+    assert.deepEqual(calls.map(({ url }) => url), [`${API}/source/en/a%20b/`, `${API}/preview/en/a%20b/p%23q`]);
   });
 });
