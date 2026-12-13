@@ -53,7 +53,7 @@ function fakeClient(answers = {}) {
   ].forEach((name) => {
     client[name] = async (...args) => {
       calls.push([name, ...args]);
-      if (!answers[name]) assert.fail(`unexpected ${name}`);
+      if (!(name in answers)) assert.fail(`unexpected ${name}`);
       return typeof answers[name] === 'function' ? answers[name](...args) : answers[name];
     };
   });
@@ -302,6 +302,29 @@ describe('scanning', () => {
     assert.match(text, /1 files could not be read/);
   });
 
+  it('counts a page its callback failed on as a page, not as a folder', async () => {
+    const { client } = fakeClient({
+      crawl: async () => ({ errors: [{ path: '/org/site/a.html', error: 'boom' }] }),
+    });
+    const { messages } = await scan({ client, fetchContent: async () => assert.fail('no files') });
+    const [text, type] = messages.at(-1);
+    assert.equal(type, 'warning');
+    assert.match(text, /1 files could not be read/);
+    assert.doesNotMatch(text, /folders/);
+  });
+
+  it('counts a JSON file whose read threw as a file that could not be read', async () => {
+    const { client } = fakeClient({
+      crawl: async (paths, callback) => {
+        await callback({ ...file('/org/site/data.json'), lastModified: Date.now() });
+        return { errors: [] };
+      },
+      read: () => { throw new TypeError('Failed to fetch'); },
+    });
+    const { messages } = await scan({ client, elements: { 'find-json-files': { checked: true } } });
+    assert.match(messages.at(-1)[0], /1 files could not be read/);
+  });
+
   it('lists only the folders themselves without Include Subfolders', async () => {
     const { client } = fakeClient({});
     const listed = [];
@@ -388,7 +411,7 @@ describe('site and folder tree', () => {
     const { client, calls } = fakeClient({ list: { ok: true, status: 200, items: [] } });
     const created = [];
     const { loadSite, app } = loadSiteFunctions({
-      isHlx6: async (org, site) => org === 'org' && site === 'site',
+      pingBackend: async (org, site) => (org === 'org' && site === 'site' ? 'hlx6' : 'legacy'),
       createHlx6Client: (options) => {
         created.push(options);
         return client;
@@ -405,7 +428,7 @@ describe('site and folder tree', () => {
   it('says the site could not be accessed, or is busy, and loads nothing', async () => {
     const denied = fakeClient({ list: { ok: false, status: 403, items: [] } });
     const first = loadSiteFunctions({
-      isHlx6: async () => true, createHlx6Client: () => denied.client, fetch: legacyFetch,
+      pingBackend: async () => 'hlx6', createHlx6Client: () => denied.client, fetch: legacyFetch,
     });
     await first.loadSite();
     assert.equal(first.app.orgSiteCache, null);
@@ -416,17 +439,28 @@ describe('site and folder tree', () => {
       },
     });
     const second = loadSiteFunctions({
-      isHlx6: async () => true, createHlx6Client: () => busy.client, fetch: legacyFetch,
+      pingBackend: async () => 'hlx6', createHlx6Client: () => busy.client, fetch: legacyFetch,
     });
     await second.loadSite();
     assert.equal(second.app.orgSiteCache, null);
     assert.equal(second.hint(), SITE_BUSY);
   });
 
+  it('loads nothing when the admin ping does not say which backend the site runs on', async () => {
+    const { loadSite, app, hint } = loadSiteFunctions({
+      pingBackend: async () => null,
+      createHlx6Client: () => assert.fail('unknown backend'),
+      fetch: legacyFetch,
+    });
+    await loadSite();
+    assert.equal(app.orgSiteCache, null);
+    assert.equal(hint(), 'Could not tell whether /org/site runs on Helix 6. Try again.');
+  });
+
   it('keeps loading a legacy site through admin.da.live', async () => {
     const urls = [];
     const { loadSite, app } = loadSiteFunctions({
-      isHlx6: async () => false,
+      pingBackend: async () => 'legacy',
       createHlx6Client: () => assert.fail('legacy site'),
       fetch: async (url) => {
         urls.push(url);

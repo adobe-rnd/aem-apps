@@ -192,6 +192,21 @@ describe('crawl', () => {
     assert.equal(calls.length, 1);
   });
 
+  it('reports a folder it could not list at all and goes on', async (test) => {
+    fakeApiClock(test);
+    const seen = [];
+    const { fetchFn } = fakeFetch({
+      [`${API}/source/`]: json([
+        { name: 'a.html', 'content-type': 'text/html' },
+        { name: 'broken/', 'content-type': 'application/folder' },
+      ]),
+      [`${API}/source/broken/`]: () => { throw new Error('boom'); },
+    });
+    const { errors } = await client(fetchFn).crawl(['/org/site'], (item) => { seen.push(item.path); });
+    assert.deepEqual(seen, ['/org/site/a.html']);
+    assert.deepEqual(errors, [{ path: '/org/site/broken', error: 'boom' }]);
+  });
+
   it('reports a folder with an unreadable listing', async (test) => {
     fakeApiClock(test);
     const { errors } = await client(fakeFetch({ [`${API}/source/`]: new Response('nope') }).fetchFn)
