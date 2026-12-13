@@ -125,7 +125,7 @@ describe('crawl', () => {
     ]);
   });
 
-  it('crawls several folders', async (test) => {
+  it('crawls several folders and visits a file once when they overlap', async (test) => {
     fakeApiClock(test);
     const seen = [];
     await client(fakeFetch(tree).fetchFn)
@@ -311,9 +311,9 @@ describe('preview and publish', () => {
   it('watches a bulk job through its details until it is done', async (test) => {
     fakeApiClock(test);
     const self = `${API}/jobs/preview/job-1`;
-    let reads = 0;
+    const states = ['running', 'stopped'];
     const { fetchFn, calls } = fakeFetch({
-      [`${self}/details`]: () => json({ state: ++reads < 2 ? 'running' : 'stopped', progress: { processed: 2, failed: 0 } }),
+      [`${self}/details`]: () => json({ state: states.shift(), progress: { processed: 2, failed: 0 } }),
     });
     const result = await client(fetchFn).watchJob(self, { maxWaitMs: 60000, intervalMs: 1000 });
     assert.equal(result.state, 'done');
