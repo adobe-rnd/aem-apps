@@ -149,3 +149,58 @@ test('returns the last 429 response after the retries', async () => {
   assert.equal((await result).status, 429);
   assert.equal(n, 4);
 });
+
+test('spaces starts from the actual start when a timer fires late', async () => {
+  let t = 0;
+  const starts = [];
+  const clock = { now: () => t };
+  const sleep = async (ms) => { t += ms + 500; };
+  const fetch = async () => {
+    starts.push(t);
+    return new Response('ok');
+  };
+  const transport = createTransport({ clock, sleep });
+  await Promise.all([1, 2, 3, 4].map(() => transport.request('o', 's', fetch, 'u')));
+  starts.slice(1).forEach((at, i) => assert.ok(at - starts[i] >= 125, `starts ${starts}`));
+});
+
+test('a 429 pauses the site before its slot goes to a waiting request', async () => {
+  const h = harness();
+  const starts = [];
+  let first = true;
+  const fetch = async (url) => {
+    starts.push([url, h.clock.now()]);
+    if (url === 'a' && first) {
+      first = false;
+      return new Response('', { status: 429, headers: { 'retry-after': '5' } });
+    }
+    return new Response('ok');
+  };
+  const transport = createTransport({ clock: h.clock, sleep: h.sleep });
+  const all = Promise.all(['a', 'b', 'c', 'd', 'e'].map((u) => transport.request('o', 's', fetch, u)));
+  await h.advance();
+  await all;
+  const e = starts.find(([u]) => u === 'e')[1];
+  assert.ok(e >= 5000, `e started at ${e}`);
+});
+
+test('a 429 pauses the site even when the retries are spent', async () => {
+  const h = harness();
+  const starts = [];
+  const fetch = async (url) => {
+    starts.push([url, h.clock.now()]);
+    if (url === 'limited') return new Response('', { status: 429, headers: { 'retry-after': '60' } });
+    return new Response('ok');
+  };
+  const transport = createTransport({ clock: h.clock, sleep: h.sleep });
+  const limited = transport.request('o', 's', fetch, 'limited');
+  await h.advance();
+  const resp = await limited;
+  assert.equal(resp.status, 429);
+  const lastLimited = starts.filter(([u]) => u === 'limited').pop()[1];
+  const next = transport.request('o', 's', fetch, 'next');
+  await h.advance();
+  await next;
+  const at = starts.find(([u]) => u === 'next')[1];
+  assert.ok(at >= lastLimited + 60000, `next started at ${at}, last 429 at ${lastLimited}`);
+});

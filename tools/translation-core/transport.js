@@ -71,7 +71,7 @@ export default function createTransport({ clock, sleep } = {}) {
       if (state.pausedUntil <= start) break;
       start = state.pausedUntil;
     }
-    state.nextAt = start + SPACING_MS;
+    state.nextAt = Math.max(start, now()) + SPACING_MS;
     state.inflight += 1;
   }
 
@@ -87,10 +87,14 @@ export default function createTransport({ clock, sleep } = {}) {
     if (next) next();
   }
 
-  async function attempt(state, fetchFn, url, init) {
+  async function attempt(state, fetchFn, url, init, tries) {
     await acquire(state);
     try {
-      return { resp: await fetchFn(url, init) };
+      const resp = await fetchFn(url, init);
+      if (resp.status === 429) {
+        state.pausedUntil = Math.max(state.pausedUntil, now() + retryAfterMs(resp, tries));
+      }
+      return { resp };
     } catch (failure) {
       return { failure };
     } finally {
@@ -100,15 +104,13 @@ export default function createTransport({ clock, sleep } = {}) {
 
   async function request(org, site, fetchFn, url, init, tries = 0) {
     const state = siteState(`${org}/${site}`);
-    const { resp, failure } = await attempt(state, fetchFn, url, init);
+    const { resp, failure } = await attempt(state, fetchFn, url, init, tries);
     if (resp && resp.status !== 429) return resp;
     if (tries >= MAX_RETRIES) {
       if (failure) throw failure;
       return resp;
     }
-    const ms = retryAfterMs(resp, tries);
-    if (resp) state.pausedUntil = Math.max(state.pausedUntil, now() + ms);
-    else await wait(ms);
+    if (!resp) await wait(retryAfterMs(resp, tries));
     return request(org, site, fetchFn, url, init, tries + 1);
   }
 
