@@ -128,7 +128,9 @@ export async function callConnector(deps, {
   if (result.state !== undefined) {
     let bytes;
     try {
-      bytes = new TextEncoder().encode(JSON.stringify(result.state)).length;
+      const json = JSON.stringify(result.state);
+      if (json === undefined) return fail('vendor-error', `connector ${method} returned state that is not JSON`);
+      bytes = new TextEncoder().encode(json).length;
     } catch (e) {
       return fail('vendor-error', `connector ${method} returned state that is not JSON: ${e.message}`);
     }

@@ -196,3 +196,9 @@ test('state that cannot be serialized is a vendor-error', async () => {
   const res = await run();
   assert.equal(res.error.code, 'vendor-error');
 });
+
+test('function-valued state is a vendor-error', async () => {
+  const { run } = make({ name: 'status', fn: async () => ({ state: () => 1, items: [] }) });
+  const res = await run();
+  assert.equal(res.error.code, 'vendor-error');
+});

@@ -84,6 +84,71 @@ test('submit passes connector errors through', async () => {
   assert.equal(res.job, undefined);
 });
 
+const dntFiles = {
+  '/o/s/en/data.json': { body: JSON.stringify({ ':type': 'sheet', data: [{ title: 'Hello', body: 'World' }] }) },
+};
+const dntConfig = { dnt: { data: [{ 'dnt-sheet': '/data', 'dnt-columns': 'title' }] } };
+
+async function submitWithDnt(sourceRoot, paths = ['/en/data.json']) {
+  const env = setup({ files: dntFiles, vendor: vendorRouter({ '/submit': () => json({ id: 'v1' }) }) });
+  const { connector } = await env.core.loadConnector(BASE);
+  const res = await env.core.submit({
+    connector, options: {}, org: 'o', site: 's', paths, sourceLang: 'en', targets: ['de'], title: 'T', dntConfig, sourceRoot,
+  });
+  return { env, res };
+}
+
+test('submit with sourceRoot passes the language-agnostic path to DNT', async () => {
+  const { env, res } = await submitWithDnt('/en/');
+  assert.equal(res.error, undefined);
+  assert.deepEqual(res.job.items, [{ id: '/en/data.json', path: '/en/data.json', fileType: 'json' }]);
+  assert.match(JSON.parse(env.egressCalls[0].request.body).items[0].html, /translate="no"/);
+});
+
+test('submit without sourceRoot keeps the full path for DNT', async () => {
+  const { env } = await submitWithDnt();
+  assert.doesNotMatch(JSON.parse(env.egressCalls[0].request.body).items[0].html, /translate="no"/);
+});
+
+test('submit rejects paths outside sourceRoot', async () => {
+  const { res } = await submitWithDnt('/en', ['/fr/data.json']);
+  assert.equal(res.error.code, 'invalid-path');
+});
+
+test('status and fetch reject a non-array items result', async () => {
+  const env = setup({
+    files,
+    vendor: vendorRouter({
+      '/submit': () => json({ id: 'v1' }),
+      '/status': () => json({ items: {} }),
+      '/fetch': () => json({ items: {} }),
+    }),
+  });
+  const { connector, job } = await submitted(env);
+  const status = await env.core.status({ connector, options: {}, job });
+  assert.equal(status.error.code, 'vendor-error');
+  const fetched = await env.core.fetch({
+    connector, options: {}, job, lang: 'de',
+  });
+  assert.equal(fetched.error.code, 'vendor-error');
+});
+
+test('status and fetch reject a missing items result', async () => {
+  const env = setup({
+    files,
+    vendor: vendorRouter({
+      '/submit': () => json({ id: 'v1' }),
+      '/status': () => json({}),
+      '/fetch': () => json({}),
+    }),
+  });
+  const { connector, job } = await submitted(env);
+  assert.equal((await env.core.status({ connector, options: {}, job })).error.code, 'vendor-error');
+  assert.equal((await env.core.fetch({
+    connector, options: {}, job, lang: 'de',
+  })).error.code, 'vendor-error');
+});
+
 test('status updates state and returns items', async () => {
   const env = setup({
     files,

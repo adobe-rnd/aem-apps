@@ -62,20 +62,29 @@ export default function createTranslationCore(deps) {
     job.site,
   );
 
+  const badItems = (method, result) => (Array.isArray(result.items)
+    ? null
+    : fail('vendor-error', `connector ${method} returned items that are not an array`));
+
   const nextState = (job, result) => ('state' in result ? result.state : job.state);
 
   async function readItem({
-    org, site, path, sourceLang, dntConfig,
+    org, site, path, sourceLang, dntConfig, sourceRoot,
   }) {
     if (typeof path !== 'string' || !PATH_PATTERN.test(path)) {
       return fail('invalid-path', `path must start with / and end in .html or .json: ${path}`);
+    }
+    if (sourceRoot && !path.startsWith(`${sourceRoot}/`)) {
+      return fail('invalid-path', `path must start with ${sourceRoot}/: ${path}`);
     }
     const { base, fileType } = splitPath(path);
     const source = await readSource({
       fetch, daOrigin, org, site, path,
     });
     if (source.error) return source;
-    const html = await addDnt(source.text, dntConfig, { fileType, path: base, DOMParser });
+    const html = await addDnt(source.text, dntConfig, {
+      fileType, path: base.slice(sourceRoot.length), DOMParser,
+    });
     return {
       item: {
         id: path, kind: 'html', html, path, sourceLang,
@@ -85,10 +94,11 @@ export default function createTranslationCore(deps) {
   }
 
   async function readItems({
-    org, site, paths, sourceLang, dntConfig,
+    org, site, paths, sourceLang, dntConfig, sourceRoot = '',
   }) {
+    const root = sourceRoot.replace(/\/+$/, '');
     const read = await Promise.all(paths.map((path) => readItem({
-      org, site, path, sourceLang, dntConfig,
+      org, site, path, sourceLang, dntConfig, sourceRoot: root,
     })));
     const failed = read.find((r) => r.error);
     if (failed) return failed;
@@ -127,10 +137,10 @@ export default function createTranslationCore(deps) {
      */
     async submit({
       connector, options, org, site, paths, sourceLang, targets, title,
-      dntConfig = {}, submitOptions, dueDate,
+      dntConfig = {}, submitOptions, dueDate, sourceRoot,
     }) {
       const read = await readItems({
-        org, site, paths, sourceLang, dntConfig,
+        org, site, paths, sourceLang, dntConfig, sourceRoot,
       });
       if (read.error) return read;
       const submissionKey = crypto.randomUUID();
@@ -156,6 +166,8 @@ export default function createTranslationCore(deps) {
     async status({ connector, options, job }) {
       const result = await jobCall(connector, 'status', job, { options });
       if (result.error) return result;
+      const invalid = badItems('status', result);
+      if (invalid) return invalid;
       return clean({
         job: { ...job, state: nextState(job, result) },
         items: result.items,
@@ -172,7 +184,9 @@ export default function createTranslationCore(deps) {
     }) {
       const result = await jobCall(connector, 'fetch', job, { options, lang, ids });
       if (result.error) return result;
-      const items = await Promise.all((result.items ?? []).map((it) => convertItem(job, it)));
+      const invalid = badItems('fetch', result);
+      if (invalid) return invalid;
+      const items = await Promise.all(result.items.map((it) => convertItem(job, it)));
       return { job: { ...job, state: nextState(job, result) }, items };
     },
 

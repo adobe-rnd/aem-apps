@@ -56,7 +56,7 @@ await Promise.all(items.filter((i) => i.content).map((i) => core.write({
   unchanged page), nothing is written and `written` is `false`. JSON overwrites.
 
 Errors are `{ error: { code, message } }`. Connector calls are wrapped: thrown errors and
-malformed results become `vendor-error`, state over 64 KB `payload-too-large`, calls over
+malformed results (including non-array `items` from `status` and `fetch`) become `vendor-error`, state over 64 KB `payload-too-large`, calls over
 the timeout `timeout`. Egress to non-https URLs or hosts outside the manifest `egressHosts`
 is answered with `egress-denied`. The connector `state` is never logged.
 
