@@ -118,13 +118,15 @@ test('stub vendor drives the sample connector end to end through the core', asyn
   const written = await env.core.write({
     org: 'o', site: 's', path: target, content: item.content, fileType: item.fileType,
   });
-  assert.deepEqual(written, { ok: true, status: 201 });
+  assert.equal(written.written, true);
+  assert.equal(written.report.outcome, 'written');
   assert.match(env.store.get('/o/s/de/a.html'), /HELLO/);
 
   const unchangedRewrite = await env.core.write({
     org: 'o', site: 's', path: target, content: item.content, fileType: item.fileType,
   });
-  assert.equal(unchangedRewrite.error.code, 'merge-error');
+  assert.equal(unchangedRewrite.written, false);
+  assert.equal(unchangedRewrite.report.outcome, 'unchanged');
   assert.equal(env.logs.some(([, d]) => JSON.stringify(d).includes('secret')), false);
 });
 

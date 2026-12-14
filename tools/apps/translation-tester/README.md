@@ -38,4 +38,4 @@ Egress goes directly from the browser (`fetch` with the connector's request plus
 npm run build:translation-tester
 ```
 
-Known core behavior: if the merge result equals the existing target, the engine returns no HTML and `core.write` reports `merge-error` ("merge returned no page"), which here means "nothing to write".
+If the merge has nothing to save (for example the target already matches), `core.write` saves nothing and returns `written: false` with the merge `report`.
