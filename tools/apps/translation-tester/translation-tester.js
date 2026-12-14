@@ -27,7 +27,7 @@ const { context, token } = await DA_SDK;
 const SETTINGS_KEY = 'translation-tester:settings';
 const JOB_KEY = 'translation-tester:job';
 const HEADERS_KEY = 'translation-tester:egress-headers';
-const FIELDS = ['org', 'site', 'connectorUrl', 'options', 'sourceLang', 'targets', 'paths', 'title'];
+const FIELDS = ['org', 'site', 'connectorUrl', 'options', 'sourceLang', 'sourceRoot', 'targets', 'paths', 'title'];
 const POLL_MS = 10000;
 
 const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
@@ -37,6 +37,7 @@ const defaults = {
   connectorUrl: 'http://localhost:8090',
   options: '{"project":"demo"}',
   sourceLang: 'en',
+  sourceRoot: '/en',
   targets: 'de',
   paths: '/en/page.html',
   title: 'Translation test',
@@ -100,6 +101,7 @@ function inputs() {
     site: s.site.trim(),
     options: parseJson(s.options, {}),
     sourceLang: s.sourceLang.trim(),
+    sourceRoot: s.sourceRoot.trim(),
     targets: parseList(s.targets),
     paths: parseLines(s.paths),
     title: s.title,
@@ -215,6 +217,7 @@ async function doSubmit() {
     site: i.site,
     paths: i.paths,
     sourceLang: i.sourceLang,
+    sourceRoot: i.sourceRoot || undefined,
     targets: i.targets,
     title: i.title,
     dntConfig: state.dntConfig,
@@ -378,6 +381,7 @@ function build() {
     field('options', 'Connector options JSON', true),
     headersField(),
     field('sourceLang', 'Source language'),
+    field('sourceRoot', 'Source root (stripped for DNT path rules, e.g. /en)'),
     field('targets', 'Target languages (comma)'),
     field('paths', 'Source paths (one per line)', true),
     field('title', 'Title'),
