@@ -78,7 +78,7 @@ describe('v1 inbox job polling on Helix 6', () => {
     const result = await api.pollJobStatus(self, { maxWaitMs: 5000, intervalMs: 1, onWait });
     assert.equal(result.success, true);
     assert.equal(calls.length, 3);
-    assert.deepEqual(waits, [60000, 0, 60000, 0]);
+    assert.deepEqual(waits, [60000, 0]);
   });
 
   it('says the site was busy when the rate limit outlasts the watch', async (test) => {

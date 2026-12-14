@@ -300,7 +300,7 @@ it('does not ping for a context the panel cannot use', async () => {
 });
 
 // Helix 6 preview and publish go at the site's pace and wait while the API host
-// rate-limits it; a refused preflight looks like daFetch's own 500.
+// rate-limits it (429).
 it('waits for a busy Helix 6 site, then previews', async (test) => {
   fakeApiClock(test);
   const answers = [
@@ -327,7 +327,7 @@ it('gives up on a Helix 6 site that stays busy with the busy message', async (te
   const makePanel = loadPanel({
     daFetch: async (...args) => {
       calls.push(args);
-      return new Response(null, { status: 500, statusText: 'Failed to fetch' });
+      return new Response(null, { status: 429, headers: { 'retry-after': '60' } });
     },
   });
   const panel = makePanel({ context: {}, token: 'sdk-token', actions: {} });
@@ -335,6 +335,23 @@ it('gives up on a Helix 6 site that stays busy with the busy message', async (te
     org: 'example', site: 'still-busy', path: '/drafts/page', ref: 'main', backend: 'hlx6',
   }), { message: hlx6.SITE_BUSY, rateLimited: true });
   assert.equal(calls.length, 2);
+});
+
+it('answers a network error on a Helix 6 preview as it is: sent once, not the busy message', async (test) => {
+  fakeApiClock(test);
+  const calls = [];
+  const makePanel = loadPanel({
+    daFetch: async (...args) => {
+      calls.push(args);
+      return new Response(null, { status: 500, statusText: 'Failed to fetch' });
+    },
+  });
+  const panel = makePanel({ context: {}, token: 'sdk-token', actions: {} });
+  const resp = await panel.client.preview({
+    org: 'example', site: 'offline', path: '/drafts/page', ref: 'main', backend: 'hlx6',
+  });
+  assert.equal(resp.status, 500);
+  assert.equal(calls.length, 1);
 });
 
 // The workflow checks the request again just before it publishes, so a publish
