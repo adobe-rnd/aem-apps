@@ -1006,3 +1006,23 @@ describe('dnt system columns', () => {
     assert.equal(isDnt(html, 'title'), true);
   });
 });
+
+describe('body-only DA source HTML', () => {
+  const config = { 'dnt-content-rules': { data: [{ content: 'Adobe' }] } };
+
+  it('protects content in a page that has no html element', async () => {
+    const result = await addDnt('<body><main><p>Adobe rocks</p></main></body>', config, { DOMParser });
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    assert.equal(doc.querySelectorAll('body').length, 1);
+    assert.equal(doc.querySelector('main p .dnt-text[translate="no"]')?.textContent, 'Adobe');
+  });
+
+  it('restores a page that has no html element', async () => {
+    const html = '<body><main><p><span class="dnt-text" translate="no">Adobe</span> rockt</p></main></body>';
+    const result = await removeDnt({
+      org: 'o', site: 's', html, DOMParser,
+    });
+    const doc = new DOMParser().parseFromString(result, 'text/html');
+    assert.equal(doc.querySelector('main p').outerHTML, '<p>Adobe rockt</p>');
+  });
+});

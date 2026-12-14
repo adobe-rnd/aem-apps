@@ -21,6 +21,11 @@ import { parseSheetRef } from './sheet-rules.js';
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
 
+const parseDocument = (DOMParser, html) => {
+  const full = /<html[\s>]/i.test(html) ? html : `<html>${html}</html>`;
+  return new DOMParser().parseFromString(full, 'text/html');
+};
+
 const DNT_ELEMENTS = ['code', 'body > .da-metadata'];
 
 function removeDntAttributes(document) {
@@ -126,8 +131,7 @@ const unwrapDntContent = (document) => {
 };
 
 const addDntInfoToHtml = (html, dntRules, DOMParser) => {
-  const parser = new DOMParser();
-  const document = parser.parseFromString(html, 'text/html');
+  const document = parseDocument(DOMParser, html);
 
   makeHrefsRelative(document);
 
@@ -228,8 +232,7 @@ function parseConfig(config = {}) {
 export async function removeDnt({
   org, site, html, ext = 'html', DOMParser,
 }) {
-  const parser = new DOMParser();
-  const document = parser.parseFromString(html, 'text/html');
+  const document = parseDocument(DOMParser, html);
 
   unwrapDntContent(document);
   resetAltText(document);
