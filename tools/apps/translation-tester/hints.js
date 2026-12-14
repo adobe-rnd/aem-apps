@@ -19,6 +19,7 @@ export const HINTS = {
   'no-folder': 'Use the folder picker at the top, then press Run.',
   'unsupported-language': 'Change the source or target languages in Settings to a pair the connector lists.',
   'connector-mismatch': 'Choose the folder of the connector that created the saved job, or press New job.',
+  'stub-job-lost': 'Discard the saved job and press Run for a new one.',
   'item-failed': 'The vendor reported this item as failed or cancelled. Check the vendor project and the log.',
   'not-found': "The file didn't load or connector.js has a syntax error. Rebuild and check the browser console.",
   'egress-denied': "The request isn't https or its host isn't in egressHosts. Add the vendor API host to egressHosts (vendor hosts only).",

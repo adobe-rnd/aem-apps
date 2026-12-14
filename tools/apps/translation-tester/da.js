@@ -99,17 +99,15 @@ async function checkDnt({
 }
 
 export async function checkSetup({
-  fetch, org, site, files = [], samples,
+  fetch, org, site, samples,
 }) {
-  const names = [...new Set([...Object.keys(samples), ...files])];
   const results = [];
   const dnt = [];
-  for (const file of names) {
+  for (const file of Object.keys(samples)) {
     const path = sourcePath(file);
     results.push({
       file,
       path,
-      builtIn: file in samples,
       ...await checkFile({
         fetch, org, site, path,
       }),
@@ -129,7 +127,7 @@ export function effectiveDntConfig(check) {
 
 export function setupPlan({ check, samples }) {
   const plan = check.files
-    .filter((f) => f.builtIn && f.state === 'missing')
+    .filter((f) => f.state === 'missing')
     .map((f) => ({ path: f.path, content: samples[f.file] }));
   if (check.dnt.length && check.dnt.every((d) => d.state === 'missing')) {
     plan.push({ path: SITE_DNT, content: JSON.stringify(buildDntConfig()) });

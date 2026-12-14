@@ -509,6 +509,29 @@ details.tt-item {
   font-weight: normal;
 }
 
+.tt-setup-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 0 12px;
+}
+
+.tt-saved h3 {
+  margin: 8px 0 4px;
+}
+
+.tt-saved-list {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.tt-saved-list button {
+  margin-left: 8px;
+}
+
+.tt-saved-note {
+  margin: 6px 0;
+}
+
 .tt-banner-actions button:not(.tt-link) {
   cursor: pointer;
 }

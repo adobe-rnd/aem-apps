@@ -27,8 +27,10 @@ import createLogPanel from './log-panel.js';
 import createRunPanel from './run-panel.js';
 import createRunner from './runner.js';
 import {
-  canContinue, limitMs, checkLanguages, shortKey,
+  limitMs, checkLanguages, languageStatus, shortKey,
 } from './run-summary.js';
+import createJobStore, { savedLang, savedWrite } from './jobs-store.js';
+import { continueState, describeSavedJobs, resumeStatusError } from './saved-jobs.js';
 import { describeError } from './hints.js';
 import {
   STEPS, STATUS_LABELS, enablement, nextStep, setupModel, setupPlanLines,
@@ -37,14 +39,13 @@ import {
   optionDescriptions, prefillText, nextPrefill, headerHelpText,
 } from './flow.js';
 import {
-  defaultTargetPath, parseJson, parseLines, parseList, isSettled,
+  defaultTargetPath, parseJson, parseList, isSettled, peekConnectorId,
   isCurrentJob, createGeneration, createLocalConnectorSource, findConnectorFiles, LOCAL_BASE,
 } from './util.js';
 
 const SETTINGS_KEY = 'translation-tester:settings:v2';
-const JOB_KEY = 'translation-tester:job';
 const HEADERS_KEY = 'translation-tester:egress-headers';
-const FIELDS = ['org', 'site', 'options', 'sourceLang', 'targets', 'files', 'title', 'limitMin'];
+const FIELDS = ['org', 'site', 'options', 'sourceLang', 'targets', 'title', 'limitMin'];
 const POLL_MS = 10000;
 const SDK_TIMEOUT_MS = 5000;
 const APP_URL = 'https://da.live/app/adobe-rnd/aem-apps/tools/apps/translation-tester/translation-tester?ref=translation-tester-app';
@@ -56,7 +57,6 @@ const defaults = {
   options: '',
   sourceLang: 'en',
   targets: 'de,fr',
-  files: 'page.html\ndata.json',
   title: 'Translation test',
   limitMin: '10',
 };
@@ -64,7 +64,8 @@ const state = {
   connector: null,
   dntConfig: {},
   setup: null,
-  job: JSON.parse(localStorage.getItem(JOB_KEY) ?? 'null'),
+  job: null,
+  pickedId: null,
   fetched: {},
   written: {},
   statusItems: [],
@@ -80,6 +81,9 @@ const state = {
   banner: null,
   timer: null,
 };
+const jobStore = createJobStore({ storage: localStorage });
+const sessionKeys = new Set();
+const sampleFiles = Object.keys(samples);
 const stepViews = {};
 let runPanel;
 let runner;
@@ -156,14 +160,20 @@ function renderBanner() {
   box.append(actions);
 }
 
+function loadedId() {
+  return state.connector && !state.folderDirty ? state.connector.id : state.pickedId;
+}
+
 function renderRun() {
   if (!runPanel || !state.run) return;
   const [org, site] = orgSite().split('/');
+  const jobs = jobStore.list();
+  const cont = continueState({ jobs, connectorId: loadedId(), phase: state.run.phase });
   runPanel.render(state.run, {
-    canContinue: canContinue({
-      job: state.job, connector: state.connector, phase: state.run.phase,
-    }),
+    showContinue: cont.visible,
+    canContinue: cont.enabled,
     hasJob: Boolean(state.job),
+    savedJobs: describeSavedJobs({ jobs, connectorId: loadedId() }),
     org,
     site,
   });
@@ -282,7 +292,6 @@ function inputs(step) {
       options: parseJson(s.options, {}),
       sourceLang: s.sourceLang.trim(),
       targets: parseList(s.targets),
-      files: parseLines(s.files),
       title: s.title,
     };
   } catch (e) {
@@ -432,7 +441,7 @@ async function doLanguages() {
 
 function setupInputs() {
   const s = settings();
-  return { org: s.org.trim(), site: s.site.trim(), files: parseLines(s.files) };
+  return { org: s.org.trim(), site: s.site.trim() };
 }
 
 function renderSetup() {
@@ -567,11 +576,9 @@ function resetJobViews() {
   });
 }
 
-function saveJob(job) {
+function setJob(job) {
   const changed = state.job?.submissionKey !== job?.submissionKey;
   state.job = job;
-  if (job) localStorage.setItem(JOB_KEY, JSON.stringify(job));
-  else localStorage.removeItem(JOB_KEY);
   if (changed) resetJobViews();
   // eslint-disable-next-line no-use-before-define
   renderFetchButtons();
@@ -580,13 +587,35 @@ function saveJob(job) {
   renderRun();
 }
 
+const jobConnectorId = (job) => job?.connector?.id ?? state.connector?.id;
+
+function saveJob(job, meta) {
+  const id = jobConnectorId(job);
+  if (meta) jobStore.start(id, job, meta);
+  else jobStore.update(id, job);
+  setJob(job);
+}
+
+function discardJob(id) {
+  jobStore.remove(id);
+  if (jobConnectorId(state.job) === id) setJob(null);
+  renderRun();
+}
+
+function confirmReplace(id) {
+  if (!id || !jobStore.get(id)) return true;
+  // eslint-disable-next-line no-alert
+  return window.confirm(`Replace the saved job for ${id} with a new one?`);
+}
+
 const submitGeneration = createGeneration();
 
 async function doSubmit(isActive = () => true) {
   const generation = submitGeneration.next();
   const i = inputs('submit');
   if (!i) return stepError('submit');
-  const { org, site, files } = i;
+  const { org, site } = i;
+  const files = sampleFiles;
   const logStep = (step, data) => log(step, data);
   const { result: prepared } = await runCall('submit', 'prepare', () => copySources({
     fetch: daFetch,
@@ -615,7 +644,10 @@ async function doSubmit(isActive = () => true) {
     log('stale-response', { call: 'submit', submissionKey: res.job?.submissionKey });
     return { stale: true };
   }
-  saveJob(res.job);
+  sessionKeys.add(res.job.submissionKey);
+  saveJob(res.job, {
+    org, site, sourceLang: i.sourceLang, targets: i.targets, title: i.title, stub: stubSuppressed(),
+  });
   showResult('submit', `Submitted ${res.job.items.length} file(s) for ${res.job.targets.join(', ')}. Source copies are in ${prepared.sourceRoot}.`);
   setStep('submit', 'ok');
   return {
@@ -650,6 +682,10 @@ async function doStatus(isActive = () => true) {
   if (res.error) return res;
   state.statusItems = res.items;
   saveJob(res.job);
+  jobStore.setStatuses(jobConnectorId(res.job), res.job.submissionKey, Object.fromEntries(
+    res.job.targets.map((lang) => [lang, languageStatus(res.items, lang)]),
+  ));
+  renderRun();
   showResult('status', {
     progress: res.progress,
     items: res.items.map((it) => ({ id: it.id, lang: it.lang, status: it.status })),
@@ -709,6 +745,9 @@ function renderWrites() {
         org, site, path: target, fileType: it.fileType,
       });
       state.written[key] = { ...res, path: target };
+      jobStore.recordWrite(jobConnectorId(state.job), it.job.submissionKey, {
+        lang: it.lang, itemId: it.id, path: target, result: res,
+      });
       if (res.error) {
         state.writeProblems[key] = { error: res.error };
         out.textContent = `error ${res.error.code}`;
@@ -749,6 +788,7 @@ async function doFetch(lang, isActive = () => true) {
   }
   saveJob(res.job);
   const { submissionKey } = job;
+  jobStore.markFetched(jobConnectorId(res.job), submissionKey, lang);
   state.fetched[lang] = res.items.map((it) => ({ ...it, job: { submissionKey } }));
   const warnings = collectWarnings({ fetched: { [lang]: state.fetched[lang] } });
   state.fetchProblems[lang] = { warnings: problemLines(warnings) };
@@ -797,7 +837,7 @@ function field(id, label, help, multiline) {
     if (id === 'org' || id === 'site') $('intro-target').textContent = orgSite();
     if (id === 'options') refreshLoadWarnings();
     if (id === 'targets') renderFetchButtons();
-    if (['org', 'site', 'files'].includes(id)) resetSetup();
+    if (['org', 'site'].includes(id)) resetSetup();
   });
   const extra = id === 'options' ? [el('small', { id: 'options-help', hidden: true })] : [];
   return el('label', { className: 'tt-field' }, el('span', { textContent: label }), input, el('small', { textContent: help }), ...extra);
@@ -871,13 +911,11 @@ function settingsSection(stubBox) {
       field('sourceLang', 'Source language', 'Language of the source copies.'),
       field('targets', 'Target languages (comma)', 'Languages to translate into, for example de,fr.'),
       field('limitMin', 'Time limit (minutes)', 'Run pauses with a Continue button after polling this long.'),
-      field('files', 'Source files', 'Files in /drafts/translation-tester/source/, one per line. Set up creates page.html and data.json.', true),
       field('options', 'Connector options JSON', 'Passed to every connector call. Required options are listed under Load.', true),
       headersField(),
     ),
     stub,
-    el('small', { className: 'tt-help', textContent: 'Only for the sample connector: answers api.sample.example.com in the browser.' }),
-    el('details', { className: 'tt-details' }, el('summary', { textContent: 'Org, site and title' }), field('org', 'Org', 'DA org for all test pages.'), field('site', 'Site', 'DA site for all test pages.'), field('title', 'Title', 'Job title sent to the vendor.')),
+    el('small', { className: 'tt-help', textContent: 'Only for the sample connector: answers api.sample.example.com in the browser. The stub keeps jobs in memory, so a stub job cannot be resumed after a reload.' }),
   );
 }
 
@@ -885,15 +923,22 @@ function singleSteps(btn) {
   const setupRun = el('button', {
     id: 'setup-run', type: 'button', textContent: 'Set up', disabled: true, onclick: () => doSetupApply(),
   });
-  const sections = [
-    stepSection(
-      'setup',
-      'Setup',
-      'Creates the sample pages and an optional DNT config in {org}/{site}. Never overwrites.',
-      [btn('setup', 'Check', doSetup), setupRun],
-      el('ul', { id: 'setup-rows', className: 'tt-setup' }),
-      el('div', { id: 'setup-plan', className: 'tt-help' }),
+  const setup = stepSection(
+    'setup',
+    'Setup',
+    'Creates the sample pages (page.html, data.json) and an optional DNT config in {org}/{site}. Never overwrites. Changing org or site resets this step.',
+    [btn('setup', 'Check', doSetup), setupRun],
+    el(
+      'div',
+      { className: 'tt-setup-fields' },
+      field('org', 'Org', 'DA org for all test pages.'),
+      field('site', 'Site', 'DA site for all test pages.'),
+      field('title', 'Title', 'Job title sent to the vendor.'),
     ),
+    el('ul', { id: 'setup-rows', className: 'tt-setup' }),
+    el('div', { id: 'setup-plan', className: 'tt-help' }),
+  );
+  const sections = [
     stepSection(
       'load',
       'Load',
@@ -906,12 +951,12 @@ function singleSteps(btn) {
       'submit',
       'Submit',
       'Copies the source files from /drafts/translation-tester/source/ to /drafts/translation-tester/<connector-id>/<source>/ and sends them to the connector.',
-      [btn('submit', 'Submit', () => doSubmit()), el('button', {
+      [btn('submit', 'Submit', () => confirmReplace(state.connector?.id) && doSubmit()), el('button', {
         type: 'button',
         textContent: 'Clear job',
         onclick: () => {
           submitGeneration.next();
-          saveJob(null);
+          if (state.job) discardJob(jobConnectorId(state.job));
         },
       })],
     ),
@@ -924,7 +969,7 @@ function singleSteps(btn) {
       btn('write', 'Write all', doWriteAll),
     ], el('div', { id: 'write-items' })),
   ];
-  return el('details', { className: 'tt-details tt-single' }, el('summary', { textContent: 'Run single steps' }), ...sections);
+  return [setup, el('details', { className: 'tt-details tt-single' }, el('summary', { textContent: 'Run single steps' }), ...sections)];
 }
 
 function build() {
@@ -942,8 +987,8 @@ function build() {
   $('run-root').append(runPanel.element);
   $('app').append(
     settingsSection(stubBox),
+    ...singleSteps(btn),
     el('section', { className: 'tt-job' }, el('h2', { textContent: 'Current job' }), el('div', { id: 'job-panel' })),
-    singleSteps(btn),
   );
   renderFetchButtons();
   renderJob();
@@ -954,6 +999,8 @@ const noFolder = { code: 'no-folder', message: 'Choose your connector folder' };
 
 const runSteps = {
   isLoaded: () => Boolean(state.connector) && !state.folderDirty,
+  savedLang: (lang) => savedLang(jobStore.get(jobConnectorId(state.job)), lang),
+  savedWrite: ({ id, lang }) => savedWrite(jobStore.get(jobConnectorId(state.job)), lang, id),
   async setup() {
     const checked = await doSetup();
     if (checked.error) return checked;
@@ -961,7 +1008,7 @@ const runSteps = {
     if (applied.error) return applied;
     const created = applied.created ?? [];
     return {
-      summary: created.length ? `created ${created.length} file${created.length === 1 ? '' : 's'}` : 'all source files exist',
+      summary: created.length ? `created ${created.length} file${created.length === 1 ? '' : 's'}` : 'all sample files exist',
       details: [...created, ...state.setup.model.warnings],
     };
   },
@@ -991,7 +1038,16 @@ const runSteps = {
     if (!state.job) return { error: { code: 'setup-required', message: 'There is no job to check: press Run or choose New job' } };
     const res = await doStatus(isActive);
     if (!res) return { stale: true };
-    if (res.error) return res;
+    if (res.error) {
+      const { job } = state;
+      return {
+        error: resumeStatusError({
+          error: res.error,
+          entry: jobStore.get(jobConnectorId(job)),
+          sameSession: sessionKeys.has(job.submissionKey),
+        }),
+      };
+    }
     return { items: res.items, progress: res.progress, targets: state.job.targets };
   },
   async fetch({ lang, isActive }) {
@@ -1031,18 +1087,59 @@ function onRunState(snap) {
 function onFolder(files) {
   state.pickedFiles = files;
   state.folderDirty = true;
+  state.pickedId = null;
   const found = findConnectorFiles(files);
   state.filesChosen = !found.error;
+  if (!found.error) {
+    peekConnectorId(found.manifestFile).then((id) => {
+      if (state.pickedFiles !== files) return;
+      state.pickedId = id;
+      renderRun();
+    });
+  }
+  renderRun();
   runPanel.setFolderNote(found.error ? found.error.message : `Found connector.js in ${found.location}/`, Boolean(found.error));
   refreshSteps();
 }
 
+function adoptSaved(id) {
+  const entry = jobStore.get(id);
+  if (!entry) return false;
+  if (state.job?.submissionKey === entry.job.submissionKey) return true;
+  const changed = entry.org !== $('org').value.trim() || entry.site !== $('site').value.trim();
+  const values = {
+    org: entry.org, site: entry.site, sourceLang: entry.sourceLang, targets: entry.targets.join(','), title: entry.title,
+  };
+  Object.entries(values).forEach(([name, value]) => {
+    if (value !== undefined) $(name).value = value;
+  });
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings()));
+  $('intro-target').textContent = orgSite();
+  setJob(entry.job);
+  Object.entries(entry.progress.writes).forEach(([key, record]) => {
+    state.written[key] = record;
+  });
+  renderFetchButtons();
+  renderJob();
+  if (changed) {
+    resetSetup();
+    doSetup();
+  }
+  return true;
+}
+
 function startRun(fresh) {
+  const id = loadedId();
+  if (fresh && !confirmReplace(id)) return null;
+  if (!fresh && state.run.phase !== 'paused' && !adoptSaved(id)) return null;
   state.continuing = !fresh;
   $('autopoll').checked = false;
   clearTimeout(state.timer);
   submitGeneration.next();
-  if (fresh) saveJob(null);
+  if (fresh) {
+    if (id) jobStore.remove(id);
+    setJob(null);
+  }
   return fresh ? runner.run() : runner.continueJob();
 }
 
@@ -1053,7 +1150,7 @@ function stopRun() {
 
 function newJob() {
   submitGeneration.next();
-  saveJob(null);
+  if (state.job) discardJob(jobConnectorId(state.job));
 }
 
 function showNoContext() {
@@ -1130,6 +1227,10 @@ function start() {
     onContinue: () => startRun(false),
     onStop: stopRun,
     onNewJob: newJob,
+    onDiscard: (id) => {
+      submitGeneration.next();
+      discardJob(id);
+    },
   });
   state.run = runner.state;
   build();

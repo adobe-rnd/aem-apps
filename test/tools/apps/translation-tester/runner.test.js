@@ -17,7 +17,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import createRunner, { PAUSED_NOTE } from '../../../../tools/apps/translation-tester/runner.js';
 import {
-  canContinue, limitMs, checkLanguages, languageStatus, readyLangs, statusSummary, statusProblems,
+  limitMs, checkLanguages, languageStatus, readyLangs, statusSummary, statusProblems,
   fetchSummary, writeSummary, shortKey,
 } from '../../../../tools/apps/translation-tester/run-summary.js';
 
@@ -296,15 +296,6 @@ test('a new run after Stop starts fresh', async () => {
   assert.equal(runner.state.phase, 'done');
 });
 
-test('canContinue needs a saved job for this connector or a paused run', () => {
-  const job = { submissionKey: 'k', connector: { id: 'sample' } };
-  assert.equal(canContinue({ job, connector: null, phase: 'idle' }), true);
-  assert.equal(canContinue({ job, connector: { id: 'sample' }, phase: 'done' }), true);
-  assert.equal(canContinue({ job, connector: { id: 'other' }, phase: 'done' }), false);
-  assert.equal(canContinue({ job: null, connector: null, phase: 'idle' }), false);
-  assert.equal(canContinue({ job: null, connector: null, phase: 'paused' }), true);
-});
-
 test('limitMs reads minutes and falls back to ten', () => {
   assert.equal(limitMs('2'), 120000);
   assert.equal(limitMs('0.5'), 30000);
@@ -358,4 +349,46 @@ test('checkLanguages accepts any pair and ignores case', () => {
   assert.equal(checkLanguages({ pairs: 'any', sourceLang: 'en', targets: ['de'] }).error, undefined);
   const pairs = [{ source: 'EN', targets: ['DE'] }];
   assert.equal(checkLanguages({ pairs, sourceLang: 'en', targets: ['de'] }).error, undefined);
+});
+
+const saved = { id: 'a', lang: 'de' };
+
+test('a language fetched and written earlier is not fetched or written again', async () => {
+  const { runner, calls } = harness({
+    statuses: [ready],
+    overrides: {
+      savedLang: (lang) => (lang === 'de' ? { count: 1, pages: [{ ...saved, path: '/x/de/a.html' }] } : null),
+    },
+  });
+  await runner.run();
+  assert.deepEqual(calls, ['setup', 'load', 'languages', 'submit', 'status', 'fetch fr', 'write fr a']);
+  const { phase, pages } = runner.state;
+  assert.equal(phase, 'done');
+  assert.deepEqual(pages.map((p) => p.path), ['/x/de/a.html', '/x/fr/a.html']);
+  assert.match(runner.state.stages.find((s) => s.id === 'fetch').summary, /de 1 item/);
+});
+
+test('items already written are skipped and counted', async () => {
+  const { runner, calls } = harness({
+    statuses: [ready],
+    overrides: {
+      savedWrite: ({ lang }) => (lang === 'de' ? { path: '/x/de/a.html' } : null),
+    },
+  });
+  await runner.run();
+  assert.deepEqual(calls.filter((c) => c.startsWith('write')), ['write fr a']);
+  assert.match(runner.state.stages.find((s) => s.id === 'write').summary, /1 already written/);
+  assert.equal(runner.state.pages.length, 2);
+});
+
+test('when every language was written earlier the write stage is skipped with its pages', async () => {
+  const { runner, calls } = harness({
+    statuses: [ready],
+    overrides: { savedLang: (lang) => ({ count: 1, pages: [{ id: 'a', lang, path: `/x/${lang}/a.html` }] }) },
+  });
+  await runner.run();
+  assert.equal(calls.some((c) => c.startsWith('fetch') || c.startsWith('write')), false);
+  assert.equal(stageStatus(runner, 'write'), 'skipped');
+  assert.equal(runner.state.pages.length, 2);
+  assert.equal(runner.state.phase, 'done');
 });

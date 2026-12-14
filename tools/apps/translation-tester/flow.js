@@ -79,13 +79,7 @@ function fileRow({ org, site, file }) {
       ...base, level: 'error', code: 'da-error', text: `could not read (${file.status ?? file.message})`,
     };
   }
-  if (file.builtIn) return { ...base, level: 'warning', text: 'missing (built-in sample, Set up creates it)' };
-  return {
-    ...base,
-    level: 'error',
-    code: 'source-missing',
-    text: 'missing: create it in DA or remove it from Source files',
-  };
+  return { ...base, level: 'warning', text: 'missing (Set up creates it)' };
 }
 
 function dntRow({

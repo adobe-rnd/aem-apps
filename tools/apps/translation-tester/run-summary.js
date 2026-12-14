@@ -18,11 +18,6 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const itemsFor = (items, lang) => items.filter((i) => !i.lang || i.lang === lang);
 const targetsOf = (pair) => [].concat(pair.targets ?? pair.target ?? []);
 
-export function canContinue({ job, connector, phase }) {
-  if (phase === 'paused') return true;
-  return Boolean(job?.submissionKey) && (!connector || connector.id === job.connector?.id);
-}
-
 export function limitMs(text, fallbackMinutes = 10) {
   const minutes = Number(text);
   return (Number.isFinite(minutes) && minutes > 0 ? minutes : fallbackMinutes) * 60000;
@@ -84,8 +79,9 @@ export function fetchSummary({ counts, targets }) {
   return targets.map((lang) => (lang in counts ? `${lang} ${plural(counts[lang], 'item')}` : `${lang} waiting`)).join(', ');
 }
 
-export function writeSummary({ written, unchanged }) {
-  return `${plural(written, 'page')} written, ${unchanged} unchanged`;
+export function writeSummary({ written, unchanged, already = 0 }) {
+  const extra = already ? `, ${already} already written` : '';
+  return `${plural(written, 'page')} written, ${unchanged} unchanged${extra}`;
 }
 
 export function shortKey(key = '') {

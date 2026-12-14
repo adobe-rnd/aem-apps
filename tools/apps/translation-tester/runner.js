@@ -28,7 +28,7 @@ const newStage = ({ id, title }) => ({
   id, label: title, status: 'pending', summary: '', details: [], problems: [], error: null,
 });
 const newMemory = () => ({
-  counts: {}, items: [], problems: [], langs: new Set(),
+  counts: {}, items: [], problems: [], langs: new Set(), donePages: [],
 });
 
 export default function createRunner({
@@ -95,34 +95,50 @@ export default function createRunner({
     return 'ok';
   }
 
+  function restoreLang(lang, done, targets) {
+    memory.counts[lang] = done.count;
+    memory.donePages.push(...done.pages);
+    patch('fetch', { status: 'running', summary: fetchSummary({ counts: memory.counts, targets }) });
+  }
+
+  async function fetchLang(lang, targets, ctx, alive) {
+    patch('fetch', { status: 'running', summary: fetchSummary({ counts: memory.counts, targets }) });
+    const res = await call(steps.fetch, { ...ctx, lang });
+    if (!alive() || res.stale) return 'abandon';
+    if (res.error) {
+      memory.problems.push({
+        step: 'fetch', id: 'all items', lang, error: res.error,
+      });
+    } else {
+      memory.counts[lang] = res.items.length;
+      const mem = memory;
+      res.items.forEach((it) => {
+        if (it.error) {
+          mem.problems.push({
+            step: 'fetch', id: it.id, lang, error: it.error,
+          });
+        } else {
+          mem.items.push({ id: it.id, lang });
+        }
+      });
+    }
+    patch('fetch', { summary: fetchSummary({ counts: memory.counts, targets }), problems: [...memory.problems] });
+    return 'ok';
+  }
+
   async function fetchReady({ items, targets }, ctx, alive) {
     const langs = readyLangs(items, targets).filter((lang) => !memory.langs.has(lang));
     for (let i = 0; i < langs.length; i += 1) {
       const lang = langs[i];
       if (!alive()) return 'abandon';
       memory.langs.add(lang);
-      patch('fetch', { status: 'running', summary: fetchSummary({ counts: memory.counts, targets }) });
+      const done = steps.savedLang?.(lang);
+      if (done) {
+        restoreLang(lang, done, targets);
       // eslint-disable-next-line no-await-in-loop
-      const res = await call(steps.fetch, { ...ctx, lang });
-      if (!alive() || res.stale) return 'abandon';
-      if (res.error) {
-        memory.problems.push({
-          step: 'fetch', id: 'all items', lang, error: res.error,
-        });
-      } else {
-        memory.counts[lang] = res.items.length;
-        const mem = memory;
-        res.items.forEach((it) => {
-          if (it.error) {
-            mem.problems.push({
-              step: 'fetch', id: it.id, lang, error: it.error,
-            });
-          } else {
-            mem.items.push({ id: it.id, lang });
-          }
-        });
+      } else if (await fetchLang(lang, targets, ctx, alive) === 'abandon') {
+        return 'abandon';
       }
-      patch('fetch', { summary: fetchSummary({ counts: memory.counts, targets }), problems: [...memory.problems] });
     }
     return 'ok';
   }
@@ -176,25 +192,34 @@ export default function createRunner({
 
   async function write(ctx, alive) {
     if (!memory.items.length) {
-      patch('write', { status: 'skipped', summary: 'nothing to write' });
+      snap.pages.push(...memory.donePages);
+      const already = memory.donePages.length;
+      patch('write', { status: 'skipped', summary: already ? `${already} page${already === 1 ? '' : 's'} already written` : 'nothing to write' });
       return 'ok';
     }
-    const counts = { written: 0, unchanged: 0 };
+    snap.pages.push(...memory.donePages);
+    const counts = { written: 0, unchanged: 0, already: 0 };
     const problems = [];
     patch('write', { status: 'running' });
     for (let i = 0; i < memory.items.length; i += 1) {
       const item = memory.items[i];
       if (!alive()) return 'abandon';
-      // eslint-disable-next-line no-await-in-loop
-      const res = await call(steps.write, { ...ctx, ...item });
-      if (!alive() || res.stale) return 'abandon';
-      if (res.error) {
-        problems.push({
-          step: 'write', id: item.id, lang: item.lang, error: res.error,
-        });
+      const prior = steps.savedWrite?.(item);
+      if (prior) {
+        counts.already += 1;
+        snap.pages.push({ ...item, path: prior.path });
       } else {
-        counts[res.written === false ? 'unchanged' : 'written'] += 1;
-        snap.pages.push({ ...item, path: res.path });
+        // eslint-disable-next-line no-await-in-loop
+        const res = await call(steps.write, { ...ctx, ...item });
+        if (!alive() || res.stale) return 'abandon';
+        if (res.error) {
+          problems.push({
+            step: 'write', id: item.id, lang: item.lang, error: res.error,
+          });
+        } else {
+          counts[res.written === false ? 'unchanged' : 'written'] += 1;
+          snap.pages.push({ ...item, path: res.path });
+        }
       }
       patch('write', { summary: writeSummary(counts), problems: [...problems] });
     }

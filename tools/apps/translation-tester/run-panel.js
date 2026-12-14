@@ -27,7 +27,7 @@ const el = (tag, props = {}, ...kids) => {
 };
 
 export default function createRunPanel({
-  onFolder, onRun, onContinue, onStop, onNewJob,
+  onFolder, onRun, onContinue, onStop, onNewJob, onDiscard,
 }) {
   const input = el('input', { id: 'connector-folder', type: 'file', multiple: true });
   input.setAttribute('webkitdirectory', '');
@@ -41,12 +41,14 @@ export default function createRunPanel({
   const stop = button('Stop', onStop, 'stop');
   const newJob = button('New job', onNewJob, 'new-job');
   const message = el('p', { className: 'tt-run-note', hidden: true });
+  const saved = el('div', { className: 'tt-saved', hidden: true });
   const list = el('ol', { className: 'tt-checklist' });
   const done = el('div', { className: 'tt-run-done', hidden: true });
   const element = el(
     'section',
     { className: 'tt-run' },
     el('label', { className: 'tt-field' }, el('span', { textContent: 'Connector folder' }), input, el('small', { textContent: HELP }), note),
+    saved,
     el('div', { className: 'tt-controls tt-run-controls' }, run, resume, stop, newJob),
     message,
     list,
@@ -89,6 +91,28 @@ export default function createRunPanel({
     done.append(links);
   }
 
+  function renderSaved({ rows, messages }, disabled) {
+    saved.textContent = '';
+    saved.hidden = !rows.length;
+    if (!rows.length) return;
+    const jobs = el('ul', { className: 'tt-saved-list' });
+    rows.forEach((r) => {
+      const discard = el('button', {
+        type: 'button', textContent: 'Discard', disabled, onclick: () => onDiscard(r.id),
+      });
+      discard.dataset.id = r.id;
+      jobs.append(el(
+        'li',
+        {},
+        el('strong', { textContent: r.id }),
+        el('span', { textContent: ` started ${r.started}: ${r.progress}` }),
+        discard,
+      ));
+    });
+    saved.append(el('h3', { textContent: 'Saved jobs' }), jobs);
+    messages.forEach((text) => saved.append(el('p', { className: 'tt-saved-note', textContent: text })));
+  }
+
   return {
     element,
     setFolderNote(text, isError = false) {
@@ -96,12 +120,13 @@ export default function createRunPanel({
       note.classList.toggle('tt-field-error', isError);
     },
     render(snap, {
-      canContinue, hasJob, org, site,
+      showContinue, canContinue, hasJob, org, site, savedJobs,
     }) {
       const running = snap.phase === 'running';
+      renderSaved(savedJobs, running);
       run.disabled = running;
-      resume.hidden = !canContinue;
-      resume.disabled = running;
+      resume.hidden = !showContinue;
+      resume.disabled = running || !canContinue;
       stop.disabled = !running;
       newJob.disabled = running || !hasJob;
       message.hidden = !snap.note && snap.phase !== 'stopped';

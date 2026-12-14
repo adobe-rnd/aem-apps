@@ -30,7 +30,7 @@ import {
 const CODES = [
   'invalid-connector', 'missing-files', 'not-found', 'egress-denied', 'vendor-error',
   'payload-too-large', 'timeout', 'unsupported-message', 'da-error', 'auth-failed', 'rate-limited', 'setup-required',
-  'no-folder', 'unsupported-language', 'connector-mismatch', 'item-failed',
+  'no-folder', 'unsupported-language', 'connector-mismatch', 'item-failed', 'stub-job-lost',
 ];
 
 test('hintFor has a hint for every known code and none for unknown codes', () => {
@@ -356,13 +356,13 @@ test('manifestWarnings warns on placeholders and is quiet for the stub case', ()
   assert.match(headerHelpText(SAMPLE, false), /Egress headers needed/);
 });
 
-const file = (name, state, builtIn, extra = {}) => ({
-  file: name, path: `/drafts/translation-tester/source/${name}`, builtIn, state, ...extra,
+const file = (name, state, extra = {}) => ({
+  file: name, path: `/drafts/translation-tester/source/${name}`, state, ...extra,
 });
 const dnt = (scope, state, sheets = []) => ({
   scope, path: '/.da/translate.json', state, sheets,
 });
-const present = [file('page.html', 'found', true), file('data.json', 'found', true)];
+const present = [file('page.html', 'found'), file('data.json', 'found')];
 const model = (files, dntEntries) => setupModel({
   org: 'o', site: 's', check: { files, dnt: dntEntries },
 });
@@ -395,19 +395,13 @@ test('setupModel warns when only the DNT config is missing', () => {
   assert.equal(m.warnings.length, 2);
 });
 
-test('setupModel errors for a missing non-built-in source file', () => {
-  const m = model([...present, file('own.html', 'missing', false)], [dnt('site', 'found'), dnt('org', 'missing')]);
-  assert.equal(m.status, 'error');
-  assert.equal(m.error.code, 'source-missing');
-  assert.match(m.error.message, /create it in DA or remove it from Source files/);
-});
-
-test('setupModel errors on a DA error and warns on a missing built-in', () => {
-  const failed = model([file('page.html', 'error', true, { status: 500 })], [dnt('site', 'found')]);
+test('setupModel errors on a DA error and warns on a missing sample', () => {
+  const failed = model([file('page.html', 'error', { status: 500 })], [dnt('site', 'found')]);
   assert.equal(failed.status, 'error');
   assert.equal(failed.error.code, 'da-error');
-  const missing = model([file('page.html', 'missing', true)], [dnt('site', 'found')]);
+  const missing = model([file('page.html', 'missing')], [dnt('site', 'found')]);
   assert.equal(missing.status, 'warning');
+  assert.match(missing.rows[0].text, /Set up creates it/);
   assert.equal(missing.missingSources, 1);
   assert.equal(model(present, [dnt('site', 'missing'), dnt('org', 'missing')]).missingSources, 0);
 });

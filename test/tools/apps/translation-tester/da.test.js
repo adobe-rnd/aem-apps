@@ -59,21 +59,14 @@ const dntSheet = (names = ['dnt-content-rules']) => JSON.stringify({
 });
 const SITE_DNT = '/.da/translate.json';
 const ORG_DNT = '/../.da/translate.json';
-const checkArgs = (da, files = ['page.html', 'data.json']) => ({
-  ...base, fetch: da.fetch, files, samples,
-});
+const checkArgs = (da) => ({ ...base, fetch: da.fetch, samples });
 
-test('checkSetup reports built-in and extra files and both DNT configs', async () => {
+test('checkSetup checks only the two samples and both DNT configs', async () => {
   const da = fakeDa({ [sourcePath('page.html')]: 'x', [sourcePath('own.html')]: 'y' });
-  const check = await checkSetup(checkArgs(da, ['page.html', 'own.html', 'gone.html']));
+  const check = await checkSetup(checkArgs(da));
   assert.deepEqual(
-    check.files.map((f) => [f.file, f.builtIn, f.state]),
-    [
-      ['page.html', true, 'found'],
-      ['data.json', true, 'missing'],
-      ['own.html', false, 'found'],
-      ['gone.html', false, 'missing'],
-    ],
+    check.files.map((f) => [f.file, f.state]),
+    [['page.html', 'found'], ['data.json', 'missing']],
   );
   assert.deepEqual(check.dnt.map((d) => d.state), ['missing', 'missing']);
 });
@@ -102,7 +95,7 @@ test('checkSetup prefers the site config and flags unreadable responses', async 
   assert.equal(thrown.files[0].message, 'offline');
 });
 
-test('setupPlan lists missing built-ins and the DNT config only when both are missing', async () => {
+test('setupPlan lists missing samples and the DNT config only when both are missing', async () => {
   const da = fakeDa({ [sourcePath('page.html')]: 'mine' });
   const plan = setupPlan({ check: await checkSetup(checkArgs(da)), samples });
   assert.deepEqual(plan.map((p) => p.path), [sourcePath('data.json'), SITE_DNT]);

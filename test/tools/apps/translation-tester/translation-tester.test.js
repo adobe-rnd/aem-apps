@@ -23,7 +23,7 @@ import { createStubVendor, translateHtml } from '../../../../tools/apps/translat
 import {
   ROOT, defaultTargetPath, daEditUrl, redactHeaders, isSettled, summarize, isCurrentJob,
   createGeneration,
-  createLocalConnectorSource, findConnectorFiles, LOCAL_BASE,
+  createLocalConnectorSource, findConnectorFiles, LOCAL_BASE, peekConnectorId,
 } from '../../../../tools/apps/translation-tester/util.js';
 
 const SRC = '<body><header></header><main><div><p>Hello <code translate="no">npm i</code></p></div></main><footer></footer></body>';
@@ -329,4 +329,12 @@ test('findConnectorFiles does not match Windows-style separators and handles no 
 test('findConnectorFiles asks for a build when the chosen folder is dist', () => {
   const found = findConnectorFiles(pick('dist/connector.json'));
   assert.match(found.error.message, /build the connector first/);
+});
+
+test('peekConnectorId reads the id from a manifest file', async () => {
+  const file = (text) => ({ text: async () => text });
+  assert.equal(await peekConnectorId(file('{"id":"sample"}')), 'sample');
+  assert.equal(await peekConnectorId(file('{}')), null);
+  assert.equal(await peekConnectorId(file('nope')), null);
+  assert.equal(await peekConnectorId({ text: async () => { throw new Error('x'); } }), null);
 });
