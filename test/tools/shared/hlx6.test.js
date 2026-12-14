@@ -356,6 +356,21 @@ describe('pacedAemApiFetch and the rate limit', () => {
     assert.deepEqual(starts, [0, 60000]);
   });
 
+  it('spreads a pause by up to 10%, at most 1 s, so paused pages come back apart', async (test) => {
+    const clock = fakeApiClock(test);
+    const { apiClock } = shared;
+    apiClock.random = () => 1;
+    const answer = (retryAfter) => (url, opts, count) => (count === 1
+      ? new Response(null, { status: 429, headers: { 'retry-after': retryAfter } })
+      : new Response(null, { status: 200 }));
+    const long = recorder(clock, answer('60'));
+    await shared.pacedAemApiFetch(long.fetchFn, api('spread-long', 'source/x.html'), {});
+    const short = recorder(clock, answer('2'));
+    await shared.pacedAemApiFetch(short.fetchFn, api('spread-short', 'source/x.html'), {});
+    const gap = ({ starts }) => starts[1] - starts[0];
+    assert.deepEqual([gap(long), gap(short)], [61000, 2200]);
+  });
+
   it('retries a POST after a network error only when the caller says it can run twice', async (test) => {
     const clock = fakeApiClock(test);
     const { fetchFn, starts } = recorder(clock, (url, opts, count) => (count === 1

@@ -132,6 +132,9 @@ Helix 6 requests use the repository's shared per-site pacer
 (`tools/shared/hlx6.js`): 5 counted requests per second, counting new URLs twice
 for their preflights. When the reported site usage reaches 70% of its limit,
 the next request waits at least a second, leaving room for other callers.
+Pacing is per browser tab; the near-limit slowdown is what keeps several tabs
+of one site apart. Pauses get a random spread of up to 10% (at most a second)
+so paused tabs don't come back at the same moment.
 The list appears before schema details are loaded in the background, three at a
 time. Rows on or near the screen load first; the rest still load so search and
 title sorting cover every schema. Titles are remembered in the browser's local
