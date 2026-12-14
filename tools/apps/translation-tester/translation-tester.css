@@ -105,53 +105,11 @@
   border-radius: 8px;
 }
 
-.tt-step,
-.tt-job {
-  margin: 12px 0;
-  padding: 8px 0 0;
-  border-top: 1px solid var(--tt-border);
-}
-
-.tt-badge {
-  padding: 2px 8px;
-  border: 1px solid var(--tt-border);
-  border-radius: 10px;
-  font-size: 12px;
-  font-weight: normal;
-}
-
-.tt-badge-running {
-  border-color: var(--tt-accent);
-  color: var(--tt-accent);
-}
-
-.tt-badge-ok {
-  border-color: var(--tt-ok);
-  color: var(--tt-ok);
-}
-
-.tt-badge-error {
-  border-color: var(--tt-error);
-  background: var(--tt-error-bg);
-  color: var(--tt-error);
-}
-
-.tt-badge-warning {
-  border-color: var(--tt-warn);
-  background: var(--tt-warn-bg);
-  color: var(--tt-warn);
-}
-
 .tt-help,
-.tt-field small,
-.tt-reason {
+.tt-field small {
   margin: 4px 0;
   font-size: 13px;
   opacity: 0.85;
-}
-
-.tt-reason:empty {
-  display: none;
 }
 
 .tt-field {
@@ -167,6 +125,10 @@
 
 .tt-field small {
   display: block;
+}
+
+.tt-field[hidden] {
+  display: none;
 }
 
 .tt-field input[type="text"],
@@ -191,35 +153,7 @@
   margin: 8px 0;
 }
 
-.tt-check {
-  display: block;
-  margin: 8px 0;
-}
-
-.tt-step-error,
-.tt-step-warning {
-  margin: 8px 0;
-  padding: 8px 10px;
-  border: 1px solid var(--tt-error);
-  border-radius: 6px;
-  background: var(--tt-error-bg);
-  color: var(--tt-error);
-}
-
-.tt-step-error[hidden],
-.tt-step-warning[hidden] {
-  display: none;
-}
-
-.tt-step-warning {
-  border-color: var(--tt-warn);
-  background: var(--tt-warn-bg);
-  color: var(--tt-warn);
-}
-
-.tt-result,
-.tt-log-detail,
-.tt-item pre {
+.tt-log-detail {
   max-height: 300px;
   margin: 8px 0;
   padding: 8px;
@@ -228,32 +162,6 @@
   font-size: 12px;
   white-space: pre-wrap;
   word-break: break-all;
-}
-
-.tt-result[hidden] {
-  display: none;
-}
-
-.tt-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px dashed var(--tt-border);
-}
-
-.tt-item input[type="text"] {
-  flex: 1 1 240px;
-  font-family: monospace;
-}
-
-details.tt-item {
-  display: block;
-}
-
-.tt-table-wrap {
-  overflow-x: auto;
 }
 
 .tt-table {
@@ -269,13 +177,27 @@ details.tt-item {
   text-align: left;
 }
 
-.tt-cell-error {
+.tt-cell-error a {
   color: var(--tt-error);
   font-weight: bold;
 }
 
-.tt-cell-yes {
+.tt-cell-written a {
   color: var(--tt-ok);
+}
+
+.tt-cell-pending a {
+  opacity: 0.6;
+}
+
+.tt-status a,
+.tt-stage a {
+  margin-left: 6px;
+  color: var(--tt-accent);
+}
+
+.tt-results {
+  margin-top: 8px;
 }
 
 .tt-log h2 {
@@ -378,8 +300,7 @@ details.tt-item {
   font-weight: bold;
 }
 
-.tt-run-note[hidden],
-.tt-run-done[hidden] {
+.tt-run-note[hidden] {
   display: none;
 }
 
@@ -417,10 +338,6 @@ details.tt-item {
   color: var(--tt-error);
 }
 
-.tt-stage-paused .tt-stage-icon {
-  color: var(--tt-warn);
-}
-
 .tt-stage-pending,
 .tt-stage-skipped {
   opacity: 0.6;
@@ -441,15 +358,6 @@ details.tt-item {
   flex-basis: 100%;
   margin-left: 1.8em;
   font-size: 13px;
-}
-
-.tt-run-done {
-  margin-top: 8px;
-  color: var(--tt-ok);
-}
-
-.tt-run-done a {
-  color: var(--tt-accent);
 }
 
 .tt-problems {
@@ -583,11 +491,4 @@ details.tt-item {
 .tt-primary {
   min-width: 100px;
   font-weight: bold;
-}
-
-.tt-more > summary {
-  margin-top: 10px;
-  color: var(--tt-accent);
-  cursor: pointer;
-  font-size: 13px;
 }

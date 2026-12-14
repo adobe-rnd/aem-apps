@@ -73,7 +73,6 @@ export default function createJobStore({ storage, now = () => Date.now() }) {
         site: meta.site,
         sourceLang: meta.sourceLang,
         targets: meta.targets ?? job.targets,
-        title: meta.title,
         stub: Boolean(meta.stub),
         progress: newProgress(),
       };

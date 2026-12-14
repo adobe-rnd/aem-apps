@@ -15,9 +15,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import createRunner, { PAUSED_NOTE } from '../../../../tools/apps/translation-tester/runner.js';
+import createRunner from '../../../../tools/apps/translation-tester/runner.js';
 import {
-  limitMs, checkLanguages, languageStatus, readyLangs, statusSummary, statusProblems,
+  checkLanguages, languageStatus, readyLangs, statusSummary, statusProblems,
   fetchSummary, writeSummary, shortKey,
 } from '../../../../tools/apps/translation-tester/run-summary.js';
 
@@ -25,7 +25,7 @@ const item = (id, lang, status, extra = {}) => ({
   id, lang, status, ...extra,
 });
 
-function harness({ statuses = [], overrides = {}, limit = 60000 } = {}) {
+function harness({ statuses = [], overrides = {} } = {}) {
   const clock = { t: 0 };
   const calls = [];
   const states = [];
@@ -59,9 +59,7 @@ function harness({ statuses = [], overrides = {}, limit = 60000 } = {}) {
   const runner = createRunner({
     steps,
     wait: async (ms) => { clock.t += ms; },
-    now: () => clock.t,
     onChange: (s) => states.push(s),
-    getLimitMs: () => limit,
   });
   return {
     runner, calls, states, clock,
@@ -80,7 +78,6 @@ test('happy path runs every stage in order and lists the written pages', async (
   assert.equal(runner.state.phase, 'done');
   assert.deepEqual(runner.state.stages.map((s) => s.status), Array(7).fill('ok'));
   assert.equal(runner.state.stages.find((s) => s.id === 'write').summary, '2 pages written, 0 unchanged');
-  assert.deepEqual(runner.state.pages.map((p) => p.path), ['/x/de/a.html', '/x/fr/a.html']);
 });
 
 test('status polls until ready and fetches each language as soon as it is ready', async () => {
@@ -92,7 +89,7 @@ test('status polls until ready and fetches each language as soon as it is ready'
   });
   await runner.run();
   assert.deepEqual(calls.slice(4), ['status', 'fetch de', 'status', 'fetch fr', 'write de a', 'write fr a']);
-  assert.equal(clock.t, 10000);
+  assert.equal(clock.t, 30000);
   assert.equal(runner.state.phase, 'done');
 });
 
@@ -152,27 +149,45 @@ test('fetch items with an error are reported and not written', async () => {
   assert.equal(runner.state.problems[0].lang, 'de');
 });
 
-test('pauses at the time limit and Continue resumes without refetching', async () => {
-  const { runner, calls } = harness({
-    limit: 15000,
+test('polling has no time limit: it keeps going every 30 s until Stop', async () => {
+  const waits = [];
+  let polls = 0;
+  const runner = createRunner({
+    steps: {
+      isLoaded: () => true,
+      setup: async () => ({}),
+      load: async () => ({}),
+      languages: async () => ({}),
+      submit: async () => ({}),
+      status: async () => {
+        polls += 1;
+        return { items: [item('a', 'de', 'in-progress')], targets: ['de'] };
+      },
+    },
+    wait: async (ms) => {
+      waits.push(ms);
+      if (waits.length === 500) runner.stop();
+    },
+  });
+  await runner.run();
+  assert.equal(polls, 500);
+  assert.deepEqual([...new Set(waits)], [30000]);
+  assert.equal(runner.state.phase, 'stopped');
+  assert.equal(stageStatus(runner, 'status'), 'stopped');
+});
+
+test('a late-ready language is fetched in a later poll and the run finishes', async () => {
+  const { runner, calls, clock } = harness({
     statuses: [
-      [item('a', 'de', 'ready'), item('a', 'fr', 'in-progress')],
-      [item('a', 'de', 'ready'), item('a', 'fr', 'in-progress')],
-      [item('a', 'de', 'ready'), item('a', 'fr', 'in-progress')],
+      ...Array(20).fill([item('a', 'de', 'ready'), item('a', 'fr', 'in-progress')]),
       ready,
     ],
   });
   await runner.run();
-  assert.equal(runner.state.phase, 'paused');
-  assert.equal(runner.state.note, PAUSED_NOTE);
-  assert.equal(stageStatus(runner, 'status'), 'paused');
-  assert.equal(calls.filter((c) => c === 'fetch de').length, 1);
-  assert.equal(calls.includes('write de a'), false);
-  await runner.continueJob();
   assert.equal(runner.state.phase, 'done');
+  assert.equal(clock.t, 20 * 30000);
   assert.equal(calls.filter((c) => c === 'fetch de').length, 1);
   assert.equal(calls.filter((c) => c === 'fetch fr').length, 1);
-  assert.equal(calls.filter((c) => c === 'submit').length, 1);
 });
 
 test('Continue on a fresh runner resumes at Status and skips setup, languages and submit', async () => {
@@ -268,7 +283,6 @@ test('Stop while waiting between polls wakes the run', async () => {
       status: async () => ({ items: [item('a', 'de', 'queued')], targets: ['de'] }),
     },
     wait: () => new Promise((resolve) => { wakeWait = resolve; }),
-    now: () => 0,
     onChange: (s) => states.push(s.phase),
   });
   const running = runner.run();
@@ -294,14 +308,6 @@ test('a new run after Stop starts fresh', async () => {
   runner.stop();
   await runner.run();
   assert.equal(runner.state.phase, 'done');
-});
-
-test('limitMs reads minutes and falls back to ten', () => {
-  assert.equal(limitMs('2'), 120000);
-  assert.equal(limitMs('0.5'), 30000);
-  assert.equal(limitMs(''), 600000);
-  assert.equal(limitMs('abc'), 600000);
-  assert.equal(limitMs('-3'), 600000);
 });
 
 test('checkLanguages accepts supported pairs and names the unsupported ones', () => {
@@ -362,9 +368,7 @@ test('a language fetched and written earlier is not fetched or written again', a
   });
   await runner.run();
   assert.deepEqual(calls, ['setup', 'load', 'languages', 'submit', 'status', 'fetch fr', 'write fr a']);
-  const { phase, pages } = runner.state;
-  assert.equal(phase, 'done');
-  assert.deepEqual(pages.map((p) => p.path), ['/x/de/a.html', '/x/fr/a.html']);
+  assert.equal(runner.state.phase, 'done');
   assert.match(runner.state.stages.find((s) => s.id === 'fetch').summary, /de 1 item/);
 });
 
@@ -378,7 +382,6 @@ test('items already written are skipped and counted', async () => {
   await runner.run();
   assert.deepEqual(calls.filter((c) => c.startsWith('write')), ['write fr a']);
   assert.match(runner.state.stages.find((s) => s.id === 'write').summary, /1 already written/);
-  assert.equal(runner.state.pages.length, 2);
 });
 
 test('when every language was written earlier the write stage is skipped with its pages', async () => {
@@ -389,6 +392,16 @@ test('when every language was written earlier the write stage is skipped with it
   await runner.run();
   assert.equal(calls.some((c) => c.startsWith('fetch') || c.startsWith('write')), false);
   assert.equal(stageStatus(runner, 'write'), 'skipped');
-  assert.equal(runner.state.pages.length, 2);
   assert.equal(runner.state.phase, 'done');
+});
+
+test('a step result with links shows them on the stage', async () => {
+  const links = [{ text: 'page.html', url: 'https://da.live/edit#/o/s/x' }];
+  const { runner } = harness({
+    statuses: [ready],
+    overrides: { submit: async () => ({ summary: '1 file', links }) },
+  });
+  await runner.run();
+  assert.deepEqual(runner.state.stages.find((s) => s.id === 'submit').links, links);
+  assert.deepEqual(runner.state.stages.find((s) => s.id === 'status').links, []);
 });

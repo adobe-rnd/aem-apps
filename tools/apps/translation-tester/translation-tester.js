@@ -26,27 +26,28 @@ import {
 import createLogPanel from './log-panel.js';
 import createRunPanel from './run-panel.js';
 import createRunner from './runner.js';
-import {
-  limitMs, checkLanguages, languageStatus, shortKey,
-} from './run-summary.js';
+import { checkLanguages, languageStatus, shortKey } from './run-summary.js';
 import createJobStore, { savedLang, savedWrite } from './jobs-store.js';
 import { connectorSavedNote, runSavedNote, resumeStatusError } from './saved-jobs.js';
 import { describeError } from './hints.js';
 import {
-  STATUS_LABELS, enablement, siteStatusModel, manifestWarnings, connectorSummaryLine,
-  buildJobTable, collectWarnings, stubSuppresses, stubDefault, headersPrefill, optionsPrefill,
-  optionDescriptions, prefillText, nextPrefill, headerHelpText,
+  siteStatusModel, manifestWarnings, connectorSummaryLine, usesStub, authHelp, pathLinks,
+  resultsTable, headersPrefill, optionsPrefill, optionDescriptions, prefillText, nextPrefill,
 } from './flow.js';
 import {
-  defaultTargetPath, parseJson, parseList, isSettled,
-  isCurrentJob, createGeneration, createLocalConnectorSource, findConnectorFiles, LOCAL_BASE,
+  defaultTargetPath, parseJson, parseList, isCurrentJob, createGeneration,
+  createLocalConnectorSource, findConnectorFiles, LOCAL_BASE,
 } from './util.js';
 
 const SETTINGS_KEY = 'translation-tester:settings:v2';
 const HEADERS_KEY = 'translation-tester:egress-headers';
-const FIELDS = ['org', 'site', 'options', 'sourceLang', 'targets', 'title', 'limitMin'];
-const POLL_MS = 10000;
+const FIELDS = ['org', 'site', 'options', 'sourceLang', 'targets'];
+const TITLE = 'Translation test';
 const SITE_DEBOUNCE_MS = 600;
+const SITE_ACTIONS = {
+  'create-dnt': { text: 'Create DNT config', plan: (check) => dntPlan({ check }) },
+  'create-samples': { text: 'Create sample pages', plan: (check) => samplesPlan({ check, samples }) },
+};
 const STATUS_ICONS = {
   ok: '✓', info: '○', warning: '!', error: '✗',
 };
@@ -60,8 +61,6 @@ const defaults = {
   options: '',
   sourceLang: 'en',
   targets: 'de,fr',
-  title: 'Translation test',
-  limitMin: '10',
 };
 const state = {
   connector: null,
@@ -69,24 +68,17 @@ const state = {
   setup: null,
   job: null,
   fetched: {},
-  written: {},
-  statusItems: [],
-  steps: {},
-  fetchProblems: {},
-  writeProblems: {},
   pickedFiles: [],
   folderDirty: true,
   continuing: false,
   running: false,
   run: null,
   banner: null,
-  timer: null,
 };
 const jobStore = createJobStore({ storage: localStorage });
 const sessionKeys = new Set();
 const siteGeneration = createGeneration();
 const sampleFiles = Object.keys(samples);
-const stepViews = {};
 let runPanel;
 let runner;
 let token = '';
@@ -95,7 +87,6 @@ let daFetch;
 let core;
 let local;
 let stubVendor;
-let stubTouched = false;
 let siteTimer = null;
 const prefilled = { headers: '', options: '' };
 
@@ -169,14 +160,12 @@ function loadedId() {
 
 function renderRun() {
   if (!runPanel || !state.run) return;
-  const [org, site] = orgSite().split('/');
   const id = loadedId();
   const entry = id ? jobStore.get(id) : null;
   runPanel.render(state.run, {
     connectorText: state.connector ? '' : connectorSavedNote({ jobs: jobStore.list() }),
     jobSaved: entry ? { id, text: runSavedNote({ id, entry }) } : null,
-    org,
-    site,
+    resultsModel: resultsTable({ entry }),
   });
 }
 
@@ -195,82 +184,43 @@ function problemLines(list) {
   });
 }
 
-function reportWarnings(step, warnings, logId) {
-  if (!warnings.length) return;
-  const [first] = warnings;
-  const more = warnings.length > 1 ? ` (+${warnings.length - 1} more)` : '';
-  report(step, {
-    code: first.error.code,
-    message: `${first.id}${first.lang ? ` (${first.lang})` : ''}: ${first.error.message ?? ''}${more}`,
-  }, { logId, severity: 'warning' });
+function stubActive() {
+  return Boolean(state.connector) && usesStub({
+    manifest: state.connector.manifest,
+    matches: (url) => stubVendor.matches(url),
+  });
 }
 
-function currentCounts() {
-  return Object.values(state.fetched).flat().filter((it) => it.content !== undefined).length;
+function loadWarnings() {
+  if (!state.connector) return [];
+  let options;
+  try {
+    options = parseJson($('options').value, {});
+  } catch {
+    options = {};
+  }
+  return manifestWarnings({
+    manifest: state.connector.manifest,
+    options,
+    headers: readHeaders(),
+    stubbed: stubActive(),
+  });
 }
 
 function renderLoadWarnings() {
   const box = $('load-warnings');
-  if (!box) return;
-  const warnings = state.connector ? state.steps.load?.warnings ?? [] : [];
+  const warnings = loadWarnings();
   box.hidden = !warnings.length;
   box.textContent = '';
   warnings.forEach((w) => box.append(el('div', { textContent: w })));
 }
 
-function refreshSteps() {
-  const enabled = enablement({
-    connector: state.connector,
-    job: state.job,
-    fetchedCount: currentCounts(),
-    setupStatus: state.steps.setup?.status,
-    setupMissingSources: state.setup?.model.missingSources ?? 0,
-  });
-  Object.entries(stepViews).forEach(([id, view]) => {
-    const st = state.steps[id] ?? { status: 'idle' };
-    view.badge.textContent = STATUS_LABELS[st.status];
-    view.badge.className = `tt-badge tt-badge-${st.status}`;
-    view.section.querySelectorAll('button[data-step]').forEach((b) => {
-      b.disabled = state.running || !enabled[id].enabled || st.status === 'running';
-    });
-    view.reason.textContent = enabled[id].enabled ? '' : enabled[id].reason;
-    view.error.hidden = !st.error;
-    view.error.textContent = '';
-    if (st.error) {
-      const d = describeError(st.error);
-      view.error.append(el('strong', { textContent: d.code }), el('span', { textContent: ` ${d.message}` }));
-      if (d.hint) view.error.append(el('span', { className: 'tt-hint', textContent: d.hint }));
-    }
-    view.warning.hidden = !st.warnings?.length;
-    view.warning.textContent = '';
-    (st.warnings ?? []).forEach((w) => view.warning.append(el('div', { textContent: w })));
-  });
-  renderLoadWarnings();
-}
-
-function stepError(step) {
-  return { error: state.steps[step]?.error ?? { code: 'app-error', message: `${step} failed` } };
-}
-
-function setStep(id, status, extra = {}) {
-  state.steps[id] = { status, ...extra };
-  refreshSteps();
-}
-
-function showResult(id, value) {
-  const pre = stepViews[id].result;
-  pre.hidden = value === undefined || value === '';
-  pre.textContent = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
-}
-
 function failStep(step, error, logId) {
   const id = logId ?? log('app-error', { message: `${step}: ${error.code} ${error.message}` });
-  setStep(step, 'error', { error });
   report(step, error, { logId: id });
 }
 
 async function runCall(step, method, fn, summary) {
-  setStep(step, 'running');
   log(`call:${method}`, summary ?? {});
   const started = Date.now();
   let result;
@@ -297,20 +247,12 @@ function inputs(step) {
       options: parseJson(s.options, {}),
       sourceLang: s.sourceLang.trim(),
       targets: parseList(s.targets),
-      title: s.title,
     };
   } catch (e) {
-    failStep(step, { code: 'invalid-input', message: `Connector options are not valid JSON: ${e.message}` });
-    return null;
+    const error = { code: 'invalid-input', message: `Connector options are not valid JSON: ${e.message}` };
+    failStep(step, error);
+    return { error };
   }
-}
-
-function stubSuppressed() {
-  return stubSuppresses({
-    stubOn: $('stub').checked,
-    manifest: state.connector?.manifest,
-    matches: (url) => stubVendor.matches(url),
-  });
 }
 
 function renderOptionHelp() {
@@ -322,32 +264,15 @@ function renderOptionHelp() {
 }
 
 function renderSummary() {
+  const stubbed = stubActive();
   const box = $('load-summary');
   box.hidden = !state.connector;
-  box.textContent = state.connector ? connectorSummaryLine(state.connector.manifest) : '';
+  box.textContent = state.connector ? connectorSummaryLine(state.connector.manifest, stubbed) : '';
+  $('headers-field').hidden = stubbed;
   const authBox = $('auth-help');
   authBox.hidden = !state.connector;
-  if (state.connector) {
-    authBox.textContent = headerHelpText(state.connector.manifest, stubSuppressed());
-  }
+  if (state.connector) authBox.textContent = authHelp(state.connector.manifest).text;
   renderOptionHelp();
-}
-
-function refreshLoadWarnings() {
-  if (!state.connector || state.steps.load?.status === 'running' || state.steps.load?.error) return;
-  let options;
-  try {
-    options = parseJson($('options').value, {});
-  } catch {
-    options = {};
-  }
-  const warnings = manifestWarnings({
-    manifest: state.connector.manifest,
-    options,
-    headers: readHeaders(),
-    stubSuppressed: stubSuppressed(),
-  });
-  setStep('load', warnings.length ? 'warning' : 'ok', { warnings });
 }
 
 function applyPrefill() {
@@ -384,11 +309,9 @@ async function loadFrom(url) {
     return { error: result.error };
   }
   state.connector = result.connector;
-  if (!stubTouched) $('stub').checked = stubDefault(result.connector.manifest);
   applyPrefill();
   renderSummary();
-  state.steps.load = { status: 'ok' };
-  refreshLoadWarnings();
+  renderLoadWarnings();
   renderRun();
   return { connector: result.connector };
 }
@@ -416,21 +339,16 @@ async function doLoadFiles() {
 
 async function doLanguages() {
   const i = inputs('languages');
-  if (!i) return stepError('languages');
+  if (i.error) return i;
   const { org, site, options } = i;
   const { result } = await runCall('languages', 'languages', () => core.languages({
     connector: state.connector, options, org, site,
   }), { org, site, options });
   if (result.error) return result;
-  showResult('languages', result);
   const check = checkLanguages({
     pairs: result.pairs, sourceLang: i.sourceLang, targets: i.targets,
   });
-  if (check.error) {
-    failStep('languages', check.error);
-    return check;
-  }
-  setStep('languages', 'ok');
+  if (check.error) failStep('languages', check.error);
   return check;
 }
 
@@ -453,16 +371,19 @@ function renderSite() {
       el('span', { className: 'tt-status-icon', textContent: STATUS_ICONS[r.level] }),
       el('span', { textContent: r.text }),
     );
-    if (r.action === 'create-dnt') {
+    (r.links ?? []).forEach((link) => row.append(el('a', {
+      href: link.url, target: '_blank', rel: 'noopener', textContent: link.text,
+    })));
+    if (r.action) {
       row.append(el('button', {
-        id: 'create-dnt',
+        id: r.action,
         type: 'button',
-        textContent: 'Create DNT config',
+        textContent: SITE_ACTIONS[r.action].text,
         disabled: state.running,
         onclick: (e) => {
           e.currentTarget.disabled = true;
           // eslint-disable-next-line no-use-before-define
-          createDnt();
+          createMissing(r.action);
         },
       }));
     }
@@ -476,9 +397,7 @@ function resetSetup() {
   siteGeneration.next();
   state.setup = null;
   state.dntConfig = {};
-  state.steps.setup = { status: 'idle' };
   renderSite();
-  refreshSteps();
 }
 
 async function doSetup() {
@@ -487,7 +406,6 @@ async function doSetup() {
   state.setup = null;
   state.dntConfig = {};
   renderSite();
-  setStep('setup', 'running');
   log('call:setup', i);
   let check;
   try {
@@ -504,12 +422,11 @@ async function doSetup() {
     log('stale-response', { call: 'setup' });
     return { stale: true };
   }
-  const model = siteStatusModel({ check });
+  const model = siteStatusModel({ check, org: i.org, site: i.site });
   if (!check.error) state.dntConfig = effectiveDntConfig(check);
   state.setup = { check, model };
   log('result:setup', { status: model.status, rows: model.rows.map((r) => `${r.level}: ${r.text}`) });
   renderSite();
-  setStep('setup', model.status, model.error ? { error: model.error } : {});
   return model.error ? { error: model.error } : { model };
 }
 
@@ -527,8 +444,8 @@ async function applyPlan(plan) {
   return res;
 }
 
-async function createDnt() {
-  const plan = state.setup ? dntPlan({ check: state.setup.check }) : [];
+async function createMissing(action) {
+  const plan = state.setup ? SITE_ACTIONS[action].plan(state.setup.check) : [];
   if (plan.length) {
     const res = await applyPlan(plan);
     if (res.error) report('setup', res.error);
@@ -541,70 +458,14 @@ function scheduleSiteCheck() {
   siteTimer = setTimeout(doSetup, SITE_DEBOUNCE_MS);
 }
 
-function renderJob() {
-  const box = $('job-panel');
-  box.textContent = '';
-  if (!state.job) {
-    box.append(el('p', { className: 'tt-help', textContent: 'No job yet. Submit creates one.' }));
-    return;
-  }
-  const rows = buildJobTable({
-    job: state.job, statusItems: state.statusItems, fetched: state.fetched, written: state.written,
-  });
-  const table = el('table', { className: 'tt-table' });
-  const head = el('tr');
-  ['File', 'Language', 'Status', 'Fetched', 'Written', 'Open in DA'].forEach((h) => head.append(el('th', { textContent: h })));
-  table.append(el('thead', {}, head));
-  const body = el('tbody');
-  const cell = (text, cls) => el('td', { textContent: text, className: cls ? `tt-cell-${cls}` : '' });
-  rows.forEach((r) => {
-    const links = el('td');
-    links.append(el('a', {
-      textContent: 'source copy', href: r.sourceUrl, target: '_blank', rel: 'noopener',
-    }));
-    if (r.targetUrl) {
-      links.append(' ', el('a', {
-        textContent: 'target', href: r.targetUrl, target: '_blank', rel: 'noopener',
-      }));
-    }
-    const fetchedCell = cell(r.fetched, r.fetched);
-    const writtenCell = cell(r.written, r.written);
-    fetchedCell.title = r.fetchError ? describeError(r.fetchError).message : '';
-    writtenCell.title = r.writeError ? describeError(r.writeError).message : '';
-    body.append(el('tr', {}, cell(r.file.split('/').slice(-2).join('/')), cell(r.lang), cell(r.status, r.statusError ? 'error' : ''), fetchedCell, writtenCell, links));
-  });
-  table.append(body);
-  box.append(
-    el('p', { className: 'tt-help', textContent: `Job ${state.job.submissionKey} for connector ${state.job.connector?.id} (${state.job.org}/${state.job.site}).` }),
-    el('div', { className: 'tt-table-wrap' }, table),
-  );
-}
-
 function resetJobViews() {
   state.fetched = {};
-  state.written = {};
-  state.statusItems = [];
-  state.fetchProblems = {};
-  state.writeProblems = {};
-  clearTimeout(state.timer);
-  state.timer = null;
-  $('autopoll').checked = false;
-  $('fetch-items').textContent = '';
-  $('write-items').textContent = '';
-  ['status', 'fetch', 'write'].forEach((s) => {
-    state.steps[s] = { status: 'idle' };
-    showResult(s, '');
-  });
 }
 
 function setJob(job) {
   const changed = state.job?.submissionKey !== job?.submissionKey;
   state.job = job;
   if (changed) resetJobViews();
-  // eslint-disable-next-line no-use-before-define
-  renderFetchButtons();
-  renderJob();
-  refreshSteps();
   renderRun();
 }
 
@@ -634,7 +495,7 @@ const submitGeneration = createGeneration();
 async function doSubmit(isActive = () => true) {
   const generation = submitGeneration.next();
   const i = inputs('submit');
-  if (!i) return stepError('submit');
+  if (i.error) return i;
   const { org, site } = i;
   const files = sampleFiles;
   const logStep = (step, data) => log(step, data);
@@ -657,7 +518,7 @@ async function doSubmit(isActive = () => true) {
     sourceLang: i.sourceLang,
     sourceRoot: prepared.sourceRoot,
     targets: i.targets,
-    title: i.title,
+    title: TITLE,
     dntConfig: state.dntConfig,
   }), { ...i, dntConfig: Object.keys(state.dntConfig) });
   if (res.error) return res;
@@ -667,33 +528,21 @@ async function doSubmit(isActive = () => true) {
   }
   sessionKeys.add(res.job.submissionKey);
   saveJob(res.job, {
-    org, site, sourceLang: i.sourceLang, targets: i.targets, title: i.title, stub: stubSuppressed(),
+    org, site, sourceLang: i.sourceLang, targets: i.targets, stub: stubActive(),
   });
-  showResult('submit', `Submitted ${res.job.items.length} file(s) for ${res.job.targets.join(', ')}. Source copies are in ${prepared.sourceRoot}.`);
-  setStep('submit', 'ok');
   return {
     summary: `${res.job.items.length} file${res.job.items.length === 1 ? '' : 's'}, job ${shortKey(res.job.submissionKey)}`,
     details: [`job ${res.job.submissionKey}`, `source copies in ${prepared.sourceRoot}`],
+    links: pathLinks({ org, site, paths: prepared.paths }),
   };
 }
 
-function applyStatusProblems(res, logId) {
-  const warnings = collectWarnings({ statusItems: res.items });
-  if (warnings.length) {
-    setStep('status', 'warning', { warnings: problemLines(warnings) });
-    reportWarnings('status', warnings, logId);
-  } else {
-    setStep('status', 'ok');
-  }
-}
-
-let polling = false;
 async function doStatus(isActive = () => true) {
   if (!state.job) return null;
   const i = inputs('status');
-  if (!i) return stepError('status');
+  if (i.error) return i;
   const { job } = state;
-  const { result: res, logId } = await runCall('status', 'status', () => core.status({
+  const { result: res } = await runCall('status', 'status', () => core.status({
     connector: state.connector, options: i.options, job,
   }), { jobId: job.submissionKey });
   if (!isCurrentJob(state.job, job) || !isActive()) {
@@ -701,170 +550,66 @@ async function doStatus(isActive = () => true) {
     return null;
   }
   if (res.error) return res;
-  state.statusItems = res.items;
   saveJob(res.job);
   jobStore.setStatuses(jobConnectorId(res.job), res.job.submissionKey, Object.fromEntries(
     res.job.targets.map((lang) => [lang, languageStatus(res.items, lang)]),
   ));
   renderRun();
-  showResult('status', {
-    progress: res.progress,
-    items: res.items.map((it) => ({ id: it.id, lang: it.lang, status: it.status })),
-  });
-  applyStatusProblems(res, logId);
   return res;
-}
-
-async function poll() {
-  if (polling) return;
-  polling = true;
-  const res = await doStatus();
-  polling = false;
-  if (!$('autopoll').checked) return;
-  if (!res || res.error || isSettled(res.items)) {
-    $('autopoll').checked = false;
-    return;
-  }
-  state.timer = setTimeout(poll, POLL_MS);
-}
-
-function onAutoPoll() {
-  clearTimeout(state.timer);
-  if ($('autopoll').checked) poll();
-}
-
-function aggregate(step, problems, okCount) {
-  const entries = Object.values(problems);
-  const error = entries.map((p) => p.error).find(Boolean);
-  const warnings = entries.flatMap((p) => p.warnings ?? []);
-  if (error) setStep(step, 'error', { error, warnings });
-  else if (warnings.length) setStep(step, 'warning', { warnings });
-  else if (okCount) setStep(step, 'ok');
-  else setStep(step, 'idle');
-}
-
-function renderWrites() {
-  const box = $('write-items');
-  box.textContent = '';
-  Object.values(state.fetched).flat().filter((it) => it.content !== undefined).forEach((it) => {
-    const key = `${it.lang}:${it.id}`;
-    const path = el('input', { type: 'text', value: defaultTargetPath(it.path, it.lang) });
-    const out = el('span', { className: 'tt-write-out' });
-    const write = async () => {
-      if (!isCurrentJob(state.job, it.job)) {
-        const error = { code: 'stale-item', message: 'item belongs to a different job' };
-        log('stale-response', { call: 'write', id: it.id });
-        return { error };
-      }
-      const i = inputs('write');
-      if (!i) return { error: { code: 'invalid-input', message: 'invalid settings' } };
-      const { org, site } = i;
-      const target = path.value.trim();
-      const { result: res } = await runCall('write', 'write', () => core.write({
-        org, site, path: target, content: it.content, fileType: it.fileType,
-      }), {
-        org, site, path: target, fileType: it.fileType,
-      });
-      state.written[key] = { ...res, path: target };
-      jobStore.recordWrite(jobConnectorId(state.job), it.job.submissionKey, {
-        lang: it.lang, itemId: it.id, path: target, result: res,
-      });
-      if (res.error) {
-        state.writeProblems[key] = { error: res.error };
-        out.textContent = `error ${res.error.code}`;
-      } else {
-        delete state.writeProblems[key];
-        out.textContent = res.written === false ? 'unchanged' : 'written';
-      }
-      aggregate('write', state.writeProblems, Object.values(state.written).some((w) => !w.error));
-      renderJob();
-      return res;
-    };
-    const button = el('button', { type: 'button', textContent: 'Write', onclick: write });
-    button.dataset.step = 'write';
-    const row = el('div', { className: 'tt-item' }, el('span', { textContent: `${it.lang} ${it.id}` }), path, button, out);
-    row.write = write;
-    row.dataset.key = key;
-    box.append(row);
-  });
-  refreshSteps();
 }
 
 async function doFetch(lang, isActive = () => true) {
   if (!state.job) return null;
   const i = inputs('fetch');
-  if (!i) return stepError('fetch');
+  if (i.error) return i;
   const { job } = state;
-  const { result: res, logId } = await runCall('fetch', 'fetch', () => core.fetch({
+  const { result: res } = await runCall('fetch', 'fetch', () => core.fetch({
     connector: state.connector, options: i.options, job, lang,
   }), { lang });
   if (!isCurrentJob(state.job, job) || !isActive()) {
     log('stale-response', { call: 'fetch', lang, submissionKey: job.submissionKey });
     return null;
   }
-  if (res.error) {
-    state.fetchProblems[lang] = { error: res.error };
-    aggregate('fetch', state.fetchProblems, 0);
-    return res;
-  }
+  if (res.error) return res;
   saveJob(res.job);
-  const { submissionKey } = job;
-  jobStore.markFetched(jobConnectorId(res.job), submissionKey, lang);
-  state.fetched[lang] = res.items.map((it) => ({ ...it, job: { submissionKey } }));
-  const warnings = collectWarnings({ fetched: { [lang]: state.fetched[lang] } });
-  state.fetchProblems[lang] = { warnings: problemLines(warnings) };
-  showResult('fetch', `Fetched ${res.items.length} item(s) for ${lang}.`);
-  aggregate('fetch', state.fetchProblems, 1);
-  reportWarnings('fetch', warnings, logId);
-  const box = $('fetch-items');
-  box.querySelectorAll(`[data-lang="${lang}"]`).forEach((n) => n.remove());
-  res.items.forEach((it) => {
-    const body = it.error ? `ERROR ${JSON.stringify(it.error)}` : it.content;
-    const wrap = el('details', { className: 'tt-item' }, el('summary', { textContent: `${lang} ${it.id} (${it.fileType})${it.error ? ' - error' : ''}` }), el('pre', { textContent: body }));
-    wrap.dataset.lang = lang;
-    box.append(wrap);
-  });
-  renderWrites();
-  renderJob();
+  jobStore.markFetched(jobConnectorId(res.job), job.submissionKey, lang);
+  state.fetched[lang] = res.items;
   return res;
 }
 
-function renderFetchButtons() {
-  const box = $('fetch-buttons');
-  box.textContent = '';
-  const langs = state.job?.targets ?? parseList($('targets').value);
-  langs.forEach((lang) => {
-    const b = el('button', { type: 'button', textContent: `Fetch ${lang}`, onclick: () => doFetch(lang) });
-    b.dataset.step = 'fetch';
-    box.append(b);
+async function doWrite({ id, lang }) {
+  const item = state.fetched[lang]?.find((it) => it.id === id);
+  if (!item) return { error: { code: 'app-error', message: `no fetched content for ${lang}:${id}` } };
+  const i = inputs('write');
+  if (i.error) return i;
+  const { org, site } = i;
+  const path = defaultTargetPath(item.path, lang);
+  const { result: res } = await runCall('write', 'write', () => core.write({
+    org, site, path, content: item.content, fileType: item.fileType,
+  }), {
+    org, site, path, fileType: item.fileType,
   });
+  jobStore.recordWrite(jobConnectorId(state.job), state.job.submissionKey, {
+    lang, itemId: id, path, result: res,
+  });
+  renderRun();
+  return res.error ? res : { ...res, path };
 }
 
-async function doWriteAll() {
-  const rows = [...$('write-items').children];
-  // eslint-disable-next-line no-restricted-syntax
-  for (const row of rows) {
-    // eslint-disable-next-line no-await-in-loop
-    await row.write();
-  }
-}
-
-function field(id, label, help, multiline) {
+function field(id, label, multiline) {
   const input = el(multiline ? 'textarea' : 'input', { id, rows: 2 });
   if (!multiline) input.type = 'text';
   input.value = saved[id] ?? defaults[id];
   input.addEventListener('input', () => {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings()));
-    if (id === 'options') refreshLoadWarnings();
-    if (id === 'targets') renderFetchButtons();
+    if (id === 'options') renderLoadWarnings();
     if (['org', 'site'].includes(id)) {
       resetSetup();
       scheduleSiteCheck();
     }
   });
   const extra = id === 'options' ? [el('small', { id: 'options-help', hidden: true })] : [];
-  const note = help ? [el('small', { textContent: help })] : [];
-  return el('label', { className: `tt-field tt-field-${id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}` }, el('span', { textContent: label }), input, ...note, ...extra);
+  return el('label', { className: `tt-field tt-field-${id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}` }, el('span', { textContent: label }), input, ...extra);
 }
 
 function headersField() {
@@ -877,7 +622,7 @@ function headersField() {
       sessionStorage.setItem(HEADERS_KEY, JSON.stringify(value));
       error.hidden = true;
       input.classList.remove('tt-invalid');
-      refreshLoadWarnings();
+      renderLoadWarnings();
     } catch (e) {
       error.hidden = false;
       error.textContent = `Not valid JSON: ${e.message}`;
@@ -886,38 +631,13 @@ function headersField() {
   });
   return el(
     'label',
-    { className: 'tt-field tt-field-headers' },
+    { id: 'headers-field', className: 'tt-field tt-field-headers' },
     el('span', { textContent: 'Credentials: egress headers as JSON (this tab only, never logged)' }),
     input,
     el('small', { id: 'auth-help', hidden: true }),
     el('small', { textContent: 'Requests go straight from your browser, so the vendor API must allow CORS.' }),
     error,
   );
-}
-
-function stepSection(id, title, help, controls, ...extra) {
-  const badge = el('span', { className: 'tt-badge' });
-  const view = {
-    badge,
-    reason: el('p', { className: 'tt-reason' }),
-    error: el('div', { className: 'tt-step-error', hidden: true }),
-    warning: el('div', { className: 'tt-step-warning', hidden: true }),
-    result: el('pre', { className: 'tt-result', hidden: true }),
-  };
-  view.section = el(
-    'section',
-    { className: 'tt-step', id: `step-${id}` },
-    el('h3', {}, title, badge),
-    el('p', { className: 'tt-help', textContent: help }),
-    ...extra,
-    el('div', { className: 'tt-controls' }, ...controls),
-    view.reason,
-    view.error,
-    view.warning,
-    view.result,
-  );
-  stepViews[id] = view;
-  return view.section;
 }
 
 const card = (num, title, ...kids) => el(
@@ -931,19 +651,13 @@ function siteCard() {
   return card(
     '1',
     'Site',
-    el('div', { className: 'tt-row' }, field('org', 'Org', ''), field('site', 'Site', '')),
+    el('div', { className: 'tt-row' }, field('org', 'Org'), field('site', 'Site')),
     el('div', { id: 'site-status', className: 'tt-status-list' }),
     el('p', { className: 'tt-help', textContent: 'Test pages go to /drafts/translation-tester/<connector>/<lang>/.' }),
   );
 }
 
 function connectorCard() {
-  const stubBox = el('input', { id: 'stub', type: 'checkbox' });
-  stubBox.addEventListener('change', () => {
-    stubTouched = true;
-    renderSummary();
-    refreshLoadWarnings();
-  });
   return card(
     '2',
     'Connector',
@@ -951,46 +665,11 @@ function connectorCard() {
     runPanel.folder,
     el('p', { id: 'load-summary', className: 'tt-summary', hidden: true }),
     el('div', { id: 'load-warnings', className: 'tt-note', hidden: true }),
-    el(
-      'div',
-      { className: 'tt-stack' },
-      field('options', 'Options (connector options JSON)', '', true),
-      headersField(),
-      el(
-        'label',
-        { className: 'tt-check' },
-        stubBox,
-        ' Stub vendor (sample connector only): answers api.sample.example.com in the browser. Its jobs live in memory, so they cannot be resumed after a reload.',
-      ),
-    ),
+    el('div', { className: 'tt-stack' }, field('options', 'Options (connector options JSON)', true), headersField()),
   );
 }
 
-function singleSteps(btn) {
-  const sections = [
-    stepSection('languages', 'Languages', 'Asks the connector which language pairs the vendor supports.', [btn('languages', 'Languages', () => doLanguages())]),
-    stepSection(
-      'submit',
-      'Submit',
-      'Copies the source files from /drafts/translation-tester/source/ to /drafts/translation-tester/<connector-id>/<source>/ and sends them to the connector.',
-      [btn('submit', 'Submit', () => confirmReplace(state.connector?.id) && doSubmit())],
-    ),
-    stepSection('status', 'Status', 'Asks the connector how the job is going. Auto-poll repeats every 10 s until all items are settled.', [
-      btn('status', 'Status', () => doStatus()),
-      el('label', { className: 'tt-check' }, el('input', { id: 'autopoll', type: 'checkbox', onchange: onAutoPoll }), ' auto-poll every 10 s'),
-    ]),
-    stepSection('fetch', 'Fetch', 'Downloads the translated content for one language at a time.', [el('span', { id: 'fetch-buttons', className: 'tt-controls' })], el('div', { id: 'fetch-items' })),
-    stepSection('write', 'Write', 'Saves fetched pages to /drafts/translation-tester/<connector-id>/<lang>/ in DA. HTML is merged into an existing page, JSON overwrites.', [
-      btn('write', 'Write all', doWriteAll),
-    ], el('div', { id: 'write-items' })),
-  ];
-  return [
-    ...sections,
-    el('section', { className: 'tt-job' }, el('h3', { textContent: 'Current job' }), el('div', { id: 'job-panel' })),
-  ];
-}
-
-function runCard(btn) {
+function runCard() {
   return card(
     '3',
     'Run',
@@ -998,33 +677,17 @@ function runCard(btn) {
     el(
       'div',
       { className: 'tt-stack' },
-      field('sourceLang', 'From (source language)', ''),
-      field('targets', 'To (target languages, comma separated)', ''),
+      field('sourceLang', 'From (source language)'),
+      field('targets', 'To (target languages, comma separated)'),
     ),
     runPanel.controls,
     runPanel.progress,
-    el(
-      'details',
-      { className: 'tt-more' },
-      el('summary', { textContent: 'More: title, poll limit, single steps' }),
-      field('title', 'Title', 'Job title sent to the vendor.'),
-      field('limitMin', 'Poll limit (minutes)', 'Run pauses with a Continue button after polling this long.'),
-      ...singleSteps(btn),
-    ),
   );
 }
 
 function build() {
-  const btn = (step, text, fn) => {
-    const b = el('button', { type: 'button', textContent: text, onclick: fn });
-    b.dataset.step = step;
-    return b;
-  };
-  $('app').append(siteCard(), connectorCard(), runCard(btn));
-  renderFetchButtons();
-  renderJob();
+  $('app').append(siteCard(), connectorCard(), runCard());
   renderSite();
-  refreshSteps();
 }
 
 const noFolder = { code: 'no-folder', message: 'Choose your connector folder' };
@@ -1061,7 +724,7 @@ const runSteps = {
       failStep('load', error);
       return { error };
     }
-    const warnings = state.steps.load?.warnings ?? [];
+    const warnings = loadWarnings();
     const suffix = warnings.length ? `, ${warnings.length} warning${warnings.length === 1 ? '' : 's'}` : '';
     return {
       summary: `${[id, version].filter(Boolean).join(' ')} from ${res.location}/${suffix}`,
@@ -1090,13 +753,7 @@ const runSteps = {
     const res = await doFetch(lang, isActive);
     return res ?? { stale: true };
   },
-  async write({ id, lang }) {
-    const key = `${lang}:${id}`;
-    const row = [...$('write-items').children].find((r) => r.dataset.key === key);
-    if (!row) return { error: { code: 'app-error', message: `no fetched content for ${key}` } };
-    const res = await row.write();
-    return res.error ? res : { ...res, path: state.written[key]?.path };
-  },
+  write: (args) => doWrite(args),
 };
 
 function onRunState(snap) {
@@ -1116,7 +773,6 @@ function onRunState(snap) {
   }
   renderBanner();
   renderRun();
-  refreshSteps();
   renderSite();
   ['org', 'site'].forEach((id) => { $(id).disabled = state.running; });
 }
@@ -1133,13 +789,12 @@ async function onFolder(files) {
     runPanel.setFolderNote(res.error.message, true);
   } else {
     runPanel.setFolderNote(`Loaded connector.js from ${res.location}/`);
-    if (state.banner?.step === 'load') {
+    if (['load', 'Load'].includes(state.banner?.step)) {
       state.banner = null;
       renderBanner();
     }
   }
   renderRun();
-  refreshSteps();
 }
 
 function adoptSaved(id) {
@@ -1148,18 +803,13 @@ function adoptSaved(id) {
   if (state.job?.submissionKey === entry.job.submissionKey) return true;
   const changed = entry.org !== $('org').value.trim() || entry.site !== $('site').value.trim();
   const values = {
-    org: entry.org, site: entry.site, sourceLang: entry.sourceLang, targets: entry.targets.join(','), title: entry.title,
+    org: entry.org, site: entry.site, sourceLang: entry.sourceLang, targets: entry.targets.join(','),
   };
   Object.entries(values).forEach(([name, value]) => {
     if (value !== undefined) $(name).value = value;
   });
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings()));
   setJob(entry.job);
-  Object.entries(entry.progress.writes).forEach(([key, record]) => {
-    state.written[key] = record;
-  });
-  renderFetchButtons();
-  renderJob();
   if (changed) doSetup();
   return true;
 }
@@ -1167,10 +817,8 @@ function adoptSaved(id) {
 function startRun(fresh) {
   const id = loadedId();
   if (fresh && !confirmReplace(id)) return null;
-  if (!fresh && state.run.phase !== 'paused' && !adoptSaved(id)) return null;
+  if (!fresh && !adoptSaved(id)) return null;
   state.continuing = !fresh;
-  $('autopoll').checked = false;
-  clearTimeout(state.timer);
   clearTimeout(siteTimer);
   submitGeneration.next();
   if (fresh) {
@@ -1186,7 +834,7 @@ function stopRun() {
 }
 
 function showNoContext() {
-  const box = el('section', { className: 'tt-step tt-step-error' }, el('h2', { textContent: 'Open this app from da.live' }));
+  const box = el('section', { className: 'tt-card' }, el('h2', { textContent: 'Open this app from da.live' }));
   box.append(
     el('p', { textContent: 'The DA context did not load, so the app cannot talk to DA. Open it from da.live:' }),
     el('a', { href: APP_URL, textContent: APP_URL }),
@@ -1228,7 +876,7 @@ function start() {
     fetch: (url, init) => window.fetch(url, init),
     getExtraHeaders: readHeaders,
     stub,
-    isStubEnabled: () => $('stub').checked,
+    isStubEnabled: stubActive,
     log,
   });
   local = createLocalConnectorSource();
@@ -1248,10 +896,7 @@ function start() {
   runner = createRunner({
     steps: runSteps,
     wait: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
-    now: () => Date.now(),
     onChange: onRunState,
-    pollMs: POLL_MS,
-    getLimitMs: () => limitMs($('limitMin').value),
   });
   runPanel = createRunPanel({
     onFolder,

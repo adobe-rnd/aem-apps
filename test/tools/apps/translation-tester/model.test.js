@@ -22,11 +22,12 @@ import {
   buildEntry, filterEntries, truncateText, truncateBodies, hasLongBody, scrubSecrets,
   formatLogText, formatDetail, BODY_LIMIT,
 } from '../../../../tools/apps/translation-tester/log-model.js';
+import samples from '../../../../tools/apps/translation-tester/samples.js';
+import { samplesPlan } from '../../../../tools/apps/translation-tester/da.js';
 import {
-  enablement, siteStatusModel, connectorSummaryLine, STEPS, authHelp, requiredOptions,
-  manifestWarnings, buildJobTable,
-  collectWarnings, summarizeManifest, isPlaceholder, stubSuppresses, stubDefault, headersPrefill,
-  optionsPrefill, optionDescriptions, prefillText, nextPrefill, placeholderWarnings, headerHelpText,
+  siteStatusModel, connectorSummaryLine, STEPS, authHelp, requiredOptions, manifestWarnings,
+  summarizeManifest, isPlaceholder, usesStub, headersPrefill, optionsPrefill, optionDescriptions,
+  prefillText, nextPrefill, placeholderWarnings, pathLinks, resultsTable,
 } from '../../../../tools/apps/translation-tester/flow.js';
 
 const CODES = [
@@ -147,32 +148,6 @@ test('formatLogText includes version info and scrubs secrets', () => {
   assert.equal(text.includes('tok-12345'), false);
 });
 
-test('enablement follows prerequisites with reasons', () => {
-  const none = enablement();
-  assert.equal(none.languages.enabled, false);
-  assert.equal(none.status.reason, 'Choose a connector folder first.');
-  assert.equal(none.write.enabled, false);
-  const loaded = enablement({ connector: {}, setupStatus: 'warning' });
-  assert.equal(loaded.submit.enabled, true);
-  const unset = enablement({ connector: {} });
-  assert.equal(unset.submit.enabled, false);
-  assert.match(unset.submit.reason, /site check/);
-  assert.equal(enablement({ connector: {}, setupStatus: 'error' }).submit.enabled, false);
-  assert.equal(enablement({ setupStatus: 'ok' }).submit.reason, 'Choose a connector folder first.');
-  assert.equal(loaded.status.enabled, false);
-  assert.equal(loaded.status.reason, 'Submit a job first.');
-  const job = enablement({ connector: {}, job: {}, fetchedCount: 2 });
-  assert.equal(job.status.enabled && job.fetch.enabled && job.write.enabled, true);
-  assert.equal('setup' in none || 'load' in none, false);
-});
-
-test('submit is blocked while sample pages are missing', () => {
-  const blocked = enablement({ connector: {}, setupStatus: 'warning', setupMissingSources: 1 });
-  assert.equal(blocked.submit.enabled, false);
-  assert.match(blocked.submit.reason, /press Run/);
-  assert.equal(enablement({ connector: {}, setupStatus: 'warning', setupMissingSources: 0 }).submit.enabled, true);
-});
-
 test('authHelp describes each auth profile', () => {
   const header = authHelp({ auth: { profile: 'api-key-header', header: 'X-Key' } });
   assert.equal(header.needsHeaders, true);
@@ -227,39 +202,49 @@ test('summarizeManifest lists the key fields', () => {
   });
 });
 
-test('buildJobTable crosses items with targets using status, fetch and write state', () => {
-  const job = {
-    org: 'o', site: 's', targets: ['de', 'fr'], items: [{ id: '/drafts/translation-tester/v/en/page.html', path: '/drafts/translation-tester/v/en/page.html', fileType: 'html' }],
-  };
-  const { id } = job.items[0];
-  const rows = buildJobTable({
-    job,
-    statusItems: [{ id, lang: 'de', status: 'ready' }, { id, lang: 'fr', status: 'in-progress' }],
-    fetched: { de: [{ id, content: '<p>x</p>' }], fr: [{ id, error: { code: 'unsupported-message', message: 'm' } }] },
-    written: { [`de:${id}`]: { written: true, path: '/drafts/translation-tester/v/de/page.html' } },
-  });
-  assert.equal(rows.length, 2);
-  assert.deepEqual(rows.map((r) => [r.lang, r.status, r.fetched, r.written]), [
-    ['de', 'ready', 'yes', 'yes'],
-    ['fr', 'in-progress', 'error', 'no'],
-  ]);
-  assert.equal(rows[0].sourceUrl, 'https://da.live/edit#/o/s/drafts/translation-tester/v/en/page');
-  assert.equal(rows[0].targetUrl, 'https://da.live/edit#/o/s/drafts/translation-tester/v/de/page');
-  assert.equal(rows[1].targetUrl, null);
-  assert.deepEqual(buildJobTable({ job: null }), []);
-  const unchanged = buildJobTable({ job, written: { [`fr:${id}`]: { written: false } } });
-  assert.equal(unchanged[1].written, 'unchanged');
-  const errored = buildJobTable({ job, written: { [`fr:${id}`]: { error: { code: 'da-error' } } } });
-  assert.equal(errored[1].written, 'error');
-  assert.equal(buildJobTable({ job })[0].status, '-');
+test('pathLinks builds an editor link per path and sheets open in the sheet editor', () => {
+  assert.deepEqual(
+    pathLinks({ org: 'o', site: 's', paths: ['/drafts/translation-tester/v/en/page.html', '/drafts/translation-tester/v/en/data.json'] }),
+    [
+      { text: 'page.html', url: 'https://da.live/edit#/o/s/drafts/translation-tester/v/en/page' },
+      { text: 'data.json', url: 'https://da.live/sheet#/o/s/drafts/translation-tester/v/en/data' },
+    ],
+  );
 });
 
-test('collectWarnings gathers item errors from status and fetch', () => {
-  const out = collectWarnings({
-    statusItems: [{ id: 'a', lang: 'de', error: { code: 'x' } }, { id: 'b' }],
-    fetched: { fr: [{ id: 'c', error: { code: 'unsupported-message' } }, { id: 'd', content: 'x' }] },
+const entry = (writes) => ({
+  job: {
+    org: 'o',
+    site: 's',
+    targets: ['de', 'fr'],
+    items: [
+      { id: 'a', path: '/drafts/translation-tester/v/en/page.html' },
+      { id: 'b', path: '/drafts/translation-tester/v/en/data.json' },
+    ],
+  },
+  progress: { writes },
+});
+
+test('resultsTable has a row per file, a cell per language and links to the translated pages', () => {
+  const table = resultsTable({
+    entry: entry({
+      'de:a': { written: true, path: '/drafts/translation-tester/v/de/page.html' },
+      'fr:a': { written: false, path: '/drafts/translation-tester/v/fr/page.html' },
+      'de:b': { error: { code: 'da-error', message: 'no' }, path: '/drafts/translation-tester/v/de/data.json' },
+    }),
   });
-  assert.deepEqual(out.map((w) => [w.step, w.id, w.lang]), [['status', 'a', 'de'], ['fetch', 'c', 'fr']]);
+  assert.deepEqual(table.langs, ['de', 'fr']);
+  assert.deepEqual(table.rows.map((r) => r.file), ['page.html', 'data.json']);
+  assert.deepEqual(table.rows[0].cells.map((c) => [c.lang, c.state]), [['de', 'written'], ['fr', 'unchanged']]);
+  assert.deepEqual(table.rows[1].cells.map((c) => [c.lang, c.state]), [['de', 'error'], ['fr', 'pending']]);
+  assert.equal(table.rows[0].cells[0].url, 'https://da.live/edit#/o/s/drafts/translation-tester/v/de/page');
+  assert.equal(table.rows[1].cells[0].error.code, 'da-error');
+  assert.equal(table.rows[1].cells[1].url, 'https://da.live/sheet#/o/s/drafts/translation-tester/v/fr/data');
+});
+
+test('resultsTable is empty until something was written or without a saved job', () => {
+  assert.equal(resultsTable({ entry: entry({}) }), null);
+  assert.equal(resultsTable({ entry: null }), null);
 });
 
 const SAMPLE = {
@@ -319,13 +304,12 @@ test('placeholder detection and warnings', () => {
   );
 });
 
-test('stubSuppresses needs stub on and every egress host answered by the stub', () => {
-  assert.equal(stubSuppresses({ stubOn: true, manifest: SAMPLE, matches }), true);
-  assert.equal(stubSuppresses({ stubOn: false, manifest: SAMPLE, matches }), false);
-  assert.equal(stubSuppresses({ stubOn: true, manifest: { egressHosts: ['api.sample.example.com', 'other.example.com'] }, matches }), false);
-  assert.equal(stubSuppresses({ stubOn: true, manifest: {}, matches }), false);
-  assert.equal(stubDefault(SAMPLE), true);
-  assert.equal(stubDefault({ id: 'other' }), false);
+test('the stub is used only for the sample connector whose hosts the stub answers', () => {
+  assert.equal(usesStub({ manifest: SAMPLE, matches }), true);
+  assert.equal(usesStub({ manifest: { ...SAMPLE, id: 'other' }, matches }), false);
+  assert.equal(usesStub({ manifest: { id: 'sample', egressHosts: ['api.sample.example.com', 'other.example.com'] }, matches }), false);
+  assert.equal(usesStub({ manifest: { id: 'sample' }, matches }), false);
+  assert.equal(usesStub({ matches }), false);
 });
 
 test('manifestWarnings warns on placeholders and is quiet for the stub case', () => {
@@ -337,13 +321,11 @@ test('manifestWarnings warns on placeholders and is quiet for the stub case', ()
   ]);
   assert.deepEqual(
     manifestWarnings({
-      manifest: SAMPLE, options, headers, stubSuppressed: true,
+      manifest: SAMPLE, options, headers, stubbed: true,
     }),
     [],
   );
   assert.match(manifestWarnings({ manifest: SAMPLE, options: { project: 'demo' } })[0], /needs egress headers/);
-  assert.equal(headerHelpText(SAMPLE, true), 'Stub vendor is on: no headers or real options needed.');
-  assert.match(headerHelpText(SAMPLE, false), /Egress headers needed/);
 });
 
 const file = (name, state, extra = {}) => ({
@@ -354,7 +336,7 @@ const dnt = (scope, state, sheets = []) => ({
 });
 const present = [file('page.html', 'found'), file('data.json', 'found')];
 const model = (files, dntEntries, backend = 'helix5') => siteStatusModel({
-  check: { backend, files, dnt: dntEntries },
+  check: { backend, files, dnt: dntEntries }, org: 'o', site: 's',
 });
 
 test('step order starts with setup and has no dnt step', () => {
@@ -367,7 +349,8 @@ test('siteStatusModel shows backend, samples and DNT rules without buttons', () 
   assert.equal(m.error, null);
   assert.deepEqual(m.rows.map((r) => r.level), ['ok', 'ok', 'ok']);
   assert.equal(m.rows[0].text, 'Helix 5 (admin.da.live)');
-  assert.equal(m.rows[1].text, 'Sample pages in /drafts/translation-tester/source/ (page.html, data.json)');
+  assert.equal(m.rows[1].text, 'Sample pages in /drafts/translation-tester/source/');
+  assert.deepEqual(m.rows[1].links.map((l) => l.text), ['page.html', 'data.json']);
   assert.equal(m.rows[2].text, 'DNT config found for site: dnt-content-rules (1 row)');
   assert.equal(m.rows.some((r) => r.action), false);
 });
@@ -390,13 +373,16 @@ test('siteStatusModel offers Create DNT config only when no config exists', () =
   assert.equal(unreadable.rows[2].action, undefined);
 });
 
-test('siteStatusModel says missing samples will be created on Run', () => {
-  const m = model([file('page.html', 'missing'), file('data.json', 'found')], [dnt('site', 'found')]);
+test('siteStatusModel links found samples and offers Create sample pages when some are missing', () => {
+  const files = [file('page.html', 'missing'), file('data.json', 'found')];
+  const m = model(files, [dnt('site', 'found')]);
   assert.equal(m.rows[1].level, 'info');
-  assert.equal(m.rows[1].text, 'Sample pages in /drafts/translation-tester/source/: will be created on Run');
+  assert.equal(m.rows[1].text, 'Sample pages missing in /drafts/translation-tester/source/: page.html');
+  assert.equal(m.rows[1].action, 'create-samples');
+  assert.deepEqual(m.rows[1].links, [{ text: 'data.json', url: 'https://da.live/sheet#/o/s/drafts/translation-tester/source/data' }]);
   assert.equal(m.status, 'ok');
-  assert.equal(m.missingSources, 1);
   assert.equal(m.error, null);
+  assert.deepEqual(samplesPlan({ check: { files }, samples }).map((p) => p.path), [files[0].path]);
 });
 
 test('siteStatusModel turns DA read errors into error rows with a hint', () => {
@@ -424,6 +410,10 @@ test('connectorSummaryLine is one line with id, version, egress and auth', () =>
       id: 'sample', version: '1.0.0', egressHosts: ['a.example.com'], auth: { profile: 'api-key-header', header: 'x-api-key' },
     }),
     'sample 1.0.0 · egress: a.example.com · auth: api-key-header (x-api-key)',
+  );
+  assert.equal(
+    connectorSummaryLine({ id: 'sample', version: '1.0.0', egressHosts: ['a.example.com'] }, true),
+    'sample 1.0.0 · vendor API simulated in the browser',
   );
   assert.equal(connectorSummaryLine({ id: 'x' }), 'x · egress: none · auth: none');
 });

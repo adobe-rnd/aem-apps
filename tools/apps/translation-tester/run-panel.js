@@ -13,10 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { daEditUrl } from './util.js';
-
 const ICONS = {
-  pending: '○', running: '', ok: '✓', failed: '✗', paused: '⏸', skipped: '–', stopped: '■',
+  pending: '○', running: '', ok: '✓', failed: '✗', skipped: '–', stopped: '■',
 };
 const BUILD_HINT = 'Build first: npm run build -w connectors/<id> in aem-translation-connectors. Chrome asks to "upload": the files stay in your browser.';
 
@@ -50,15 +48,19 @@ export default function createRunPanel({
   const connectorNote = el('div', { className: 'tt-note', hidden: true });
   const jobText = el('span');
   const jobNote = el('div', { className: 'tt-note tt-job-note', hidden: true }, jobText, resume, discard);
-  const message = el('p', { className: 'tt-run-note', hidden: true });
+  const message = el('p', { className: 'tt-run-note', hidden: true }, 'Stopped');
   const list = el('ol', { className: 'tt-checklist' });
-  const done = el('div', { className: 'tt-run-done', hidden: true });
+  const results = el('div', { className: 'tt-results', hidden: true });
   const folder = el(
     'div',
     { className: 'tt-folder' },
     el('div', { className: 'tt-controls' }, choose, input, el('small', { textContent: BUILD_HINT })),
     note,
   );
+
+  const link = ({ url, text, title }) => el('a', {
+    href: url, target: '_blank', rel: 'noopener', textContent: text, title: title ?? '',
+  });
 
   function stageRow(stage) {
     const failed = stage.status === 'failed';
@@ -71,6 +73,7 @@ export default function createRunPanel({
       el('span', { className: 'tt-stage-text', textContent: text }),
     );
     row.dataset.stage = stage.id;
+    stage.links.forEach((l) => row.append(link(l)));
     const lines = [
       ...stage.details,
       ...stage.problems.map((p) => `${p.id}${p.lang ? ` (${p.lang})` : ''}: ${p.error.code} ${p.error.message ?? ''}`),
@@ -81,19 +84,26 @@ export default function createRunPanel({
     return row;
   }
 
-  function renderDone(snap, daLinks) {
-    done.textContent = '';
-    done.hidden = snap.phase !== 'done';
-    if (done.hidden) return;
-    done.append(el('strong', { textContent: 'Done' }));
-    const links = el('ul');
-    snap.pages.forEach((p) => {
-      const href = daEditUrl(daLinks.org, daLinks.site, p.path);
-      links.append(el('li', {}, el('a', {
-        href, target: '_blank', rel: 'noopener', textContent: `${p.lang} ${p.path}`,
-      })));
+  function renderResults(model) {
+    results.textContent = '';
+    results.hidden = !model;
+    if (!model) return;
+    const head = el('tr', {}, el('th', { textContent: 'File' }));
+    model.langs.forEach((lang) => head.append(el('th', { textContent: lang })));
+    const body = el('tbody');
+    model.rows.forEach((row) => {
+      const tr = el('tr', {}, el('td', { textContent: row.file }));
+      row.cells.forEach((cell) => {
+        tr.append(el('td', { className: `tt-cell-${cell.state}` }, link({
+          url: cell.url, text: cell.state, title: cell.error?.message,
+        })));
+      });
+      body.append(tr);
     });
-    done.append(links);
+    results.append(
+      el('strong', { textContent: 'Results' }),
+      el('table', { className: 'tt-table' }, el('thead', {}, head), body),
+    );
   }
 
   return {
@@ -101,14 +111,12 @@ export default function createRunPanel({
     folder,
     jobNote,
     controls: el('div', { className: 'tt-controls tt-run-controls' }, run, stop),
-    progress: el('div', {}, message, list, done),
+    progress: el('div', {}, message, list, results),
     setFolderNote(text, isError = false) {
       note.textContent = text;
       note.classList.toggle('tt-field-error', isError);
     },
-    render(snap, {
-      connectorText, jobSaved, org, site,
-    }) {
+    render(snap, { connectorText, jobSaved, resultsModel }) {
       const running = snap.phase === 'running';
       connectorNote.hidden = !connectorText;
       connectorNote.textContent = connectorText;
@@ -122,11 +130,10 @@ export default function createRunPanel({
       choose.disabled = running;
       run.disabled = running;
       stop.disabled = !running;
-      message.hidden = !snap.note && snap.phase !== 'stopped';
-      message.textContent = snap.phase === 'stopped' ? 'Stopped' : snap.note;
+      message.hidden = snap.phase !== 'stopped';
       list.textContent = '';
       if (snap.phase !== 'idle') snap.stages.forEach((st) => list.append(stageRow(st)));
-      renderDone(snap, { org, site });
+      renderResults(resultsModel);
     },
   };
 }

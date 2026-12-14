@@ -27,37 +27,6 @@ export const STEPS = [
   { id: 'write', title: 'Write' },
 ];
 
-export const STATUS_LABELS = {
-  idle: 'not run',
-  running: 'running',
-  ok: 'ok',
-  error: 'error',
-  warning: 'warning',
-};
-
-const ok = { enabled: true, reason: '' };
-const blocked = (reason) => ({ enabled: false, reason });
-
-export function enablement({
-  connector = null, job = null, fetchedCount = 0, setupStatus = 'idle', setupMissingSources = 0,
-} = {}) {
-  const needConnector = connector ? ok : blocked('Choose a connector folder first.');
-  const needJob = !connector || !job ? blocked(!connector ? 'Choose a connector folder first.' : 'Submit a job first.') : ok;
-  const setupDone = ['ok', 'warning'].includes(setupStatus);
-  let submit = needConnector;
-  if (connector && !setupDone) submit = blocked('Wait for the site check to pass.');
-  else if (connector && setupMissingSources > 0) {
-    submit = blocked('Sample pages are missing: press Run to create them.');
-  }
-  return {
-    languages: needConnector,
-    submit,
-    status: needJob,
-    fetch: needJob,
-    write: fetchedCount > 0 ? ok : blocked('Fetch translated items first.'),
-  };
-}
-
 const LEVELS = ['ok', 'info', 'warning', 'error'];
 const BACKEND_LABELS = { helix5: 'Helix 5 (admin.da.live)', helix6: 'Helix 6 (api.aem.live)' };
 
@@ -70,14 +39,25 @@ const errorRow = (text, code, status) => ({
   level: 'error', text, code, status, hint: hintFor(code, status),
 });
 
-function sampleRow(files) {
+export function pathLinks({ org, site, paths }) {
+  return paths.map((path) => ({ text: path.split('/').pop(), url: daEditUrl(org, site, path) }));
+}
+
+function sampleRow({ files, org, site }) {
   const dir = `${ROOT}/source/`;
   const bad = files.find((f) => f.state === 'error');
   if (bad) return errorRow(`Sample page ${bad.path}: could not read (${bad.status ?? bad.message})`, 'da-error', bad.status);
-  if (files.some((f) => f.state === 'missing')) {
-    return { level: 'info', text: `Sample pages in ${dir}: will be created on Run` };
+  const missing = files.filter((f) => f.state === 'missing');
+  const links = pathLinks({ org, site, paths: files.filter((f) => f.state === 'found').map((f) => f.path) });
+  if (missing.length) {
+    return {
+      level: 'info',
+      text: `Sample pages missing in ${dir}: ${missing.map((f) => f.file).join(', ')}`,
+      links,
+      action: 'create-samples',
+    };
   }
-  return { level: 'ok', text: `Sample pages in ${dir} (${files.map((f) => f.file).join(', ')})` };
+  return { level: 'ok', text: `Sample pages in ${dir}`, links };
 }
 
 function dntRow({ dnt, canCreate }) {
@@ -92,17 +72,17 @@ function dntRow({ dnt, canCreate }) {
   };
 }
 
-export function siteStatusModel({ check }) {
+export function siteStatusModel({ check, org, site }) {
   if (check.error) {
     const { code, message, status } = check.error;
     const row = errorRow(`${code}: ${message}`, code, status);
     return {
-      rows: [row], status: 'error', missingSources: 0, error: check.error,
+      rows: [row], status: 'error', error: check.error,
     };
   }
   const rows = [
     { level: 'ok', text: BACKEND_LABELS[check.backend] ?? check.backend },
-    sampleRow(check.files),
+    sampleRow({ files: check.files, org, site }),
     dntRow({ dnt: check.dnt, canCreate: dntPlan({ check }).length > 0 }),
   ];
   const level = LEVELS[Math.max(...rows.map((r) => LEVELS.indexOf(r.level)))];
@@ -112,7 +92,6 @@ export function siteStatusModel({ check }) {
     status: {
       ok: 'ok', info: 'ok', warning: 'warning', error: 'error',
     }[level],
-    missingSources: check.files.filter((f) => f.state !== 'found').length,
     error: bad ? { code: bad.code, message: bad.text, status: bad.status } : null,
   };
 }
@@ -163,19 +142,14 @@ export function requiredOptions(manifest = {}) {
 }
 
 const PLACEHOLDER = /<[^<>]*>/;
-const STUB_TEXT = 'Stub vendor is on: no headers or real options needed.';
 const SAMPLE_ID = 'sample';
 
 export const isPlaceholder = (value) => typeof value === 'string' && PLACEHOLDER.test(value);
 
-export function stubSuppresses({ stubOn, manifest = {}, matches }) {
+export function usesStub({ manifest = {}, matches }) {
   const hosts = manifest.egressHosts ?? [];
-  return Boolean(stubOn) && hosts.length > 0
+  return manifest.id === SAMPLE_ID && hosts.length > 0
     && hosts.every((host) => matches(`https://${host}/v1/`));
-}
-
-export function stubDefault(manifest = {}) {
-  return manifest.id === SAMPLE_ID;
 }
 
 export function headersPrefill(manifest = {}) {
@@ -222,17 +196,13 @@ export function placeholderWarnings({ headers = {}, options = {} }) {
   return [...collect(headers, 'Egress headers'), ...collect(options, 'Connector options')];
 }
 
-export function headerHelpText(manifest, stubSuppressed) {
-  return stubSuppressed ? STUB_TEXT : authHelp(manifest).text;
-}
-
 export function manifestWarnings({
-  manifest, options, headers = {}, stubSuppressed = false,
+  manifest, options, headers = {}, stubbed = false,
 }) {
   const warnings = [];
   const missing = requiredOptions(manifest).filter((k) => options?.[k] === undefined || options[k] === '');
   if (missing.length) warnings.push(`Required options missing from the options JSON: ${missing.join(', ')}.`);
-  if (stubSuppressed) return warnings;
+  if (stubbed) return warnings;
   const help = authHelp(manifest);
   if (!help.supported) warnings.push(`Auth profile ${help.profile} is not supported in direct mode.`);
   else if (help.needsHeaders && Object.keys(headers).length === 0) {
@@ -254,65 +224,43 @@ export function summarizeManifest(manifest = {}) {
   };
 }
 
-export function connectorSummaryLine(manifest = {}) {
+export function connectorSummaryLine(manifest = {}, stubbed = false) {
   const {
     id, version, egressHosts, authProfile,
   } = summarizeManifest(manifest);
   const header = manifest.auth?.header ? ` (${manifest.auth.header})` : '';
   return [
     [id, version].filter(Boolean).join(' '),
-    `egress: ${egressHosts.join(', ') || 'none'}`,
-    `auth: ${authProfile ? `${authProfile}${header}` : 'none'}`,
+    ...(stubbed ? ['vendor API simulated in the browser'] : [
+      `egress: ${egressHosts.join(', ') || 'none'}`,
+      `auth: ${authProfile ? `${authProfile}${header}` : 'none'}`,
+    ]),
   ].join(' · ');
 }
 
-const writtenState = (res) => {
-  if (!res) return 'no';
-  if (res.error) return 'error';
-  return res.written === false ? 'unchanged' : 'yes';
+const cellState = (record) => {
+  if (!record) return 'pending';
+  if (record.error) return 'error';
+  return record.written === false ? 'unchanged' : 'written';
 };
 
-function fetchedState(item) {
-  if (!item) return 'no';
-  return item.error ? 'error' : 'yes';
-}
-
-export function buildJobTable({
-  job, statusItems = [], fetched = {}, written = {},
-}) {
-  if (!job) return [];
-  return job.items.flatMap((entry) => job.targets.map((lang) => {
-    const status = statusItems.find((s) => s.id === entry.id && (!s.lang || s.lang === lang));
-    const item = (fetched[lang] ?? []).find((i) => i.id === entry.id);
-    const res = written[`${lang}:${entry.id}`];
-    const targetPath = res?.path ?? defaultTargetPath(entry.path, lang);
-    const writtenValue = writtenState(res);
-    return {
-      id: entry.id,
-      file: entry.path,
-      lang,
-      status: status?.status ?? '-',
-      statusError: status?.error,
-      fetched: fetchedState(item),
-      fetchError: item?.error,
-      written: writtenValue,
-      writeError: res?.error,
-      sourceUrl: daEditUrl(job.org, job.site, entry.path),
-      targetPath,
-      targetUrl: ['yes', 'unchanged'].includes(writtenValue) ? daEditUrl(job.org, job.site, targetPath) : null,
-    };
-  }));
-}
-
-export function collectWarnings({ statusItems = [], fetched = {} }) {
-  const out = [];
-  statusItems.filter((i) => i.error).forEach((i) => out.push({
-    step: 'status', id: i.id, lang: i.lang, error: i.error,
-  }));
-  Object.entries(fetched).forEach(([lang, items]) => {
-    items.filter((i) => i.error).forEach((i) => out.push({
-      step: 'fetch', id: i.id, lang, error: i.error,
-    }));
-  });
-  return out;
+export function resultsTable({ entry }) {
+  const writes = entry?.progress?.writes ?? {};
+  if (!Object.keys(writes).length) return null;
+  const { job } = entry;
+  return {
+    langs: job.targets,
+    rows: job.items.map((item) => ({
+      file: item.path.split('/').pop(),
+      cells: job.targets.map((lang) => {
+        const record = writes[`${lang}:${item.id}`];
+        return {
+          lang,
+          state: cellState(record),
+          url: daEditUrl(job.org, job.site, record?.path ?? defaultTargetPath(item.path, lang)),
+          error: record?.error,
+        };
+      }),
+    })),
+  };
 }

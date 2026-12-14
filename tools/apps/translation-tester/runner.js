@@ -19,26 +19,25 @@ import {
   readyLangs, statusSummary, statusProblems, fetchSummary, writeSummary,
 } from './run-summary.js';
 
-export const PAUSED_NOTE = 'Paused: the vendor is still translating';
 const ORDER = STEPS.map((s) => s.id);
 const index = (id) => ORDER.indexOf(id);
 const RETRY_AT = { fetch: 'status' };
 
 const newStage = ({ id, title }) => ({
-  id, label: title, status: 'pending', summary: '', details: [], problems: [], error: null,
+  id, label: title, status: 'pending', summary: '', details: [], links: [], problems: [], error: null,
 });
 const newMemory = () => ({
-  counts: {}, items: [], problems: [], langs: new Set(), donePages: [],
+  counts: {}, items: [], problems: [], langs: new Set(), donePages: 0,
 });
 
 export default function createRunner({
-  steps, wait, now, onChange = () => {}, pollMs = 10000, getLimitMs = () => 600000,
+  steps, wait, onChange = () => {}, pollMs = 30000,
 }) {
   let runId = 0;
   let wake = null;
   let memory = newMemory();
   let snap = {
-    phase: 'idle', failedAt: null, error: null, problems: [], pages: [], note: '', stages: STEPS.map(newStage),
+    phase: 'idle', failedAt: null, error: null, problems: [], stages: STEPS.map(newStage),
   };
 
   const emit = () => onChange(JSON.parse(JSON.stringify(snap)));
@@ -91,13 +90,15 @@ export default function createRunner({
       fail(id, res.error);
       return 'fatal';
     }
-    patch(id, { status: 'ok', summary: res.summary ?? '', details: res.details ?? [] });
+    patch(id, {
+      status: 'ok', summary: res.summary ?? '', details: res.details ?? [], links: res.links ?? [],
+    });
     return 'ok';
   }
 
   function restoreLang(lang, done, targets) {
     memory.counts[lang] = done.count;
-    memory.donePages.push(...done.pages);
+    memory.donePages += done.pages.length;
     patch('fetch', { status: 'running', summary: fetchSummary({ counts: memory.counts, targets }) });
   }
 
@@ -156,8 +157,6 @@ export default function createRunner({
   }
 
   async function status(ctx, alive) {
-    const startedAt = now();
-    const limit = getLimitMs();
     patch('status', { status: 'running' });
     for (;;) {
       // eslint-disable-next-line no-await-in-loop
@@ -177,13 +176,6 @@ export default function createRunner({
         finishFetch(targets);
         return 'ok';
       }
-      if (now() - startedAt >= limit) {
-        snap.stages.filter((s) => s.status === 'running').forEach((s) => { s.status = 'paused'; });
-        snap.phase = 'paused';
-        snap.note = PAUSED_NOTE;
-        emit();
-        return 'paused';
-      }
       // eslint-disable-next-line no-await-in-loop
       await sleep(pollMs);
       if (!alive()) return 'abandon';
@@ -192,12 +184,10 @@ export default function createRunner({
 
   async function write(ctx, alive) {
     if (!memory.items.length) {
-      snap.pages.push(...memory.donePages);
-      const already = memory.donePages.length;
+      const already = memory.donePages;
       patch('write', { status: 'skipped', summary: already ? `${already} page${already === 1 ? '' : 's'} already written` : 'nothing to write' });
       return 'ok';
     }
-    snap.pages.push(...memory.donePages);
     const counts = { written: 0, unchanged: 0, already: 0 };
     const problems = [];
     patch('write', { status: 'running' });
@@ -207,7 +197,6 @@ export default function createRunner({
       const prior = steps.savedWrite?.(item);
       if (prior) {
         counts.already += 1;
-        snap.pages.push({ ...item, path: prior.path });
       } else {
         // eslint-disable-next-line no-await-in-loop
         const res = await call(steps.write, { ...ctx, ...item });
@@ -218,7 +207,6 @@ export default function createRunner({
           });
         } else {
           counts[res.written === false ? 'unchanged' : 'written'] += 1;
-          snap.pages.push({ ...item, path: res.path });
         }
       }
       patch('write', { summary: writeSummary(counts), problems: [...problems] });
@@ -251,25 +239,22 @@ export default function createRunner({
         if (alive()) stop();
         return;
       }
-      if (outcome === 'paused') return;
       if (outcome === 'fatal') break;
     }
     if (alive()) conclude();
   }
 
-  function begin(from, resume = false) {
+  function begin(from) {
     if (snap.phase === 'running') return Promise.resolve();
     runId += 1;
     const start = index(from);
     const reload = start > index('load') && !steps.isLoaded();
-    if (!resume && start <= index('status')) memory = newMemory();
+    if (start <= index('status')) memory = newMemory();
     snap = {
       phase: 'running',
       failedAt: null,
       error: null,
       problems: [],
-      pages: [],
-      note: '',
       stages: snap.stages.map((stage, i) => {
         if (i >= start || (reload && stage.id === 'load')) return newStage(STEPS[i]);
         return stage.status === 'ok' ? stage : { ...newStage(STEPS[i]), status: 'skipped' };
@@ -281,7 +266,7 @@ export default function createRunner({
 
   return {
     run: () => begin('setup'),
-    continueJob: () => (snap.phase === 'paused' ? begin('status', true) : begin('status')),
+    continueJob: () => begin('status'),
     retry: () => begin(RETRY_AT[snap.failedAt] ?? snap.failedAt ?? 'setup'),
     stop,
     get state() {

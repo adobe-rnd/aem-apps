@@ -39,7 +39,7 @@ const jobOf = (key, id = 'sample') => ({
   items: [{ id: 'a', path: '/p/en/a.html' }, { id: 'b', path: '/p/en/b.json' }],
 });
 const meta = {
-  org: 'o', site: 's', sourceLang: 'en', targets: ['de', 'fr'], title: 't', stub: false,
+  org: 'o', site: 's', sourceLang: 'en', targets: ['de', 'fr'], stub: false,
 };
 const make = (initial) => {
   const storage = memoryStorage(initial);

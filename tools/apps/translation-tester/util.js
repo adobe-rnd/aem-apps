@@ -39,10 +39,6 @@ export function parseJson(text, fallback) {
   return JSON.parse(trimmed);
 }
 
-export function parseLines(text) {
-  return (text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
-}
-
 export function parseList(text) {
   return (text ?? '').split(',').map((l) => l.trim()).filter(Boolean);
 }

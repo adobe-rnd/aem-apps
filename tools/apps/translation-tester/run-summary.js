@@ -18,11 +18,6 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const itemsFor = (items, lang) => items.filter((i) => !i.lang || i.lang === lang);
 const targetsOf = (pair) => [].concat(pair.targets ?? pair.target ?? []);
 
-export function limitMs(text, fallbackMinutes = 10) {
-  const minutes = Number(text);
-  return (Number.isFinite(minutes) && minutes > 0 ? minutes : fallbackMinutes) * 60000;
-}
-
 export function checkLanguages({ pairs, sourceLang, targets }) {
   if (!targets.length) {
     return { error: { code: 'unsupported-language', message: 'No target languages are set' } };
