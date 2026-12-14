@@ -39,9 +39,10 @@ const extractNonDataKeys = (obj) => {
  * @param {Object} json - Sheet JSON (single or multi-sheet).
  * @param {Object} dntConfig - Parsed DNT config.
  * @param {string} [path] - Language-agnostic document path for `/path` rules.
+ * @param {Document} document - Document used to create elements.
  * @returns {string} HTML string.
  */
-const json2html = (json, dntConfig, path) => {
+const json2html = (json, dntConfig, path, document) => {
   // Support both sheetRule config formats (plain object and Map-like)
   const sheetRules = dntConfig?.sheetRules || dntConfig?.get?.('sheetRules');
 
@@ -179,7 +180,7 @@ const json2html = (json, dntConfig, path) => {
   return html.outerHTML;
 };
 
-const html2json = (html) => {
+const html2json = (html, DOMParser) => {
   const parser = new DOMParser();
   const htmlDom = parser.parseFromString(html, 'text/html');
 

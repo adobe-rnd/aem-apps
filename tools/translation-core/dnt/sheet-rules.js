@@ -81,5 +81,7 @@ export function resolveSheetRules({ dntConfig, path, singleTabName } = {}) {
       }
     });
 
-  return { sheets, sheetToColumns, universalColumns, allSheets };
+  return {
+    sheets, sheetToColumns, universalColumns, allSheets,
+  };
 }

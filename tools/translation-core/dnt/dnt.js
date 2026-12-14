@@ -18,6 +18,9 @@ import parseQuery from './parse-query.js';
 import { processAltText, resetAltText } from './process-alt-text.js';
 import { parseSheetRef } from './sheet-rules.js';
 
+const ELEMENT_NODE = 1;
+const TEXT_NODE = 3;
+
 const DNT_ELEMENTS = ['code', 'body > .da-metadata'];
 
 function removeDntAttributes(document) {
@@ -28,8 +31,8 @@ function removeDntAttributes(document) {
 function makeHrefsRelative(document) {
   const els = document.querySelectorAll('[href^="https://main--"]');
   els.forEach((el) => {
-    const url = new URL(el.href);
-    el.href = `${url.pathname}${url.search}${url.hash}`;
+    const url = new URL(el.getAttribute('href'));
+    el.setAttribute('href', `${url.pathname}${url.search}${url.hash}`);
   });
 }
 
@@ -63,7 +66,7 @@ function resetHrefs(doc, org, repo) {
   const anchors = doc.querySelectorAll('[href^="/"]');
   anchors.forEach((a) => {
     const href = a.getAttribute('href');
-    a.href = `https://main--${repo}--${org}.aem.page${href}`;
+    a.setAttribute('href', `https://main--${repo}--${org}.aem.page${href}`);
   });
 }
 
@@ -78,28 +81,18 @@ const addDntWrappers = (root, dntContent) => {
   if (root.closest?.('[translate="no"]')) return;
 
   const document = root.ownerDocument || root;
-  const walker = document.createTreeWalker(
-    root,
-    // eslint-disable-next-line no-bitwise
-    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
-    {
-      acceptNode: (node) => {
-        if (node.nodeType === Node.ELEMENT_NODE) {
-          return node.getAttribute('translate') === 'no'
-            ? NodeFilter.FILTER_REJECT
-            : NodeFilter.FILTER_SKIP;
-        }
-        return node.nodeValue.includes(dntContent)
-          ? NodeFilter.FILTER_ACCEPT
-          : NodeFilter.FILTER_SKIP;
-      },
-    },
-  );
-
   const textNodes = [];
-  while (walker.nextNode()) {
-    textNodes.push(walker.currentNode);
-  }
+  const collect = (parent) => {
+    [...parent.childNodes].forEach((node) => {
+      if (node.nodeType === ELEMENT_NODE) {
+        if (node.getAttribute('translate') !== 'no') collect(node);
+      } else if (node.nodeType === TEXT_NODE && node.nodeValue.includes(dntContent)) {
+        textNodes.push(node);
+      }
+    });
+  };
+  root.normalize?.();
+  collect(root);
 
   textNodes.forEach((textNode) => {
     const parts = textNode.nodeValue.split(dntContent);
@@ -132,7 +125,7 @@ const unwrapDntContent = (document) => {
   });
 };
 
-const addDntInfoToHtml = (html, dntRules) => {
+const addDntInfoToHtml = (html, dntRules, DOMParser) => {
   const parser = new DOMParser();
   const document = parser.parseFromString(html, 'text/html');
 
@@ -179,7 +172,7 @@ const extractPattern = (rule) => {
   return { condition, match };
 };
 
-function parseConfig(config) {
+function parseConfig(config = {}) {
   const docRules = config['custom-doc-rules']?.data || [];
   const contentRules = config['dnt-content-rules']?.data || [];
   const sheetRules = config['dnt-sheet-rules']?.data || [];
@@ -232,7 +225,9 @@ function parseConfig(config) {
   return rules;
 }
 
-export async function removeDnt({ org, site, html, ext = 'html' }) {
+export async function removeDnt({
+  org, site, html, ext = 'html', DOMParser,
+}) {
   const parser = new DOMParser();
   const document = parser.parseFromString(html, 'text/html');
 
@@ -243,7 +238,7 @@ export async function removeDnt({ org, site, html, ext = 'html' }) {
   removeDntAttributes(document);
   if (ext === 'json') {
     const { html2json } = await import('./json2html.js');
-    return html2json(document.documentElement.outerHTML);
+    return html2json(document.documentElement.outerHTML, DOMParser);
   }
   return document.documentElement.outerHTML;
 }
@@ -255,20 +250,22 @@ export async function removeDnt({ org, site, html, ext = 'html' }) {
  * @param {Object} [options] - Options.
  * @param {string} [options.fileType] - `html` (default) or `json`.
  * @param {string} [options.path] - Language-agnostic document path, used to match `/path` rules.
+ * @param {Function} [options.DOMParser] - DOMParser constructor (browser or linkedom).
  * @returns {Promise<string>} HTML with DNT markup applied.
  */
-export async function addDnt(inputText, config, { fileType = 'html', path } = {}) {
+export async function addDnt(inputText, config, { fileType = 'html', path, DOMParser } = {}) {
   let html = inputText;
   const rules = parseConfig(config);
 
   if (fileType === 'json') {
     const json = JSON.parse(inputText);
     const { json2html } = await import('./json2html.js');
-    html = json2html(json, rules, path);
+    const document = new DOMParser().parseFromString('<html><body></body></html>', 'text/html');
+    html = json2html(json, rules, path, document);
   }
 
   if (fileType === 'html') {
     html = makeIconSpans(inputText);
   }
-  return addDntInfoToHtml(html, rules);
+  return addDntInfoToHtml(html, rules, DOMParser);
 }
