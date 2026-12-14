@@ -102,15 +102,83 @@ export function requiredOptions(manifest = {}) {
     .map(([k]) => k);
 }
 
-export function manifestWarnings({ manifest, options, headers = {} }) {
+const PLACEHOLDER = /<[^<>]*>/;
+const STUB_TEXT = 'Stub vendor is on: no headers or real options needed.';
+const SAMPLE_ID = 'sample';
+
+export const isPlaceholder = (value) => typeof value === 'string' && PLACEHOLDER.test(value);
+
+export function stubSuppresses({ stubOn, manifest = {}, matches }) {
+  const hosts = manifest.egressHosts ?? [];
+  return Boolean(stubOn) && hosts.length > 0
+    && hosts.every((host) => matches(`https://${host}/v1/`));
+}
+
+export function stubDefault(manifest = {}) {
+  return manifest.id === SAMPLE_ID;
+}
+
+export function headersPrefill(manifest = {}) {
+  const { profile, header } = manifest.auth ?? {};
+  if (profile === 'api-key-header') return { [header ?? 'X-Api-Key']: '<your API key>' };
+  if (profile === 'bearer-static') return { Authorization: 'Bearer <your token>' };
+  if (profile === 'basic') return { Authorization: 'Basic <base64 of user:password>' };
+  return null;
+}
+
+export function optionsPrefill(manifest = {}) {
+  if (manifest.id === SAMPLE_ID) return { project: 'demo' };
+  const schema = manifest.options;
+  if (!schema || typeof schema !== 'object') return null;
+  const names = [...new Set([
+    ...requiredOptions(manifest),
+    ...Object.keys(schema.properties ?? {}),
+  ])];
+  if (!names.length) return null;
+  return Object.fromEntries(names.map((name) => [name, `<${name}>`]));
+}
+
+export function optionDescriptions(manifest = {}) {
+  const props = manifest.options?.properties;
+  if (!props || typeof props !== 'object') return [];
+  return Object.entries(props)
+    .filter(([, v]) => v && typeof v.description === 'string' && v.description)
+    .map(([name, v]) => ({ name, description: v.description }));
+}
+
+export function prefillText(value) {
+  return value ? JSON.stringify(value) : '';
+}
+
+export function nextPrefill({ current, previous, next }) {
+  const text = (current ?? '').trim();
+  return !text || text === previous ? next : current;
+}
+
+export function placeholderWarnings({ headers = {}, options = {} }) {
+  const collect = (obj, label) => Object.values(obj ?? {})
+    .filter(isPlaceholder)
+    .map((v) => `Replace ${v.match(PLACEHOLDER)[0]} in ${label}`);
+  return [...collect(headers, 'Egress headers'), ...collect(options, 'Connector options')];
+}
+
+export function headerHelpText(manifest, stubSuppressed) {
+  return stubSuppressed ? STUB_TEXT : authHelp(manifest).text;
+}
+
+export function manifestWarnings({
+  manifest, options, headers = {}, stubSuppressed = false,
+}) {
   const warnings = [];
   const missing = requiredOptions(manifest).filter((k) => options?.[k] === undefined || options[k] === '');
   if (missing.length) warnings.push(`Required options missing from the options JSON: ${missing.join(', ')}.`);
+  if (stubSuppressed) return warnings;
   const help = authHelp(manifest);
   if (!help.supported) warnings.push(`Auth profile ${help.profile} is not supported in direct mode.`);
   else if (help.needsHeaders && Object.keys(headers).length === 0) {
     warnings.push(`Auth profile ${help.profile} needs egress headers, but none are set.`);
   }
+  warnings.push(...placeholderWarnings({ headers, options }));
   return warnings;
 }
 

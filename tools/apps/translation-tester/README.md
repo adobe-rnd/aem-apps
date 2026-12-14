@@ -11,7 +11,7 @@ This lives on the `translation-tester-app` branch, which never merges to main. I
 3. Choose `connector.json` and `connector.js` from `connectors/<id>/dist` and click "Load". Re-picking rebuilt files loads the new code without a page reload.
 4. Run the steps: Languages, DNT config, Submit, Status, Fetch, Write.
 
-Defaults: org `shsteimer`, site `da-playground`, source `en`, targets `de,fr`, options `{"project":"demo"}`. Org, site and title are under "Rarely changed". Settings and the current job persist in localStorage; "Clear job" drops the job. Extra egress headers (vendor secrets) live in sessionStorage only and are never logged.
+Defaults: org `shsteimer`, site `da-playground`, source `en`, targets `de,fr`. Options and egress headers are prefilled from the connector manifest on load (placeholders like `<your API key>` warn until replaced). Org, site and title are under "Rarely changed". Settings and the current job persist in localStorage; "Clear job" drops the job. Extra egress headers (vendor secrets) live in sessionStorage only and are never logged.
 
 ## Test content
 
@@ -29,7 +29,7 @@ Everything lives under `/drafts/translation-tester` in the configured org and si
 
 ## Sample connector with the stub vendor
 
-Load `connectors/sample/dist` as above, tick "Stub vendor" and set options to `{"project":"demo"}`. The app's gateway then answers `https://api.sample.example.com/v1/...` itself (`stub-vendor.js`): jobs are kept in memory, status reports `done` on the second poll, and "translation" upper-cases the text nodes (tags, attributes and `translate="no"` elements are untouched). Reloading the page loses stub jobs.
+Load `connectors/sample/dist` as above, "Stub vendor" is on by default for it (options prefill as `{"project":"demo"}`, no headers needed). The app's gateway then answers `https://api.sample.example.com/v1/...` itself (`stub-vendor.js`): jobs are kept in memory, status reports `done` on the second poll, and "translation" upper-cases the text nodes (tags, attributes and `translate="no"` elements are untouched). Reloading the page loses stub jobs.
 
 ## Real vendors
 

@@ -22,7 +22,8 @@ import {
 } from '../../../../tools/apps/translation-tester/log-model.js';
 import {
   enablement, nextStep, authHelp, requiredOptions, manifestWarnings, buildJobTable,
-  collectWarnings, summarizeManifest,
+  collectWarnings, summarizeManifest, isPlaceholder, stubSuppresses, stubDefault, headersPrefill,
+  optionsPrefill, optionDescriptions, prefillText, nextPrefill, placeholderWarnings, headerHelpText,
 } from '../../../../tools/apps/translation-tester/flow.js';
 
 const CODES = [
@@ -255,4 +256,88 @@ test('collectWarnings gathers item errors from status and fetch', () => {
     fetched: { fr: [{ id: 'c', error: { code: 'unsupported-message' } }, { id: 'd', content: 'x' }] },
   });
   assert.deepEqual(out.map((w) => [w.step, w.id, w.lang]), [['status', 'a', 'de'], ['fetch', 'c', 'fr']]);
+});
+
+const SAMPLE = {
+  id: 'sample',
+  egressHosts: ['api.sample.example.com'],
+  auth: { profile: 'api-key-header', header: 'x-api-key' },
+  options: {
+    type: 'object',
+    properties: { project: { type: 'string', description: 'Vendor project.' } },
+    required: ['project'],
+  },
+};
+const matches = (url) => new URL(url).hostname === 'api.sample.example.com';
+
+test('headersPrefill builds headers per auth profile', () => {
+  assert.deepEqual(headersPrefill(SAMPLE), { 'x-api-key': '<your API key>' });
+  assert.deepEqual(headersPrefill({ auth: { profile: 'bearer-static' } }), {
+    Authorization: 'Bearer <your token>',
+  });
+  assert.deepEqual(headersPrefill({ auth: { profile: 'basic' } }), { Authorization: 'Basic <base64 of user:password>' });
+  assert.equal(headersPrefill({ auth: { profile: 'user-session' } }), null);
+  assert.equal(headersPrefill({}), null);
+});
+
+test('optionsPrefill uses schema properties, sample demo value, or null', () => {
+  assert.deepEqual(optionsPrefill(SAMPLE), { project: 'demo' });
+  const schema = { properties: { a: {}, b: {} }, required: ['a'] };
+  assert.deepEqual(optionsPrefill({ id: 'x', options: schema }), { a: '<a>', b: '<b>' });
+  assert.deepEqual(optionsPrefill({ id: 'x', options: { required: ['z'] } }), { z: '<z>' });
+  assert.equal(optionsPrefill({ id: 'x' }), null);
+  assert.equal(optionsPrefill({ id: 'x', options: { type: 'object' } }), null);
+});
+
+test('optionDescriptions lists described properties', () => {
+  assert.deepEqual(optionDescriptions(SAMPLE), [{ name: 'project', description: 'Vendor project.' }]);
+  assert.deepEqual(optionDescriptions({ options: { properties: { a: {} } } }), []);
+  assert.deepEqual(optionDescriptions({}), []);
+});
+
+test('prefillText and nextPrefill only replace empty or previously prefilled values', () => {
+  assert.equal(prefillText(null), '');
+  assert.equal(prefillText({ a: 1 }), '{"a":1}');
+  assert.equal(nextPrefill({ current: '', previous: '', next: 'n' }), 'n');
+  assert.equal(nextPrefill({ current: ' ', previous: 'p', next: 'n' }), 'n');
+  assert.equal(nextPrefill({ current: 'p', previous: 'p', next: 'n' }), 'n');
+  assert.equal(nextPrefill({ current: 'typed', previous: 'p', next: 'n' }), 'typed');
+  assert.equal(nextPrefill({ current: 'p', previous: 'p', next: '' }), '');
+});
+
+test('placeholder detection and warnings', () => {
+  assert.equal(isPlaceholder('Bearer <your token>'), true);
+  assert.equal(isPlaceholder('plain'), false);
+  assert.equal(isPlaceholder(5), false);
+  assert.deepEqual(
+    placeholderWarnings({ headers: { k: '<your API key>' }, options: { project: '<project>', ok: 'x' } }),
+    ['Replace <your API key> in Egress headers', 'Replace <project> in Connector options'],
+  );
+});
+
+test('stubSuppresses needs stub on and every egress host answered by the stub', () => {
+  assert.equal(stubSuppresses({ stubOn: true, manifest: SAMPLE, matches }), true);
+  assert.equal(stubSuppresses({ stubOn: false, manifest: SAMPLE, matches }), false);
+  assert.equal(stubSuppresses({ stubOn: true, manifest: { egressHosts: ['api.sample.example.com', 'other.example.com'] }, matches }), false);
+  assert.equal(stubSuppresses({ stubOn: true, manifest: {}, matches }), false);
+  assert.equal(stubDefault(SAMPLE), true);
+  assert.equal(stubDefault({ id: 'other' }), false);
+});
+
+test('manifestWarnings warns on placeholders and is quiet for the stub case', () => {
+  const headers = { 'x-api-key': '<your API key>' };
+  const options = { project: '<project>' };
+  assert.deepEqual(manifestWarnings({ manifest: SAMPLE, options, headers }), [
+    'Replace <your API key> in Egress headers',
+    'Replace <project> in Connector options',
+  ]);
+  assert.deepEqual(
+    manifestWarnings({
+      manifest: SAMPLE, options, headers, stubSuppressed: true,
+    }),
+    [],
+  );
+  assert.match(manifestWarnings({ manifest: SAMPLE, options: { project: 'demo' } })[0], /needs egress headers/);
+  assert.equal(headerHelpText(SAMPLE, true), 'Stub vendor is on: no headers or real options needed.');
+  assert.match(headerHelpText(SAMPLE, false), /Egress headers needed/);
 });

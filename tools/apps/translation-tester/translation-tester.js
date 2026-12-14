@@ -24,8 +24,9 @@ import { ensureSamples, copySources } from './da.js';
 import createLogPanel from './log-panel.js';
 import { describeError } from './hints.js';
 import {
-  STEPS, STATUS_LABELS, enablement, nextStep, authHelp, manifestWarnings, summarizeManifest,
-  buildJobTable, collectWarnings,
+  STEPS, STATUS_LABELS, enablement, nextStep, manifestWarnings, summarizeManifest,
+  buildJobTable, collectWarnings, stubSuppresses, stubDefault, headersPrefill, optionsPrefill,
+  optionDescriptions, prefillText, nextPrefill, headerHelpText,
 } from './flow.js';
 import {
   defaultTargetPath, parseJson, parseLines, parseList, isSettled,
@@ -44,7 +45,7 @@ const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
 const defaults = {
   org: 'shsteimer',
   site: 'da-playground',
-  options: '{"project":"demo"}',
+  options: '',
   sourceLang: 'en',
   targets: 'de,fr',
   files: 'page.html\ndata.json',
@@ -70,6 +71,9 @@ let logPanel;
 let daFetch;
 let core;
 let local;
+let stubVendor;
+let stubTouched = false;
+const prefilled = { headers: '', options: '' };
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -240,6 +244,22 @@ function inputs(step) {
   }
 }
 
+function stubSuppressed() {
+  return stubSuppresses({
+    stubOn: $('stub').checked,
+    manifest: state.connector?.manifest,
+    matches: (url) => stubVendor.matches(url),
+  });
+}
+
+function renderOptionHelp() {
+  const box = $('options-help');
+  box.textContent = '';
+  const list = state.connector ? optionDescriptions(state.connector.manifest) : [];
+  box.hidden = !list.length;
+  list.forEach(({ name, description }) => box.append(el('div', { textContent: `${name}: ${description}` })));
+}
+
 function renderSummary() {
   const box = $('load-summary');
   box.textContent = '';
@@ -260,7 +280,8 @@ function renderSummary() {
   const dl = el('dl');
   rows.forEach(([k, v]) => dl.append(el('dt', { textContent: k }), el('dd', { textContent: String(v) })));
   box.append(dl);
-  authBox.textContent = authHelp(state.connector.manifest).text;
+  authBox.textContent = headerHelpText(state.connector.manifest, stubSuppressed());
+  renderOptionHelp();
 }
 
 function refreshLoadWarnings() {
@@ -272,9 +293,37 @@ function refreshLoadWarnings() {
     options = {};
   }
   const warnings = manifestWarnings({
-    manifest: state.connector.manifest, options, headers: readHeaders(),
+    manifest: state.connector.manifest,
+    options,
+    headers: readHeaders(),
+    stubSuppressed: stubSuppressed(),
   });
   setStep('load', warnings.length ? 'warning' : 'ok', { warnings });
+}
+
+function applyPrefill() {
+  const { manifest } = state.connector;
+  const headersNext = prefillText(headersPrefill(manifest));
+  const optionsNext = prefillText(optionsPrefill(manifest));
+  const headersBox = $('headers');
+  const optionsBox = $('options');
+  const headers = nextPrefill({
+    current: headersBox.value, previous: prefilled.headers, next: headersNext,
+  });
+  if (headers !== headersBox.value) {
+    headersBox.value = headers;
+    if (headers) sessionStorage.setItem(HEADERS_KEY, headers);
+    else sessionStorage.removeItem(HEADERS_KEY);
+  }
+  const options = nextPrefill({
+    current: optionsBox.value, previous: prefilled.options, next: optionsNext,
+  });
+  if (options !== optionsBox.value) {
+    optionsBox.value = options;
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings()));
+  }
+  prefilled.headers = headersNext;
+  prefilled.options = optionsNext;
 }
 
 async function loadFrom(url) {
@@ -285,6 +334,8 @@ async function loadFrom(url) {
     return;
   }
   state.connector = result.connector;
+  if (!stubTouched) $('stub').checked = stubDefault(result.connector.manifest);
+  applyPrefill();
   renderSummary();
   state.steps.load = { status: 'ok' };
   refreshLoadWarnings();
@@ -639,7 +690,8 @@ function field(id, label, help, multiline) {
     if (id === 'options') refreshLoadWarnings();
     if (id === 'targets') renderFetchButtons();
   });
-  return el('label', { className: 'tt-field' }, el('span', { textContent: label }), input, el('small', { textContent: help }));
+  const extra = id === 'options' ? [el('small', { id: 'options-help', hidden: true })] : [];
+  return el('label', { className: 'tt-field' }, el('span', { textContent: label }), input, el('small', { textContent: help }), ...extra);
 }
 
 function headersField() {
@@ -713,7 +765,13 @@ function build() {
     state.filesChosen = names.includes('connector.json') && names.includes('connector.js');
     refreshSteps();
   });
-  const stub = el('label', { className: 'tt-check' }, el('input', { id: 'stub', type: 'checkbox' }), ' Stub vendor');
+  const stubBox = el('input', { id: 'stub', type: 'checkbox' });
+  stubBox.addEventListener('change', () => {
+    stubTouched = true;
+    renderSummary();
+    refreshLoadWarnings();
+  });
+  const stub = el('label', { className: 'tt-check' }, stubBox, ' Stub vendor');
   const loadSection = stepSection(
     'load',
     'Load',
@@ -801,6 +859,7 @@ function start() {
     headers: { ...init.headers, Authorization: `Bearer ${token}` },
   });
   const stub = createStubVendor({ DOMParser: window.DOMParser });
+  stubVendor = stub;
   const gateway = createGateway({
     fetch: (url, init) => window.fetch(url, init),
     getExtraHeaders: readHeaders,
