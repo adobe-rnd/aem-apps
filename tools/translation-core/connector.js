@@ -18,6 +18,14 @@ const EGRESS_BODY_LIMIT_BYTES = 10 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 30000;
 const REQUIRED_METHODS = ['languages', 'submit', 'status', 'fetch'];
 
+function isJsonValue(v) {
+  if (v === null || typeof v === 'string' || typeof v === 'boolean') return true;
+  if (typeof v === 'number') return Number.isFinite(v) && !Object.is(v, -0);
+  if (Array.isArray(v)) return Array.from(v).every(isJsonValue);
+  if (typeof v !== 'object' || Object.getPrototypeOf(v) !== Object.prototype) return false;
+  return Reflect.ownKeys(v).every((k) => typeof k === 'string' && isJsonValue(v[k]));
+}
+
 function fail(code, message) {
   return { error: { code, message } };
 }
@@ -137,6 +145,9 @@ export async function callConnector(deps, {
       bytes = new TextEncoder().encode(json).length;
     } catch (e) {
       return fail('vendor-error', `connector ${method} returned state that is not JSON: ${e.message}`);
+    }
+    if (typeof result.state !== 'object' || result.state === null || Array.isArray(result.state) || !isJsonValue(result.state)) {
+      return fail('vendor-error', `connector ${method} returned state that does not survive a JSON round trip`);
     }
     if (bytes > STATE_LIMIT_BYTES) {
       return fail('payload-too-large', `connector state is ${bytes} bytes, limit is ${STATE_LIMIT_BYTES}`);

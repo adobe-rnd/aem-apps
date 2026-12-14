@@ -203,6 +203,34 @@ test('function-valued state is a vendor-error', async () => {
   assert.equal(res.error.code, 'vendor-error');
 });
 
+[
+  ['NaN', { cursor: NaN }],
+  ['Infinity', { cursor: Infinity }],
+  ['undefined', { cursor: undefined }],
+  ['a Map', { cursor: new Map() }],
+  ['a Date', { at: new Date() }],
+  ['a function', { f: () => 1 }],
+  ['a nested undefined', { a: [{ b: undefined }] }],
+  ['a sparse array', { a: new Array(2) }],
+  ['null state', null],
+  ['array state', [1]],
+  ['a string state', 'x'],
+].forEach(([name, state]) => {
+  test(`state with ${name} is a vendor-error`, async () => {
+    const { run } = make({ name: 'status', fn: async () => ({ state, items: [] }) });
+    const res = await run();
+    assert.equal(res.error.code, 'vendor-error');
+  });
+});
+
+test('valid nested state passes through unchanged', async () => {
+  const state = {
+    cursor: 'c', n: 1.5, ok: true, none: null, list: [1, 'a', { deep: [false] }], o: { p: {} },
+  };
+  const { run } = make({ name: 'status', fn: async () => ({ state, items: [] }) });
+  assert.deepEqual((await run()).state, state);
+});
+
 const LIMIT = 10 * 1024 * 1024;
 
 [
