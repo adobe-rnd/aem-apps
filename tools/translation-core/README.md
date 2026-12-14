@@ -50,8 +50,10 @@ await Promise.all(items.filter((i) => i.content).map((i) => core.write({
 - `fetch({ connector, options, job, lang, ids })` →
   `{ job, items: [{ id, lang, path, fileType, content }] }` or `{ error }`. Download items
   (`{ url, contentType }`) are returned with `error` instead of `content`.
-- `write({ org, site, path, content, fileType })` → `{ ok, status }` or `{ error }`. HTML is
-  merged into the existing page through `merge.applyCopy`; JSON overwrites.
+- `write({ org, site, path, content, fileType })` → `{ ok, written, status?, report? }` or
+  `{ error }`. HTML is merged into the existing page through `merge.applyCopy`, and `report`
+  is the merge report; when the merge has nothing to save (`html: null`, for example an
+  unchanged page), nothing is written and `written` is `false`. JSON overwrites.
 
 Errors are `{ error: { code, message } }`. Connector calls are wrapped: thrown errors and
 malformed results become `vendor-error`, state over 64 KB `payload-too-large`, calls over

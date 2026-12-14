@@ -156,7 +156,7 @@ test('write html merges into a new page', async () => {
   const res = await env.core.write({
     org: 'o', site: 's', path: '/de/a.html', content: '<p>x</p>', fileType: 'html',
   });
-  assert.deepEqual(res, { ok: true, status: 201 });
+  assert.deepEqual(res, { ok: true, status: 201, written: true });
   assert.deepEqual(env.mergeCalls, [{ source: '<p>x</p>', target: null, path: '/o/s/de/a.html' }]);
   assert.deepEqual(env.da.store.get('/o/s/de/a.html'), { body: '<p>x</p>', type: 'text/html' });
 });
@@ -203,8 +203,18 @@ test('status keeps the job state when the connector returns none', async () => {
   assert.deepEqual(res.job.state, job.state);
 });
 
-test('write refuses to save when the merge returns no page', async () => {
-  const env = setup({ deps: { merge: { applyCopy: async () => ({ html: null }) } } });
+test('write saves nothing when the merge has nothing to save', async () => {
+  const report = { outcome: 'unchanged' };
+  const env = setup({ deps: { merge: { applyCopy: async () => ({ html: null, report }) } } });
+  const res = await env.core.write({
+    org: 'o', site: 's', path: '/de/a.html', content: '<p>x</p>', fileType: 'html',
+  });
+  assert.deepEqual(res, { ok: true, written: false, report });
+  assert.equal(env.da.store.has('/o/s/de/a.html'), false);
+});
+
+test('write refuses a merge result without a page', async () => {
+  const env = setup({ deps: { merge: { applyCopy: async () => ({}) } } });
   const res = await env.core.write({
     org: 'o', site: 's', path: '/de/a.html', content: '<p>x</p>', fileType: 'html',
   });

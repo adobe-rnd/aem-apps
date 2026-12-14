@@ -178,12 +178,14 @@ export default function createTranslationCore(deps) {
 
     /**
      * Writes translated content to DA, merging html into an existing page.
-     * @returns {Promise<{ ok: true, status: number }|{ error: object }>}
+     * @returns {Promise<{ ok: true, written: boolean, status?: number, report?: object }
+     *   |{ error: object }>}
      */
     async write({
       org, site, path, content, fileType,
     }) {
       let body = content;
+      let report;
       if (fileType === 'html') {
         const target = await readTarget({
           fetch, daOrigin, org, site, path,
@@ -192,12 +194,16 @@ export default function createTranslationCore(deps) {
         const merged = await merge.applyCopy({
           source: content, target: target.text, path: `/${org}/${site}${path}`,
         });
+        report = merged?.report;
+        if (merged?.html === null) return clean({ ok: true, written: false, report });
         if (typeof merged?.html !== 'string') return fail('merge-error', `merge returned no page for ${path}`);
         body = merged.html;
       }
-      return saveSource({
+      const saved = await saveSource({
         fetch, daOrigin, org, site, path, content: body, fileType,
       });
+      if (saved.error) return saved;
+      return clean({ ...saved, written: true, report });
     },
   };
 }
