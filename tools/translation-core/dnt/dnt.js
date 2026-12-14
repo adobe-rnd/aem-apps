@@ -22,8 +22,12 @@ const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
 
 const parseDocument = (DOMParser, html) => {
-  const full = /<html[\s>]/i.test(html) ? html : `<html>${html}</html>`;
-  return new DOMParser().parseFromString(full, 'text/html');
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(html, 'text/html');
+  const root = doc.documentElement?.tagName?.toUpperCase();
+  if (root === 'HTML') return doc;
+  const full = root === 'BODY' ? `<html>${html}</html>` : `<html><body>${html}</body></html>`;
+  return parser.parseFromString(full, 'text/html');
 };
 
 const DNT_ELEMENTS = ['code', 'body > .da-metadata'];

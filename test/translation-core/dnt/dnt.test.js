@@ -1017,6 +1017,26 @@ describe('body-only DA source HTML', () => {
     assert.equal(doc.querySelector('main p .dnt-text[translate="no"]')?.textContent, 'Adobe');
   });
 
+  [
+    ['a comment that mentions <html>', '<!-- <html> --><body><main><p>Adobe rocks</p></main></body>'],
+    ['an attribute that mentions <html>', '<body><main><p title="<html>">Adobe rocks</p></main></body>'],
+    ['no body element', '<main><p>Adobe rocks</p></main>'],
+    ['sibling fragments', '<p>Intro</p><main><p>Adobe rocks</p></main>'],
+  ].forEach(([name, input]) => {
+    it(`protects content in a page with ${name}`, async () => {
+      const result = await addDnt(input, config, { DOMParser });
+      const doc = new DOMParser().parseFromString(result, 'text/html');
+      assert.equal(doc.documentElement.tagName.toUpperCase(), 'HTML');
+      assert.equal(doc.querySelectorAll('body').length, 1);
+      assert.equal(doc.querySelector('main p .dnt-text[translate="no"]')?.textContent, 'Adobe');
+    });
+  });
+
+  it('keeps a full document as it is', async () => {
+    const result = await addDnt('<html><head></head><body><main><p>Adobe rocks</p></main></body></html>', config, { DOMParser });
+    assert.match(result, /^<html><head><\/head><body><main><p><span[^>]*>Adobe<\/span> rocks<\/p><\/main><\/body><\/html>$/);
+  });
+
   it('restores a page that has no html element', async () => {
     const html = '<body><main><p><span class="dnt-text" translate="no">Adobe</span> rockt</p></main></body>';
     const result = await removeDnt({
