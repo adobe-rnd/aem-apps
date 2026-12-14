@@ -132,7 +132,11 @@ Helix 6 requests use the repository's shared per-site pacer
 (`tools/shared/hlx6.js`): 5 counted requests per second, counting new URLs twice
 for their preflights. When the reported site usage reaches 70% of its limit,
 the next request waits at least a second, leaving room for other callers.
-The list appears before schema details are loaded in the background.
+The list appears before schema details are loaded in the background, three at a
+time. Rows on or near the screen load first; the rest still load so search and
+title sorting cover every schema. Titles are remembered in the browser's local
+storage per schema version (`lastModified`), so a return visit shows them at
+once; issue counts and upgrade notices are always read fresh.
 Configuration reads use the default fetch cache mode so the browser can reuse
 preflights. The pacer also recovers from rate-limited preflights that
 the SDK reports as synthetic network errors. Reads retry after a pause;

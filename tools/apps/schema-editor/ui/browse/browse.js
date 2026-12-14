@@ -29,6 +29,7 @@ import {
 } from './schema-actions.js';
 import { getNx2 } from '../shared/nx.js';
 import { fitMenuOnOpen } from '../shared/menu-fit.js';
+import { createLoadQueue } from '../../core/load-queue.js';
 
 const nx2 = getNx2();
 await Promise.all([
@@ -54,7 +55,10 @@ const sortedBy = ({ property, direction }) => {
 
 const style = await loadStyle(import.meta.url);
 
-const SUMMARY_CONCURRENCY = 6;
+// Each row's details read its schema. The shared pacer (tools/shared/hlx6.js) spaces those
+// reads, so a few at a time is enough; rows on screen (or about to be) go first.
+const SUMMARY_CONCURRENCY = 3;
+const NEAR_SCREEN = '200px 0px';
 
 /**
  * `<se-browse>`: lists one site's schemas and creates, duplicates and deletes them through the
@@ -65,6 +69,8 @@ class SeBrowse extends LitElement {
     org: { type: String },
     site: { type: String },
     repository: { attribute: false },
+    /** Remembers titles across visits (adapters/title-cache.js); optional. */
+    titles: { attribute: false },
     chat: { attribute: false },
     /** `send(checkpoint, target, options)` (adapters/rum.js): how schemas are created. */
     rum: { attribute: false },
@@ -97,11 +103,40 @@ class SeBrowse extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this._loadId += 1;
+    this._queue?.stop();
+    this._observer?.disconnect();
+    this._observer = null;
   }
 
   willUpdate(changed) {
-    if (changed.has('org') || changed.has('site') || changed.has('repository')) this._load();
+    if (changed.has('org') || changed.has('site') || changed.has('repository')
+      || changed.has('titles')) this._load();
     if (changed.has('org') || changed.has('site') || changed.has('chat')) this._checkChat();
+  }
+
+  updated(changed) {
+    if (['_status', '_items', '_sort', '_query'].some((key) => changed.has(key))) {
+      this._observeRows();
+    }
+  }
+
+  /**
+   * Watches the rows, so the details of those on screen load first. Lit reuses row elements
+   * when the order changes, so the rows are watched afresh: each reports where it is now.
+   */
+  _observeRows() {
+    const root = this.shadowRoot.querySelector('.content');
+    if (!root) return;
+    if (!this._observer) {
+      this._observer = new IntersectionObserver((entries) => {
+        const names = entries
+          .filter((entry) => entry.isIntersecting)
+          .map((entry) => entry.target.dataset.name);
+        if (names.length) this._queue?.prioritize(names);
+      }, { root, rootMargin: NEAR_SCREEN });
+    }
+    this._observer.disconnect();
+    root.querySelectorAll('.row[data-name]').forEach((row) => this._observer.observe(row));
   }
 
   async _checkChat() {
@@ -118,8 +153,13 @@ class SeBrowse extends LitElement {
   async _load() {
     this._loadId += 1;
     const loadId = this._loadId;
-    const { org, site, repository } = this;
-    this._catalog = new SchemaCatalog({ org, site, repository });
+    const {
+      org, site, repository, titles,
+    } = this;
+    this._queue?.stop();
+    this._catalog = new SchemaCatalog({
+      org, site, repository, titles,
+    });
     this._status = 'loading';
     this._summaries = new Map();
 
@@ -140,21 +180,27 @@ class SeBrowse extends LitElement {
     }
     this._items = items;
     this._error = null;
+    // Titles remembered from an earlier visit show (and search) at once; each schema is still
+    // read for its issues.
+    this._summaries = new Map(items.flatMap((item) => {
+      const title = this._catalog.cachedTitle(item);
+      return title ? [[item.name, { title }]] : [];
+    }));
     this._status = 'ready';
     this._loadSummaries(items, loadId);
   }
 
-  async _loadSummaries(items, loadId) {
-    const queue = [...items];
-    const next = async () => {
-      const item = queue.shift();
-      if (!item || loadId !== this._loadId) return;
-      const { summary, error } = await this._catalog.summary(item);
+  /** Reads every schema's details, in the list's order; rows on screen jump the queue. */
+  _loadSummaries(items, loadId) {
+    const byName = new Map(items.map((item) => [item.name, item]));
+    const catalog = this._catalog;
+    this._queue = createLoadQueue(async (name) => {
       if (loadId !== this._loadId) return;
-      this._summaries = new Map(this._summaries).set(item.name, summary ?? { error });
-      await next();
-    };
-    await Promise.all(Array.from({ length: SUMMARY_CONCURRENCY }, next));
+      const { summary, error } = await catalog.summary(byName.get(name));
+      if (loadId !== this._loadId) return;
+      this._summaries = new Map(this._summaries).set(name, summary ?? { error });
+    }, { concurrency: SUMMARY_CONCURRENCY });
+    this._queue.want(sortItems(items, this._sort, this._summaries).map(({ name }) => name));
   }
 
   _open(name) {
@@ -275,7 +321,7 @@ class SeBrowse extends LitElement {
   _renderRow(item) {
     const href = routeHash({ org: this.org, site: this.site, name: item.name });
     return html`
-      <li class="row">
+      <li class="row" data-name=${item.name}>
         <a class="row-link" href=${href}>
           <span class="row-title">${icon('schema')}<span class="row-text">${this._titleOf(item)}</span></span>
           <span class="row-name">${item.name}</span>

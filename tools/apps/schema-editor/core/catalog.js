@@ -179,10 +179,24 @@ export function importNotice(json, { document = false } = {}) {
 }
 
 export class SchemaCatalog {
-  constructor({ org, site, repository }) {
+  /**
+   * `titles` (optional) remembers titles across visits, `get(item)` / `set(item, title)` with
+   * `item` as `{ org, site, name, lastModified }` (adapters/title-cache.js).
+   */
+  constructor({
+    org, site, repository, titles,
+  }) {
     this.org = org;
     this.site = site;
     this.repository = repository;
+    this.titles = titles;
+  }
+
+  /** The title remembered for this version of a listed schema, or undefined. */
+  cachedTitle({ name, lastModified }) {
+    return this.titles?.get({
+      org: this.org, site: this.site, name, lastModified,
+    });
   }
 
   read(name) {
@@ -193,10 +207,14 @@ export class SchemaCatalog {
     return this.repository.list({ org: this.org, site: this.site });
   }
 
-  async summary({ name }) {
+  async summary({ name, lastModified }) {
     const { json, document, error } = await this.read(name);
     if (error) return { error };
-    return { summary: summarize(json, name, { document }) };
+    const summary = summarize(json, name, { document });
+    this.titles?.set({
+      org: this.org, site: this.site, name, lastModified,
+    }, summary.title);
+    return { summary };
   }
 
   /** Whether the site stores document schemas. */

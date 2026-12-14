@@ -20,6 +20,7 @@ import { createDaApi } from './da-api.js';
 import { createRum } from './rum.js';
 import { createShellUrl } from './shell-url.js';
 import { createStorage } from './storage.js';
+import { createTitleCache } from './title-cache.js';
 import { createChannel } from '../core/session/bus.js';
 
 export const requestPause = createChannel();
@@ -31,3 +32,4 @@ const storage = createStorage(DA_SDK, daApi, { rum });
 export const repository = storage;
 export const chat = createChat(DA_SDK, { request: daApi.request, configUrls: storage.configUrls });
 export const shellUrl = createShellUrl(DA_SDK);
+export const titles = createTitleCache(() => window.localStorage);

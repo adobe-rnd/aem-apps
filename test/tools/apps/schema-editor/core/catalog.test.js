@@ -278,6 +278,26 @@ describe('schema catalog', () => {
     expect((await catalog.summary({ name: 'person' })).error).to.equal('Not found');
   });
 
+  it('remembers the title of each schema version it summarizes', async () => {
+    const remembered = new Map();
+    const keyOf = ({
+      org, site, name, lastModified,
+    }) => `${org}/${site}/${name}@${lastModified}`;
+    const titles = {
+      get: (item) => remembered.get(keyOf(item)),
+      set: (item, title) => remembered.set(keyOf(item), title),
+    };
+    const catalog = new SchemaCatalog({
+      ...SITE, repository: memoryRepository({ person: PERSON }), titles,
+    });
+    expect(catalog.cachedTitle({ name: 'person', lastModified: 1 })).to.equal(undefined);
+    await catalog.summary({ name: 'person', lastModified: 1 });
+    expect(catalog.cachedTitle({ name: 'person', lastModified: 1 })).to.equal('Person');
+    expect(catalog.cachedTitle({ name: 'person', lastModified: 2 })).to.equal(undefined);
+    await catalog.summary({ name: 'missing', lastModified: 1 });
+    expect(catalog.cachedTitle({ name: 'missing', lastModified: 1 })).to.equal(undefined);
+  });
+
   it('creates or duplicates no schema over a stored one, even one not listed yet', async () => {
     const repository = memoryRepository({ person: PERSON, faq: PERSON });
     const catalog = new SchemaCatalog({ ...SITE, repository });

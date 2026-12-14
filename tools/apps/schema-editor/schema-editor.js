@@ -15,7 +15,7 @@
  */
 import { LitElement, html, nothing } from 'da-lit';
 import {
-  repository, chat, shellUrl, rum, requestPause,
+  repository, chat, shellUrl, rum, requestPause, titles,
 } from './adapters/index.js';
 import { SITE_BUSY_WAITING } from '../../shared/hlx6.js';
 import { SchemaStore } from './core/session/store.js';
@@ -249,7 +249,8 @@ class SeApp extends LitElement {
     if (screen === SCREENS.NONE) return this._renderNoSite();
     if (screen === SCREENS.BROWSE) {
       return html`
-        <se-browse .org=${org} .site=${site} .repository=${repository} .chat=${chat} .rum=${rum}
+        <se-browse .org=${org} .site=${site} .repository=${repository} .titles=${titles}
+          .chat=${chat} .rum=${rum}
           @change-site=${this._changeSite} @open-issues=${this._openIssues}></se-browse>
       `;
     }
