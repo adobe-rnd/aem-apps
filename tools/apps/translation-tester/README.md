@@ -32,7 +32,7 @@ Both DA backends are supported: legacy Helix 5 (`admin.da.live`) and Helix 6 (`a
 
 ## Site
 
-The Site section needs only the org, site and your DA token, not a connector. It checks automatically on page load and, debounced, when org or site change; there are no Check or Set up buttons. Rows:
+The Site section needs only the org, site and your DA token, not a connector. It checks automatically on page load and when you leave the org or site field after changing it; there are no Check or Set up buttons. Rows:
 
 - the backend: "Helix 5 (admin.da.live)" or "Helix 6 (api.aem.live)", detected by the core with an admin ping; if the ping fails the row shows `backend-unknown` with its hint (401/403 show the access hint);
 - the samples `source/page.html` and `source/data.json`: `page.html` and `data.json` link to the source pages in DA. When one is missing the row lists it and shows a **Create sample pages** button that creates only the missing ones, never overwriting (Run creates them too);

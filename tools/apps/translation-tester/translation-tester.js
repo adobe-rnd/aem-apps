@@ -43,7 +43,6 @@ const SETTINGS_KEY = 'translation-tester:settings:v2';
 const HEADERS_KEY = 'translation-tester:egress-headers';
 const FIELDS = ['org', 'site', 'options', 'sourceLang', 'targets'];
 const TITLE = 'Translation test';
-const SITE_DEBOUNCE_MS = 600;
 const SITE_ACTIONS = {
   'create-dnt': { text: 'Create DNT config', plan: (check) => dntPlan({ check }) },
   'create-samples': { text: 'Create sample pages', plan: (check) => samplesPlan({ check, samples }) },
@@ -87,7 +86,6 @@ let daFetch;
 let core;
 let local;
 let stubVendor;
-let siteTimer = null;
 const prefilled = { headers: '', options: '' };
 
 const $ = (id) => document.getElementById(id);
@@ -393,7 +391,6 @@ function renderSite() {
 }
 
 function resetSetup() {
-  clearTimeout(siteTimer);
   siteGeneration.next();
   state.setup = null;
   state.dntConfig = {};
@@ -451,11 +448,6 @@ async function createMissing(action) {
     if (res.error) report('setup', res.error);
   }
   await doSetup();
-}
-
-function scheduleSiteCheck() {
-  clearTimeout(siteTimer);
-  siteTimer = setTimeout(doSetup, SITE_DEBOUNCE_MS);
 }
 
 function resetJobViews() {
@@ -603,11 +595,9 @@ function field(id, label, multiline) {
   input.addEventListener('input', () => {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings()));
     if (id === 'options') renderLoadWarnings();
-    if (['org', 'site'].includes(id)) {
-      resetSetup();
-      scheduleSiteCheck();
-    }
+    if (['org', 'site'].includes(id)) resetSetup();
   });
+  if (['org', 'site'].includes(id)) input.addEventListener('change', () => doSetup());
   const extra = id === 'options' ? [el('small', { id: 'options-help', hidden: true })] : [];
   return el('label', { className: `tt-field tt-field-${id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}` }, el('span', { textContent: label }), input, ...extra);
 }
@@ -819,7 +809,6 @@ function startRun(fresh) {
   if (fresh && !confirmReplace(id)) return null;
   if (!fresh && !adoptSaved(id)) return null;
   state.continuing = !fresh;
-  clearTimeout(siteTimer);
   submitGeneration.next();
   if (fresh) {
     if (id) jobStore.remove(id);
