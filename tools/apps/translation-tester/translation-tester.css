@@ -1,0 +1,10 @@
+body { font-family: sans-serif; margin: 16px; background: #fff; color: #111; }
+section { border: 1px solid #999; margin: 12px 0; padding: 8px; }
+h2 { margin: 0 0 8px; font-size: 16px; }
+label { display: block; margin: 4px 0; }
+label span { display: inline-block; min-width: 180px; }
+input[type=text], textarea { width: 60%; font-family: monospace; }
+pre { background: #f3f3f3; padding: 8px; max-height: 300px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+.warn { color: #b00; font-weight: bold; }
+.item { border-top: 1px dashed #999; margin-top: 8px; padding-top: 4px; }
+#log { max-height: 500px; }

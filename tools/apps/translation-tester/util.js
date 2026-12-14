@@ -1,0 +1,51 @@
+/*
+ * Copyright 2026 Adobe Systems Incorporated
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+export function defaultTargetPath(sourcePath, lang) {
+  const parts = sourcePath.split('/');
+  if (parts.length < 3) return sourcePath;
+  parts[1] = lang;
+  return parts.join('/');
+}
+
+export function redactHeaders(headers = {}) {
+  return Object.fromEntries(Object.keys(headers).map((k) => [k, '[redacted]']));
+}
+
+export function parseJson(text, fallback) {
+  const trimmed = (text ?? '').trim();
+  if (!trimmed) return fallback;
+  return JSON.parse(trimmed);
+}
+
+export function parseLines(text) {
+  return (text ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+}
+
+export function parseList(text) {
+  return (text ?? '').split(',').map((l) => l.trim()).filter(Boolean);
+}
+
+export function isSettled(items = []) {
+  return items.length > 0
+    && items.every((i) => ['ready', 'failed', 'cancelled'].includes(i.status));
+}
+
+export function summarize(value) {
+  return JSON.parse(JSON.stringify(value ?? null, (key, v) => {
+    if (['html', 'content', 'body'].includes(key) && typeof v === 'string') return `[${v.length} chars]`;
+    return v;
+  }));
+}
