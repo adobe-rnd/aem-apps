@@ -145,7 +145,10 @@ preflights. The pacer also recovers from rate-limited preflights that
 the SDK reports as synthetic network errors. Reads retry after a pause;
 writes retry explicit 429s but not ambiguous network failures. A notification
 explains when a busy site delays a request, and exhausted retries show a busy
-error. Legacy DA requests and backend-detection pings are not paced.
+error. A read that fails without an answer while the browser is offline says
+the site couldn't be reached; a write that fails without an answer says the
+change may or may not have been saved and to reload before trying again.
+Legacy DA requests and backend-detection pings are not paced.
 
 On a Helix 6 site, the editor shows the stored file as it is: the canvas has
 the two fixed top fields `metadata` and `data` (`core/model/document.js`).

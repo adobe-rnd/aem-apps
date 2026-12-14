@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+/* global globalThis */
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
@@ -123,11 +124,20 @@ describe('createDaApi request', () => {
     assert.equal(fake.requests().length, 2);
   });
 
-  it('does not retry a write after an ambiguous SDK network failure', async () => {
+  it('leaves a write after an ambiguous SDK network failure unanswered, not busy, and unretried', async () => {
     const url = 'https://api.aem.live/acme/sites/web/source/a.json';
     const fake = createFakeSdk({ routes: { [`POST ${url}`]: status(500) } });
-    assert.equal((await createDaApi(fake.sdk).request(url, { method: 'POST' })).status, 429);
+    assert.equal(await createDaApi(fake.sdk).request(url, { method: 'POST' }), undefined);
     assert.equal(fake.requests().length, 1);
+  });
+
+  it('leaves a failed read unanswered, not busy, while the browser is offline', async (test) => {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+    Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true });
+    test.after(() => Object.defineProperty(globalThis, 'navigator', saved));
+    const url = 'https://api.aem.live/acme/sites/web/source/a.json';
+    const fake = createFakeSdk({ routes: { [`GET ${url}`]: status(500) } });
+    assert.equal(await createDaApi(fake.sdk).request(url), undefined);
   });
 
   it('retries an explicit 429 on a write', async () => {

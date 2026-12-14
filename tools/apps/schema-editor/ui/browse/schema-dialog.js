@@ -144,11 +144,12 @@ class SeDialog extends LitElement {
 
     this._busy = true;
     this._error = '';
-    const result = await this.onSubmit({ title: this._title?.trim(), name: this._name, json });
+    const { _name: name } = this;
+    const result = await this.onSubmit({ title: this._title?.trim(), name, json });
     this._busy = false;
     if (result?.ok) this._close();
     else if (result?.nameTaken) {
-      this._takenNames = [...this._takenNames, this._name];
+      this._takenNames = [...this._takenNames, name];
       this._reviewing = false;
     } else this._error = result?.error ?? 'Something went wrong.';
   }

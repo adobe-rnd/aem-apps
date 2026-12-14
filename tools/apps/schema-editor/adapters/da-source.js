@@ -14,13 +14,20 @@
  * limitations under the License.
  */
 const TOO_MANY_REQUESTS = 429;
-const failure = (response) => ({
-  error: response?.status === TOO_MANY_REQUESTS
-    ? 'The site is busy. Try again in a minute.'
-    : 'Request failed.',
+// No response (`request` gives undefined) means the connection failed: a write may still have
+// been saved, so it says to check before trying again.
+const messageOf = (response, { write } = {}) => {
+  if (response?.status === TOO_MANY_REQUESTS) return 'The site is busy. Try again in a minute.';
+  if (response) return 'Request failed.';
+  return write
+    ? 'The connection failed, so the change may or may not have been saved. Reload to check before trying again.'
+    : 'Couldn\'t reach the site. Check your connection and try again.';
+};
+const failure = (response, options) => ({
+  error: messageOf(response, options),
   status: response?.status,
 });
-const done = (resp) => (resp?.ok ? { ok: true } : failure(resp));
+const done = (resp) => (resp?.ok ? { ok: true } : failure(resp, { write: true }));
 
 // The media type of a document follows its extension, as in nx2's `TYPE_MAP`. `html` is the media
 // type of the legacy `.html` schemas.

@@ -25,7 +25,9 @@ export function createDaApi(sdk, { onPause } = {}) {
   const connection = Promise.resolve(sdk).then(({ actions }) => ({ daFetch: actions.daFetch }));
   const waiting = new Set();
 
-  // Resolves to the response, or undefined when the request fails before one.
+  // Resolves to the response, or undefined when the request fails before one. On Helix 6 a
+  // failed read is the site refusing its preflight (busy, 429), unless the browser is offline.
+  // A failed write may still have been saved, so it stays a failure without a response.
   async function request(url, opts = {}) {
     const { daFetch } = await connection;
     // As nx2 does, the AEM admin APIs get the full referrer.
@@ -46,9 +48,11 @@ export function createDaApi(sdk, { onPause } = {}) {
     try {
       if (!sourceBus) return await daFetch(url, options);
       const response = await pacedAemApiFetch(daFetch, url, options, { onWait });
-      // daFetch hides failed preflights in synthetic 500s. Surface the same busy result as 429.
-      return isRateLimited(response) && response.status !== 429
-        ? new Response(null, { status: 429 }) : response;
+      // daFetch hides failed fetches (refused preflights included) in synthetic 500s.
+      if (!isRateLimited(response) || response.status === 429) return response;
+      const read = ['GET', 'HEAD'].includes((options.method || 'GET').toUpperCase());
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      return read && !offline ? new Response(null, { status: 429 }) : undefined;
     } catch {
       return undefined;
     } finally {
