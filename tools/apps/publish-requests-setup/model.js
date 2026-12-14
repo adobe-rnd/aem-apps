@@ -54,6 +54,48 @@ export function normalizeConfig(json) {
   return { ':names': [name], ':type': 'multi-sheet', [name]: sheet };
 }
 
+const isPlainObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
+const SHEET_KEYS = ['total', 'limit', 'offset', 'data'];
+
+/**
+ * Whether `doc` is in one of DA's sheet forms by its whole structure, as the worker decides
+ * (isDaSheetDocument there): `:type` `sheet` with only a sheet's keys, or `multi-sheet` whose
+ * `:names` are exactly its tabs, each with `data` rows. The editor schema allows any value,
+ * `:type` included, so a `:type` alone proves nothing.
+ */
+function isDaSheetDocument(doc) {
+  if (!isPlainObject(doc)) return false;
+  const keys = Object.keys(doc).filter((key) => !key.startsWith(':'));
+  if (doc[':type'] === 'sheet') {
+    return Array.isArray(doc.data) && keys.every((key) => SHEET_KEYS.includes(key));
+  }
+  const names = doc[':names'];
+  if (doc[':type'] !== 'multi-sheet' || !Array.isArray(names) || !names.length) return false;
+  return keys.every((key) => names.includes(key))
+    && names.every((name) => isPlainObject(doc[name]) && Array.isArray(doc[name].data));
+}
+
+/**
+ * A Helix 6 site keeps its DA config in config/editor/da.json as `{ tab: rows[] }`: read in DA's
+ * multi-sheet shape, as the worker reads it. A config already in one of DA's sheet forms is
+ * returned as is; any other is read as tabs of rows, whatever its `:type`.
+ */
+export function daConfigToSheets(config) {
+  if (!config || typeof config !== 'object' || Array.isArray(config) || isDaSheetDocument(config)) {
+    return config;
+  }
+  const names = Object.keys(config)
+    .filter((name) => !name.startsWith(':') && Array.isArray(config[name]));
+  const sheet = (data) => ({
+    total: data.length, limit: data.length, offset: 0, data,
+  });
+  return {
+    ':type': 'multi-sheet',
+    ':names': names,
+    ...Object.fromEntries(names.map((name) => [name, sheet(config[name])])),
+  };
+}
+
 const isInstalled = (config, tab, version) => rowsOf(config, tab)
   .some((row) => cell(row, 'path').toLowerCase().includes(NEEDLES[version][tab]));
 
@@ -69,6 +111,21 @@ export const installState = (config, version) => ({
   library: isInstalled(config, 'library', version),
   apps: isInstalled(config, 'apps', version),
 });
+
+/**
+ * The install da.live loads, from the worker's `installed`: on Helix 6 (`hlx6`) the site's rows
+ * only, because Experience Workspace skips the DA org config there and the Apps page reads the
+ * site's `apps` tab; elsewhere the site's rows, else the org's. An older worker still counts
+ * org rows on Helix 6, so the site's are read here. `has(tab, version)` says whether that tab
+ * carries the version.
+ */
+export function effectiveInstall(installed, hlx6) {
+  const sources = hlx6 ? [installed?.site] : [installed?.site, installed?.org];
+  return {
+    version: (hlx6 ? installed?.site?.version : installed?.version) ?? null,
+    has: (tab, version) => sources.some((source) => [version, 'mixed'].includes(source?.[tab])),
+  };
+}
 
 const otherVersion = (version) => (version === 'v1' ? 'v2' : 'v1');
 
@@ -719,32 +776,62 @@ export function mergeTabs(base, mine, theirs) {
 
 // ======== Worker answers ========
 
-/** A worker error's code when it's a definite answer (4xx), `unavailable` for an outage. */
+/**
+ * A worker error's code when it's a definite answer (4xx), `rate-limited` when the API host
+ * limited the worker on a Helix 6 site (its message says so), `unavailable` for an outage.
+ */
 export function problemCode({ status, data }) {
+  if (status === 503 && data?.code === 'rate-limited') return 'rate-limited';
   if (!status || status >= 500) return 'unavailable';
   return data?.code || null;
 }
 
-const PERMISSIONS_MODES = ['restricted', 'open', 'unknown'];
+// `site-roles`: a Helix 6 site, whose config access comes from the site's roles, not DA.
+const PERMISSIONS_MODES = ['restricted', 'open', 'unknown', 'site-roles'];
 
-/** A response's `permissionsMode` (`restricted`, `open` or `unknown`), else `fallback`. */
+/**
+ * A response's `permissionsMode` (`restricted`, `open`, `unknown` or `site-roles`), else
+ * `fallback`.
+ */
 export const permissionsModeOf = (data, fallback = 'unknown') => (
   PERMISSIONS_MODES.includes(data?.permissionsMode) ? data.permissionsMode : fallback);
 
 /**
+ * What a refusal says on Helix 6: the worker's own text once it knows the site is Helix 6
+ * (`hlx6: true` in its answer), else `text`. An older worker names basic_author and DA config
+ * write, which Helix 6 doesn't have.
+ */
+const hlx6Text = (text) => (data) => (data?.hlx6 === true && data.error) || text;
+
+// Helix 6 has no basic_* roles: author is the smallest one that can preview.
+const hlx6PreviewWriteText = hlx6Text('You need at least the author role on the Edge Delivery Services site.');
+
+/**
  * Maps `GET /api[/v2]/setup` onto the app's registration and workflow state. An outage, including
  * an unreadable registration (`503`, v2 code `registration-unavailable`), is `unknown`, never
- * `unregistered`.
+ * `unregistered`. `hlx6`: the site runs on Helix 6. The worker's explicit `backend` (`hlx6` or
+ * `legacy`, on `/api/v2/setup` and its denials since publish-requests-worker#42) decides: it
+ * honours the site's pin and an operator's `da` override. Without one (`unknown`, the v1 route, an
+ * older worker or an outage), an explicit answer of an earlier read (`prior`, the other route's)
+ * still holds; else the app's admin ping (`options.hlx6`) or the worker's `hlx6: true` says so.
+ * `backend` is the explicit answer that decided, else null.
  */
-export function readSetup({ ok, status, data }) {
+export function readSetup({ ok, status, data }, { hlx6: pinged = false, prior } = {}) {
+  const named = ['hlx6', 'legacy'].includes(data?.backend) ? data.backend : (prior?.backend ?? null);
+  const hlx6 = named ? named === 'hlx6'
+    : pinged === true || data?.hlx6 === true || prior?.hlx6 === true;
   if (!ok) {
     const problem = problemCode({ status, data });
+    const error = hlx6 && problem === 'preview-write-required'
+      ? hlx6PreviewWriteText(data) : data?.error;
     return {
-      registration: { status: 'unknown', code: problem, error: data?.error },
+      registration: { status: 'unknown', code: problem, error },
       workflow: null,
       canEdit: null,
       problem,
       permissionsMode: 'unknown',
+      hlx6,
+      backend: named,
     };
   }
   const {
@@ -770,13 +857,18 @@ export function readSetup({ ok, status, data }) {
     canEdit: canEdit !== false,
     problem: workflow ? null : 'unavailable',
     permissionsMode,
+    hlx6,
+    backend: named,
   };
 }
 
 export const PERMISSIONS_DOCS = 'https://www.aem.live/docs/ew/administering/permissions';
 
-/** The warning for an org whose DA config write is open to everyone, else null. */
-export const permissionsNotice = (mode) => (mode === 'open'
+/**
+ * The warning for an org whose DA config write is open to everyone, else null. Never on Helix 6,
+ * which has no DA permissions sheet: the site's roles decide, whatever an older worker reports.
+ */
+export const permissionsNotice = (mode, hlx6 = false) => (mode === 'open' && !hlx6
   ? "Anyone can change this site's config, including these settings: the DA org has no permissions sheet."
   : null);
 
@@ -865,12 +957,20 @@ const SAVE_MESSAGES = {
     : "This site uses, or would use, the org's rules, and you need read access to the org config for that. Nothing was saved. Ask an org config admin."),
 };
 
+// On Helix 6, instead of the messages that name basic_author or DA.
+const HLX6_SAVE_MESSAGES = {
+  'preview-write-required': hlx6PreviewWriteText,
+  'config-write-required': hlx6Text('You need the admin or config_admin role on this site to change its setup.'),
+  'config-too-large': () => "Saving this would make the site's config too large. Nothing was saved. Remove unused rows or tabs from the site config, then try again.",
+};
+
 /**
  * What a refused `POST /api[/v2]/workflow-config` or `/api/site-config` means, in the app's words:
  * the validation errors (with the inherited org rules called out), a message for a known code, or
- * null to fall back to the worker's text.
+ * null to fall back to the worker's text. On Helix 6 (`options.hlx6`) no message names
+ * basic_author or DA.
  */
-export function saveErrorText({ status, data }, section) {
+export function saveErrorText({ status, data }, section, { hlx6 = false } = {}) {
   const { errors, error, code } = data || {};
   if (errors?.length) {
     const problems = errors.map(describeProblem);
@@ -884,5 +984,6 @@ export function saveErrorText({ status, data }, section) {
     }
     return problems;
   }
+  if (hlx6 && HLX6_SAVE_MESSAGES[code]) return HLX6_SAVE_MESSAGES[code](data);
   return SAVE_MESSAGES[code]?.(section, error, status) || null;
 }

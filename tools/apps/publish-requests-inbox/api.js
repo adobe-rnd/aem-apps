@@ -15,6 +15,12 @@
  */
 /* eslint-disable import/no-unresolved, no-console, no-await-in-loop */
 
+import {
+  adminUrl, aemApiUrl, askWorkerBackend, createSourceVersion, isAemApiUrl, isRateLimited,
+  pacedAemApiFetch, readWorkerBusy, SITE_BUSY, v1Backend, watchAemApiJob,
+} from '../../shared/hlx6.js';
+import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
+
 const WORKER_URL = 'https://publish-requests.aem-poc-lab.workers.dev';
 const CI_WORKER_URL = 'https://publish-requests-ci.aem-poc-lab.workers.dev';
 const LOCAL_WORKER_URL = 'http://localhost:8787';
@@ -61,6 +67,19 @@ function getOpts(token, method = 'GET', body = null) {
     opts.body = JSON.stringify(body);
   }
   return opts;
+}
+
+/**
+ * Where the inbox reads, publishes and versions a site: with the user's token,
+ * the worker's backend (GET /api/v2/backend), else the admin ping, else legacy
+ * as before Helix 6 (v1Backend). Without a token, the ping, else legacy.
+ * @param {string} org
+ * @param {string} site
+ * @param {string} [token] - the user's token, to ask the worker
+ * @returns {Promise<'hlx6'|'legacy'>}
+ */
+function siteBackend(org, site, token) {
+  return v1Backend(org, site, token && askWorkerBackend(getWorkerUrl(), org, site, token));
 }
 
 /**
@@ -142,13 +161,13 @@ export async function fetchAccentSettings(org, site, token) {
 }
 
 // ===========================================================================
-// Site onboarding: DA existence + config (admin.da.live), worker registration
+// Site onboarding: site existence + config (DA or Helix 6), worker registration
 // ===========================================================================
 
 // The JSON, `missing` on a 404, or null when it can't be read.
-async function getDaJson(url, missing = null) {
+async function getDaJson(url, missing = null, fetchFn = daFetch) {
   try {
-    const resp = await daFetch(url);
+    const resp = await fetchFn(url);
     if (resp.status === 404) return missing;
     return resp.ok ? await resp.json() : null;
   } catch {
@@ -156,17 +175,36 @@ async function getDaJson(url, missing = null) {
   }
 }
 
+// Sites whose content is in the source bus keep their DA site config in
+// config/editor/da.json on api.aem.live, each tab a plain row array. Returned
+// in DA's shape ({ tab: { data: rows } }).
+async function getSiteConfig(org, site, token) {
+  if (await siteBackend(org, site, token) !== 'hlx6') {
+    return getDaJson(`${DA_ADMIN}/config/${org}/${site}/`, {});
+  }
+  const config = await getDaJson(
+    aemApiUrl(org, site, 'config/editor/da.json'),
+    {},
+    (url) => pacedAemApiFetch(daFetch, url),
+  );
+  return config && Object.fromEntries(Object.entries(config)
+    .map(([tab, rows]) => [tab, Array.isArray(rows) ? { data: rows } : rows]));
+}
+
 // A config that doesn't exist is {} (no tabs); one that can't be read is null.
-export async function fetchDaConfigs(org, site) {
+// The org config stays on DA for Helix 6 sites too, as in the worker.
+export async function fetchDaConfigs(org, site, token) {
   const [siteConfig, orgConfig] = await Promise.all([
-    getDaJson(`${DA_ADMIN}/config/${org}/${site}/`, {}),
+    getSiteConfig(org, site, token),
     getDaJson(`${DA_ADMIN}/config/${org}/`, {}),
   ]);
   return { siteConfig, orgConfig };
 }
 
 // False only when the org listing loads without the site; an unreadable listing doesn't block.
-export async function checkSiteExists(org, site) {
+// Source-bus sites aren't in the DA org listing.
+export async function checkSiteExists(org, site, token) {
+  if (await siteBackend(org, site, token) === 'hlx6') return true;
   const items = await getDaJson(`${DA_ADMIN}/list/${org}`);
   return !Array.isArray(items) || items.some((item) => item.name === site);
 }
@@ -188,25 +226,39 @@ export async function checkSiteRegistration(org, site, token) {
 }
 
 // ===========================================================================
-// Helix publish (admin.hlx.page — unchanged, runs under the user's session)
+// Helix publish (runs under the user's session). Legacy sites go through the
+// CORS proxy to admin.hlx.page; Helix 6 sites go to api.aem.live directly, at the
+// site's pace, waiting while the site is rate-limited (`onWait`). Where a site
+// is comes from siteBackend. A page in a .da folder (site config and request
+// data) is never published.
 // ===========================================================================
 
 /**
  * Publish content via Helix Admin API
  * POST https://admin.hlx.page/live/{org}/{site}/main/{path}
+ * Helix 6: POST https://api.aem.live/{org}/sites/{site}/live/{path}
  * @param {string} org - Organization
  * @param {string} site - Site
  * @param {string} path - Content path
+ * @param {string} [token] - The user's token, to ask the worker where the site is
  * @returns {Promise<Object>} Result
  */
-export async function publishContent(org, site, path) {
+export async function publishContent(org, site, path, token) {
+  if (isDaFolderPath(path)) return { success: false, error: DA_FOLDER_REFUSAL };
   try {
     // Ensure path starts with /
     const cleanPath = path.startsWith('/') ? path : `/${path}`;
 
-    const publishUrl = `${CORS_PROXY}?url=https://admin.hlx.page/live/${org}/${site}/main${cleanPath}`;
+    const hlx6 = await siteBackend(org, site, token) === 'hlx6';
+    const publishUrl = hlx6
+      ? adminUrl('live', { org, site, path: cleanPath }, true)
+      : `${CORS_PROXY}?url=https://admin.hlx.page/live/${org}/${site}/main${cleanPath}`;
 
-    const response = await daFetch(publishUrl, { method: 'POST' });
+    // Sent at most once: the user's next click checks the request again.
+    const response = hlx6
+      ? await pacedAemApiFetch(daFetch, publishUrl, { method: 'POST' }, { retry: false })
+      : await daFetch(publishUrl, { method: 'POST' });
+    if (hlx6 && isRateLimited(response)) return { success: false, error: SITE_BUSY };
 
     if (!response.ok) {
       const errorText = await response.text();
@@ -234,23 +286,38 @@ export async function publishContent(org, site, path) {
 /**
  * Bulk publish multiple content paths via Helix Admin API
  * POST https://admin.hlx.page/live/{org}/{site}/main/*
+ * Helix 6: POST https://api.aem.live/{org}/sites/{site}/live/ (forceAsync)
  * @param {string} org - Organization
  * @param {string} site - Site
  * @param {string[]} paths - Array of content paths to publish
+ * @param {string} [token] - The user's token, to ask the worker where the site is
  * @returns {Promise<Object>} Result with job info or error
  */
-export async function bulkPublishContent(org, site, paths) {
+export async function bulkPublishContent(org, site, paths, token) {
+  if (paths.some(isDaFolderPath)) return { success: false, error: DA_FOLDER_REFUSAL };
   try {
     // Normalize paths — ensure each starts with /
     const cleanPaths = paths.map((p) => (p.startsWith('/') ? p : `/${p}`));
 
-    const bulkUrl = `${CORS_PROXY}?url=https://admin.hlx.page/live/${org}/${site}/main/*`;
+    const hlx6 = await siteBackend(org, site, token) === 'hlx6';
+    const bulkUrl = hlx6
+      ? adminUrl('live', { org, site, path: '/' }, true)
+      : `${CORS_PROXY}?url=https://admin.hlx.page/live/${org}/${site}/main/*`;
+    // api.aem.live takes bulk paths at the resource root (it answers /* with a
+    // 400), and runs up to 200 paths synchronously, keeping no job to poll.
+    // forceAsync gives the same job and /details flow as admin.hlx.page.
+    const body = hlx6 ? { paths: cleanPaths, forceAsync: true } : { paths: cleanPaths };
 
-    const response = await daFetch(bulkUrl, {
+    const opts = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paths: cleanPaths }),
-    });
+      body: JSON.stringify(body),
+    };
+    // Sent at most once: the user's next click checks the requests again.
+    const response = hlx6
+      ? await pacedAemApiFetch(daFetch, bulkUrl, opts, { retry: false })
+      : await daFetch(bulkUrl, opts);
+    if (hlx6 && isRateLimited(response)) return { success: false, error: SITE_BUSY };
 
     if (!response.ok) {
       const errorText = await response.text();
@@ -278,13 +345,34 @@ export async function bulkPublishContent(org, site, paths) {
 }
 
 /**
- * Poll a bulk job until it completes or times out.
+ * Watch a Helix 6 bulk job on api.aem.live (watchAemApiJob), as the v2 inbox
+ * does. Every failed result says `partial: true` and keeps the last job read,
+ * with its per-path outcomes, so Approve All records what it confirmed.
+ */
+async function pollHlx6Job(jobUrl, options) {
+  const { state, job, error } = await watchAemApiJob(daFetch, jobUrl, options);
+  return state === 'done' ? { success: true, job } : {
+    success: false, partial: true, job, error,
+  };
+}
+
+/**
+ * Poll a bulk job until it completes or times out. A Helix 6 job (on
+ * api.aem.live) is watched through transient errors (pollHlx6Job); a legacy
+ * job as before: its first failed read ends the watch.
  * @param {string} jobSelfUrl - The links.self URL from the bulk publish response
- * @param {number} maxWaitMs - Maximum time to wait in milliseconds (default: 60s)
- * @param {number} intervalMs - Polling interval in milliseconds (default: 2s)
+ * @param {Object} [options]
+ * @param {number} [options.maxWaitMs] - Maximum time to wait in milliseconds (default: 60s)
+ * @param {number} [options.intervalMs] - Polling interval in milliseconds (default: 2s)
+ * @param {(ms: number) => void} [options.onWait] - Helix 6: called before a wait for the
+ *   site, and with 0 when the watch goes on
  * @returns {Promise<Object>} Final job status
  */
-export async function pollJobStatus(jobSelfUrl, maxWaitMs = 60000, intervalMs = 2000) {
+export async function pollJobStatus(jobSelfUrl, {
+  maxWaitMs = 60000, intervalMs = 2000, onWait,
+} = {}) {
+  // Helix 6 job links point at api.aem.live, which needs no proxy.
+  if (isAemApiUrl(jobSelfUrl)) return pollHlx6Job(`${jobSelfUrl}/details`, { maxWaitMs, intervalMs, onWait });
   const jobUrl = `${CORS_PROXY}?url=${encodeURIComponent(jobSelfUrl)}/details`;
   const startTime = Date.now();
 
@@ -317,7 +405,7 @@ export async function pollJobStatus(jobSelfUrl, maxWaitMs = 60000, intervalMs = 
 }
 
 // ===========================================================================
-// DA version (admin.da.live — snapshot of the current source after publish)
+// DA version (admin.da.live or the Helix 6 source bus — snapshot of the source after publish)
 // ===========================================================================
 
 const PUBLISH_VERSION_LABEL = 'Approved & Published';
@@ -336,16 +424,26 @@ export function versionSourcePath(path) {
 }
 
 /**
- * Create a labelled version of an existing DA page or sheet.
+ * Create a labelled version of an existing DA page or sheet (on Helix 6, in
+ * the source bus).
  * @param {string} org - Organization
  * @param {string} site - Site
  * @param {string} path - Content path (site-relative)
- * @returns {Promise<{success: boolean, error?: string}>}
+ * @param {string} [token] - The user's token, to ask the worker where the site is
+ * @returns {Promise<{success: boolean, busy?: boolean, error?: string}>} `busy`: the
+ *   API host still rate-limits the site
  */
-export async function createVersion(org, site, path) {
+export async function createVersion(org, site, path, token) {
   try {
     const sourcePath = versionSourcePath(path);
     if (!sourcePath) return { success: true };
+
+    if (await siteBackend(org, site, token) === 'hlx6') {
+      const resp = await createSourceVersion(daFetch, org, site, sourcePath, PUBLISH_VERSION_LABEL);
+      if (isRateLimited(resp)) return { success: false, busy: true, error: SITE_BUSY };
+      if (!resp.ok) return { success: false, error: `Version failed: ${resp.status}` };
+      return { success: true };
+    }
 
     const key = `${org}/${site}/${sourcePath}`;
     const source = await daFetch(`${DA_ADMIN}/source/${key}`, { method: 'HEAD', cache: 'no-store' });
@@ -370,44 +468,78 @@ export async function createVersion(org, site, path) {
 // approver resolution, sheet I/O, and email. Publish/preview stay client-side.
 // ===========================================================================
 
+// The worker's retryable 503s for a Helix 6 requests sheet or workflow config
+// read it couldn't do right now. Legacy sites never get them.
+const UNAVAILABLE_CODES = ['requests-unavailable', 'config-unavailable'];
+const UNAVAILABLE = "The site can't be read right now. Please try again.";
+
+async function readWorkerUnavailable(resp) {
+  if (resp.status !== 503) return null;
+  const body = await resp.clone().json().catch(() => null);
+  return UNAVAILABLE_CODES.includes(body?.code) ? body.error || UNAVAILABLE : null;
+}
+
+// A worker 503 `rate-limited` (the API host limited it on a Helix 6 site), or
+// one of UNAVAILABLE_CODES, as an error with the worker's message (`busy`).
+// Any other failure keeps its handling.
+async function throwIfBusy(resp) {
+  const message = await readWorkerBusy(resp) ?? await readWorkerUnavailable(resp);
+  if (message) throw Object.assign(new Error(message), { busy: true });
+}
+
 /**
  * Resolved approvers (incl. CC, when cc.can-approve) for a path.
- * @returns {Promise<string[]>} Deduplicated authorized emails (empty if none).
+ * @returns {Promise<string[]>} Deduplicated authorized emails (empty if none or the
+ *   worker refused). Throws the worker's message when the site is busy, or when
+ *   the worker can't read its config right now (see throwIfBusy).
  */
 export async function getApproversForPath(org, site, path, token) {
   const url = `${getWorkerUrl()}/api/approvers?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}&path=${encodeURIComponent(path)}`;
   const resp = await fetch(url, getOpts(token, 'GET'));
-  if (!resp.ok) return [];
+  if (!resp.ok) {
+    await throwIfBusy(resp);
+    return [];
+  }
   const { approvers = [], cc = [] } = await resp.json();
   return [...approvers, ...cc];
 }
 
 /**
- * All pending requests the caller is authorized to approve.
+ * All pending requests the caller is authorized to approve. Throws the worker's
+ * message when the site is busy, or when it can't read the requests right now.
  * @param {string} userEmail - Unused; the worker derives identity from the token.
  */
 export async function getAllPendingRequestsForUser(org, site, userEmail, token) {
   const url = `${getWorkerUrl()}/api/requests?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}`;
   const resp = await fetch(url, getOpts(token, 'GET'));
-  if (!resp.ok) return [];
+  if (!resp.ok) {
+    await throwIfBusy(resp);
+    return [];
+  }
   const { requests = [] } = await resp.json();
   return requests;
 }
 
 /**
- * All pending requests the caller submitted (their own queue).
+ * All pending requests the caller submitted (their own queue). Throws as
+ * getAllPendingRequestsForUser does.
  * @param {string} userEmail - Unused; the worker scopes by the token identity.
  */
 export async function getAllPendingRequestsByRequester(org, site, userEmail, token) {
   const url = `${getWorkerUrl()}/api/requests?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}&role=requester`;
   const resp = await fetch(url, getOpts(token, 'GET'));
-  if (!resp.ok) return [];
+  if (!resp.ok) {
+    await throwIfBusy(resp);
+    return [];
+  }
   const { requests = [] } = await resp.json();
   return requests;
 }
 
 /**
  * The pending request at `path` if the caller can approve it, else null.
+ * Throws the worker's message when the site is busy, or when the worker can't
+ * read its requests right now (see throwIfBusy).
  * @returns {Promise<Object|null>}
  */
 export async function checkPublishRequest(org, site, path, token) {
@@ -415,6 +547,7 @@ export async function checkPublishRequest(org, site, path, token) {
     const pending = await getAllPendingRequestsForUser(org, site, null, token);
     return pending.find((r) => r.path === path && r.status === 'pending') || null;
   } catch (error) {
+    if (error.busy) throw error;
     console.error('Error checking publish request:', error);
     return null;
   }

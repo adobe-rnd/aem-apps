@@ -17,8 +17,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalizeContext, deriveView, pageLinks, workerOrigin, createClient, buildStepModel, setupUrl,
-  emailWarning,
+  emailWarning, deliveryContext, createWorkspaceActions,
 } from '../../../../tools/plugins/request-for-publish-v2/workflow.js';
+import { DA_FOLDER_REFUSAL } from '../../../../tools/shared/da-folder.js';
 
 const context = { org: 'example', site: 'website', path: '/drafts/page' };
 describe('content refs', () => {
@@ -44,6 +45,27 @@ describe('content refs', () => {
     assert.equal(links.live, 'https://release-42--website--example.aem.live/drafts/page');
     assert.equal(new URL(links.inbox).searchParams.get('ref'), 'rpfix');
     assert.equal(new URL(links.myRequests).searchParams.get('ref'), 'rpfix');
+  });
+});
+
+// api.aem.live previews and publishes a Helix 6 page without a ref, on main: its links point
+// there too. Legacy sites keep the content ref, and inbox links the plugin's code ref.
+describe('delivery links on Helix 6', () => {
+  const code = 'https://rpfix--aem-apps--adobe-rnd.aem.page/tools/plugins/request-for-publish-v2/workflow.js';
+  const page = normalizeContext({ ...context, path: '/drafts/page.html', ref: 'release-42' });
+
+  it('links a Helix 6 page on main', () => {
+    const links = pageLinks(deliveryContext(page, 'hlx6'), 'ci', code);
+    assert.equal(links.preview, 'https://main--website--example.aem.page/drafts/page');
+    assert.equal(links.live, 'https://main--website--example.aem.live/drafts/page');
+    assert.equal(new URL(links.inbox).searchParams.get('ref'), 'rpfix');
+  });
+
+  it('keeps the content ref elsewhere', () => {
+    ['legacy', 'unknown', null, undefined].forEach((backend) => {
+      assert.equal(deliveryContext(page, backend), page);
+      assert.equal(pageLinks(deliveryContext(page, backend), 'ci', code).preview, 'https://release-42--website--example.aem.page/drafts/page');
+    });
   });
 });
 
@@ -128,49 +150,104 @@ describe('worker-authoritative view', () => {
   });
 });
 
+// The worker's `backend` (worker#42) on its answers: one value, or a function
+// of the request URL; undefined leaves it out, like an older worker. `ping` is
+// what the page's own admin ping would answer ('hlx6', 'legacy', or null).
+// `panel` is how the worker answers GET /api/v2/panel: 'together' (worker#42)
+// with the five separate answers put together, in one call; 'missing' with a
+// 404, like a worker without the route. `fail` applies to the separate answers
+// it puts together too.
 function fixture({
-  own = [], approvable = [], page = [], fail, publishFail = false,
+  own = [], approvable = [], page = [], fail, publishFail = false, backend, ping = 'legacy',
+  resolveBackend = async (_, named) => (['hlx6', 'legacy'].includes(named) ? named : ping),
+  panel = 'together', content,
 } = {}) {
   const calls = [];
+  const named = (url) => (typeof backend === 'function' ? backend(url) : backend);
+  const worker = (url, body) => response(named(url) === undefined
+    ? body : { ...body, backend: named(url) });
+  // eslint-disable-next-line no-use-before-define
+  const answerPanel = (url) => (panel === 'missing' ? response({ error: 'Not found' }, 404) : together(url));
+  const answer = (url, opts = {}) => {
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    if (fail) {
+      const failed = fail(url, opts);
+      if (failed) return failed;
+    }
+    if (url.pathname === '/api/v2/panel' && !opts.method) return answerPanel(url);
+    if (url.pathname === '/api/v2/config') return worker(url, { config: { 'publish-workflow-settings': { data: [] } } });
+    if (url.pathname === '/api/v2/approvers') return worker(url, { approvers: ['reviewer@example.com'], cc: [], steps: oneStep });
+    if (url.pathname === '/api/v2/requests' && !opts.method) {
+      const role = url.searchParams.get('role');
+      if (role === 'page') return worker(url, { requests: page });
+      return worker(url, {
+        requests: ({ requester: own, approver: approvable }[role] || [])
+          .map((row) => ({ stepInfo: { current: 1, lastStaffed: 1 }, ...row })),
+      });
+    }
+    if (url.pathname.endsWith('/approve')) {
+      return worker(url, {
+        approved: [context.path],
+        notFound: [],
+        unauthorized: [],
+        completed: body.final ? [context.path] : [],
+        advanced: body.final ? [] : [context.path],
+      });
+    }
+    return worker(url, { success: true, notifiedApprovers: ['reviewer@example.com'] });
+  };
+  // GET /api/v2/panel: the separate answers put together, else the first that failed.
+  async function together(url) {
+    const separate = [
+      ['/api/v2/config'], ['/api/v2/approvers'],
+      ['/api/v2/requests', 'requester'], ['/api/v2/requests', 'approver'], ['/api/v2/requests', 'page'],
+    ].map(([pathname, role]) => {
+      const part = new URL(pathname, url);
+      ['org', 'site', 'path'].forEach((key) => part.searchParams.set(key, url.searchParams.get(key)));
+      if (role) part.searchParams.set('role', role);
+      return answer(part);
+    });
+    const failed = separate.find((resp) => !resp.ok);
+    if (failed) return failed;
+    const [config, people, requester, approver, pageList] = await Promise.all(
+      separate.map((resp) => resp.json()),
+    );
+    return worker(url, {
+      config: config.config,
+      approvers: people.approvers,
+      cc: people.cc,
+      workflow: people.workflow,
+      steps: people.steps,
+      requests: {
+        requester: requester.requests, approver: approver.requests, page: pageList.requests,
+      },
+    });
+  }
   const client = createClient({
     base: 'https://workflow.example',
     beforePreview: async () => ({ ok: true }),
+    // Like the entry's (writeBackend): the worker's answer, else the page ping.
+    ...(resolveBackend && { resolveBackend }),
     request: async (href, opts = {}) => {
       const url = new URL(href);
-      const body = opts.body ? JSON.parse(opts.body) : null;
       calls.push({
         path: url.pathname,
         role: url.searchParams.get('role'),
         queryPath: url.searchParams.get('path'),
-        body,
+        body: opts.body ? JSON.parse(opts.body) : null,
       });
-      if (fail) {
-        const failed = fail(url, opts);
-        if (failed) return failed;
-      }
-      if (url.pathname === '/api/v2/config') return response({ config: { 'publish-workflow-settings': { data: [] } } });
-      if (url.pathname === '/api/v2/approvers') return response({ approvers: ['reviewer@example.com'], cc: [], steps: oneStep });
-      if (url.pathname === '/api/v2/requests' && !opts.method) {
-        const role = url.searchParams.get('role');
-        if (role === 'page') return response({ requests: page });
-        return response({
-          requests: ({ requester: own, approver: approvable }[role] || [])
-            .map((row) => ({ stepInfo: { current: 1, lastStaffed: 1 }, ...row })),
-        });
-      }
-      if (url.pathname.endsWith('/approve')) {
-        return response({
-          approved: [context.path],
-          notFound: [],
-          unauthorized: [],
-          completed: body.final ? [context.path] : [],
-          advanced: body.final ? [] : [context.path],
-        });
-      }
-      return response({ success: true, notifiedApprovers: ['reviewer@example.com'] });
+      return answer(url, opts);
     },
-    preview: async () => { calls.push({ path: 'preview' }); return response({}, publishFail ? 500 : 200); },
-    publish: async () => { calls.push({ path: 'publish' }); return response({}, publishFail ? 500 : 200); },
+    preview: async (target, options) => {
+      calls.push({ path: 'preview', backend: target.backend });
+      if (content) return content(target, options);
+      return response({}, publishFail ? 500 : 200);
+    },
+    publish: async (target, options) => {
+      calls.push({ path: 'publish', backend: target.backend });
+      if (content) return content(target, options);
+      return response({}, publishFail ? 500 : 200);
+    },
   });
   return { client, calls };
 }
@@ -466,23 +543,30 @@ describe('uninvolved viewers', () => {
     const { client } = fixture({ fail: () => response({ error: 'User does not have minimum permissions' }, 403) });
     await assert.rejects(client.load(context), (error) => !error.setup && error.status === 403);
   });
-  it('reads the explicit page queue', async () => {
-    const { client, calls } = fixture({ page: [pending] });
+  it('reads the explicit page queue from an older worker', async () => {
+    const { client, calls } = fixture({ page: [pending], panel: 'missing' });
     const loaded = await client.load(context);
     assert.deepEqual(loaded.page, [pending]);
     const pageCall = calls.find((call) => call.role === 'page');
     assert.ok(pageCall, 'no page-scoped read issued');
   });
+  it('reads the page queue from the one-call answer', async () => {
+    const { client, calls } = fixture({ page: [pending] });
+    const loaded = await client.load(context);
+    assert.deepEqual(loaded.page, [pending]);
+    assert.deepEqual(calls.map((call) => [call.path, call.queryPath]), [['/api/v2/panel', context.path]]);
+  });
 });
 
 describe('workflow operations', () => {
-  it('loads explicit page-scoped role queues without discarding participant roles', async () => {
+  it('loads explicit page-scoped role queues from an older worker without discarding participant roles', async () => {
     const future = { ...pending, canApproveNow: false };
     const { client, calls } = fixture({
-      own: [pending], approvable: [future], page: [{ path: context.path, status: 'pending' }],
+      own: [pending], approvable: [future], page: [{ path: context.path, status: 'pending' }], panel: 'missing',
     });
     const loaded = await client.load(context);
-    assert.equal(calls.length, 5);
+    // The one-call route answered 404, then the five separate loads.
+    assert.equal(calls.length, 6);
     const queues = calls.filter((call) => call.path === '/api/v2/requests');
     assert.deepEqual(queues.map((call) => call.role), ['requester', 'approver', 'page']);
     assert.equal(queues.every((call) => call.queryPath === context.path), true);
@@ -504,8 +588,8 @@ describe('workflow operations', () => {
     });
   });
 
-  it('loads both role queues and server-resolved recipients', async () => {
-    const { client, calls } = fixture({ own: [pending] });
+  it('loads both role queues and server-resolved recipients from an older worker', async () => {
+    const { client, calls } = fixture({ own: [pending], panel: 'missing' });
     const loaded = await client.load(context);
     assert.equal(loaded.own[0].requester, pending.requester);
     assert.deepEqual(loaded.approvers, ['reviewer@example.com']);
@@ -583,6 +667,7 @@ describe('workflow operations', () => {
     const calls = [];
     const client = createClient({
       base: 'https://workflow.example',
+      resolveBackend: async () => 'legacy',
       beforePreview: async () => { calls.push('save'); return { ok: false, error: 'no-document' }; },
       preview: async () => { calls.push('preview'); return response({}); },
       request: async (href, opts = {}) => {
@@ -767,6 +852,208 @@ describe('workflow operations', () => {
   });
 });
 
+// A .da folder holds site configuration and Request Publish data, and on
+// Helix 6 a previewed /.da/*.json is public. The panel never submits,
+// previews, approves or publishes such a page, as the worker refuses it too
+// (path-not-allowed); an older request can still be withdrawn.
+describe('pages in a .da folder', () => {
+  const daPage = { ...context, path: '/.da/notes' };
+  const row = { ...pending, path: daPage.path };
+
+  it('refuses to submit, before saving, previewing or sending', async () => {
+    const { client, calls } = fixture();
+    await assert.rejects(client.submit(daPage, 'A note'), { message: DA_FOLDER_REFUSAL });
+    assert.deepEqual(calls, []);
+  });
+
+  [true, false].forEach((final) => {
+    it(`refuses to approve ${final ? 'the final' : 'an earlier'} step, before reading, publishing or recording`, async () => {
+      const request = { ...row, isFinal: final };
+      const { client, calls } = fixture({ approvable: [request] });
+      await assert.rejects(
+        client.approve(daPage, request, { step: 1, final }),
+        { message: DA_FOLDER_REFUSAL },
+      );
+      assert.deepEqual(calls, []);
+    });
+  });
+
+  it('still loads and withdraws an older request for such a page', async () => {
+    const { client, calls } = fixture({ own: [row] });
+    const loaded = await client.load(daPage);
+    assert.equal(loaded.own[0].path, daPage.path);
+    const result = await client.withdraw(daPage, row);
+    assert.equal(result.success, true);
+    assert.equal(calls.at(-1).path, '/api/v2/requests/withdraw');
+  });
+
+  it('leaves look-alike paths alone', async () => {
+    const { client, calls } = fixture();
+    await client.submit({ ...context, path: '/data/report.data' }, 'A note');
+    assert.deepEqual(calls.map((call) => call.path), ['preview', '/api/v2/requests']);
+  });
+});
+
+// The five separate loads cost Helix 6 sites 13 api.aem.live calls, where a
+// project gets 10 per second. worker#42 answers them in one call, GET
+// /api/v2/panel; an older worker answers it 404, and the panel then loads
+// separately as before.
+describe('one call for the page load', () => {
+  const rows = {
+    own: [pending], approvable: [{ ...pending, canApproveNow: false }], page: [pending],
+  };
+  const SEPARATE = ['/api/v2/config', '/api/v2/approvers', '/api/v2/requests', '/api/v2/requests', '/api/v2/requests'];
+  const failPanel = (resp) => (url) => url.pathname === '/api/v2/panel' && resp();
+
+  it('loads the page with one call', async () => {
+    const { client, calls } = fixture(rows);
+    await client.load(context);
+    assert.deepEqual(calls.map(({ path, role, queryPath }) => [path, role, queryPath]), [
+      ['/api/v2/panel', null, context.path],
+    ]);
+  });
+
+  it('loads what an older worker\'s five separate loads load', async () => {
+    const together = await fixture({ ...rows, backend: 'hlx6' }).client.load(context);
+    const separately = await fixture({ ...rows, backend: 'hlx6', panel: 'missing' }).client.load(context);
+    assert.deepEqual(together, separately);
+    assert.equal(together.backend, 'hlx6');
+    assert.deepEqual(together.own, [{ stepInfo: { current: 1, lastStaffed: 1 }, ...pending }]);
+  });
+
+  it('previews on the backend the one-call answer names', async () => {
+    const { client, calls } = fixture({ backend: 'hlx6', ping: 'legacy' });
+    await client.load(context);
+    await client.submit(context, 'A note');
+    assert.deepEqual(calls.filter((call) => call.path === 'preview').map((call) => call.backend), ['hlx6']);
+  });
+
+  it('falls back to the five separate loads on a 404, and stays on them', async () => {
+    const { client, calls } = fixture({ ...rows, panel: 'missing' });
+    const loaded = await client.load(context);
+    assert.deepEqual(calls.map((call) => call.path), ['/api/v2/panel', ...SEPARATE]);
+    assert.deepEqual(loaded.page, [pending]);
+    calls.length = 0;
+    await client.load(context);
+    assert.deepEqual(calls.map((call) => call.path), SEPARATE);
+  });
+
+  [
+    ['a 403', () => response({ error: 'User does not have minimum permissions', code: 'preview-write-required' }, 403)],
+    ['a 401', () => response({ error: 'Token verification failed' }, 401)],
+    ['a retryable 503', () => response({ error: 'Unable to check your permissions right now. Please try again.', code: 'permission-check-unavailable' }, 503)],
+    ['a network error', () => { throw new TypeError('Failed to fetch'); }],
+  ].forEach(([name, answer]) => {
+    it(`does not fall back on ${name}`, async () => {
+      const { client, calls } = fixture({ ...rows, fail: failPanel(answer) });
+      await assert.rejects(client.load(context), (error) => !error.setup);
+      assert.deepEqual(calls.map((call) => call.path), ['/api/v2/panel']);
+    });
+  });
+
+  it('flags an unregistered site from the one-call answer as needing setup', async () => {
+    const { client, calls } = fixture({
+      fail: failPanel(() => response({ error: 'example/website is not registered for publish workflow', code: 'site-not-registered' }, 403)),
+    });
+    await assert.rejects(client.load(context), (error) => error.setup === true && error.code === 'site-not-registered');
+    assert.equal(calls.length, 1);
+  });
+
+  it('refuses a one-call answer without its request lists', async () => {
+    const { client } = fixture({
+      fail: failPanel(() => response({
+        config: { 'publish-workflow-settings': { data: [] } },
+        approvers: ['reviewer@example.com'],
+        cc: [],
+        steps: oneStep,
+        requests: { requester: [], approver: [] },
+      })),
+    });
+    await assert.rejects(client.load(context), /request list/i);
+  });
+});
+
+// worker#42 names the backend it used on every v2 answer. Preview and publish
+// go there: the page's own ping is only a fallback for a worker that can't
+// tell, and with neither nothing is previewed, published or submitted.
+describe('backend for preview and publish', () => {
+  const backendsOf = (path) => (calls) => calls.filter((call) => call.path === path)
+    .map((call) => call.backend);
+  const previews = backendsOf('preview');
+  const publishes = backendsOf('publish');
+
+  it('previews on the backend the worker named, not on the page ping', async () => {
+    const { client, calls } = fixture({ backend: 'hlx6', ping: 'legacy' });
+    assert.equal((await client.load(context)).backend, 'hlx6');
+    await client.submit(context, 'A note');
+    assert.deepEqual(previews(calls), ['hlx6']);
+  });
+
+  it('keeps a site the worker calls legacy on legacy, whatever the page ping says', async () => {
+    const { client, calls } = fixture({ backend: 'legacy', ping: 'hlx6' });
+    await client.load(context);
+    await client.submit(context, 'A note');
+    assert.deepEqual(previews(calls), ['legacy']);
+  });
+
+  it('publishes on the backend of the re-read just before publishing', async () => {
+    let current = 'legacy';
+    const { client, calls } = fixture({
+      approvable: [pending], backend: () => current, ping: null,
+    });
+    await client.load(context);
+    current = 'hlx6';
+    await client.approve(context, pending, last);
+    assert.deepEqual(publishes(calls), ['hlx6']);
+  });
+
+  it('refuses to submit while the backend is unknown, before previewing or sending', async () => {
+    const { client, calls } = fixture({ backend: 'unknown', ping: null });
+    await client.load(context);
+    const before = calls.length;
+    await assert.rejects(client.submit(context, 'A note'), (error) => error.backendUnknown === true
+      && /try again/i.test(error.message) && !error.publishUnknown && !error.published);
+    assert.deepEqual(calls.slice(before), []);
+  });
+
+  it('refuses a final approval while the backend is unknown, before publishing', async () => {
+    const { client, calls } = fixture({ approvable: [pending], backend: 'unknown', ping: null });
+    await assert.rejects(client.approve(context, pending, last), (error) => (
+      error.backendUnknown === true && error.published !== true && !error.publishUnknown));
+    const written = calls.filter((call) => ['publish', '/api/v2/requests/approve'].includes(call.path));
+    assert.deepEqual(written, []);
+  });
+
+  it('approves an intermediate step while the backend is unknown: it publishes nothing', async () => {
+    const row = { ...pending, isFinal: false };
+    const { client, calls } = fixture({ approvable: [row], backend: 'unknown', ping: null });
+    await client.approve(context, row, { step: 1, final: false });
+    assert.equal(calls.some((call) => call.path === '/api/v2/requests/approve'), true);
+    assert.deepEqual(publishes(calls), []);
+  });
+
+  it('uses the page ping when the worker names no backend', async () => {
+    const { client, calls } = fixture({ ping: 'hlx6' });
+    await client.submit(context, 'A note');
+    assert.deepEqual(previews(calls), ['hlx6']);
+  });
+
+  it('without a resolver, previews and publishes only on a backend the worker named', async () => {
+    const unknown = fixture({ approvable: [pending], resolveBackend: null });
+    await assert.rejects(unknown.client.submit(context, 'A note'), (error) => error.backendUnknown === true);
+    await assert.rejects(
+      unknown.client.approve(context, pending, last),
+      (error) => error.backendUnknown === true,
+    );
+    assert.deepEqual([...previews(unknown.calls), ...publishes(unknown.calls)], []);
+    const named = fixture({ approvable: [pending], backend: 'legacy', resolveBackend: null });
+    await named.client.load(context);
+    await named.client.submit(context, 'A note');
+    await named.client.approve(context, pending, last);
+    assert.deepEqual([...previews(named.calls), ...publishes(named.calls)], ['legacy', 'legacy']);
+  });
+});
+
 describe('worker contract of publish-requests-worker#41', () => {
   const refused = () => response({
     error: 'One or more approver or CC email domains are not allowed for this org',
@@ -816,5 +1103,79 @@ describe('worker contract of publish-requests-worker#41', () => {
       emailWarning(['Some recipients were not emailed because their domains are not allowed for this site: example.org.', 'Notification email could not be sent.']),
       'Email notification delivery failed for one or more recipients. Some recipients were not emailed because their domains are not allowed for this site: example.org.',
     );
+  });
+});
+
+// On Helix 6 the entry's preview and publish wait while the API host rate-limits
+// the site, then give up with the busy message (rateLimited). Nothing ran then.
+describe('a busy Helix 6 site', () => {
+  const BUSY = 'The site is busy right now. Try again in about a minute.';
+  const busy = async () => { throw Object.assign(new Error(BUSY), { rateLimited: true }); };
+
+  it('says the site is busy and sends no request when the preview gives up', async () => {
+    const { client, calls } = fixture({ backend: 'hlx6', content: busy });
+    await client.load(context);
+    await assert.rejects(client.submit(context, 'A note'), (error) => error.message === BUSY
+      && !error.publishUnknown && !error.published);
+    assert.equal(calls.some((call) => call.path === '/api/v2/requests' && call.body), false);
+  });
+
+  it('says the site is busy, not "could not be confirmed", when the publish gives up', async () => {
+    const { client, calls } = fixture({ approvable: [pending], backend: 'hlx6', content: busy });
+    await assert.rejects(client.approve(context, pending, last), (error) => error.message === BUSY
+      && !error.publishUnknown && !error.published);
+    assert.equal(calls.some((call) => call.path.endsWith('/approve')), false);
+  });
+
+  it('shows that it waits for the site in the phase text', async () => {
+    const waiting = async (target, { onWait }) => {
+      onWait(60000);
+      onWait(0);
+      return response({});
+    };
+    const submitted = fixture({ backend: 'hlx6', content: waiting });
+    await submitted.client.load(context);
+    const phases = [];
+    await submitted.client.submit(context, 'A note', (phase) => phases.push(phase));
+    assert.deepEqual(phases, [
+      'Saving current edits…',
+      'Updating preview…',
+      'The site is busy right now. Waiting about a minute before trying again…',
+      'Updating preview…',
+      'Sending request…',
+    ]);
+    const approved = fixture({ approvable: [pending], backend: 'hlx6', content: waiting });
+    const approvePhases = [];
+    await approved.client.approve(context, pending, last, (phase) => approvePhases.push(phase));
+    assert.deepEqual(approvePhases, [
+      'Publishing page…',
+      'The site is busy right now. Waiting about a minute before trying again…',
+      'Publishing page…',
+      'Updating request…',
+    ]);
+  });
+});
+
+// Review changes on a Helix 6 site is the Page Status link (comparisonComingSoon) until
+// the native comparison can read it. The panel's load names the worker's backend, which
+// counts too: a pinned site is Helix 6 while the page's own ping fails or hasn't answered.
+describe('the comparison and the worker\'s backend', () => {
+  const actions = { openComparison: () => {} };
+
+  it('holds the comparison back for a site the worker names Helix 6', () => {
+    const workspace = createWorkspaceActions({ actions }).forBackend('hlx6');
+    assert.equal(workspace.canCompare, false);
+    assert.match(workspace.compareComingSoon, /Helix 6/);
+    assert.equal(workspace.forBackend('hlx6'), workspace);
+  });
+
+  it("keeps the ping's Helix 6 answer, and a legacy one when the worker can't say otherwise", () => {
+    const pinged = createWorkspaceActions({ actions, hlx6: true });
+    assert.equal(pinged.forBackend('legacy'), pinged);
+    const legacy = createWorkspaceActions({ actions });
+    assert.equal(legacy.forBackend('legacy'), legacy);
+    assert.equal(legacy.forBackend('unknown'), legacy);
+    assert.equal(legacy.forBackend(undefined), legacy);
+    assert.equal(legacy.canCompare, true);
   });
 });

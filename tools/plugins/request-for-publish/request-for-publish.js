@@ -26,6 +26,7 @@ import {
   getUserEmail,
   checkExistingRequest,
 } from './utils.js';
+import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
 
 // Super Lite (sl-*) — Spectrum-aligned controls for DA; pairs with S2 tokens in CSS.
 // NX style pipeline matches other da.live shell apps: nx.js loadStyle + getStyle.
@@ -144,6 +145,7 @@ class RequestForPublishPlugin extends LitElement {
 
   get _submitButtonLabel() {
     if (this._submitPhase === 'previewing') return 'Previewing content...';
+    if (this._submitPhase === 'waiting') return 'Site is busy, waiting...';
     if (this._submitPhase === 'submitting') return 'Submitting request...';
     return 'Request Publish';
   }
@@ -194,9 +196,14 @@ class RequestForPublishPlugin extends LitElement {
 
     // Check if there's already a pending request for this path by this user
     if (this._userEmail) {
-      this._existingRequest = await checkExistingRequest(
-        org, site, this.contentPath, this._userEmail, this.token,
-      );
+      try {
+        this._existingRequest = await checkExistingRequest(
+          org, site, this.contentPath, this._userEmail, this.token,
+        );
+      } catch (error) {
+        // The worker says the site is busy.
+        this._message = { type: 'error', text: error.message };
+      }
     }
 
     // Sample RUM enhancer if the RUM script is loaded
@@ -210,6 +217,13 @@ class RequestForPublishPlugin extends LitElement {
     if (this._isSubmitting) return;
     this._isSubmitting = true;
     this._message = null;
+
+    // A .da folder holds site config and request data: never previewed or requested.
+    if (isDaFolderPath(this.contentPath)) {
+      this._isSubmitting = false;
+      this._message = { type: 'error', text: DA_FOLDER_REFUSAL };
+      return;
+    }
 
     const textarea = this.shadowRoot.querySelector('#comment');
     const comment = (textarea?.value ?? '').trim();
@@ -229,9 +243,20 @@ class RequestForPublishPlugin extends LitElement {
 
     const { org, site } = getContextOrgSite(this.context);
 
-    // Preview content first so .aem.page is up to date for approvers
+    // Preview content first so .aem.page is up to date for approvers. On Helix 6
+    // a failed preview stops the request; legacy sites send it anyway, as before.
     this._submitPhase = 'previewing';
-    await previewContent(org, site, this.contentPath);
+    const preview = await previewContent(org, site, this.contentPath, this.token, {
+      onWait: (ms) => { this._submitPhase = ms ? 'waiting' : 'previewing'; },
+    });
+    if (!preview.success && preview.backend === 'hlx6') {
+      this._isSubmitting = false;
+      this._submitPhase = '';
+      const text = preview.busy ? `The request was not sent. ${preview.error}`
+        : `${preview.error}. The request was not sent.`;
+      this._message = { type: 'error', text };
+      return;
+    }
 
     this._submitPhase = 'submitting';
     const result = await submitPublishRequest(

@@ -30,13 +30,14 @@ has no approval rules.
 
 ## How loading and saving work
 
-Loading reads the site and org DA config in parallel (`admin.da.live/config/{org}/{site}/`, read only)
+Loading reads the site and org DA config in parallel (`admin.da.live/config/{org}/{site}/`, read only;
+a [Helix 6](#helix-6) site's config comes from api.aem.live)
 to detect the installed version, then makes one worker call: `GET /api/setup` (Single Step) or
 `/api/v2/setup` (Multi Step). It returns the registration, the provider options, `canEdit`, `installed`
 and the workflow config view. The worker's `installed` wins over the app's own detection, since a DA
 read can be up to a minute old. A `site-not-found` answer means the Edge Delivery Services site
 doesn't exist yet, and nothing is offered; `preview-write-required` means the user needs at least the
-`basic_author` role. A `503` (including a registration the worker can't read,
+`basic_author` role (`author` on Helix 6). A `503` (including a registration the worker can't read,
 `registration-unavailable`) or a network failure is shown as the service not answering, never as
 an unregistered site.
 
@@ -58,7 +59,8 @@ Refused saves are shown in plain words: a change too large to send (`413 payload
 site config that would grow over 2 MiB (`413 config-too-large`), a workflow none of whose steps
 can be approved (`unstaffed-workflow`), a `library` or `apps` sheet with the same column twice
 (`install-sheet-incompatible`), and org rules that can't be read when the site uses or would use
-them (`org-config-unreadable`, on an install, a copy or when removing the site's rules). Errors
+them (`org-config-unreadable`: on an install of either version, a copy or when removing the site's
+rules). Errors
 in the org rules a site would inherit (`field` starting `orgTabs.`) are labelled as the org's
 rules. The `single-sheet-inactive` and `org-config-unreadable` warnings show under the rules.
 
@@ -71,10 +73,68 @@ config), the app shows a short warning linking to
 
 Authors and approvers also need write access to `/.da/publish-workflow-requests.json`. That's set in
 the org's Experience Workspace permissions (`https://da.live/config/permissions#/{org}/{site}`, linked
-from App Version), which this app doesn't edit.
+from App Version), which this app doesn't edit. Helix 6 sites have site roles instead: see
+[Helix 6](#helix-6).
 
 The app follows the color scheme stored for its own origin, else the OS setting: the da.live shell
 doesn't pass its theme to apps.
+
+## Helix 6
+
+Whether a site runs on Helix 6 comes from the worker first: `/api/v2/setup` and its denials name
+the `backend` the worker used (`hlx6` or `legacy`; publish-requests-worker#42), which honours the
+site's Helix 6 pin and an operator's `da` override. Without that answer (`unknown`, the v1 route,
+an older worker, an outage), an explicit answer of the other route's read still holds, and
+otherwise the site is Helix 6 when the anonymous admin ping (`admin.hlx.page/ping/{org}/{site}`)
+sends `x-api-upgrade-available` (`isHlx6` in `tools/shared/hlx6.js`) or the worker answers
+`hlx6: true` (with `permissionsMode: "site-roles"`), as it does on every Helix 6 setup answer and
+denial. The ping also decides where the app reads the site config before the worker answers;
+when the worker then names the other backend, the app reads the site config again from there.
+The Single Step route (`/api/setup`) names no backend, so the app asks the worker's
+`GET /api/v2/backend` while it reads the config, and follows that answer the same way: under an
+operator's `da` pin, the site config is read from DA and its role check follows DA. The
+worker's answer comes first because the ping's `x-api-upgrade-available` says a site can use the new
+API, not where its DA documents are: an overlay site gets it too, and no platform signal tells the
+cases apart. The worker pins such a site to Helix 6 like any other; an operator's `da` pin is the
+escape hatch (see the worker README, *Helix 6 sites*). For such a site:
+
+- **Config:** the site config is the site's `editor.da` config, read with the user's token from
+  `api.aem.live/{org}/sites/{site}/config/editor/da.json` (`{ tab: rows[] }`, read in DA's sheet
+  shape, whatever its `:type`: only a fragment whose whole structure is one of DA's sheet forms
+  is taken as sheets, as the worker reads it). The org fallback stays on DA (`admin.da.live/config/{org}/`). The site is never read
+  from `admin.da.live`: it answers for Helix 6 sites only after DA's own config permission check,
+  which says nothing about the site's roles.
+- **Busy site:** the app reads `config/editor/da.json` at the site's pace in the default cache mode
+  (`no-store` would send a new preflight each time). While the site is rate-limited the loading text
+  says it waits; after about a minute it tries once more, then says "The site is busy right now. Try
+  again in about a minute." The worker's `503` `rate-limited` answer shows as it is, once.
+- **Read-only:** the page is read-only when the worker's `canEdit` (config write on api.aem.live)
+  is `false` or api.aem.live refuses the read (`401`/`403`), never because of a DA answer.
+- **Installation:** only the site's own `library` and `apps` rows (in `config/editor/da.json`)
+  count: Experience Workspace skips the DA org config on a Helix 6 site, and the DA Apps page reads
+  the site's `apps` tab, so org rows install nothing there. App Version reports "Not installed"
+  until the site has its rows, even if the org has them or an older worker counts them. The
+  workflow still falls back to the org's **rules**, which the worker reads from the DA org config
+  with each requester's and approver's token: they need DA read access to it too, which the site's
+  roles don't give. As on every site, installing either version on a site without its own rules is
+  refused when the installer can't read those org rules (`org-config-unreadable`: `403` when DA
+  denies the read, `503` when it can't answer); the app says so under the install and nothing is
+  saved. **Use site-specific rules** removes the dependency.
+- **Roles:** there's no DA permissions sheet and there are no `basic_*` roles. Changing the setup
+  needs the site's `admin` or `config_admin` role. Requesters and approvers of earlier steps need
+  `author`, the smallest role that can write `/.da/publish-workflow-requests.json`; final
+  approvers need `publish`.
+  `view` isn't enough, as the worker needs preview write at the site root. Roles apply to the
+  whole site until path permissions are available; they are assigned in
+  [User Admin](https://tools.aem.live/tools/user-admin/index.html) and listed in
+  [Roles and permissions](https://www.aem.live/docs/roles-permissions). The app names these roles
+  instead of showing the DA permissions warning, asking for `basic_author` or DA config write, or
+  naming DA's 2 MiB config limit. It shows the worker's own text for those refusals only when that
+  answer says `hlx6: true`.
+- **No role mapping:** a site config without a role mapping (`access.admin.role`) gives da.live
+  users no role at all, unless `access.admin.defaultRole` is set.
+- **Never preview `/.da/`:** a previewed `/.da/*.json` is served publicly on `aem.page`, so a
+  preview of the requests sheet publishes requester and approver emails and comments.
 
 ## Files
 
@@ -83,5 +143,5 @@ doesn't pass its theme to apps.
 | `publish-requests-setup.html` | Entry HTML that loads the DA SDK and the app |
 | `publish-requests-setup.js` | Lit component: site picker, sections, editors |
 | `publish-requests-setup.css` | S2-token styles |
-| `api.js` | Worker setup, registration and workflow-config calls; DA config reads |
+| `api.js` | Worker setup, registration and workflow-config calls; site and org config reads (DA, or api.aem.live for a Helix 6 site) |
 | `model.js` | Pure config logic: version detection, editor drafts and row mapping, the 409 merge, setup response mapping (tests in `test/tools/apps/publish-requests-setup/`) |

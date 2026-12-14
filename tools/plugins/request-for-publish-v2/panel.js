@@ -16,7 +16,8 @@
 /* eslint-disable no-underscore-dangle, import/no-unresolved */
 import { LitElement, html, nothing } from 'da-lit';
 import {
-  normalizeContext, deriveView, pageLinks, sameRequest, setupUrl, emailWarning,
+  normalizeContext, deriveView, pageLinks, sameRequest, setupUrl, emailWarning, pageStatusDiffUrl,
+  deliveryContext,
 } from './workflow.js';
 
 const style = new CSSStyleSheet();
@@ -92,6 +93,7 @@ class RequestForPublish extends LitElement {
       this._expanded = new Set();
       this._fieldError = undefined;
       this._error = undefined;
+      this._backend = undefined;
       this._loading = !!this.page;
     }
   }
@@ -107,6 +109,10 @@ class RequestForPublish extends LitElement {
   }
 
   get page() { return normalizeContext(this.context); }
+
+  // The page as its preview and live links show it: main on Helix 6, from the worker's last
+  // answer for the site, which the receipts still have after a failed refresh.
+  get linkPage() { return this.page && deliveryContext(this.page, this._backend); }
 
   get state() { return deriveView(this.page, this._data); }
 
@@ -149,6 +155,9 @@ class RequestForPublish extends LitElement {
       if (epoch !== this._epoch || read !== this._read) return;
       const previous = this.state.request;
       this._data = data;
+      if (data?.backend) this._backend = data.backend;
+      // A site the worker names Helix 6 compares through Page Status, whatever the page's ping.
+      if (this.workspace?.forBackend) this.workspace = this.workspace.forBackend(data?.backend);
       if (previous && !this.state.request && !this._notice && !this._receipt) {
         this._notice = { text: 'This request is no longer pending. It has been approved, rejected or withdrawn.' };
       }
@@ -285,7 +294,7 @@ class RequestForPublish extends LitElement {
   }
 
   renderReceipt() {
-    const links = pageLinks(this.page);
+    const links = pageLinks(this.linkPage);
     const canRetry = sameRequest(this.state.request, this._receipt);
     let nextStep = 'The request is no longer pending. Notification delivery could not be confirmed.';
     if (this._error) nextStep = 'Request status could not be checked. Refresh before taking another action.';
@@ -299,18 +308,31 @@ class RequestForPublish extends LitElement {
   }
 
   renderLinks() {
-    const links = pageLinks(this.page, new URLSearchParams(window.location.search).get('env'));
+    const links = pageLinks(this.linkPage, new URLSearchParams(window.location.search).get('env'));
     const { view } = this.state;
     const native = this.workspace?.canCompare && !this.page.file;
+    // The editor could compare, but this site can't yet (comparisonComingSoon): until it can,
+    // Review changes is a plain link to the Page Status diff of the preview with live.
+    const pageStatus = !this.page.file && !!this.workspace?.compareComingSoon;
     let hint = 'Comparison is not available in this editor. Open the preview and live page to compare.';
     if (native) hint = `Compare the current ${view === 'approver' ? 'preview' : 'document'} with the live page.`;
+    if (pageStatus) {
+      // Page Status reads through admin.hlx.page: AEM Sidekick sign-in, no IMS group roles.
+      const caveat = 'It signs in with the AEM Sidekick extension and may refuse access when your role on this site comes only from a group.';
+      const compares = 'Optional. Opens AEM Page Status in a new tab, which compares the last preview with the live page';
+      // Before submission, the preview can lag the document.
+      hint = view === 'request'
+        ? `${compares}, so unsaved or unpreviewed edits aren't included. ${caveat}`
+        : `${compares}. ${caveat}`;
+    }
     if (this.page.file) hint = 'Open the preview and live file to compare.';
     return html`<div class="review-links">
       ${native ? html`<button class="review-link" ?disabled=${this.disabled}
         @click=${this.reviewChanges}>${this._reviewing ? 'Opening comparison…' : 'Review changes'}</button>` : nothing}
+      ${pageStatus ? html`<a class="review-link" href=${pageStatusDiffUrl(this.page)} target="_blank" rel="noopener noreferrer" aria-describedby="review-hint">Compare last preview with live <span aria-hidden="true">↗</span></a>` : nothing}
       <a href=${links.preview} target="_blank" rel="noopener noreferrer">Open preview <span aria-hidden="true">↗</span></a>
       ${!native ? html`<a href=${links.live} target="_blank" rel="noopener noreferrer">Open live page</a>` : nothing}
-      <p class="hint">${hint}</p>
+      <p class="hint" id="review-hint">${hint}</p>
     </div>`;
   }
 
@@ -398,7 +420,7 @@ class RequestForPublish extends LitElement {
     if (this._unknown && this.page) {
       return html`<section class="receipt" role="status"><h2>Publication outcome unknown</h2>
         <p>The publish response was lost or could not be confirmed. The page may already be live. Check it before taking another action; do not publish again just to retry the request.</p>
-        <a href=${pageLinks(this.page).live} target="_blank" rel="noopener noreferrer">Open live page ↗</a>
+        <a href=${pageLinks(this.linkPage).live} target="_blank" rel="noopener noreferrer">Open live page ↗</a>
       </section>`;
     }
     if (this._receipt && this.page) return this.renderReceipt();

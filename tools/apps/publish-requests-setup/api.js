@@ -14,7 +14,10 @@
  * limitations under the License.
  */
 /* eslint-disable import/no-unresolved */
-import { normalizeConfig } from './model.js';
+import { normalizeConfig, daConfigToSheets } from './model.js';
+import {
+  aemApiUrl, askWorkerBackend, isHlx6, isRateLimited, pacedAemApiFetch,
+} from '../../shared/hlx6.js';
 
 const WORKER_URL = 'https://publish-requests.aem-poc-lab.workers.dev';
 const CI_WORKER_URL = 'https://publish-requests-ci.aem-poc-lab.workers.dev';
@@ -40,18 +43,52 @@ const workerOpts = (token, method = 'GET', body = null) => ({
 const configUrl = (org, site) => `${DA_ADMIN}/config/${org}/${site ? `${site}/` : ''}`;
 
 /**
- * `{ config, status }`; config is null when missing (404) or unreadable. Read only: every config
- * write goes through the worker, which keeps one writer on the eventually consistent DA config.
+ * `{ config, status, hlx6, busy? }`; config is null when missing (404) or unreadable. Read only:
+ * every config write goes through the worker, which keeps one writer on the eventually
+ * consistent DA config. A Helix 6 site (`hlx6`: the worker's `backend` when given, else the
+ * admin ping, else legacy) is read from config/editor/da.json on api.aem.live: admin.da.live
+ * answers for it too, but only after DA's own config permission check, which says nothing about
+ * the site's roles. That read goes at the site's pace and waits while the site is rate-limited
+ * (`onWait`); `busy` says it gave up on that. The org config stays on DA.
+ * @param {string} org
+ * @param {string} [site]
+ * @param {Object} [options]
+ * @param {'hlx6'|'legacy'} [options.backend] - where the worker says the site is
+ * @param {(ms: number) => void} [options.onWait] - called before a wait for the site, and
+ *   with 0 when the read goes on
  */
-export async function readConfig(org, site) {
+export async function readConfig(org, site, { backend, onWait } = {}) {
+  const hlx6 = !!site && (backend ? backend === 'hlx6' : await isHlx6(org, site));
   try {
-    const resp = await daFetch(configUrl(org, site), { cache: 'no-store' });
-    if (!resp.ok) return { config: null, status: resp.status };
-    return { config: normalizeConfig(await resp.json()), status: resp.status };
+    // The API host gets the default cache mode: no-store sends a new preflight every time.
+    const resp = hlx6
+      ? await pacedAemApiFetch(daFetch, aemApiUrl(org, site, 'config/editor/da.json'), {}, { onWait })
+      : await daFetch(configUrl(org, site), { cache: 'no-store' });
+    if (hlx6 && isRateLimited(resp)) {
+      return {
+        config: null, status: resp.status, hlx6, busy: true,
+      };
+    }
+    if (!resp.ok) return { config: null, status: resp.status, hlx6 };
+    const json = await resp.json();
+    const config = normalizeConfig(hlx6 ? daConfigToSheets(json) : json);
+    return { config, status: resp.status, hlx6 };
   } catch {
-    return { config: null, status: 0 };
+    return { config: null, status: 0, hlx6 };
   }
 }
+
+/**
+ * Where the worker says the site is: `hlx6` or `legacy` from GET /api/v2/backend
+ * (askWorkerBackend), else null. It honours the site's pin and an operator's `da`
+ * override; the Single Step route's setup answer doesn't name it.
+ */
+export const getWorkerBackend = (org, site, token) => askWorkerBackend(
+  getWorkerUrl(),
+  org,
+  site,
+  token,
+);
 
 async function callWorker(path, token, body) {
   try {
