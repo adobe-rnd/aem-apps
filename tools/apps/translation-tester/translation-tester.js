@@ -20,7 +20,7 @@ import { createMerge } from '../../deps/translation-tester/merge.js';
 import createGateway from './gateway.js';
 import { createStubVendor } from './stub-vendor.js';
 import {
-  defaultTargetPath, parseJson, parseLines, parseList, isSettled, summarize,
+  defaultTargetPath, parseJson, parseLines, parseList, isSettled, summarize, isCurrentJob,
 } from './util.js';
 
 const { context, token } = await DA_SDK;
@@ -119,11 +119,31 @@ async function run(method, resultId, fn, summary) {
   return result;
 }
 
+function renderFetchButtons() {
+  const box = $('fetch-buttons');
+  box.textContent = '';
+  const langs = state.job?.targets ?? parseList($('targets').value);
+  // eslint-disable-next-line no-use-before-define
+  langs.forEach((lang) => box.append(el('button', { textContent: `Fetch ${lang}`, onclick: () => doFetch(lang) })));
+}
+
+function resetJobViews() {
+  state.fetched = {};
+  clearTimeout(state.timer);
+  state.timer = null;
+  $('autopoll').checked = false;
+  $('fetch-items').textContent = '';
+  $('write-items').textContent = '';
+  renderFetchButtons();
+}
+
 function saveJob(job) {
+  const changed = state.job?.submissionKey !== job?.submissionKey;
   state.job = job;
   if (job) localStorage.setItem(JOB_KEY, JSON.stringify(job));
   else localStorage.removeItem(JOB_KEY);
   show('job', job ?? 'no job');
+  if (changed && $('autopoll')) resetJobViews();
 }
 
 function needConnector(resultId) {
@@ -215,9 +235,14 @@ async function doStatus() {
     return null;
   }
   const { options } = inputs();
+  const { job } = state;
   const res = await run('status', 'status-result', () => core.status({
-    connector: state.connector, options, job: state.job,
-  }), { job: state.job.state });
+    connector: state.connector, options, job,
+  }), { job: job.state });
+  if (!isCurrentJob(state.job, job)) {
+    log('stale-response', { call: 'status', submissionKey: job.submissionKey });
+    return null;
+  }
   show('status-result', res);
   if (!res.error) saveJob(res.job);
   return res;
@@ -248,6 +273,12 @@ function renderWrites() {
     const path = el('input', { type: 'text', value: defaultTargetPath(it.path, it.lang) });
     const out = el('pre');
     const write = async () => {
+      if (!isCurrentJob(state.job, it.job)) {
+        const error = { code: 'stale-item', message: 'item belongs to a different job' };
+        log('stale-response', { call: 'write', id: it.id });
+        out.textContent = JSON.stringify({ error }, null, 2);
+        return { error };
+      }
       const { org, site } = inputs();
       const res = await run('write', 'write-result', () => core.write({
         org, site, path: path.value.trim(), content: it.content, fileType: it.fileType,
@@ -270,15 +301,21 @@ async function doFetch(lang) {
     return;
   }
   const { options } = inputs();
+  const { job } = state;
   const res = await run('fetch', 'fetch-result', () => core.fetch({
-    connector: state.connector, options, job: state.job, lang,
+    connector: state.connector, options, job, lang,
   }), { lang });
+  if (!isCurrentJob(state.job, job)) {
+    log('stale-response', { call: 'fetch', lang, submissionKey: job.submissionKey });
+    return;
+  }
   if (res.error) {
     show('fetch-result', res);
     return;
   }
   saveJob(res.job);
-  state.fetched[lang] = res.items;
+  const { submissionKey } = job;
+  state.fetched[lang] = res.items.map((it) => ({ ...it, job: { submissionKey } }));
   show('fetch-result', `fetched ${res.items.length} item(s) for ${lang}`);
   const box = $('fetch-items');
   box.querySelectorAll(`[data-lang="${lang}"]`).forEach((n) => n.remove());
@@ -289,13 +326,6 @@ async function doFetch(lang) {
     box.append(wrap);
   });
   renderWrites();
-}
-
-function renderFetchButtons() {
-  const box = $('fetch-buttons');
-  box.textContent = '';
-  const langs = state.job?.targets ?? parseList($('targets').value);
-  langs.forEach((lang) => box.append(el('button', { textContent: `Fetch ${lang}`, onclick: () => doFetch(lang) })));
 }
 
 async function doWriteAll() {

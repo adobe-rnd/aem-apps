@@ -21,7 +21,7 @@ import { createMerge } from '../../../../tools/deps/translation-tester/merge-ent
 import createGateway from '../../../../tools/apps/translation-tester/gateway.js';
 import { createStubVendor, translateHtml } from '../../../../tools/apps/translation-tester/stub-vendor.js';
 import {
-  defaultTargetPath, redactHeaders, isSettled, summarize,
+  defaultTargetPath, redactHeaders, isSettled, summarize, isCurrentJob,
 } from '../../../../tools/apps/translation-tester/util.js';
 
 const SRC = '<body><header></header><main><div><p>Hello <code translate="no">npm i</code></p></div></main><footer></footer></body>';
@@ -180,6 +180,7 @@ test('direct mode sends extra headers, lowercases response headers, decodes base
   const { init } = seen.at(-1);
   assert.equal(init.headers['x-api-key'], 'secret');
   assert.equal(init.headers.a, 'b');
+  assert.equal(init.redirect, 'error');
   assert.equal(new TextDecoder().decode(init.body), 'hi');
 });
 
@@ -189,4 +190,26 @@ test('merge bundle entry applies a copy for a missing and an existing target', a
   assert.match(created.html, /<p>Hello/);
   const existing = await merge.applyCopy({ source: SRC, target: SRC, path: '/o/s/de/a.html' });
   assert.equal(typeof existing.report.outcome, 'string');
+});
+
+test('direct mode refuses redirects and logs the failure', async () => {
+  const logs = [];
+  const gateway = createGateway({
+    fetch: async () => { throw new TypeError('redirect mode is set to error'); },
+    getExtraHeaders: () => ({ 'x-api-key': 'secret' }),
+    stub: { matches: () => false },
+    isStubEnabled: () => false,
+    log: (kind, data) => logs.push([kind, data]),
+  });
+  const res = await gateway.egress({ connector: { id: 'c' }, scope: {}, request: { url: 'https://v.example.com/x' } });
+  assert.equal(res.error.code, 'vendor-error');
+  assert.ok(logs.some(([kind, d]) => kind === 'egress-failed' && /redirect/.test(d.hint)));
+});
+
+test('isCurrentJob matches on submissionKey only', () => {
+  assert.equal(isCurrentJob({ submissionKey: 'a' }, { submissionKey: 'a', state: 1 }), true);
+  assert.equal(isCurrentJob({ submissionKey: 'a' }, { submissionKey: 'b' }), false);
+  assert.equal(isCurrentJob(null, { submissionKey: 'a' }), false);
+  assert.equal(isCurrentJob({ submissionKey: 'a' }, undefined), false);
+  assert.equal(isCurrentJob({}, {}), false);
 });

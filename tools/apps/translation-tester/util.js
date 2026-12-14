@@ -49,3 +49,7 @@ export function summarize(value) {
     return v;
   }));
 }
+
+export function isCurrentJob(current, job) {
+  return Boolean(current?.submissionKey) && current.submissionKey === job?.submissionKey;
+}

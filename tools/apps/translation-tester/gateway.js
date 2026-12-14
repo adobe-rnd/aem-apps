@@ -52,6 +52,7 @@ export default function createGateway({
         method,
         headers: { ...request.headers, ...getExtraHeaders() },
         body: toBody(request),
+        redirect: 'error',
       });
       const headers = {};
       resp.headers.forEach((value, key) => { headers[key.toLowerCase()] = value; });
@@ -63,7 +64,7 @@ export default function createGateway({
         method,
         url: request.url,
         message: e.message,
-        hint: 'network or CORS failure: the vendor may not allow CORS requests from the browser',
+        hint: 'network or CORS failure (the vendor may not allow CORS requests from the browser) or a refused redirect (redirects are not followed because egress headers could leak to another origin)',
       });
       return { error: { code: 'vendor-error', message: e.message } };
     }
