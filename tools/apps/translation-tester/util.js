@@ -13,11 +13,20 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+export const ROOT = '/drafts/translation-tester';
+
 export function defaultTargetPath(sourcePath, lang) {
   const parts = sourcePath.split('/');
-  if (parts.length < 3) return sourcePath;
-  parts[1] = lang;
+  const rootParts = ROOT.split('/');
+  const langIndex = rootParts.length + 1;
+  if (!sourcePath.startsWith(`${ROOT}/`) || parts.length <= langIndex + 1) return sourcePath;
+  parts[langIndex] = lang;
   return parts.join('/');
+}
+
+export function daEditUrl(org, site, path) {
+  const kind = path.endsWith('.json') ? 'sheet' : 'edit';
+  return `https://da.live/${kind}#/${org}/${site}${path.replace(/\.(html|json)$/, '')}`;
 }
 
 export function redactHeaders(headers = {}) {

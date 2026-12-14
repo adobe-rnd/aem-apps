@@ -19,28 +19,29 @@ import createTranslationCore from '../../translation-core/index.js';
 import { createMerge } from '../../deps/translation-tester/merge.js';
 import createGateway from './gateway.js';
 import { createStubVendor } from './stub-vendor.js';
+import samples from './samples.js';
+import { ensureSamples, copySources } from './da.js';
 import {
-  defaultTargetPath, parseJson, parseLines, parseList, isSettled, summarize, isCurrentJob,
+  defaultTargetPath, daEditUrl, parseJson, parseLines, parseList, isSettled, summarize,
+  isCurrentJob,
   createGeneration, createLocalConnectorSource, LOCAL_BASE,
 } from './util.js';
 
-const { context, token } = await DA_SDK;
-const SETTINGS_KEY = 'translation-tester:settings';
+const { token } = await DA_SDK;
+const SETTINGS_KEY = 'translation-tester:settings:v2';
 const JOB_KEY = 'translation-tester:job';
 const HEADERS_KEY = 'translation-tester:egress-headers';
-const FIELDS = ['org', 'site', 'connectorUrl', 'options', 'sourceLang', 'sourceRoot', 'targets', 'paths', 'title'];
+const FIELDS = ['org', 'site', 'options', 'sourceLang', 'targets', 'files', 'title'];
 const POLL_MS = 10000;
 
 const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
 const defaults = {
-  org: context?.org ?? '',
-  site: context?.site ?? context?.repo ?? '',
-  connectorUrl: 'http://localhost:8090',
+  org: 'shsteimer',
+  site: 'da-playground',
   options: '{"project":"demo"}',
   sourceLang: 'en',
-  sourceRoot: '/en',
-  targets: 'de',
-  paths: '/en/page.html',
+  targets: 'de,fr',
+  files: 'page.html\ndata.json',
   title: 'Translation test',
 };
 const state = {
@@ -108,9 +109,8 @@ function inputs() {
     site: s.site.trim(),
     options: parseJson(s.options, {}),
     sourceLang: s.sourceLang.trim(),
-    sourceRoot: s.sourceRoot.trim(),
     targets: parseList(s.targets),
-    paths: parseLines(s.paths),
+    files: parseLines(s.files),
     title: s.title,
   };
 }
@@ -173,11 +173,6 @@ async function loadFrom(url, source) {
   });
 }
 
-function doLoad() {
-  const url = $('connectorUrl').value.trim();
-  return loadFrom(url, url);
-}
-
 async function doLoadFiles() {
   const picked = [...$('connector-files').files];
   const read = (name) => picked.find((f) => f.name === name)?.text();
@@ -236,14 +231,35 @@ async function doSubmit() {
   if (!needConnector('submit-result')) return;
   const generation = submitGeneration.next();
   const i = inputs();
+  const { org, site, files } = i;
+  const logStep = (step, data) => log(step, data);
+  const prepared = await run('prepare', 'submit-result', async () => {
+    const ensured = await ensureSamples({
+      fetch: daFetch, org, site, files, samples, log: logStep,
+    });
+    if (ensured.error) return ensured;
+    return copySources({
+      fetch: daFetch,
+      org,
+      site,
+      files,
+      connectorId: state.connector.id,
+      sourceLang: i.sourceLang,
+      log: logStep,
+    });
+  }, { org, site, files });
+  if (prepared.error) {
+    show('submit-result', prepared);
+    return;
+  }
   const res = await run('submit', 'submit-result', () => core.submit({
     connector: state.connector,
     options: i.options,
-    org: i.org,
-    site: i.site,
-    paths: i.paths,
+    org,
+    site,
+    paths: prepared.paths,
     sourceLang: i.sourceLang,
-    sourceRoot: i.sourceRoot || undefined,
+    sourceRoot: prepared.sourceRoot,
     targets: i.targets,
     title: i.title,
     dntConfig: state.dntConfig,
@@ -303,8 +319,9 @@ function renderWrites() {
   const box = $('write-items');
   box.textContent = '';
   Object.values(state.fetched).flat().filter((it) => it.content !== undefined).forEach((it) => {
-    const path = el('input', { type: 'text', value: defaultTargetPath(it.path, it.lang) });
+    const path = el('input', { type: 'text', size: 70, value: defaultTargetPath(it.path, it.lang) });
     const out = el('pre');
+    const links = el('span');
     const write = async () => {
       if (!isCurrentJob(state.job, it.job)) {
         const error = { code: 'stale-item', message: 'item belongs to a different job' };
@@ -319,10 +336,16 @@ function renderWrites() {
         org, site, path: path.value, fileType: it.fileType,
       });
       out.textContent = JSON.stringify(res, null, 2);
+      links.textContent = '';
+      if (!res.error) {
+        links.append(el('a', {
+          textContent: 'Open in DA', href: daEditUrl(org, site, path.value.trim()), target: '_blank', rel: 'noopener',
+        }));
+      }
       return res;
     };
     const button = el('button', { textContent: 'Write', onclick: write });
-    const row = el('div', { className: 'item' }, `${it.lang} ${it.id} `, path, button, out);
+    const row = el('div', { className: 'item' }, `${it.lang} ${it.id} `, path, button, ' ', links, out);
     row.write = write;
     box.append(row);
   });
@@ -403,46 +426,40 @@ function headersField() {
 
 function build() {
   const app = $('app');
-  const settingsSec = el('section', {}, el('h2', { textContent: '1. Settings' }));
+  const btn = (text, fn) => el('button', { textContent: text, onclick: fn });
+  const settingsSec = el('section', {}, el('h2', { textContent: '1. Connector and settings' }));
   settingsSec.append(
-    field('org', 'Org'),
-    field('site', 'Site'),
-    field('connectorUrl', 'Connector base URL'),
+    el('label', {}, el('span', { textContent: 'Choose connector.json and connector.js from your dist folder' }), el('input', {
+      id: 'connector-files', type: 'file', multiple: true, accept: '.js,.json',
+    })),
+    btn('Load from files', doLoadFiles),
+    el('pre', { id: 'load-result' }),
     field('options', 'Connector options JSON', true),
     headersField(),
     field('sourceLang', 'Source language'),
-    field('sourceRoot', 'Source root (stripped for DNT path rules, e.g. /en)'),
     field('targets', 'Target languages (comma)'),
-    field('paths', 'Source paths (one per line)', true),
-    field('title', 'Title'),
-    el('label', {}, el('span', { textContent: 'Stub vendor' }), el('input', { id: 'stub', type: 'checkbox' }), ' answers https://api.sample.example.com/v1/ in the browser'),
+    field('files', 'Source files (relative to source/, one per line)', true),
+    el('label', {}, el('span', { textContent: 'Stub vendor' }), el('input', { id: 'stub', type: 'checkbox' }), ' answers https://api.sample.example.com/v1/ in the browser (sample connector only)'),
+    el('details', {}, el('summary', { textContent: 'Rarely changed' }), field('org', 'Org'), field('site', 'Site'), field('title', 'Title')),
   );
-  const btn = (text, fn) => el('button', { textContent: text, onclick: fn });
   app.append(
     settingsSec,
-    section('load', '2. Load connector', [
-      btn('Load connector', doLoad),
-      el('label', {}, el('span', { textContent: 'or choose connector.json and connector.js from your dist folder' }), el('input', {
-        id: 'connector-files', type: 'file', multiple: true, accept: '.js,.json',
-      })),
-      btn('Load from files', doLoadFiles),
-    ]),
-    section('languages', '3. Languages', [btn('Languages', doLanguages)]),
-    section('dnt', '4. DNT config', [btn('Load DNT config', doDnt)]),
-    section('submit', '5. Submit', [btn('Submit', doSubmit), btn('Clear job', () => {
+    section('languages', '2. Languages', [btn('Languages', doLanguages)]),
+    section('dnt', '3. DNT config', [btn('Load DNT config', doDnt)]),
+    section('submit', '4. Submit', [btn('Submit', doSubmit), btn('Clear job', () => {
       submitGeneration.next();
       saveJob(null);
     })], el('pre', { id: 'job' })),
-    section('status', '6. Status', [
+    section('status', '5. Status', [
       btn('Status', doStatus),
       el('label', {}, el('input', { id: 'autopoll', type: 'checkbox', onchange: onAutoPoll }), ' auto-poll every 10 s'),
     ]),
-    section('fetch', '7. Fetch', [btn('Refresh language buttons', renderFetchButtons), el('div', { id: 'fetch-buttons' })], el('div', { id: 'fetch-items' })),
-    section('write', '8. Write', [
+    section('fetch', '6. Fetch', [btn('Refresh language buttons', renderFetchButtons), el('div', { id: 'fetch-buttons' })], el('div', { id: 'fetch-items' })),
+    section('write', '7. Write', [
       el('p', { className: 'warn', textContent: 'WARNING: Write saves to DA (admin.da.live) in the org and site above. HTML is merged into existing pages, JSON overwrites.' }),
       btn('Write all', doWriteAll),
     ], el('div', { id: 'write-items' })),
-    el('section', {}, el('h2', { textContent: '9. Log' }), btn('Clear log', () => { $('log').textContent = ''; }), el('pre', { id: 'log' })),
+    el('section', {}, el('h2', { textContent: '8. Log' }), btn('Clear log', () => { $('log').textContent = ''; }), el('pre', { id: 'log' })),
   );
   show('job', state.job ?? 'no job');
   renderFetchButtons();

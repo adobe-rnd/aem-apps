@@ -4,24 +4,28 @@ A throwaway app for testing translation connectors against `tools/translation-co
 
 This lives on the `translation-tester-app` branch, which never merges to main. It is not in the root README table.
 
-## Open it
+## Quick start
 
-`https://da.live/app/adobe-rnd/aem-apps/tools/apps/translation-tester/translation-tester?ref=translation-tester-app`
+1. Open `https://da.live/app/adobe-rnd/aem-apps/tools/apps/translation-tester/translation-tester?ref=translation-tester-app`.
+2. In `adobe/aem-translation-connectors`, build your connector: `npm ci && npm run build -w connectors/<id>`.
+3. Choose `connector.json` and `connector.js` from `connectors/<id>/dist` and click "Load from files". Re-picking rebuilt files loads the new code without a page reload.
+4. Run the steps: Languages, DNT config, Submit, Status, Fetch, Write.
 
-Org and site default from the DA SDK context. Settings and the current job persist in localStorage. Extra egress headers (vendor secrets) live in sessionStorage only and are never logged. Use "Clear job" to drop the saved job.
+Defaults: org `shsteimer`, site `da-playground`, source `en`, targets `de,fr`, options `{"project":"demo"}`. Org, site and title are under "Rarely changed". Settings and the current job persist in localStorage; "Clear job" drops the job. Extra egress headers (vendor secrets) live in sessionStorage only and are never logged.
 
-## Build and serve a connector
+## Test content
 
-From a checkout of `adobe/aem-translation-connectors`:
+Everything lives under `/drafts/translation-tester` in the configured org and site:
 
-```bash
-npm install
-npm run build                      # builds every connector: connectors/<name>/dist/{connector.js,connector.json}
+```
+/drafts/translation-tester/
+  source/            shared samples (page.html, data.json), created if missing, never overwritten
+  <connector-id>/
+    <sourceLang>/    fresh copy of the chosen source files on every submit
+    <lang>/          targets, written by Write
 ```
 
-Then, in "2. Load connector", choose `connector.json` and `connector.js` from the `dist` folder with the file picker and click "Load from files". No server is needed, and re-picking a rebuilt file loads the new code without a page reload. This is the main way.
-
-The base URL field only works for https URLs the browser may reach (for example a connector served from a public https host). `http://localhost` is blocked inside the da.live iframe by Chrome's Local Network Access.
+"Source files" are names relative to `source/`, one per line. Add your own files to `source/` in DA and list them there. Write warns that it saves to DA; after a write, a link opens the page in DA.
 
 ## Sample connector with the stub vendor
 

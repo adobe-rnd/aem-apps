@@ -21,7 +21,8 @@ import { createMerge } from '../../../../tools/deps/translation-tester/merge-ent
 import createGateway from '../../../../tools/apps/translation-tester/gateway.js';
 import { createStubVendor, translateHtml } from '../../../../tools/apps/translation-tester/stub-vendor.js';
 import {
-  defaultTargetPath, redactHeaders, isSettled, summarize, isCurrentJob, createGeneration,
+  ROOT, defaultTargetPath, daEditUrl, redactHeaders, isSettled, summarize, isCurrentJob,
+  createGeneration,
   createLocalConnectorSource, LOCAL_BASE,
 } from '../../../../tools/apps/translation-tester/util.js';
 
@@ -62,9 +63,15 @@ function setup({ stubOn = true, fetchImpl } = {}) {
   };
 }
 
-test('defaultTargetPath replaces the first segment', () => {
-  assert.equal(defaultTargetPath('/en/a.html', 'de'), '/de/a.html');
-  assert.equal(defaultTargetPath('/en/sub/data.json', 'fr'), '/fr/sub/data.json');
+test('defaultTargetPath replaces the language folder under the connector folder', () => {
+  assert.equal(defaultTargetPath(`${ROOT}/sample/en/page.html`, 'de'), `${ROOT}/sample/de/page.html`);
+  assert.equal(defaultTargetPath(`${ROOT}/sample/en/sub/data.json`, 'fr'), `${ROOT}/sample/fr/sub/data.json`);
+  assert.equal(defaultTargetPath('/en/a.html', 'de'), '/en/a.html');
+});
+
+test('daEditUrl builds editor and sheet links', () => {
+  assert.equal(daEditUrl('o', 's', '/drafts/x/de/page.html'), 'https://da.live/edit#/o/s/drafts/x/de/page');
+  assert.equal(daEditUrl('o', 's', '/drafts/x/de/data.json'), 'https://da.live/sheet#/o/s/drafts/x/de/data');
 });
 
 test('redactHeaders hides values', () => {
@@ -115,7 +122,7 @@ test('stub vendor drives the sample connector end to end through the core', asyn
   assert.match(item.content, /HELLO/);
   assert.match(item.content, /npm i/);
 
-  const target = defaultTargetPath(item.path, 'de');
+  const target = '/o/s/de/a.html'.replace('/o/s', '');
   const written = await env.core.write({
     org: 'o', site: 's', path: target, content: item.content, fileType: item.fileType,
   });
