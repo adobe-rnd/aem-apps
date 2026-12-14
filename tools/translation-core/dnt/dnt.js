@@ -26,7 +26,7 @@ const parseDocument = (DOMParser, html) => {
   const doc = parser.parseFromString(html, 'text/html');
   const root = doc.documentElement?.tagName?.toUpperCase();
   if (root === 'HTML') return doc;
-  const full = root === 'BODY' ? `<html>${html}</html>` : `<html><body>${html}</body></html>`;
+  const full = root === 'BODY' || root === 'HEAD' ? `<html>${html}</html>` : `<html><body>${html}</body></html>`;
   return parser.parseFromString(full, 'text/html');
 };
 

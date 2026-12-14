@@ -105,8 +105,12 @@ export default function createTranslationCore(deps) {
     return { items: read.map((r) => r.item), entries: read.map((r) => r.entry) };
   }
 
-  async function convertItem(job, item) {
+  async function convertItem(job, item, { lang, ids }) {
     const entry = job.items.find((i) => i.id === item.id);
+    if (!ids.includes(item.id) || item.lang !== lang) {
+      const message = `item ${item.id} (${item.lang}) was not requested; expected ${lang}`;
+      return { id: item.id, lang: item.lang, error: { code: 'vendor-error', message } };
+    }
     if (!entry) {
       return { id: item.id, lang: item.lang, error: { code: 'vendor-error', message: `item ${item.id} was not submitted in this job` } };
     }
@@ -186,7 +190,9 @@ export default function createTranslationCore(deps) {
       if (result.error) return result;
       const invalid = badItems('fetch', result);
       if (invalid) return invalid;
-      const items = await Promise.all(result.items.map((it) => convertItem(job, it)));
+      const items = await Promise.all(result.items.map((it) => convertItem(job, it, {
+        lang, ids,
+      })));
       return { job: { ...job, state: nextState(job, result) }, items };
     },
 

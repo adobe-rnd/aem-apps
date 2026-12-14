@@ -202,3 +202,25 @@ test('function-valued state is a vendor-error', async () => {
   const res = await run();
   assert.equal(res.error.code, 'vendor-error');
 });
+
+const LIMIT = 10 * 1024 * 1024;
+
+[
+  ['a plain body', { body: 'a'.repeat(LIMIT) }, { body: 'a'.repeat(LIMIT + 1) }],
+  ['a multi-byte body', { body: 'é'.repeat(LIMIT / 2) }, { body: `${'é'.repeat(LIMIT / 2)}a` }],
+  ['a base64 body', { body: 'QUJD'.repeat(LIMIT / 4), bodyEncoding: 'base64' }, { body: `${'QUJD'.repeat(LIMIT / 4)}QQ==`, bodyEncoding: 'base64' }],
+].forEach(([name, atLimit, over]) => {
+  test(`egress limits ${name} to the SDK body size`, async () => {
+    const { run, calls } = make({
+      name: 'languages',
+      fn: async (input, host) => ({
+        over: await host.message({ type: 'egress', url: 'https://api.vendor.test/x', ...over }),
+        ok: await host.message({ type: 'egress', url: 'https://api.vendor.test/x', ...atLimit }),
+      }),
+    });
+    const { over: o, ok } = await run();
+    assert.equal(o.error.code, 'payload-too-large');
+    assert.equal(ok.status, 200);
+    assert.equal(calls.length, 1);
+  });
+});

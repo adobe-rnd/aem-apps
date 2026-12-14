@@ -1032,6 +1032,22 @@ describe('body-only DA source HTML', () => {
     });
   });
 
+  [
+    ['head and body', '<head><title>Adobe</title></head><body><main><div><p>Adobe</p></div></main></body>'],
+    ['a doctype, head and body', '<!DOCTYPE html><head><title>Adobe</title></head><body><main><div><p>Adobe</p></div></main></body>'],
+    ['a comment and body', '<!-- c --><body><main><div><p>Adobe</p></div></main></body>'],
+    ['sibling fragments', '<div><p>Adobe</p></div><div><p>Adobe</p></div>'],
+  ].forEach(([name, html]) => {
+    it(`keeps one head and one body for ${name}`, async () => {
+      const result = await addDnt(html, config, { DOMParser });
+      const count = (tag) => (result.match(new RegExp(`<${tag}[\\s>]`, 'g')) || []).length;
+      assert.equal(count('head'), 1);
+      assert.equal(count('body'), 1);
+      const doc = new DOMParser().parseFromString(result, 'text/html');
+      assert.ok(doc.querySelector('p .dnt-text[translate="no"]'));
+    });
+  });
+
   it('keeps a full document as it is', async () => {
     const result = await addDnt('<html><head></head><body><main><p>Adobe rocks</p></main></body></html>', config, { DOMParser });
     assert.match(result, /^<html><head><\/head><body><main><p><span[^>]*>Adobe<\/span> rocks<\/p><\/main><\/body><\/html>$/);

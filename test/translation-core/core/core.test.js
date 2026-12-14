@@ -312,3 +312,25 @@ test('fetch rejects items that were not submitted in the job', async () => {
   assert.equal(res.items[0].content, undefined);
   assert.equal(res.items[0].path, undefined);
 });
+
+[
+  ['an id that was not requested', { id: '/en/b.html', lang: 'de' }],
+  ['a different lang', { id: '/en/a.html', lang: 'fr' }],
+].forEach(([name, returned]) => {
+  test(`fetch rejects ${name}`, async () => {
+    const env = setup({
+      files: { ...files, '/o/s/en/b.html': files['/o/s/en/a.html'] },
+      vendor: vendorRouter({
+        '/submit': () => json({ id: 'v1' }),
+        '/fetch': () => json({ items: [{ ...returned, html: '<p>x</p>' }] }),
+      }),
+    });
+    const { connector, job } = await submitted(env, ['/en/a.html', '/en/b.html']);
+    const res = await env.core.fetch({
+      connector, options: {}, job, lang: 'de', ids: ['/en/a.html'],
+    });
+    assert.equal(res.items[0].error.code, 'vendor-error');
+    assert.equal(res.items[0].content, undefined);
+    assert.equal(res.items[0].path, undefined);
+  });
+});

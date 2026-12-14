@@ -49,7 +49,8 @@ await Promise.all(items.filter((i) => i.content).map((i) => core.write({
 - `status({ connector, options, job })` → `{ job, items, progress }` or `{ error }`.
 - `fetch({ connector, options, job, lang, ids })` →
   `{ job, items: [{ id, lang, path, fileType, content }] }` or `{ error }`. Download items
-  (`{ url, contentType }`) are returned with `error` instead of `content`.
+  (`{ url, contentType }`) are returned with `error` instead of `content`, and so are items
+  whose `id` was not requested or whose `lang` differs from `lang`.
 - `write({ org, site, path, content, fileType })` → `{ ok, written, status?, report? }` or
   `{ error }`. HTML is merged into the existing page through `merge.applyCopy`, and `report`
   is the merge report; when the merge has nothing to save (`html: null`, for example an
@@ -58,7 +59,8 @@ await Promise.all(items.filter((i) => i.content).map((i) => core.write({
 Errors are `{ error: { code, message } }`. Connector calls are wrapped: thrown errors and
 malformed results (including non-array `items` from `status` and `fetch`) become `vendor-error`, state over 64 KB `payload-too-large`, calls over
 the timeout `timeout`. Egress to non-https URLs or hosts outside the manifest `egressHosts`
-is answered with `egress-denied`. The connector `state` is never logged.
+is answered with `egress-denied`, and request bodies over 10 MB (measured as UTF-8 bytes of
+the string, also for base64) with `payload-too-large`. The connector `state` is never logged.
 
 ## Not built yet
 

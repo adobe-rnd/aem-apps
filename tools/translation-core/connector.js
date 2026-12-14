@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 const STATE_LIMIT_BYTES = 64 * 1024;
+const EGRESS_BODY_LIMIT_BYTES = 10 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 30000;
 const REQUIRED_METHODS = ['languages', 'submit', 'status', 'fetch'];
 
@@ -51,6 +52,9 @@ function createHost({
   async function egress(msg) {
     const denied = parseEgressUrl(msg.url, manifest.egressHosts);
     if (denied) return denied;
+    if (new TextEncoder().encode(msg.body ?? '').length > EGRESS_BODY_LIMIT_BYTES) {
+      return fail('payload-too-large', `egress body is over ${EGRESS_BODY_LIMIT_BYTES} bytes`);
+    }
     const request = {
       url: msg.url,
       method: msg.method,
