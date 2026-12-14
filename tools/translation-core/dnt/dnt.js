@@ -47,16 +47,14 @@ function makeHrefsRelative(document) {
 
 export function makeIconSpans(html) {
   // Regex that matches :icon: but not when inside alt text double-quoted string
-  const iconRegex = /(?<!alt="[^"]*)(?<!src="[^"]*)(?<!srcset="[^"]*)(?<!href="[^"]*)(?<!(?:https?|urn)[^\s<>]*):([a-zA-Z0-9-]+?):/gm;
+  const iconRegex = /(?<!alt="[^"]*)(?<!src="[^"]*)(?<!srcset="[^"]*)(?<!href="[^"]*)(?<!(?:https?|urn)[^\s<>]*):([a-zA-Z0-9-]+?):\s*/gm;
 
   if (!iconRegex.test(html)) return html;
 
-  const result = html.replace(
+  return html.replace(
     iconRegex,
     (_, iconName) => `<span class="icon icon-${iconName}"></span>`,
   );
-  // Remove any whitespace after </span>
-  return result.replace(/<\/span>\s+/g, '</span>');
 }
 
 export function resetIcons(doc) {

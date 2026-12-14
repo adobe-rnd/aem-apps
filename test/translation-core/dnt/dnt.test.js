@@ -322,6 +322,24 @@ describe('makeIconSpans', () => {
   });
 });
 
+describe('makeIconSpans whitespace', () => {
+  it('keeps whitespace after author spans', () => {
+    const html = '<body><main><p><span>First</span> last :test:</p></main></body>';
+    assert.equal(
+      makeIconSpans(html),
+      '<body><main><p><span>First</span> last <span class="icon icon-test"></span></p></main></body>',
+    );
+  });
+
+  it('removes only whitespace following a generated icon span', () => {
+    const html = '<p><span>A</span> :x:  <span>B</span> c</p>';
+    assert.equal(
+      makeIconSpans(html),
+      '<p><span>A</span> <span class="icon icon-x"></span><span>B</span> c</p>',
+    );
+  });
+});
+
 describe('code blocks', () => {
   it('adds dnt info to all html code blocks', async () => {
     const html = `<html><head></head><body>

@@ -11,6 +11,19 @@ persists it. All I/O is injected.
 `dnt/` is da-nx main's do-not-translate code (adobe/da-nx@850a222b, `nx/blocks/loc/dnt`), with
 the DOM injected instead of read from globals.
 
+Differences from da-nx:
+
+- The DOM (`DOMParser`) is injected instead of read from globals. HTML whose parsed root is not
+  `<html>` (DA pages, fragments) is wrapped and parsed again, so linkedom builds one head and one
+  body as browsers do.
+- `href` values are read and written as attributes, and content rules walk the tree by hand,
+  because linkedom ignores TreeWalker filters.
+- `json2html` records the original `:type` in a `sheet-type` body attribute and `html2json`
+  restores it, so a multi-sheet JSON with a single tab stays `multi-sheet`. HTML without the
+  attribute falls back to counting tabs.
+- `makeIconSpans` removes only the whitespace after a generated icon span, not after every
+  `</span>`, so spaces after author spans are kept.
+
 ## API
 
 ```js

@@ -175,6 +175,7 @@ const json2html = (json, dntConfig, path, document) => {
   // Save any remaining top-level attributes
   delete jsonCopy[':type'];
   delete jsonCopy[':names'];
+  body.setAttribute('sheet-type', isMultiSheet ? 'multi-sheet' : 'sheet');
   body.setAttribute('top-attrs', JSON.stringify(jsonCopy));
 
   return html.outerHTML;
@@ -185,7 +186,8 @@ const html2json = (html, DOMParser) => {
   const htmlDom = parser.parseFromString(html, 'text/html');
 
   const sheets = htmlDom.querySelectorAll('body > div[data-type="sheet"]');
-  const isSingleSheet = sheets.length === 1;
+  const sheetType = htmlDom.body.getAttribute('sheet-type');
+  const isSingleSheet = sheetType ? sheetType === 'sheet' : sheets.length === 1;
   const jsonData = {};
 
   const topLevelAttrs = JSON.parse(htmlDom.body.getAttribute('top-attrs'));
