@@ -27,13 +27,15 @@
     <div class="tt" id="tt">
       <header class="tt-header">
         <h1>Translation tester</h1>
-        <p>Drives a translation connector through the translation core: load it, then run the steps in order. Every call and request is logged on the right.</p>
+        <p>Choose your connector folder and press Run: the tester sets up, loads, submits, waits for the translations, then fetches and writes them.</p>
         <p>Test pages are written to <code id="intro-target">shsteimer/da-playground</code> under <code>/drafts/translation-tester/</code>.</p>
-        <p>Problems? Use <strong>Copy log</strong> and send it to the connector's maintainer.</p>
       </header>
-      <div class="tt-banner" id="banner" role="alert" hidden></div>
       <div class="tt-layout">
-        <main id="app"></main>
+        <main>
+          <div id="run-root"></div>
+          <div class="tt-banner" id="banner" role="alert" hidden></div>
+          <div id="app"></div>
+        </main>
         <aside id="log-root"></aside>
       </div>
     </div>

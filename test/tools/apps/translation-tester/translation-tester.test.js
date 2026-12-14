@@ -23,7 +23,7 @@ import { createStubVendor, translateHtml } from '../../../../tools/apps/translat
 import {
   ROOT, defaultTargetPath, daEditUrl, redactHeaders, isSettled, summarize, isCurrentJob,
   createGeneration,
-  createLocalConnectorSource, LOCAL_BASE,
+  createLocalConnectorSource, findConnectorFiles, LOCAL_BASE,
 } from '../../../../tools/apps/translation-tester/util.js';
 
 const SRC = '<body><header></header><main><div><p>Hello <code translate="no">npm i</code></p></div></main><footer></footer></body>';
@@ -262,4 +262,71 @@ test('local connector source makes a fresh blob url per import and revokes the p
   assert.deepEqual(await src.importModule(`${LOCAL_BASE}/connector.js`, fallback, deps), { url: 'blob:1' });
   assert.deepEqual(revoked, ['blob:0']);
   assert.equal(src.importModule('https://x.test/connector.js', fallback, deps), 'fb:https://x.test/connector.js');
+});
+
+const pick = (...paths) => paths.map((webkitRelativePath) => ({
+  webkitRelativePath, name: webkitRelativePath.split(/[/\\]/).at(-1),
+}));
+
+test('findConnectorFiles prefers the top of the chosen folder', () => {
+  const files = pick(
+    'sample/connector.json',
+    'sample/connector.js',
+    'sample/dist/connector.json',
+    'sample/dist/connector.js',
+  );
+  const found = findConnectorFiles(files);
+  assert.equal(found.manifestFile, files[0]);
+  assert.equal(found.moduleFile, files[1]);
+  assert.equal(found.location, 'sample');
+});
+
+test('findConnectorFiles falls back to the dist subfolder and ignores everything else', () => {
+  const files = pick(
+    'sample/src/connector.js',
+    'sample/test/connector.json',
+    'sample/node_modules/x/connector.js',
+    'sample/dist/connector.json',
+    'sample/dist/connector.js',
+  );
+  const found = findConnectorFiles(files);
+  assert.equal(found.manifestFile, files[3]);
+  assert.equal(found.moduleFile, files[4]);
+  assert.equal(found.location, 'sample/dist');
+});
+
+test('findConnectorFiles works when the dist folder itself is chosen', () => {
+  const found = findConnectorFiles(pick('dist/connector.json', 'dist/connector.js', 'dist/connector.js.map'));
+  assert.equal(found.location, 'dist');
+});
+
+test('findConnectorFiles names the missing file and where it looked', () => {
+  const found = findConnectorFiles(pick('sample/connector.json', 'sample/dist/connector.json', 'sample/src/connector.js'));
+  assert.equal(found.error.code, 'missing-files');
+  assert.equal(
+    found.error.message,
+    'No connector.js in sample/ or sample/dist/ — run `npm run build -w connectors/sample`',
+  );
+  assert.equal(findConnectorFiles(pick('sample/dist/connector.js')).error.message.startsWith('No connector.json in'), true);
+});
+
+test('findConnectorFiles ignores files nested deeper than dist', () => {
+  const found = findConnectorFiles(pick(
+    'sample/dist/nested/connector.json',
+    'sample/dist/nested/connector.js',
+    'sample/a/b/connector.json',
+  ));
+  assert.equal(found.error.code, 'missing-files');
+});
+
+test('findConnectorFiles does not match Windows-style separators and handles no selection', () => {
+  const files = pick('sample\\dist\\connector.json', 'sample\\dist\\connector.js');
+  assert.equal(findConnectorFiles(files).error.code, 'no-folder');
+  assert.equal(findConnectorFiles([]).error.code, 'no-folder');
+  assert.equal(findConnectorFiles().error.message, 'Choose your connector folder');
+});
+
+test('findConnectorFiles asks for a build when the chosen folder is dist', () => {
+  const found = findConnectorFiles(pick('dist/connector.json'));
+  assert.match(found.error.message, /build the connector first/);
 });

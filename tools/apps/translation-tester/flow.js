@@ -38,15 +38,19 @@ const blocked = (reason) => ({ enabled: false, reason });
 
 export function enablement({
   filesChosen = false, connector = null, job = null, fetchedCount = 0, setupStatus = 'idle',
+  setupMissingSources = 0,
 } = {}) {
   const needConnector = connector ? ok : blocked('Load a connector first.');
   const needJob = !connector || !job ? blocked(!connector ? 'Load a connector first.' : 'Submit a job first.') : ok;
   const setupDone = ['ok', 'warning'].includes(setupStatus);
   let submit = needConnector;
   if (connector && !setupDone) submit = blocked('Run Setup first.');
+  else if (connector && setupMissingSources > 0) {
+    submit = blocked('Source files are missing: use Set up to create them.');
+  }
   return {
     setup: ok,
-    load: filesChosen ? ok : blocked('Choose connector.json and connector.js first.'),
+    load: filesChosen ? ok : blocked('Choose your connector folder first.'),
     languages: needConnector,
     submit,
     status: needJob,
@@ -114,6 +118,7 @@ export function setupModel({ org, site, check }) {
   return {
     rows,
     status,
+    missingSources: check.files.filter((f) => f.state !== 'found').length,
     error: bad ? { code: bad.code, message: `${bad.label}: ${bad.text}` } : null,
     warnings: rows.filter((r) => r.level === 'warning').map((r) => `${r.label}: ${r.text}`),
   };

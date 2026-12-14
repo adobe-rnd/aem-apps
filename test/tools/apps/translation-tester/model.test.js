@@ -30,6 +30,7 @@ import {
 const CODES = [
   'invalid-connector', 'missing-files', 'not-found', 'egress-denied', 'vendor-error',
   'payload-too-large', 'timeout', 'unsupported-message', 'da-error', 'auth-failed', 'rate-limited', 'setup-required',
+  'no-folder', 'unsupported-language', 'connector-mismatch', 'item-failed',
 ];
 
 test('hintFor has a hint for every known code and none for unknown codes', () => {
@@ -164,6 +165,13 @@ test('enablement follows prerequisites with reasons', () => {
   assert.equal(loaded.status.reason, 'Submit a job first.');
   const job = enablement({ connector: {}, job: {}, fetchedCount: 2 });
   assert.equal(job.status.enabled && job.fetch.enabled && job.write.enabled, true);
+});
+
+test('submit is blocked while source files are missing', () => {
+  const blocked = enablement({ connector: {}, setupStatus: 'warning', setupMissingSources: 1 });
+  assert.equal(blocked.submit.enabled, false);
+  assert.match(blocked.submit.reason, /Set up/);
+  assert.equal(enablement({ connector: {}, setupStatus: 'warning', setupMissingSources: 0 }).submit.enabled, true);
 });
 
 test('nextStep picks the first step that is not ok or warning', () => {
@@ -400,6 +408,8 @@ test('setupModel errors on a DA error and warns on a missing built-in', () => {
   assert.equal(failed.error.code, 'da-error');
   const missing = model([file('page.html', 'missing', true)], [dnt('site', 'found')]);
   assert.equal(missing.status, 'warning');
+  assert.equal(missing.missingSources, 1);
+  assert.equal(model(present, [dnt('site', 'missing'), dnt('org', 'missing')]).missingSources, 0);
 });
 
 test('setupPlanLines names what Set up writes and where', () => {
