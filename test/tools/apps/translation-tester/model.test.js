@@ -15,13 +15,15 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hintFor, describeError, HINTS } from '../../../../tools/apps/translation-tester/hints.js';
+import {
+  hintFor, describeError, HINTS, DA_ACCESS_HINT,
+} from '../../../../tools/apps/translation-tester/hints.js';
 import {
   buildEntry, filterEntries, truncateText, truncateBodies, hasLongBody, scrubSecrets,
   formatLogText, formatDetail, BODY_LIMIT,
 } from '../../../../tools/apps/translation-tester/log-model.js';
 import {
-  enablement, nextStep, setupModel, setupPlanLines, STEPS, authHelp, requiredOptions,
+  enablement, siteStatusModel, connectorSummaryLine, STEPS, authHelp, requiredOptions,
   manifestWarnings, buildJobTable,
   collectWarnings, summarizeManifest, isPlaceholder, stubSuppresses, stubDefault, headersPrefill,
   optionsPrefill, optionDescriptions, prefillText, nextPrefill, placeholderWarnings, headerHelpText,
@@ -147,40 +149,28 @@ test('formatLogText includes version info and scrubs secrets', () => {
 
 test('enablement follows prerequisites with reasons', () => {
   const none = enablement();
-  assert.equal(none.load.enabled, false);
-  assert.match(none.load.reason, /Choose/);
   assert.equal(none.languages.enabled, false);
-  assert.equal(none.setup.enabled, true);
-  assert.equal(none.status.reason, 'Load a connector first.');
+  assert.equal(none.status.reason, 'Choose a connector folder first.');
   assert.equal(none.write.enabled, false);
-  const loaded = enablement({ filesChosen: true, connector: {}, setupStatus: 'warning' });
-  assert.equal(loaded.load.enabled, true);
+  const loaded = enablement({ connector: {}, setupStatus: 'warning' });
   assert.equal(loaded.submit.enabled, true);
   const unset = enablement({ connector: {} });
   assert.equal(unset.submit.enabled, false);
-  assert.equal(unset.submit.reason, 'Run Setup first.');
+  assert.match(unset.submit.reason, /site check/);
   assert.equal(enablement({ connector: {}, setupStatus: 'error' }).submit.enabled, false);
-  assert.equal(enablement({ setupStatus: 'ok' }).submit.reason, 'Load a connector first.');
+  assert.equal(enablement({ setupStatus: 'ok' }).submit.reason, 'Choose a connector folder first.');
   assert.equal(loaded.status.enabled, false);
   assert.equal(loaded.status.reason, 'Submit a job first.');
   const job = enablement({ connector: {}, job: {}, fetchedCount: 2 });
   assert.equal(job.status.enabled && job.fetch.enabled && job.write.enabled, true);
+  assert.equal('setup' in none || 'load' in none, false);
 });
 
-test('submit is blocked while source files are missing', () => {
+test('submit is blocked while sample pages are missing', () => {
   const blocked = enablement({ connector: {}, setupStatus: 'warning', setupMissingSources: 1 });
   assert.equal(blocked.submit.enabled, false);
-  assert.match(blocked.submit.reason, /Set up/);
+  assert.match(blocked.submit.reason, /press Run/);
   assert.equal(enablement({ connector: {}, setupStatus: 'warning', setupMissingSources: 0 }).submit.enabled, true);
-});
-
-test('nextStep picks the first step that is not ok or warning', () => {
-  assert.equal(nextStep({}), 'setup');
-  assert.equal(nextStep({ setup: 'warning' }), 'load');
-  assert.equal(nextStep({ setup: 'ok', load: 'warning', languages: 'ok' }), 'submit');
-  assert.equal(nextStep({ setup: 'ok', load: 'ok', languages: 'error' }), 'languages');
-  const all = Object.fromEntries(['setup', 'load', 'languages', 'submit', 'status', 'fetch', 'write'].map((s) => [s, 'ok']));
-  assert.equal(nextStep(all), null);
 });
 
 test('authHelp describes each auth profile', () => {
@@ -363,67 +353,77 @@ const dnt = (scope, state, sheets = []) => ({
   scope, path: '/.da/translate.json', state, sheets,
 });
 const present = [file('page.html', 'found'), file('data.json', 'found')];
-const model = (files, dntEntries) => setupModel({
-  org: 'o', site: 's', check: { files, dnt: dntEntries },
+const model = (files, dntEntries, backend = 'helix5') => siteStatusModel({
+  check: { backend, files, dnt: dntEntries },
 });
 
 test('step order starts with setup and has no dnt step', () => {
   assert.deepEqual(STEPS.map((s) => s.id), ['setup', 'load', 'languages', 'submit', 'status', 'fetch', 'write']);
 });
 
-test('setupModel is ok when everything is present and lists sheets', () => {
+test('siteStatusModel shows backend, samples and DNT rules without buttons', () => {
   const m = model(present, [dnt('site', 'found', [{ name: 'dnt-content-rules', rows: 1 }]), dnt('org', 'missing')]);
   assert.equal(m.status, 'ok');
   assert.equal(m.error, null);
-  assert.equal(m.rows[0].url, 'https://da.live/edit#/o/s/drafts/translation-tester/source/page');
-  assert.equal(m.rows[1].url, 'https://da.live/sheet#/o/s/drafts/translation-tester/source/data');
-  assert.match(m.rows[2].text, /dnt-content-rules \(1 row\)/);
-  assert.equal(m.rows[2].url, 'https://da.live/sheet#/o/s/.da/translate');
-  assert.equal(m.rows[3].level, 'ok');
+  assert.deepEqual(m.rows.map((r) => r.level), ['ok', 'ok', 'ok']);
+  assert.equal(m.rows[0].text, 'Helix 5 (admin.da.live)');
+  assert.equal(m.rows[1].text, 'Sample pages in /drafts/translation-tester/source/ (page.html, data.json)');
+  assert.equal(m.rows[2].text, 'DNT config found for site: dnt-content-rules (1 row)');
+  assert.equal(m.rows.some((r) => r.action), false);
 });
 
-test('setupModel shows the backend and the Helix 6 org config note', () => {
-  const m = setupModel({
-    org: 'o',
-    site: 's',
-    check: { backend: 'helix6', files: present, dnt: [dnt('site', 'found'), dnt('org', 'unavailable')] },
-  });
-  assert.deepEqual([m.rows[0].label, m.rows[0].text], ['Backend:', 'Helix 6 (api.aem.live)']);
-  const org = m.rows.at(-1);
-  assert.equal(`${org.label} ${org.text}`, 'org config: not available on Helix 6');
+test('siteStatusModel names Helix 6 and falls back to the org DNT config', () => {
+  const m = model(present, [dnt('site', 'missing'), dnt('org', 'found', [{ name: 'dnt-content-rules', rows: 3 }])], 'helix6');
+  assert.equal(m.rows[0].text, 'Helix 6 (api.aem.live)');
+  assert.equal(m.rows[2].text, 'DNT config found for org: dnt-content-rules (3 rows)');
   assert.equal(m.status, 'ok');
-  const h5 = setupModel({ org: 'o', site: 's', check: { backend: 'helix5', files: present, dnt: [dnt('site', 'found')] } });
-  assert.equal(h5.rows[0].text, 'Helix 5 (admin.da.live)');
 });
 
-test('setupModel falls back to the org config', () => {
-  const m = model(present, [dnt('site', 'missing'), dnt('org', 'found', [{ name: 'dnt-content-rules', rows: 3 }])]);
+test('siteStatusModel offers Create DNT config only when no config exists', () => {
+  const none = model(present, [dnt('site', 'missing'), dnt('org', 'missing')]);
+  assert.equal(none.status, 'warning');
+  assert.deepEqual(none.rows[2], { level: 'warning', text: 'No DNT config. Only built-in rules apply.', action: 'create-dnt' });
+  const h6 = model(present, [dnt('site', 'missing'), dnt('org', 'unavailable')], 'helix6');
+  assert.equal(h6.rows[2].action, 'create-dnt');
+  const unreadable = model(present, [dnt('site', 'missing'), dnt('org', 'error')]);
+  assert.equal(unreadable.rows[2].level, 'error');
+  assert.equal(unreadable.rows[2].action, undefined);
+});
+
+test('siteStatusModel says missing samples will be created on Run', () => {
+  const m = model([file('page.html', 'missing'), file('data.json', 'found')], [dnt('site', 'found')]);
+  assert.equal(m.rows[1].level, 'info');
+  assert.equal(m.rows[1].text, 'Sample pages in /drafts/translation-tester/source/: will be created on Run');
   assert.equal(m.status, 'ok');
-  assert.equal(m.rows[3].url, 'https://da.live/sheet#/o/.da/translate');
-  assert.match(m.rows[3].text, /3 rows/);
+  assert.equal(m.missingSources, 1);
+  assert.equal(m.error, null);
 });
 
-test('setupModel warns when only the DNT config is missing', () => {
-  const m = model(present, [dnt('site', 'missing'), dnt('org', 'missing')]);
-  assert.equal(m.status, 'warning');
-  assert.equal(m.warnings.length, 2);
+test('siteStatusModel turns DA read errors into error rows with a hint', () => {
+  const denied = model([file('page.html', 'error', { status: 403 })], [dnt('site', 'found')]);
+  assert.equal(denied.status, 'error');
+  assert.equal(denied.error.code, 'da-error');
+  assert.equal(denied.rows[1].hint, DA_ACCESS_HINT);
+  const broken = model(present, [dnt('site', 'error', []), dnt('org', 'missing')]);
+  assert.equal(broken.error.code, 'da-error');
 });
 
-test('setupModel errors on a DA error and warns on a missing sample', () => {
-  const failed = model([file('page.html', 'error', { status: 500 })], [dnt('site', 'found')]);
-  assert.equal(failed.status, 'error');
-  assert.equal(failed.error.code, 'da-error');
-  const missing = model([file('page.html', 'missing')], [dnt('site', 'found')]);
-  assert.equal(missing.status, 'warning');
-  assert.match(missing.rows[0].text, /Set up creates it/);
-  assert.equal(missing.missingSources, 1);
-  assert.equal(model(present, [dnt('site', 'missing'), dnt('org', 'missing')]).missingSources, 0);
+test('siteStatusModel reports a failed backend check with its hint', () => {
+  const unknown = siteStatusModel({ check: { error: { code: 'backend-unknown', message: 'ping failed' } } });
+  assert.equal(unknown.status, 'error');
+  assert.equal(unknown.rows.length, 1);
+  assert.equal(unknown.rows[0].text, 'backend-unknown: ping failed');
+  assert.equal(unknown.rows[0].hint, HINTS['backend-unknown']);
+  const denied = siteStatusModel({ check: { error: { code: 'da-error', message: 'no', status: 401 } } });
+  assert.equal(denied.rows[0].hint, DA_ACCESS_HINT);
 });
 
-test('setupPlanLines names what Set up writes and where', () => {
-  const plan = [{ path: '/drafts/translation-tester/source/data.json' }, { path: '/.da/translate.json' }];
-  assert.deepEqual(setupPlanLines({ org: 'o', site: 's', plan }), [
-    'Create /o/s/drafts/translation-tester/source/data.json',
-    'Create /o/s/.da/translate.json',
-  ]);
+test('connectorSummaryLine is one line with id, version, egress and auth', () => {
+  assert.equal(
+    connectorSummaryLine({
+      id: 'sample', version: '1.0.0', egressHosts: ['a.example.com'], auth: { profile: 'api-key-header', header: 'x-api-key' },
+    }),
+    'sample 1.0.0 · egress: a.example.com · auth: api-key-header (x-api-key)',
+  );
+  assert.equal(connectorSummaryLine({ id: 'x' }), 'x · egress: none · auth: none');
 });

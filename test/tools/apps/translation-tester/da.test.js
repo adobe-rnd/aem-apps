@@ -19,7 +19,7 @@ import { DOMParser } from 'linkedom';
 import { addDnt } from '../../../../tools/translation-core/dnt/dnt.js';
 import samples, { buildDntConfig } from '../../../../tools/apps/translation-tester/samples.js';
 import {
-  checkSetup, readOrgConfig, applySetup, setupPlan, effectiveDntConfig, copySources,
+  checkSetup, readOrgConfig, applySetup, samplesPlan, dntPlan, effectiveDntConfig, copySources,
   sourcePath, sourceRoot, copyPath,
 } from '../../../../tools/apps/translation-tester/da.js';
 import createTranslationCore from '../../../../tools/translation-core/index.js';
@@ -104,7 +104,7 @@ test('checkSetup skips the org config on Helix 6', async () => {
   assert.deepEqual(check.dnt.map((d) => [d.scope, d.state]), [['site', 'found'], ['org', 'unavailable']]);
   assert.equal(da.calls.some(([k]) => k === 'org'), false);
   const none = fakeDa({}, { backend: 'helix6' });
-  const plan = setupPlan({ check: await checkSetup(checkArgs(none)), samples });
+  const plan = dntPlan({ check: await checkSetup(checkArgs(none)) });
   assert.equal(plan.at(-1).path, SITE_DNT);
 });
 
@@ -132,22 +132,32 @@ test('checkSetup prefers the site config and flags unreadable responses', async 
   assert.equal(orgDown.dnt[1].state, 'error');
 });
 
-test('setupPlan lists missing samples and the DNT config only when both are missing', async () => {
+test('samplesPlan lists only the missing samples and never the DNT config', async () => {
   const da = fakeDa({ [sourcePath('page.html')]: 'mine' });
-  const plan = setupPlan({ check: await checkSetup(checkArgs(da)), samples });
-  assert.deepEqual(plan.map((p) => p.path), [sourcePath('data.json'), SITE_DNT]);
-  assert.deepEqual(JSON.parse(plan[1].content), buildDntConfig());
-  const orgOnly = fakeDa({}, { org: { text: dntSheet() } });
-  const none = setupPlan({ check: await checkSetup(checkArgs(orgOnly)), samples });
-  assert.deepEqual(none.map((p) => p.path), [sourcePath('page.html'), sourcePath('data.json')]);
+  const plan = samplesPlan({ check: await checkSetup(checkArgs(da)), samples });
+  assert.deepEqual(plan.map((p) => p.path), [sourcePath('data.json')]);
   const broken = await checkSetup(checkArgs(fakeDa({}, { failRead: 500 })));
-  assert.deepEqual(setupPlan({ check: broken, samples }), []);
+  assert.deepEqual(samplesPlan({ check: broken, samples }), []);
+});
+
+test('dntPlan creates only the site DNT config and only when no config exists', async () => {
+  const plan = dntPlan({ check: await checkSetup(checkArgs(fakeDa())) });
+  assert.deepEqual(plan.map((p) => p.path), [SITE_DNT]);
+  assert.deepEqual(JSON.parse(plan[0].content), buildDntConfig());
+  const orgOnly = fakeDa({}, { org: { text: dntSheet() } });
+  assert.deepEqual(dntPlan({ check: await checkSetup(checkArgs(orgOnly)) }), []);
+  const siteOnly = fakeDa({ [SITE_DNT]: dntSheet() });
+  assert.deepEqual(dntPlan({ check: await checkSetup(checkArgs(siteOnly)) }), []);
+  const h6 = fakeDa({}, { backend: 'helix6' });
+  assert.equal(dntPlan({ check: await checkSetup(checkArgs(h6)) }).length, 1);
+  const broken = await checkSetup(checkArgs(fakeDa({}, { failRead: 500 })));
+  assert.deepEqual(dntPlan({ check: broken }), []);
 });
 
 test('applySetup creates only what is missing, never overwrites and passes file types', async () => {
   const da = fakeDa();
   const check = await checkSetup(checkArgs(da));
-  const plan = setupPlan({ check, samples });
+  const plan = [...samplesPlan({ check, samples }), ...dntPlan({ check })];
   da.store.set(sourcePath('page.html'), 'created meanwhile');
   da.calls.length = 0;
   const res = await applySetup({ ...base, source: da.source, plan });
@@ -204,7 +214,7 @@ test('copySources reports a missing source as setup-required', async () => {
   assert.equal(res.error.code, 'setup-required');
   assert.match(res.error.message, /page\.html/);
   assert.equal(da.calls.some(([k]) => k === 'write'), false);
-  assert.equal(hintFor('setup-required'), 'Run Setup first.');
+  assert.match(hintFor('setup-required'), /Press Run/);
 });
 
 test('copySources copies into the connector source language folder and overwrites', async () => {
@@ -258,7 +268,7 @@ test('Setup and copies reach the Source Bus through the real core on Helix 6', a
     ...base, source: core.source, orgConfig: async () => assert.fail('org'), samples,
   });
   assert.equal(check.backend, 'helix6');
-  const plan = setupPlan({ check, samples });
+  const plan = [...samplesPlan({ check, samples }), ...dntPlan({ check })];
   const applied = await applySetup({ ...base, source: core.source, plan });
   assert.equal(applied.created.length, 3);
   const copy = await copySources({

@@ -21,17 +21,27 @@
 }
 
 .tt h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
+  margin: 0 0 4px;
+  font-size: 22px;
 }
 
-.tt h2 {
+.tt-intro {
+  margin: 0 0 12px;
+  opacity: 0.85;
+}
+
+.tt h2,
+.tt h3 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin: 0 0 8px;
-  font-size: 18px;
+  font-size: 16px;
+}
+
+.tt h3 {
+  font-size: 14px;
 }
 
 .tt-header p {
@@ -87,28 +97,19 @@
   gap: 16px;
 }
 
-.tt-step,
-.tt-job,
-.tt-details,
+.tt-card,
 .tt-log {
   margin: 12px 0;
-  padding: 12px;
+  padding: 12px 16px;
   border: 1px solid var(--tt-border);
   border-radius: 8px;
 }
 
-.tt-step.tt-next {
-  border-color: var(--tt-accent);
-  box-shadow: 0 0 0 2px var(--tt-accent);
-}
-
-.tt-next-flag {
-  padding: 2px 8px;
-  border-radius: 10px;
-  background: var(--tt-accent);
-  color: #fff;
-  font-size: 12px;
-  font-weight: normal;
+.tt-step,
+.tt-job {
+  margin: 12px 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--tt-border);
 }
 
 .tt-badge {
@@ -214,22 +215,6 @@
   border-color: var(--tt-warn);
   background: var(--tt-warn-bg);
   color: var(--tt-warn);
-}
-
-.tt-summary dl {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 2px 12px;
-  margin: 8px 0;
-}
-
-.tt-summary dt {
-  font-weight: bold;
-}
-
-.tt-summary dd {
-  margin: 0;
-  overflow-wrap: anywhere;
 }
 
 .tt-result,
@@ -384,42 +369,6 @@ details.tt-item {
   }
 }
 
-.tt-setup {
-  margin: 8px 0;
-  padding-left: 20px;
-  font-size: 13px;
-}
-
-.tt-setup-ok::marker {
-  color: var(--tt-ok);
-}
-
-.tt-setup-warning::marker {
-  color: var(--tt-warn);
-}
-
-.tt-setup-error {
-  color: var(--tt-error);
-}
-
-.tt-run,
-.tt-settings {
-  margin: 12px 0;
-  padding: 12px;
-  border: 1px solid var(--tt-border);
-  border-radius: 8px;
-}
-
-.tt-settings h2 {
-  margin-top: 0;
-}
-
-.tt-settings-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 0 16px;
-}
-
 .tt-run-controls button {
   min-width: 80px;
 }
@@ -509,41 +458,136 @@ details.tt-item {
   font-weight: normal;
 }
 
-.tt-setup-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 0 12px;
-}
-
-.tt-saved h3 {
-  margin: 8px 0 4px;
-}
-
-.tt-saved-list {
-  margin: 0;
-  padding-left: 20px;
-}
-
-.tt-saved-list button {
-  margin-left: 8px;
-}
-
-.tt-saved-note {
-  margin: 6px 0;
-}
-
 .tt-banner-actions button:not(.tt-link) {
   cursor: pointer;
-}
-
-.tt-single > summary,
-.tt-details > summary {
-  cursor: pointer;
-  font-weight: bold;
 }
 
 @keyframes tt-spin {
   to {
     transform: rotate(360deg);
   }
+}
+
+
+.tt-num {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--tt-accent);
+  color: #fff;
+  font-size: 12px;
+}
+
+.tt-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0 12px;
+}
+
+.tt-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.tt-stack .tt-field {
+  width: 100%;
+  max-width: 520px;
+  margin: 4px 0;
+}
+
+.tt-field-source-lang,
+.tt-field-targets {
+  max-width: 240px;
+}
+
+.tt-status-list {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.tt-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  margin: 2px 0;
+}
+
+.tt-status-icon {
+  display: inline-block;
+  width: 1.4em;
+  text-align: center;
+}
+
+.tt-status-ok {
+  color: var(--tt-ok);
+}
+
+.tt-status-warning {
+  color: var(--tt-warn);
+}
+
+.tt-status-error {
+  color: var(--tt-error);
+}
+
+.tt-status .tt-hint {
+  flex-basis: 100%;
+  margin-left: 1.8em;
+}
+
+.tt-note {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--tt-warn);
+  border-radius: 6px;
+  background: var(--tt-warn-bg);
+  color: var(--tt-warn);
+  font-size: 13px;
+}
+
+.tt-note[hidden] {
+  display: none;
+}
+
+.tt-job-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tt-summary {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--tt-bg-soft);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.tt-summary[hidden] {
+  display: none;
+}
+
+.tt-folder small {
+  opacity: 0.85;
+}
+
+.tt-primary {
+  min-width: 100px;
+  font-weight: bold;
+}
+
+.tt-more > summary {
+  margin-top: 10px;
+  color: var(--tt-accent);
+  cursor: pointer;
+  font-size: 13px;
 }

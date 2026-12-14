@@ -13,7 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { daEditUrl, defaultTargetPath } from './util.js';
+import { daEditUrl, defaultTargetPath, ROOT } from './util.js';
+import { dntPlan } from './da.js';
+import { hintFor } from './hints.js';
 
 export const STEPS = [
   { id: 'setup', title: 'Setup' },
@@ -37,20 +39,17 @@ const ok = { enabled: true, reason: '' };
 const blocked = (reason) => ({ enabled: false, reason });
 
 export function enablement({
-  filesChosen = false, connector = null, job = null, fetchedCount = 0, setupStatus = 'idle',
-  setupMissingSources = 0,
+  connector = null, job = null, fetchedCount = 0, setupStatus = 'idle', setupMissingSources = 0,
 } = {}) {
-  const needConnector = connector ? ok : blocked('Load a connector first.');
-  const needJob = !connector || !job ? blocked(!connector ? 'Load a connector first.' : 'Submit a job first.') : ok;
+  const needConnector = connector ? ok : blocked('Choose a connector folder first.');
+  const needJob = !connector || !job ? blocked(!connector ? 'Choose a connector folder first.' : 'Submit a job first.') : ok;
   const setupDone = ['ok', 'warning'].includes(setupStatus);
   let submit = needConnector;
-  if (connector && !setupDone) submit = blocked('Run Setup first.');
+  if (connector && !setupDone) submit = blocked('Wait for the site check to pass.');
   else if (connector && setupMissingSources > 0) {
-    submit = blocked('Source files are missing: use Set up to create them.');
+    submit = blocked('Sample pages are missing: press Run to create them.');
   }
   return {
-    setup: ok,
-    load: filesChosen ? ok : blocked('Choose your connector folder first.'),
     languages: needConnector,
     submit,
     status: needJob,
@@ -59,73 +58,63 @@ export function enablement({
   };
 }
 
-export function nextStep(statuses = {}) {
-  const found = STEPS.find((s) => !['ok', 'warning'].includes(statuses[s.id] ?? 'idle'));
-  return found ? found.id : null;
-}
-
-const SETUP_LEVELS = ['ok', 'warning', 'error'];
+const LEVELS = ['ok', 'info', 'warning', 'error'];
+const BACKEND_LABELS = { helix5: 'Helix 5 (admin.da.live)', helix6: 'Helix 6 (api.aem.live)' };
 
 const rowCount = (n) => `${n} row${n === 1 ? '' : 's'}`;
 const sheetText = (sheets = []) => (sheets.length
   ? sheets.map((s) => `${s.name} (${rowCount(s.rows)})`).join(', ')
   : 'no rule sheets');
 
-function fileRow({ org, site, file }) {
-  const base = { label: file.path, url: daEditUrl(org, site, file.path) };
-  if (file.state === 'found') return { ...base, level: 'ok', text: 'exists' };
-  if (file.state === 'error') {
-    return {
-      ...base, level: 'error', code: 'da-error', status: file.status, text: `could not read (${file.status ?? file.message})`,
-    };
+const errorRow = (text, code, status) => ({
+  level: 'error', text, code, status, hint: hintFor(code, status),
+});
+
+function sampleRow(files) {
+  const dir = `${ROOT}/source/`;
+  const bad = files.find((f) => f.state === 'error');
+  if (bad) return errorRow(`Sample page ${bad.path}: could not read (${bad.status ?? bad.message})`, 'da-error', bad.status);
+  if (files.some((f) => f.state === 'missing')) {
+    return { level: 'info', text: `Sample pages in ${dir}: will be created on Run` };
   }
-  return { ...base, level: 'warning', text: 'missing (Set up creates it)' };
+  return { level: 'ok', text: `Sample pages in ${dir} (${files.map((f) => f.file).join(', ')})` };
 }
 
-function dntRow({
-  org, site, entry, others,
-}) {
-  const where = entry.scope === 'site' ? `/${org}/${site}${entry.path}` : `/${org}${entry.path}`;
-  const base = {
-    label: `DNT config ${where}`,
-    url: daEditUrl(org, entry.scope === 'site' ? site : '', entry.path),
+function dntRow({ dnt, canCreate }) {
+  const bad = dnt.find((d) => d.state === 'error');
+  if (bad) return errorRow(`DNT config (${bad.scope}): could not read (${bad.status ?? bad.message})`, 'da-error', bad.status);
+  const found = dnt.find((d) => d.state === 'found');
+  if (found) return { level: 'ok', text: `DNT config found for ${found.scope}: ${sheetText(found.sheets)}` };
+  return {
+    level: 'warning',
+    text: 'No DNT config. Only built-in rules apply.',
+    ...(canCreate ? { action: 'create-dnt' } : {}),
   };
-  if (entry.state === 'found') return { ...base, level: 'ok', text: `found: ${sheetText(entry.sheets)}` };
-  if (entry.state === 'error') {
-    return {
-      ...base, level: 'error', code: 'da-error', status: entry.status, text: `could not read (${entry.status ?? entry.message})`,
-    };
-  }
-  if (entry.state === 'unavailable') {
-    return { label: 'org config:', level: 'ok', text: 'not available on Helix 6' };
-  }
-  const covered = others.some((o) => o.state === 'found');
-  return { ...base, level: covered ? 'ok' : 'warning', text: covered ? 'missing (the other config is used)' : 'missing (optional, only built-in rules apply)' };
 }
 
-const BACKEND_LABELS = { helix5: 'Helix 5 (admin.da.live)', helix6: 'Helix 6 (api.aem.live)' };
-
-export function setupModel({ org, site, check }) {
+export function siteStatusModel({ check }) {
+  if (check.error) {
+    const { code, message, status } = check.error;
+    const row = errorRow(`${code}: ${message}`, code, status);
+    return {
+      rows: [row], status: 'error', missingSources: 0, error: check.error,
+    };
+  }
   const rows = [
-    ...(check.backend ? [{ label: 'Backend:', level: 'ok', text: BACKEND_LABELS[check.backend] }] : []),
-    ...check.files.map((file) => fileRow({ org, site, file })),
-    ...check.dnt.map((entry) => dntRow({
-      org, site, entry, others: check.dnt.filter((o) => o !== entry),
-    })),
+    { level: 'ok', text: BACKEND_LABELS[check.backend] ?? check.backend },
+    sampleRow(check.files),
+    dntRow({ dnt: check.dnt, canCreate: dntPlan({ check }).length > 0 }),
   ];
-  const status = SETUP_LEVELS[Math.max(0, ...rows.map((r) => SETUP_LEVELS.indexOf(r.level)))];
+  const level = LEVELS[Math.max(...rows.map((r) => LEVELS.indexOf(r.level)))];
   const bad = rows.find((r) => r.level === 'error');
   return {
     rows,
-    status,
+    status: {
+      ok: 'ok', info: 'ok', warning: 'warning', error: 'error',
+    }[level],
     missingSources: check.files.filter((f) => f.state !== 'found').length,
-    error: bad ? { code: bad.code, message: `${bad.label}: ${bad.text}`, status: bad.status } : null,
-    warnings: rows.filter((r) => r.level === 'warning').map((r) => `${r.label}: ${r.text}`),
+    error: bad ? { code: bad.code, message: bad.text, status: bad.status } : null,
   };
-}
-
-export function setupPlanLines({ org, site, plan }) {
-  return plan.map((item) => `Create /${org}/${site}${item.path}`);
 }
 
 const HEADER_HELP = {
@@ -263,6 +252,18 @@ export function summarizeManifest(manifest = {}) {
     capabilities: manifest.capabilities ?? {},
     requiredOptions: requiredOptions(manifest),
   };
+}
+
+export function connectorSummaryLine(manifest = {}) {
+  const {
+    id, version, egressHosts, authProfile,
+  } = summarizeManifest(manifest);
+  const header = manifest.auth?.header ? ` (${manifest.auth.header})` : '';
+  return [
+    [id, version].filter(Boolean).join(' '),
+    `egress: ${egressHosts.join(', ') || 'none'}`,
+    `auth: ${authProfile ? `${authProfile}${header}` : 'none'}`,
+  ].join(' · ');
 }
 
 const writtenState = (res) => {

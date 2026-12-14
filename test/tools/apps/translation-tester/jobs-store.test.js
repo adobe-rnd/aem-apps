@@ -19,7 +19,7 @@ import createJobStore, {
   JOBS_KEY, LEGACY_JOB_KEY, isLangDone, savedLang, savedWrite,
 } from '../../../../tools/apps/translation-tester/jobs-store.js';
 import {
-  continueState, describeSavedJobs, progressText, resumeStatusError,
+  connectorSavedNote, runSavedNote, progressText, resumeStatusError,
 } from '../../../../tools/apps/translation-tester/saved-jobs.js';
 
 const memoryStorage = (initial = {}) => {
@@ -171,44 +171,27 @@ const entryOf = (connectorId, extra = {}) => ({
 });
 const fmt = (ts) => `T${ts}`;
 
-test('progressText lists the last known status per language', () => {
-  assert.equal(progressText(entryOf('a')), 'de ready, fetched, written; fr in progress');
+test('progressText lists the furthest known state per language', () => {
+  assert.equal(progressText(entryOf('a')), 'de written · fr in progress');
+  assert.equal(progressText(entryOf('a', { progress: { langs: { de: { fetched: true } }, writes: {} } })), 'de fetched · fr unknown');
   assert.equal(progressText({ targets: ['de'] }), 'de unknown');
 });
 
-test('the waiting message names the connector, start time, folder and egress headers', () => {
-  const { rows, messages } = describeSavedJobs({ jobs: [entryOf('acme')], connectorId: null, formatTime: fmt });
-  assert.equal(rows[0].started, 'T5');
-  assert.match(messages[0], /^A saved job for acme \(started T5\) is waiting\. Choose the connector folder, then press Continue\./);
-  assert.match(messages[0], /choose the connector folder again/);
-  assert.match(messages[1], /Egress headers are kept for this tab only/);
+test('the Connector note lists every saved job and asks for the folder', () => {
+  const jobs = [entryOf('sample', { startedAt: 1 }), entryOf('lilt', { startedAt: 2 })];
+  assert.equal(
+    connectorSavedNote({ jobs, formatTime: fmt }),
+    "Saved jobs: sample (T1) · lilt (T2). Choose that connector's folder to continue.",
+  );
+  assert.equal(connectorSavedNote({ jobs: [] }), '');
 });
 
-test('the egress reminder is skipped for a stub job, which gets the stub note', () => {
-  const { messages } = describeSavedJobs({ jobs: [entryOf('sample', { stub: true })], connectorId: null, formatTime: fmt });
-  assert.equal(messages.some((m) => /Egress/.test(m)), false);
-  assert.match(messages.at(-1), /stub vendor keeps jobs in memory/);
-});
-
-test('loading a different connector says the saved job belongs to the other id', () => {
-  const { messages } = describeSavedJobs({ jobs: [entryOf('acme')], connectorId: 'other', formatTime: fmt });
-  assert.match(messages[0], /belongs to connector acme, not other/);
-  assert.equal(messages.some((m) => /Egress/.test(m)), false);
-});
-
-test('a matching connector reports the job will resume', () => {
-  const { messages } = describeSavedJobs({ jobs: [entryOf('acme')], connectorId: 'acme', formatTime: fmt });
-  assert.match(messages[0], /will resume: press Continue/);
-  assert.deepEqual(describeSavedJobs({ jobs: [], connectorId: null }).messages, []);
-});
-
-test('Continue is enabled only for a loaded connector with a saved job', () => {
-  const jobs = [entryOf('acme')];
-  assert.deepEqual(continueState({ jobs, connectorId: null, phase: 'idle' }), { visible: true, enabled: false });
-  assert.deepEqual(continueState({ jobs, connectorId: 'other', phase: 'idle' }), { visible: true, enabled: false });
-  assert.deepEqual(continueState({ jobs, connectorId: 'acme', phase: 'idle' }), { visible: true, enabled: true });
-  assert.deepEqual(continueState({ jobs: [], connectorId: 'acme', phase: 'idle' }), { visible: false, enabled: false });
-  assert.deepEqual(continueState({ jobs: [], connectorId: null, phase: 'paused' }), { visible: true, enabled: true });
+test('the Run note names the connector, start and per-language status', () => {
+  assert.equal(
+    runSavedNote({ id: 'sample', entry: entryOf('sample'), formatTime: fmt }),
+    'Saved job for sample from T5 · de written · fr in progress',
+  );
+  assert.equal(runSavedNote({ id: 'sample', entry: null }), '');
 });
 
 test('a status error on a stub job after a reload gets a clear hint', () => {

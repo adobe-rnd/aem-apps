@@ -118,15 +118,18 @@ export function effectiveDntConfig(check) {
   return check.dnt.find((d) => d.state === 'found')?.config ?? {};
 }
 
-export function setupPlan({ check, samples }) {
-  const plan = check.files
+export function samplesPlan({ check, samples }) {
+  return check.files
     .filter((f) => f.state === 'missing')
     .map((f) => ({ path: f.path, content: samples[f.file] }));
+}
+
+export function dntPlan({ check }) {
   const relevant = check.dnt.filter((d) => d.state !== 'unavailable');
   if (relevant.length && relevant.every((d) => d.state === 'missing')) {
-    plan.push({ path: SITE_DNT, content: JSON.stringify(buildDntConfig()) });
+    return [{ path: SITE_DNT, content: JSON.stringify(buildDntConfig()) }];
   }
-  return plan;
+  return [];
 }
 
 export async function applySetup({

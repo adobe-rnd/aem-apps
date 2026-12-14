@@ -25,14 +25,12 @@
   </head>
   <body>
     <div class="tt" id="tt">
-      <header class="tt-header">
-        <h1>Translation tester</h1>
-        <p>Choose your connector folder and press Run: the tester sets up, loads, submits, waits for the translations, then fetches and writes them.</p>
-        <p>Test pages are written to <code id="intro-target">shsteimer/da-playground</code> under <code>/drafts/translation-tester/</code>.</p>
-      </header>
       <div class="tt-layout">
         <main>
-          <div id="run-root"></div>
+          <header class="tt-header">
+            <h1>Translation tester</h1>
+            <p class="tt-intro">Runs your connector against real DA pages. Pick a site, choose your connector's dist folder, press Run.</p>
+          </header>
           <div class="tt-banner" id="banner" role="alert" hidden></div>
           <div id="app"></div>
         </main>

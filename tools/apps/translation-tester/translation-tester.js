@@ -21,7 +21,7 @@ import createGateway from './gateway.js';
 import { createStubVendor } from './stub-vendor.js';
 import samples from './samples.js';
 import {
-  checkSetup, readOrgConfig, applySetup, setupPlan, effectiveDntConfig, copySources,
+  checkSetup, readOrgConfig, applySetup, samplesPlan, dntPlan, effectiveDntConfig, copySources,
 } from './da.js';
 import createLogPanel from './log-panel.js';
 import createRunPanel from './run-panel.js';
@@ -30,16 +30,15 @@ import {
   limitMs, checkLanguages, languageStatus, shortKey,
 } from './run-summary.js';
 import createJobStore, { savedLang, savedWrite } from './jobs-store.js';
-import { continueState, describeSavedJobs, resumeStatusError } from './saved-jobs.js';
+import { connectorSavedNote, runSavedNote, resumeStatusError } from './saved-jobs.js';
 import { describeError } from './hints.js';
 import {
-  STEPS, STATUS_LABELS, enablement, nextStep, setupModel, setupPlanLines,
-  manifestWarnings, summarizeManifest,
+  STATUS_LABELS, enablement, siteStatusModel, manifestWarnings, connectorSummaryLine,
   buildJobTable, collectWarnings, stubSuppresses, stubDefault, headersPrefill, optionsPrefill,
   optionDescriptions, prefillText, nextPrefill, headerHelpText,
 } from './flow.js';
 import {
-  defaultTargetPath, parseJson, parseList, isSettled, peekConnectorId,
+  defaultTargetPath, parseJson, parseList, isSettled,
   isCurrentJob, createGeneration, createLocalConnectorSource, findConnectorFiles, LOCAL_BASE,
 } from './util.js';
 
@@ -47,6 +46,10 @@ const SETTINGS_KEY = 'translation-tester:settings:v2';
 const HEADERS_KEY = 'translation-tester:egress-headers';
 const FIELDS = ['org', 'site', 'options', 'sourceLang', 'targets', 'title', 'limitMin'];
 const POLL_MS = 10000;
+const SITE_DEBOUNCE_MS = 600;
+const STATUS_ICONS = {
+  ok: '✓', info: '○', warning: '!', error: '✗',
+};
 const SDK_TIMEOUT_MS = 5000;
 const APP_URL = 'https://da.live/app/adobe-rnd/aem-apps/tools/apps/translation-tester/translation-tester?ref=translation-tester-app';
 
@@ -65,14 +68,12 @@ const state = {
   dntConfig: {},
   setup: null,
   job: null,
-  pickedId: null,
   fetched: {},
   written: {},
   statusItems: [],
   steps: {},
   fetchProblems: {},
   writeProblems: {},
-  filesChosen: false,
   pickedFiles: [],
   folderDirty: true,
   continuing: false,
@@ -83,6 +84,7 @@ const state = {
 };
 const jobStore = createJobStore({ storage: localStorage });
 const sessionKeys = new Set();
+const siteGeneration = createGeneration();
 const sampleFiles = Object.keys(samples);
 const stepViews = {};
 let runPanel;
@@ -94,6 +96,7 @@ let core;
 let local;
 let stubVendor;
 let stubTouched = false;
+let siteTimer = null;
 const prefilled = { headers: '', options: '' };
 
 const $ = (id) => document.getElementById(id);
@@ -161,19 +164,17 @@ function renderBanner() {
 }
 
 function loadedId() {
-  return state.connector && !state.folderDirty ? state.connector.id : state.pickedId;
+  return state.connector && !state.folderDirty ? state.connector.id : null;
 }
 
 function renderRun() {
   if (!runPanel || !state.run) return;
   const [org, site] = orgSite().split('/');
-  const jobs = jobStore.list();
-  const cont = continueState({ jobs, connectorId: loadedId(), phase: state.run.phase });
+  const id = loadedId();
+  const entry = id ? jobStore.get(id) : null;
   runPanel.render(state.run, {
-    showContinue: cont.visible,
-    canContinue: cont.enabled,
-    hasJob: Boolean(state.job),
-    savedJobs: describeSavedJobs({ jobs, connectorId: loadedId() }),
+    connectorText: state.connector ? '' : connectorSavedNote({ jobs: jobStore.list() }),
+    jobSaved: entry ? { id, text: runSavedNote({ id, entry }) } : null,
     org,
     site,
   });
@@ -208,23 +209,27 @@ function currentCounts() {
   return Object.values(state.fetched).flat().filter((it) => it.content !== undefined).length;
 }
 
+function renderLoadWarnings() {
+  const box = $('load-warnings');
+  if (!box) return;
+  const warnings = state.connector ? state.steps.load?.warnings ?? [] : [];
+  box.hidden = !warnings.length;
+  box.textContent = '';
+  warnings.forEach((w) => box.append(el('div', { textContent: w })));
+}
+
 function refreshSteps() {
   const enabled = enablement({
-    filesChosen: state.filesChosen,
     connector: state.connector,
     job: state.job,
     fetchedCount: currentCounts(),
     setupStatus: state.steps.setup?.status,
     setupMissingSources: state.setup?.model.missingSources ?? 0,
   });
-  const statuses = Object.fromEntries(STEPS.map((s) => [s.id, state.steps[s.id]?.status ?? 'idle']));
-  const next = nextStep(statuses);
-  STEPS.forEach(({ id }) => {
-    const view = stepViews[id];
+  Object.entries(stepViews).forEach(([id, view]) => {
     const st = state.steps[id] ?? { status: 'idle' };
     view.badge.textContent = STATUS_LABELS[st.status];
     view.badge.className = `tt-badge tt-badge-${st.status}`;
-    view.section.classList.toggle('tt-next', id === next);
     view.section.querySelectorAll('button[data-step]').forEach((b) => {
       b.disabled = state.running || !enabled[id].enabled || st.status === 'running';
     });
@@ -239,8 +244,8 @@ function refreshSteps() {
     view.warning.hidden = !st.warnings?.length;
     view.warning.textContent = '';
     (st.warnings ?? []).forEach((w) => view.warning.append(el('div', { textContent: w })));
-    view.next.hidden = id !== next;
   });
+  renderLoadWarnings();
 }
 
 function stepError(step) {
@@ -318,25 +323,13 @@ function renderOptionHelp() {
 
 function renderSummary() {
   const box = $('load-summary');
-  box.textContent = '';
   box.hidden = !state.connector;
+  box.textContent = state.connector ? connectorSummaryLine(state.connector.manifest) : '';
   const authBox = $('auth-help');
   authBox.hidden = !state.connector;
-  if (!state.connector) return;
-  const sum = summarizeManifest(state.connector.manifest);
-  const rows = [
-    ['id', sum.id],
-    ['version', sum.version],
-    ['sdkContractVersion', sum.sdkContractVersion],
-    ['egressHosts', sum.egressHosts.join(', ') || '(none)'],
-    ['auth profile', sum.authProfile ?? '(none)'],
-    ['capabilities', JSON.stringify(sum.capabilities)],
-    ['required options', sum.requiredOptions.join(', ') || '(none)'],
-  ];
-  const dl = el('dl');
-  rows.forEach(([k, v]) => dl.append(el('dt', { textContent: k }), el('dd', { textContent: String(v) })));
-  box.append(dl);
-  authBox.textContent = headerHelpText(state.connector.manifest, stubSuppressed());
+  if (state.connector) {
+    authBox.textContent = headerHelpText(state.connector.manifest, stubSuppressed());
+  }
   renderOptionHelp();
 }
 
@@ -387,6 +380,7 @@ async function loadFrom(url) {
   if (result.error) {
     state.connector = null;
     renderSummary();
+    renderRun();
     return { error: result.error };
   }
   state.connector = result.connector;
@@ -395,6 +389,7 @@ async function loadFrom(url) {
   renderSummary();
   state.steps.load = { status: 'ok' };
   refreshLoadWarnings();
+  renderRun();
   return { connector: result.connector };
 }
 
@@ -444,38 +439,54 @@ function setupInputs() {
   return { org: s.org.trim(), site: s.site.trim() };
 }
 
-function renderSetup() {
-  const rows = $('setup-rows');
-  const plan = $('setup-plan');
-  const run = $('setup-run');
-  rows.textContent = '';
-  plan.textContent = '';
-  const { setup } = state;
-  run.disabled = state.running || !setup?.plan.length;
-  if (!setup) return;
-  setup.model.rows.forEach((r) => rows.append(el(
-    'li',
-    { className: `tt-setup-${r.level}` },
-    r.url ? el('a', {
-      href: r.url, target: '_blank', rel: 'noopener', textContent: r.label,
-    }) : el('span', { textContent: r.label }),
-    el('span', { textContent: ` ${r.text}` }),
-  )));
-  const lines = setupPlanLines({ ...setupInputs(), plan: setup.plan });
-  plan.append(el('strong', { textContent: lines.length ? 'Set up will write, never overwriting:' : 'Set up has nothing to write.' }));
-  lines.forEach((line) => plan.append(el('div', { textContent: line })));
+function renderSite() {
+  const box = $('site-status');
+  box.textContent = '';
+  if (!state.setup) {
+    box.append(el('div', { className: 'tt-status tt-status-info', textContent: 'Checking…' }));
+    return;
+  }
+  state.setup.model.rows.forEach((r) => {
+    const row = el(
+      'div',
+      { className: `tt-status tt-status-${r.level}` },
+      el('span', { className: 'tt-status-icon', textContent: STATUS_ICONS[r.level] }),
+      el('span', { textContent: r.text }),
+    );
+    if (r.action === 'create-dnt') {
+      row.append(el('button', {
+        id: 'create-dnt',
+        type: 'button',
+        textContent: 'Create DNT config',
+        disabled: state.running,
+        onclick: (e) => {
+          e.currentTarget.disabled = true;
+          // eslint-disable-next-line no-use-before-define
+          createDnt();
+        },
+      }));
+    }
+    if (r.hint) row.append(el('small', { className: 'tt-hint', textContent: r.hint }));
+    box.append(row);
+  });
 }
 
 function resetSetup() {
+  clearTimeout(siteTimer);
+  siteGeneration.next();
   state.setup = null;
   state.dntConfig = {};
   state.steps.setup = { status: 'idle' };
-  if (stepViews.setup) renderSetup();
+  renderSite();
   refreshSteps();
 }
 
 async function doSetup() {
   const i = setupInputs();
+  const generation = siteGeneration.next();
+  state.setup = null;
+  state.dntConfig = {};
+  renderSite();
   setStep('setup', 'running');
   log('call:setup', i);
   let check;
@@ -487,49 +498,47 @@ async function doSetup() {
       samples,
     });
   } catch (e) {
-    const error = { code: 'app-error', message: e.message };
-    failStep('setup', error);
-    return { error };
+    check = { error: { code: 'app-error', message: e.message } };
   }
-  if (check.error) {
-    state.setup = null;
-    state.dntConfig = {};
-    renderSetup();
-    failStep('setup', check.error);
-    return { error: check.error };
+  if (!siteGeneration.isCurrent(generation)) {
+    log('stale-response', { call: 'setup' });
+    return { stale: true };
   }
-  const model = setupModel({ org: i.org, site: i.site, check });
-  state.dntConfig = effectiveDntConfig(check);
-  state.setup = { check, model, plan: setupPlan({ check, samples }) };
-  log('result:setup', { status: model.status, rows: model.rows.map((r) => `${r.level} ${r.label}: ${r.text}`) });
-  renderSetup();
-  if (model.error) {
-    failStep('setup', model.error);
-    return { error: model.error };
-  }
-  setStep('setup', model.status, { warnings: model.warnings });
-  return { model };
+  const model = siteStatusModel({ check });
+  if (!check.error) state.dntConfig = effectiveDntConfig(check);
+  state.setup = { check, model };
+  log('result:setup', { status: model.status, rows: model.rows.map((r) => `${r.level}: ${r.text}`) });
+  renderSite();
+  setStep('setup', model.status, model.error ? { error: model.error } : {});
+  return model.error ? { error: model.error } : { model };
 }
 
-async function doSetupApply() {
-  if (!state.setup?.plan.length) return { created: [] };
+async function applyPlan(plan) {
   const i = setupInputs();
-  setStep('setup', 'running');
   let res;
   try {
     res = await applySetup({
-      source: core.source, org: i.org, site: i.site, plan: state.setup.plan, log,
+      source: core.source, org: i.org, site: i.site, plan, log,
     });
   } catch (e) {
     res = { error: { code: 'app-error', message: e.message } };
   }
   log('result:setup-apply', res);
-  if (res.error) {
-    failStep('setup', res.error);
-    return res;
+  return res;
+}
+
+async function createDnt() {
+  const plan = state.setup ? dntPlan({ check: state.setup.check }) : [];
+  if (plan.length) {
+    const res = await applyPlan(plan);
+    if (res.error) report('setup', res.error);
   }
-  const after = await doSetup();
-  return after.error ? after : { created: res.created };
+  await doSetup();
+}
+
+function scheduleSiteCheck() {
+  clearTimeout(siteTimer);
+  siteTimer = setTimeout(doSetup, SITE_DEBOUNCE_MS);
 }
 
 function renderJob() {
@@ -841,18 +850,21 @@ async function doWriteAll() {
 }
 
 function field(id, label, help, multiline) {
-  const input = el(multiline ? 'textarea' : 'input', { id, rows: 4 });
+  const input = el(multiline ? 'textarea' : 'input', { id, rows: 2 });
   if (!multiline) input.type = 'text';
   input.value = saved[id] ?? defaults[id];
   input.addEventListener('input', () => {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings()));
-    if (id === 'org' || id === 'site') $('intro-target').textContent = orgSite();
     if (id === 'options') refreshLoadWarnings();
     if (id === 'targets') renderFetchButtons();
-    if (['org', 'site'].includes(id)) resetSetup();
+    if (['org', 'site'].includes(id)) {
+      resetSetup();
+      scheduleSiteCheck();
+    }
   });
   const extra = id === 'options' ? [el('small', { id: 'options-help', hidden: true })] : [];
-  return el('label', { className: 'tt-field' }, el('span', { textContent: label }), input, el('small', { textContent: help }), ...extra);
+  const note = help ? [el('small', { textContent: help })] : [];
+  return el('label', { className: `tt-field tt-field-${id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}` }, el('span', { textContent: label }), input, ...note, ...extra);
 }
 
 function headersField() {
@@ -874,31 +886,28 @@ function headersField() {
   });
   return el(
     'label',
-    { className: 'tt-field' },
-    el('span', { textContent: 'Extra egress headers (JSON)' }),
+    { className: 'tt-field tt-field-headers' },
+    el('span', { textContent: 'Credentials: egress headers as JSON (this tab only, never logged)' }),
     input,
     el('small', { id: 'auth-help', hidden: true }),
-    el('small', { textContent: 'Requests go straight from your browser, so the vendor API must allow CORS. Kept for this tab only; never logged.' }),
+    el('small', { textContent: 'Requests go straight from your browser, so the vendor API must allow CORS.' }),
     error,
   );
 }
 
 function stepSection(id, title, help, controls, ...extra) {
   const badge = el('span', { className: 'tt-badge' });
-  const next = el('span', { className: 'tt-next-flag', textContent: 'next', hidden: true });
   const view = {
     badge,
-    next,
     reason: el('p', { className: 'tt-reason' }),
     error: el('div', { className: 'tt-step-error', hidden: true }),
     warning: el('div', { className: 'tt-step-warning', hidden: true }),
     result: el('pre', { className: 'tt-result', hidden: true }),
   };
-  const index = STEPS.findIndex((s) => s.id === id) + 1;
   view.section = el(
     'section',
     { className: 'tt-step', id: `step-${id}` },
-    el('h2', {}, `${index}. ${title}`, badge, next),
+    el('h3', {}, title, badge),
     el('p', { className: 'tt-help', textContent: help }),
     ...extra,
     el('div', { className: 'tt-controls' }, ...controls),
@@ -911,66 +920,60 @@ function stepSection(id, title, help, controls, ...extra) {
   return view.section;
 }
 
-function settingsSection(stubBox) {
-  const stub = el('label', { className: 'tt-check' }, stubBox, ' Stub vendor');
-  return el(
-    'section',
-    { className: 'tt-settings' },
-    el('h2', { textContent: 'Settings' }),
+const card = (num, title, ...kids) => el(
+  'section',
+  { className: 'tt-card' },
+  el('h2', {}, el('span', { className: 'tt-num', textContent: num }), title),
+  ...kids,
+);
+
+function siteCard() {
+  return card(
+    '1',
+    'Site',
+    el('div', { className: 'tt-row' }, field('org', 'Org', ''), field('site', 'Site', '')),
+    el('div', { id: 'site-status', className: 'tt-status-list' }),
+    el('p', { className: 'tt-help', textContent: 'Test pages go to /drafts/translation-tester/<connector>/<lang>/.' }),
+  );
+}
+
+function connectorCard() {
+  const stubBox = el('input', { id: 'stub', type: 'checkbox' });
+  stubBox.addEventListener('change', () => {
+    stubTouched = true;
+    renderSummary();
+    refreshLoadWarnings();
+  });
+  return card(
+    '2',
+    'Connector',
+    runPanel.connectorNote,
+    runPanel.folder,
+    el('p', { id: 'load-summary', className: 'tt-summary', hidden: true }),
+    el('div', { id: 'load-warnings', className: 'tt-note', hidden: true }),
     el(
       'div',
-      { className: 'tt-settings-grid' },
-      field('sourceLang', 'Source language', 'Language of the source copies.'),
-      field('targets', 'Target languages (comma)', 'Languages to translate into, for example de,fr.'),
-      field('limitMin', 'Time limit (minutes)', 'Run pauses with a Continue button after polling this long.'),
-      field('options', 'Connector options JSON', 'Passed to every connector call. Required options are listed under Load.', true),
+      { className: 'tt-stack' },
+      field('options', 'Options (connector options JSON)', '', true),
       headersField(),
+      el(
+        'label',
+        { className: 'tt-check' },
+        stubBox,
+        ' Stub vendor (sample connector only): answers api.sample.example.com in the browser. Its jobs live in memory, so they cannot be resumed after a reload.',
+      ),
     ),
-    stub,
-    el('small', { className: 'tt-help', textContent: 'Only for the sample connector: answers api.sample.example.com in the browser. The stub keeps jobs in memory, so a stub job cannot be resumed after a reload.' }),
   );
 }
 
 function singleSteps(btn) {
-  const setupRun = el('button', {
-    id: 'setup-run', type: 'button', textContent: 'Set up', disabled: true, onclick: () => doSetupApply(),
-  });
-  const setup = stepSection(
-    'setup',
-    'Setup',
-    'Creates the sample pages (page.html, data.json) and an optional DNT config in {org}/{site}. Never overwrites. Changing org or site resets this step.',
-    [btn('setup', 'Check', doSetup), setupRun],
-    el(
-      'div',
-      { className: 'tt-setup-fields' },
-      field('org', 'Org', 'DA org for all test pages.'),
-      field('site', 'Site', 'DA site for all test pages.'),
-      field('title', 'Title', 'Job title sent to the vendor.'),
-    ),
-    el('ul', { id: 'setup-rows', className: 'tt-setup' }),
-    el('div', { id: 'setup-plan', className: 'tt-help' }),
-  );
   const sections = [
-    stepSection(
-      'load',
-      'Load',
-      'Loads the connector from the folder chosen at the top. Rebuilt? Choose the folder again and Load, no page reload needed.',
-      [btn('load', 'Load', doLoadFiles)],
-      el('div', { id: 'load-summary', className: 'tt-summary', hidden: true }),
-    ),
     stepSection('languages', 'Languages', 'Asks the connector which language pairs the vendor supports.', [btn('languages', 'Languages', () => doLanguages())]),
     stepSection(
       'submit',
       'Submit',
       'Copies the source files from /drafts/translation-tester/source/ to /drafts/translation-tester/<connector-id>/<source>/ and sends them to the connector.',
-      [btn('submit', 'Submit', () => confirmReplace(state.connector?.id) && doSubmit()), el('button', {
-        type: 'button',
-        textContent: 'Clear job',
-        onclick: () => {
-          submitGeneration.next();
-          if (state.job) discardJob(jobConnectorId(state.job));
-        },
-      })],
+      [btn('submit', 'Submit', () => confirmReplace(state.connector?.id) && doSubmit())],
     ),
     stepSection('status', 'Status', 'Asks the connector how the job is going. Auto-poll repeats every 10 s until all items are settled.', [
       btn('status', 'Status', () => doStatus()),
@@ -981,7 +984,34 @@ function singleSteps(btn) {
       btn('write', 'Write all', doWriteAll),
     ], el('div', { id: 'write-items' })),
   ];
-  return [setup, el('details', { className: 'tt-details tt-single' }, el('summary', { textContent: 'Run single steps' }), ...sections)];
+  return [
+    ...sections,
+    el('section', { className: 'tt-job' }, el('h3', { textContent: 'Current job' }), el('div', { id: 'job-panel' })),
+  ];
+}
+
+function runCard(btn) {
+  return card(
+    '3',
+    'Run',
+    runPanel.jobNote,
+    el(
+      'div',
+      { className: 'tt-stack' },
+      field('sourceLang', 'From (source language)', ''),
+      field('targets', 'To (target languages, comma separated)', ''),
+    ),
+    runPanel.controls,
+    runPanel.progress,
+    el(
+      'details',
+      { className: 'tt-more' },
+      el('summary', { textContent: 'More: title, poll limit, single steps' }),
+      field('title', 'Title', 'Job title sent to the vendor.'),
+      field('limitMin', 'Poll limit (minutes)', 'Run pauses with a Continue button after polling this long.'),
+      ...singleSteps(btn),
+    ),
+  );
 }
 
 function build() {
@@ -990,20 +1020,10 @@ function build() {
     b.dataset.step = step;
     return b;
   };
-  const stubBox = el('input', { id: 'stub', type: 'checkbox' });
-  stubBox.addEventListener('change', () => {
-    stubTouched = true;
-    renderSummary();
-    refreshLoadWarnings();
-  });
-  $('run-root').append(runPanel.element);
-  $('app').append(
-    settingsSection(stubBox),
-    ...singleSteps(btn),
-    el('section', { className: 'tt-job' }, el('h2', { textContent: 'Current job' }), el('div', { id: 'job-panel' })),
-  );
+  $('app').append(siteCard(), connectorCard(), runCard(btn));
   renderFetchButtons();
   renderJob();
+  renderSite();
   refreshSteps();
 }
 
@@ -1015,13 +1035,17 @@ const runSteps = {
   savedWrite: ({ id, lang }) => savedWrite(jobStore.get(jobConnectorId(state.job)), lang, id),
   async setup() {
     const checked = await doSetup();
-    if (checked.error) return checked;
-    const applied = await doSetupApply();
+    if (checked.error || checked.stale) return checked;
+    const plan = samplesPlan({ check: state.setup.check, samples });
+    if (!plan.length) return { summary: 'all sample files exist', details: [] };
+    const applied = await applyPlan(plan);
     if (applied.error) return applied;
-    const created = applied.created ?? [];
+    const after = await doSetup();
+    if (after.error || after.stale) return after;
+    const { created } = applied;
     return {
-      summary: created.length ? `created ${created.length} file${created.length === 1 ? '' : 's'}` : 'all sample files exist',
-      details: [...created, ...state.setup.model.warnings],
+      summary: `created ${created.length} file${created.length === 1 ? '' : 's'}`,
+      details: created,
     };
   },
   async load() {
@@ -1047,7 +1071,7 @@ const runSteps = {
   languages: () => doLanguages(),
   submit: ({ isActive }) => doSubmit(isActive),
   async status({ isActive }) {
-    if (!state.job) return { error: { code: 'setup-required', message: 'There is no job to check: press Run or choose New job' } };
+    if (!state.job) return { error: { code: 'setup-required', message: 'There is no job to check: press Run to start one' } };
     const res = await doStatus(isActive);
     if (!res) return { stale: true };
     if (res.error) {
@@ -1093,24 +1117,28 @@ function onRunState(snap) {
   renderBanner();
   renderRun();
   refreshSteps();
-  if (stepViews.setup) renderSetup();
+  renderSite();
+  ['org', 'site'].forEach((id) => { $(id).disabled = state.running; });
 }
 
-function onFolder(files) {
+async function onFolder(files) {
   state.pickedFiles = files;
   state.folderDirty = true;
-  state.pickedId = null;
-  const found = findConnectorFiles(files);
-  state.filesChosen = !found.error;
-  if (!found.error) {
-    peekConnectorId(found.manifestFile).then((id) => {
-      if (state.pickedFiles !== files) return;
-      state.pickedId = id;
-      renderRun();
-    });
+  runPanel.setFolderNote('Loading…');
+  const res = await doLoadFiles();
+  if (state.pickedFiles !== files) return;
+  if (res.error) {
+    state.connector = null;
+    renderSummary();
+    runPanel.setFolderNote(res.error.message, true);
+  } else {
+    runPanel.setFolderNote(`Loaded connector.js from ${res.location}/`);
+    if (state.banner?.step === 'load') {
+      state.banner = null;
+      renderBanner();
+    }
   }
   renderRun();
-  runPanel.setFolderNote(found.error ? found.error.message : `Found connector.js in ${found.location}/`, Boolean(found.error));
   refreshSteps();
 }
 
@@ -1126,17 +1154,13 @@ function adoptSaved(id) {
     if (value !== undefined) $(name).value = value;
   });
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings()));
-  $('intro-target').textContent = orgSite();
   setJob(entry.job);
   Object.entries(entry.progress.writes).forEach(([key, record]) => {
     state.written[key] = record;
   });
   renderFetchButtons();
   renderJob();
-  if (changed) {
-    resetSetup();
-    doSetup();
-  }
+  if (changed) doSetup();
   return true;
 }
 
@@ -1147,6 +1171,7 @@ function startRun(fresh) {
   state.continuing = !fresh;
   $('autopoll').checked = false;
   clearTimeout(state.timer);
+  clearTimeout(siteTimer);
   submitGeneration.next();
   if (fresh) {
     if (id) jobStore.remove(id);
@@ -1158,11 +1183,6 @@ function startRun(fresh) {
 function stopRun() {
   submitGeneration.next();
   runner.stop();
-}
-
-function newJob() {
-  submitGeneration.next();
-  if (state.job) discardJob(jobConnectorId(state.job));
 }
 
 function showNoContext() {
@@ -1238,7 +1258,6 @@ function start() {
     onRun: () => startRun(true),
     onContinue: () => startRun(false),
     onStop: stopRun,
-    onNewJob: newJob,
     onDiscard: (id) => {
       submitGeneration.next();
       discardJob(id);
@@ -1248,10 +1267,8 @@ function start() {
   build();
   renderRun();
   doSetup();
-  $('intro-target').textContent = orgSite();
 }
 
-$('intro-target').textContent = orgSite();
 const sdk = await Promise.race([
   DA_SDK,
   new Promise((resolve) => { setTimeout(() => resolve(null), SDK_TIMEOUT_MS); }),

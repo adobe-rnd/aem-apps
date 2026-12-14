@@ -18,7 +18,7 @@ import { daEditUrl } from './util.js';
 const ICONS = {
   pending: '○', running: '', ok: '✓', failed: '✗', paused: '⏸', skipped: '–', stopped: '■',
 };
-const HELP = "Choose your connector's dist folder (connectors/<id>/dist) or the connector folder. Chrome asks to 'upload' — files stay in your browser. Rebuilt? Choose it again.";
+const BUILD_HINT = 'Build first: npm run build -w connectors/<id> in aem-translation-connectors. Chrome asks to "upload": the files stay in your browser.';
 
 const el = (tag, props = {}, ...kids) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -27,32 +27,37 @@ const el = (tag, props = {}, ...kids) => {
 };
 
 export default function createRunPanel({
-  onFolder, onRun, onContinue, onStop, onNewJob, onDiscard,
+  onFolder, onRun, onContinue, onStop, onDiscard,
 }) {
-  const input = el('input', { id: 'connector-folder', type: 'file', multiple: true });
-  input.setAttribute('webkitdirectory', '');
-  input.addEventListener('change', () => onFolder([...input.files]));
-  const note = el('small', { className: 'tt-folder-note' });
-  const button = (text, fn, id) => el('button', {
-    id, type: 'button', textContent: text, onclick: fn,
+  const input = el('input', {
+    id: 'connector-folder', type: 'file', multiple: true, hidden: true,
   });
-  const run = button('Run', onRun, 'run');
-  const resume = button('Continue', onContinue, 'continue');
+  input.setAttribute('webkitdirectory', '');
+  input.addEventListener('change', () => {
+    const files = [...input.files];
+    input.value = '';
+    onFolder(files);
+  });
+  const note = el('small', { className: 'tt-folder-note' });
+  const button = (text, fn, id, className = '') => el('button', {
+    id, type: 'button', textContent: text, onclick: fn, className,
+  });
+  const choose = button('Choose dist folder…', () => input.click(), 'choose-folder');
+  const run = button('Run', onRun, 'run', 'tt-primary');
   const stop = button('Stop', onStop, 'stop');
-  const newJob = button('New job', onNewJob, 'new-job');
+  const resume = button('Continue', onContinue, 'continue');
+  const discard = button('Discard', () => onDiscard(discard.dataset.id), 'discard');
+  const connectorNote = el('div', { className: 'tt-note', hidden: true });
+  const jobText = el('span');
+  const jobNote = el('div', { className: 'tt-note tt-job-note', hidden: true }, jobText, resume, discard);
   const message = el('p', { className: 'tt-run-note', hidden: true });
-  const saved = el('div', { className: 'tt-saved', hidden: true });
   const list = el('ol', { className: 'tt-checklist' });
   const done = el('div', { className: 'tt-run-done', hidden: true });
-  const element = el(
-    'section',
-    { className: 'tt-run' },
-    el('label', { className: 'tt-field' }, el('span', { textContent: 'Connector folder' }), input, el('small', { textContent: HELP }), note),
-    saved,
-    el('div', { className: 'tt-controls tt-run-controls' }, run, resume, stop, newJob),
-    message,
-    list,
-    done,
+  const folder = el(
+    'div',
+    { className: 'tt-folder' },
+    el('div', { className: 'tt-controls' }, choose, input, el('small', { textContent: BUILD_HINT })),
+    note,
   );
 
   function stageRow(stage) {
@@ -91,48 +96,36 @@ export default function createRunPanel({
     done.append(links);
   }
 
-  function renderSaved({ rows, messages }, disabled) {
-    saved.textContent = '';
-    saved.hidden = !rows.length;
-    if (!rows.length) return;
-    const jobs = el('ul', { className: 'tt-saved-list' });
-    rows.forEach((r) => {
-      const discard = el('button', {
-        type: 'button', textContent: 'Discard', disabled, onclick: () => onDiscard(r.id),
-      });
-      discard.dataset.id = r.id;
-      jobs.append(el(
-        'li',
-        {},
-        el('strong', { textContent: r.id }),
-        el('span', { textContent: ` started ${r.started}: ${r.progress}` }),
-        discard,
-      ));
-    });
-    saved.append(el('h3', { textContent: 'Saved jobs' }), jobs);
-    messages.forEach((text) => saved.append(el('p', { className: 'tt-saved-note', textContent: text })));
-  }
-
   return {
-    element,
+    connectorNote,
+    folder,
+    jobNote,
+    controls: el('div', { className: 'tt-controls tt-run-controls' }, run, stop),
+    progress: el('div', {}, message, list, done),
     setFolderNote(text, isError = false) {
       note.textContent = text;
       note.classList.toggle('tt-field-error', isError);
     },
     render(snap, {
-      showContinue, canContinue, hasJob, org, site, savedJobs,
+      connectorText, jobSaved, org, site,
     }) {
       const running = snap.phase === 'running';
-      renderSaved(savedJobs, running);
+      connectorNote.hidden = !connectorText;
+      connectorNote.textContent = connectorText;
+      jobNote.hidden = !jobSaved;
+      if (jobSaved) {
+        jobText.textContent = jobSaved.text;
+        discard.dataset.id = jobSaved.id;
+      }
+      resume.disabled = running;
+      discard.disabled = running;
+      choose.disabled = running;
       run.disabled = running;
-      resume.hidden = !showContinue;
-      resume.disabled = running || !canContinue;
       stop.disabled = !running;
-      newJob.disabled = running || !hasJob;
       message.hidden = !snap.note && snap.phase !== 'stopped';
       message.textContent = snap.phase === 'stopped' ? 'Stopped' : snap.note;
       list.textContent = '';
-      if (snap.phase !== 'idle') snap.stages.forEach((s) => list.append(stageRow(s)));
+      if (snap.phase !== 'idle') snap.stages.forEach((st) => list.append(stageRow(st)));
       renderDone(snap, { org, site });
     },
   };

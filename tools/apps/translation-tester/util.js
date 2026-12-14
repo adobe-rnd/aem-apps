@@ -76,15 +76,6 @@ export function createGeneration() {
   };
 }
 
-export async function peekConnectorId(file) {
-  try {
-    const { id } = JSON.parse(await file.text());
-    return typeof id === 'string' && id ? id : null;
-  } catch {
-    return null;
-  }
-}
-
 const CONNECTOR_FILES = ['connector.json', 'connector.js'];
 
 export function findConnectorFiles(fileList = []) {
