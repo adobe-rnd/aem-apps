@@ -16,49 +16,43 @@
 import { AEM_API } from './hosts.js';
 import { NOT_FOUND } from './http-status.js';
 import { memoRetry } from './memo.js';
+import { isRateLimited, pacedAemApiFetch } from '../../../shared/hlx6.js';
 
 const HLX_ADMIN = 'https://admin.hlx.page';
 
-// Every source bus request is preflighted, and a browser counts the preflight too.
-const REQUEST_COST = 2;
-
-// The site of a request to the Helix 6 API, `/{org}/{site}`: api.aem.live rate-limits per site.
-function siteOf(url) {
-  const { origin, pathname } = new URL(url);
-  if (origin !== AEM_API) return undefined;
-  const [, org, sites, site] = pathname.split('/');
-  return sites === 'sites' && org && site ? `/${org}/${site}` : undefined;
-}
-
-/**
- * `rateLimit`: nx2's utils/rate-limit.js (`{ createLimiter, withRetry }`), or a promise of it.
- * It paces the requests of each Helix 6 site, waits out a 429 (or the TypeError of a rejected
- * preflight) and retries. Without it (or when it doesn't load), requests aren't paced.
- */
 // eslint-disable-next-line import/prefer-default-export
-export function createDaApi(sdk, { rateLimit } = {}) {
+export function createDaApi(sdk, { onPause } = {}) {
   const connection = Promise.resolve(sdk).then(({ actions }) => ({ daFetch: actions.daFetch }));
-  const limits = Promise.resolve(rateLimit).catch(() => undefined);
-  const limiters = new Map();
-
-  async function paced(url, send) {
-    const site = siteOf(url);
-    const nx = site && await limits;
-    if (!nx) return send();
-    if (!limiters.has(site)) limiters.set(site, nx.createLimiter());
-    return nx.withRetry(send, { limit: limiters.get(site), cost: REQUEST_COST });
-  }
+  const waiting = new Set();
 
   // Resolves to the response, or undefined when the request fails before one.
   async function request(url, opts = {}) {
     const { daFetch } = await connection;
     // As nx2 does, the AEM admin APIs get the full referrer.
-    const privileged = [HLX_ADMIN, AEM_API].includes(new URL(url).origin);
-    const send = () => daFetch(url, privileged ? { ...opts, referrerPolicy: 'unsafe-url' } : opts);
+    const { origin, pathname } = new URL(url);
+    const privileged = [HLX_ADMIN, AEM_API].includes(origin);
+    const options = privileged ? { ...opts, referrerPolicy: 'unsafe-url' } : opts;
+    const sourceBus = origin === AEM_API && /^\/[^/]+\/sites\/[^/]+\//.test(pathname);
+    const pending = {};
+    const onWait = (ms) => {
+      if (!ms) {
+        waiting.delete(pending);
+      } else {
+        const notify = waiting.size === 0;
+        waiting.add(pending);
+        if (notify) onPause?.();
+      }
+    };
     try {
-      return await paced(url, send);
+      if (!sourceBus) return await daFetch(url, options);
+      const response = await pacedAemApiFetch(daFetch, url, options, { onWait });
+      // daFetch hides failed preflights in synthetic 500s. Surface the same busy result as 429.
+      return isRateLimited(response) && response.status !== 429
+        ? new Response(null, { status: 429 }) : response;
     } catch {
       return undefined;
+    } finally {
+      waiting.delete(pending);
     }
   }
 

@@ -13,10 +13,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { describe, it } from 'node:test';
+import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
 import { createFakeSdk, status } from './helpers/fake-sdk.js';
+import fakeApiClock from '../../../../fixtures/api-clock.js';
+
+beforeEach(fakeApiClock);
 
 describe('createDaApi isHlx6', () => {
   const SITE = { org: 'acme', site: 'web' };
@@ -82,38 +85,100 @@ describe('createDaApi request', () => {
     assert.equal(await request('https://admin.da.live/source/acme/web/b.html'), undefined);
   });
 
-  it('paces each Helix 6 site through nx2\'s rate limiter, and nothing else', async () => {
-    const paced = [];
-    const rateLimit = {
-      createLimiter: () => ({ id: paced.length }),
-      withRetry: async (task, { limit, cost }) => {
-        paced.push({ limit, cost });
-        return task();
-      },
-    };
+  it('paces each Helix 6 site independently, and nothing else', async (test) => {
+    const clock = fakeApiClock(test);
     const fake = createFakeSdk();
-    const { request } = createDaApi(fake.sdk, { rateLimit: Promise.resolve(rateLimit) });
+    const { request } = createDaApi(fake.sdk);
+    const started = clock.now();
     await request('https://api.aem.live/acme/sites/web/source/a.json');
     await request('https://api.aem.live/acme/sites/web/source/b.json', { method: 'POST' });
+    const paced = clock.now();
     await request('https://api.aem.live/acme/sites/blog/source/a.json');
     await request('https://admin.da.live/source/acme/web/a.html');
     await request('https://admin.hlx.page/preview/acme/web/main/a');
     assert.equal(fake.calls.length, 5);
-    assert.equal(paced.length, 3);
-    assert.ok(paced.every(({ cost }) => cost === 2));
-    assert.equal(paced[0].limit, paced[1].limit);
-    assert.notEqual(paced[0].limit, paced[2].limit);
+    assert.equal(paced - started, 250);
+    assert.equal(clock.now(), paced);
   });
 
-  it('resolves undefined when the retries give up, and sends unpaced when nx2 doesn\'t load', async () => {
-    const fake = createFakeSdk();
-    const giveUp = {
-      createLimiter: () => ({}),
-      withRetry: async () => { throw new TypeError('Failed to fetch'); },
-    };
+  it('retries the SDK synthetic 500 after a rejected preflight', async () => {
     const url = 'https://api.aem.live/acme/sites/web/source/a.json';
-    assert.equal(await createDaApi(fake.sdk, { rateLimit: giveUp }).request(url), undefined);
-    const unloaded = createDaApi(fake.sdk, { rateLimit: Promise.reject(new Error('offline')) });
-    assert.equal((await unloaded.request(url)).status, 404);
+    let attempts = 0;
+    const fake = createFakeSdk({
+      routes: {
+        [`GET ${url}`]: () => {
+          attempts += 1;
+          return new Response(null, { status: attempts === 1 ? 500 : 200 });
+        },
+      },
+    });
+    assert.equal((await createDaApi(fake.sdk).request(url)).status, 200);
+    assert.equal(attempts, 2);
+  });
+
+  it('surfaces exhausted network retries as a busy response', async () => {
+    const url = 'https://api.aem.live/acme/sites/web/source/a.json';
+    const fake = createFakeSdk({ routes: { [`GET ${url}`]: status(500) } });
+    assert.equal((await createDaApi(fake.sdk).request(url)).status, 429);
+    assert.equal(fake.requests().length, 2);
+  });
+
+  it('does not retry a write after an ambiguous SDK network failure', async () => {
+    const url = 'https://api.aem.live/acme/sites/web/source/a.json';
+    const fake = createFakeSdk({ routes: { [`POST ${url}`]: status(500) } });
+    assert.equal((await createDaApi(fake.sdk).request(url, { method: 'POST' })).status, 429);
+    assert.equal(fake.requests().length, 1);
+  });
+
+  it('retries an explicit 429 on a write', async () => {
+    const url = 'https://api.aem.live/acme/sites/web/source/a.json';
+    let attempts = 0;
+    const fake = createFakeSdk({
+      routes: {
+        [`POST ${url}`]: () => {
+          attempts += 1;
+          return new Response(null, { status: attempts === 1 ? 429 : 201 });
+        },
+      },
+    });
+    assert.equal((await createDaApi(fake.sdk).request(url, { method: 'POST' })).status, 201);
+    assert.equal(attempts, 2);
+  });
+
+  it('leaves legacy network failures unchanged and unpaced', async (test) => {
+    const clock = fakeApiClock(test);
+    const url = 'https://admin.da.live/source/acme/web/a.html';
+    const fake = createFakeSdk({ routes: { [`GET ${url}`]: status(500) } });
+    assert.equal((await createDaApi(fake.sdk).request(url)).status, 500);
+    assert.equal(fake.requests().length, 1);
+    assert.deepEqual(clock.sleeps, []);
+  });
+
+  it('notifies once when concurrent reads wait for a busy site', async () => {
+    const url = 'https://api.aem.live/acme/sites/web/source/a.json';
+    let attempts = 0;
+    let notices = 0;
+    const fake = createFakeSdk({
+      routes: {
+        [`GET ${url}`]: () => {
+          attempts += 1;
+          return new Response(null, { status: attempts === 1 ? 429 : 200 });
+        },
+      },
+    });
+    const { request } = createDaApi(fake.sdk, { onPause: () => { notices += 1; } });
+    const responses = await Promise.all([request(url), request(url)]);
+    assert.deepEqual(responses.map(({ status: code }) => code), [200, 200]);
+    assert.equal(notices, 1);
+  });
+
+  it('does not notify for ordinary pacing or legacy failures', async () => {
+    let notices = 0;
+    const fake = createFakeSdk();
+    const { request } = createDaApi(fake.sdk, { onPause: () => { notices += 1; } });
+    await request('https://api.aem.live/acme/sites/web/source/a.json');
+    await request('https://api.aem.live/acme/sites/web/source/b.json');
+    await request('https://admin.da.live/source/acme/web/a.html');
+    assert.equal(notices, 0);
   });
 });

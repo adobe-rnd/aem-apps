@@ -13,12 +13,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { describe, it } from 'node:test';
+import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
 import { STORAGE_UNKNOWN, createStorage } from '../../../../../tools/apps/schema-editor/adapters/storage.js';
 import { toDocumentSchema } from '../../../../../tools/deps/da-sc-sdk/dist/index.js';
 import { createFakeSdk, json, status } from './helpers/fake-sdk.js';
+import fakeApiClock from '../../../../fixtures/api-clock.js';
+
+beforeEach(fakeApiClock);
 
 // The storage switch on Helix 6 and with an unknown backend. These tests use the switch's own
 // loaders and don't need the legacy modules, so that they also run without the legacy code

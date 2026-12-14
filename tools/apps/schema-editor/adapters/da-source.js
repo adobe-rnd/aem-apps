@@ -14,11 +14,11 @@
  * limitations under the License.
  */
 const TOO_MANY_REQUESTS = 429;
-const failure = (resp) => ({
-  error: resp?.status === TOO_MANY_REQUESTS
+const failure = (response) => ({
+  error: response?.status === TOO_MANY_REQUESTS
     ? 'The site is busy. Try again in a minute.'
     : 'Request failed.',
-  status: resp?.status,
+  status: response?.status,
 });
 const done = (resp) => (resp?.ok ? { ok: true } : failure(resp));
 

@@ -20,13 +20,11 @@ import { createDaApi } from './da-api.js';
 import { createRum } from './rum.js';
 import { createShellUrl } from './shell-url.js';
 import { createStorage } from './storage.js';
-import { getNx2 } from '../ui/shared/nx.js';
+import { createChannel } from '../core/session/bus.js';
 
-// Requests wait for the shell's DA SDK handshake and go through its token-aware fetch, paced per
-// Helix 6 site by nx2's rate limiter (api.aem.live answers 429 for a minute past its limit).
-const daApi = createDaApi(DA_SDK, {
-  rateLimit: import(`${getNx2()}/utils/rate-limit.js`),
-});
+export const requestPause = createChannel();
+// Requests use the shell's token-aware fetch and the shared Helix 6 per-site pacer.
+const daApi = createDaApi(DA_SDK, { onPause: () => requestPause.emit() });
 // One RUM sender per page load (adapters/rum.js), shared by the storage and the views.
 export const rum = createRum();
 const storage = createStorage(DA_SDK, daApi, { rum });

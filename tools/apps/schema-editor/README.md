@@ -128,6 +128,13 @@ unknown: nothing is read or written, the app shows "The storage of this site is
 not known. Try again later. Your changes are not saved." and disables New
 until a retry succeeds; the editor doesn't open the schema, so it can't save.
 
+Helix 6 requests use the repository's shared per-site pacer
+(`tools/shared/hlx6.js`), including recovery from rate-limited preflights that
+the SDK reports as synthetic network errors. Reads retry after a pause;
+writes retry explicit 429s but not ambiguous network failures. A notification
+explains when a busy site delays a request, and exhausted retries show a busy
+error. Legacy DA requests and backend-detection pings are not paced.
+
 On a Helix 6 site, the editor shows the stored file as it is: the canvas has
 the two fixed top fields `metadata` and `data` (`core/model/document.js`).
 `metadata` is defined by the specification and read-only: a reference to the SDK's shared

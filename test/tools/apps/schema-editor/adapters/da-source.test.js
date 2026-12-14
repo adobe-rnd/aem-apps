@@ -13,12 +13,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { describe, it } from 'node:test';
+import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
 import { createDaSource } from '../../../../../tools/apps/schema-editor/adapters/da-source.js';
 import { createSourceBus } from '../../../../../tools/apps/schema-editor/adapters/source-bus.js';
 import { createFakeSdk, json, status } from './helpers/fake-sdk.js';
+import fakeApiClock from '../../../../fixtures/api-clock.js';
+
+beforeEach(fakeApiClock);
 
 const BUS = 'https://api.aem.live/acme/sites/web';
 const SCHEMAS = '/acme/web/.da/forms/schemas';
