@@ -97,7 +97,7 @@ describe('createDaApi request', () => {
     await request('https://admin.da.live/source/acme/web/a.html');
     await request('https://admin.hlx.page/preview/acme/web/main/a');
     assert.equal(fake.calls.length, 5);
-    assert.equal(paced - started, 250);
+    assert.equal(paced - started, 400);
     assert.equal(clock.now(), paced);
   });
 

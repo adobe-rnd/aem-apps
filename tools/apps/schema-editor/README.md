@@ -129,7 +129,12 @@ not known. Try again later. Your changes are not saved." and disables New
 until a retry succeeds; the editor doesn't open the schema, so it can't save.
 
 Helix 6 requests use the repository's shared per-site pacer
-(`tools/shared/hlx6.js`), including recovery from rate-limited preflights that
+(`tools/shared/hlx6.js`): 5 counted requests per second, counting new URLs twice
+for their preflights. When the reported site usage reaches 70% of its limit,
+the next request waits at least a second, leaving room for other callers.
+The list appears before schema details are loaded in the background.
+Configuration reads use the default fetch cache mode so the browser can reuse
+preflights. The pacer also recovers from rate-limited preflights that
 the SDK reports as synthetic network errors. Reads retry after a pause;
 writes retry explicit 429s but not ambiguous network failures. A notification
 explains when a busy site delays a request, and exhausted retries show a busy
