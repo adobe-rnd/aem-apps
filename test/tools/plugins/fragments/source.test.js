@@ -276,7 +276,8 @@ describe('createLister (hlx6 rate limit)', () => {
     const results = await clock.run(Promise.all(['/a', '/b', '/c'].map((path) => list(path))));
 
     assert.deepEqual(results.map(({ ok }) => ok), [false, true, true]);
-    assert.deepEqual(starts, { '/a': [0, 1000, 3000, 7000], '/b': [334], '/c': [668] });
+    // The first retry waits for the next 334 ms slot after /c (668 + 334).
+    assert.deepEqual(starts, { '/a': [0, 1002, 3002, 7002], '/b': [334], '/c': [668] });
     assert.equal(pauses, 0);
     assert.deepEqual(failed, ['/a']);
   });

@@ -60,15 +60,13 @@ function toDaItem(org, repo, folderPath, item) {
 }
 
 // The source bus allows 10 requests per second per site, averaged over 10 s.
-// A new URL also costs a counted CORS preflight. Over the limit, every call of
-// the site gets a 429 for 60 s, and a 429 on the preflight surfaces as a
-// network error. The editor and other apps share the limit, so stay well below,
-// and slow down when x-ratelimit-rate (the site's requests so far in the
-// current 10 s window divided by 10, others' included) reaches 70% of the limit.
+// Over the limit, every call of the site gets a 429 for 60 s. CORS preflights
+// don't count and never get the 429. The editor and other apps share the limit,
+// so list at most 3 folders per second, and slow down when x-ratelimit-rate
+// (the site's requests so far in the current 10 s window divided by 10,
+// others' included) reaches 70% of the limit.
 const HLX6_CONCURRENCY = 4;
-const COUNTED_PER_SECOND = 6;
-const COUNTED_PER_LISTING = 2;
-const HLX6_MIN_INTERVAL_MS = Math.ceil((1000 * COUNTED_PER_LISTING) / COUNTED_PER_SECOND);
+const HLX6_MIN_INTERVAL_MS = 334;
 const SLOW_AT_SHARE = 0.7;
 const SLOW_MS = 2000;
 const PENALTY_MS = 60000;
@@ -94,8 +92,7 @@ function createLimiter(max) {
 }
 
 function getPenaltyMs(resp) {
-  if (!resp) return PENALTY_MS;
-  if (resp.status !== 429) return 0;
+  if (resp?.status !== 429) return 0;
   const seconds = parseInt(resp.headers.get('retry-after'), 10);
   return seconds > 0 ? seconds * 1000 : PENALTY_MS;
 }
@@ -171,13 +168,13 @@ export function createLister({
         // eslint-disable-next-line no-await-in-loop
         resp = await fetchFn(url, { headers });
       } catch {
-        // a 429 on the preflight
+        // a network error, retried like a 503
       }
       if (isNearLimit(resp)) nextStart = Math.max(nextStart, now() + SLOW_MS);
       const penaltyMs = getPenaltyMs(resp);
       if (penaltyMs) {
         pause(penaltyMs);
-      } else if (resp.status !== 503 || retries >= RETRY_DELAYS_MS.length) {
+      } else if ((resp && resp.status !== 503) || retries >= RETRY_DELAYS_MS.length) {
         return resp;
       } else {
         // eslint-disable-next-line no-await-in-loop
