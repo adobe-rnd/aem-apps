@@ -17,35 +17,23 @@
 import { ROOT } from './util.js';
 import { buildDntConfig } from './samples.js';
 
-const DA_ORIGIN = 'https://admin.da.live';
-const MIME = { html: 'text/html', json: 'application/json' };
+const ORG_ORIGIN = 'https://admin.da.live';
+const SITE_DNT = '/.da/translate.json';
 
-const url = (org, site, path) => `${DA_ORIGIN}/source/${[org, site].filter(Boolean).join('/')}${path}`;
 const fileType = (file) => (file.endsWith('.json') ? 'json' : 'html');
-const fail = (message) => ({ error: { code: 'da-error', message } });
+const fail = (message, status) => ({
+  error: { code: 'da-error', message, ...(status === undefined ? {} : { status }) },
+});
 
 export const sourcePath = (file) => `${ROOT}/source/${file}`;
 export const sourceRoot = (id, lang) => `${ROOT}/${id}/${lang}`;
 export const copyPath = (id, lang, file) => `${sourceRoot(id, lang)}/${file}`;
 
-export async function readFile({
-  fetch, org, site, path,
-}) {
-  const resp = await fetch(url(org, site, path));
+export async function readOrgConfig({ fetch, org }) {
+  const resp = await fetch(`${ORG_ORIGIN}/source/${org}${SITE_DNT}`);
   if (!resp.ok) return { status: resp.status };
   return { status: resp.status, text: await resp.text() };
 }
-
-export async function writeFile({
-  fetch, org, site, path, content,
-}) {
-  const body = new FormData();
-  body.append('data', new Blob([content], { type: MIME[fileType(path)] }));
-  const resp = await fetch(url(org, site, path), { method: 'PUT', body });
-  return { status: resp.status, ok: resp.ok };
-}
-
-const SITE_DNT = '/.da/translate.json';
 
 function sheetSummary(config) {
   const names = Array.isArray(config[':names'])
@@ -55,70 +43,75 @@ function sheetSummary(config) {
 }
 
 async function checkFile({
-  fetch, org, site, path,
+  source, org, site, path,
 }) {
   try {
-    const { status } = await readFile({
-      fetch, org, site, path,
-    });
-    if (status === 200) return { state: 'found', status };
-    return { state: status === 404 ? 'missing' : 'error', status };
+    const res = await source.read(org, site, path);
+    if (res.error) return { state: 'error', status: res.error.status, message: res.error.message };
+    return { state: res.text === null ? 'missing' : 'found', status: res.text === null ? 404 : 200 };
   } catch (e) {
     return { state: 'error', message: e.message };
   }
 }
 
-async function checkDnt({
-  fetch, org, site, scope,
-}) {
-  const scopeSite = scope === 'site' ? site : '';
-  const path = SITE_DNT;
+function parseDnt(scope, text, status) {
+  const config = JSON.parse(text);
+  return {
+    scope, path: SITE_DNT, state: 'found', status, config, sheets: sheetSummary(config),
+  };
+}
+
+async function checkSiteDnt({ source, org, site }) {
+  const base = { scope: 'site', path: SITE_DNT };
   try {
-    const { status, text } = await readFile({
-      fetch, org, site: scopeSite, path,
-    });
-    if (status === 404) {
+    const res = await source.read(org, site, SITE_DNT);
+    if (res.error) {
       return {
-        scope, path, state: 'missing', status,
+        ...base, state: 'error', status: res.error.status, message: res.error.message,
       };
     }
-    if (text === undefined) {
-      return {
-        scope, path, state: 'error', status,
-      };
-    }
-    const config = JSON.parse(text);
-    return {
-      scope, path, state: 'found', status, config, sheets: sheetSummary(config),
-    };
+    if (res.text === null) return { ...base, state: 'missing', status: 404 };
+    return parseDnt('site', res.text, 200);
   } catch (e) {
-    return {
-      scope, path, state: 'error', message: e.message,
-    };
+    return { ...base, state: 'error', message: e.message };
+  }
+}
+
+async function checkOrgDnt({ orgConfig, org, backend }) {
+  const base = { scope: 'org', path: SITE_DNT };
+  if (backend === 'helix6') return { ...base, state: 'unavailable' };
+  try {
+    const { status, text } = await orgConfig({ org });
+    if (status === 404) return { ...base, state: 'missing', status };
+    if (text === undefined) return { ...base, state: 'error', status };
+    return parseDnt('org', text, status);
+  } catch (e) {
+    return { ...base, state: 'error', message: e.message };
   }
 }
 
 export async function checkSetup({
-  fetch, org, site, samples,
+  source, orgConfig, org, site, samples,
 }) {
-  const results = [];
-  const dnt = [];
+  const found = await source.backend(org, site);
+  if (found.error) return { error: found.error };
+  const { backend } = found;
+  const files = [];
   for (const file of Object.keys(samples)) {
     const path = sourcePath(file);
-    results.push({
+    files.push({
       file,
       path,
       ...await checkFile({
-        fetch, org, site, path,
+        source, org, site, path,
       }),
     });
   }
-  for (const scope of ['site', 'org']) {
-    dnt.push(await checkDnt({
-      fetch, org, site, scope,
-    }));
-  }
-  return { files: results, dnt };
+  const dnt = [
+    await checkSiteDnt({ source, org, site }),
+    await checkOrgDnt({ orgConfig, org, backend }),
+  ];
+  return { backend, files, dnt };
 }
 
 export function effectiveDntConfig(check) {
@@ -129,31 +122,27 @@ export function setupPlan({ check, samples }) {
   const plan = check.files
     .filter((f) => f.state === 'missing')
     .map((f) => ({ path: f.path, content: samples[f.file] }));
-  if (check.dnt.length && check.dnt.every((d) => d.state === 'missing')) {
+  const relevant = check.dnt.filter((d) => d.state !== 'unavailable');
+  if (relevant.length && relevant.every((d) => d.state === 'missing')) {
     plan.push({ path: SITE_DNT, content: JSON.stringify(buildDntConfig()) });
   }
   return plan;
 }
 
 export async function applySetup({
-  fetch, org, site, plan, log = () => {},
+  source, org, site, plan, log = () => {},
 }) {
   const created = [];
   const skipped = [];
   for (const item of plan) {
-    const { status } = await readFile({
-      fetch, org, site, path: item.path,
-    });
-    if (status === 200) {
+    const read = await source.read(org, site, item.path);
+    if (read.error) return fail(`could not read ${item.path} (${read.error.status ?? read.error.message})`, read.error.status);
+    if (read.text !== null) {
       skipped.push(item.path);
-    } else if (status !== 404) {
-      return fail(`could not read ${item.path} (${status})`);
     } else {
-      const res = await writeFile({
-        fetch, org, site, path: item.path, content: item.content,
-      });
+      const res = await source.write(org, site, item.path, item.content, fileType(item.path));
+      if (res.error) return fail(`could not create ${item.path} (${res.error.status ?? res.error.message})`, res.error.status);
       log('setup', { path: item.path, status: res.status });
-      if (!res.ok) return fail(`could not create ${item.path} (${res.status})`);
       created.push(item.path);
     }
   }
@@ -161,24 +150,20 @@ export async function applySetup({
 }
 
 export async function copySources({
-  fetch, org, site, files, connectorId, sourceLang, log = () => {},
+  source, org, site, files, connectorId, sourceLang, log = () => {},
 }) {
   const paths = [];
   for (const file of files) {
     const from = sourcePath(file);
     const to = copyPath(connectorId, sourceLang, file);
-    const { status, text } = await readFile({
-      fetch, org, site, path: from,
-    });
-    if (status === 404) {
+    const read = await source.read(org, site, from);
+    if (read.error) return fail(`could not read ${from} (${read.error.status ?? read.error.message})`, read.error.status);
+    if (read.text === null) {
       return { error: { code: 'setup-required', message: `${from} does not exist` } };
     }
-    if (text === undefined) return fail(`could not read ${from} (${status})`);
-    const res = await writeFile({
-      fetch, org, site, path: to, content: text,
-    });
+    const res = await source.write(org, site, to, read.text, fileType(file));
+    if (res.error) return fail(`could not write ${to} (${res.error.status ?? res.error.message})`, res.error.status);
     log('copy', { from, to, status: res.status });
-    if (!res.ok) return fail(`could not write ${to} (${res.status})`);
     paths.push(to);
   }
   return { paths, sourceRoot: sourceRoot(connectorId, sourceLang) };

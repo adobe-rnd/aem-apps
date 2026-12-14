@@ -30,7 +30,7 @@ import {
 const CODES = [
   'invalid-connector', 'missing-files', 'not-found', 'egress-denied', 'vendor-error',
   'payload-too-large', 'timeout', 'unsupported-message', 'da-error', 'auth-failed', 'rate-limited', 'setup-required',
-  'no-folder', 'unsupported-language', 'connector-mismatch', 'item-failed', 'stub-job-lost',
+  'no-folder', 'backend-unknown', 'unsupported-language', 'connector-mismatch', 'item-failed', 'stub-job-lost',
 ];
 
 test('hintFor has a hint for every known code and none for unknown codes', () => {
@@ -380,6 +380,20 @@ test('setupModel is ok when everything is present and lists sheets', () => {
   assert.match(m.rows[2].text, /dnt-content-rules \(1 row\)/);
   assert.equal(m.rows[2].url, 'https://da.live/sheet#/o/s/.da/translate');
   assert.equal(m.rows[3].level, 'ok');
+});
+
+test('setupModel shows the backend and the Helix 6 org config note', () => {
+  const m = setupModel({
+    org: 'o',
+    site: 's',
+    check: { backend: 'helix6', files: present, dnt: [dnt('site', 'found'), dnt('org', 'unavailable')] },
+  });
+  assert.deepEqual([m.rows[0].label, m.rows[0].text], ['Backend:', 'Helix 6 (api.aem.live)']);
+  const org = m.rows.at(-1);
+  assert.equal(`${org.label} ${org.text}`, 'org config: not available on Helix 6');
+  assert.equal(m.status, 'ok');
+  const h5 = setupModel({ org: 'o', site: 's', check: { backend: 'helix5', files: present, dnt: [dnt('site', 'found')] } });
+  assert.equal(h5.rows[0].text, 'Helix 5 (admin.da.live)');
 });
 
 test('setupModel falls back to the org config', () => {

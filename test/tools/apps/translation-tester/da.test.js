@@ -19,29 +19,42 @@ import { DOMParser } from 'linkedom';
 import { addDnt } from '../../../../tools/translation-core/dnt/dnt.js';
 import samples, { buildDntConfig } from '../../../../tools/apps/translation-tester/samples.js';
 import {
-  checkSetup, applySetup, setupPlan, effectiveDntConfig, copySources,
+  checkSetup, readOrgConfig, applySetup, setupPlan, effectiveDntConfig, copySources,
   sourcePath, sourceRoot, copyPath,
 } from '../../../../tools/apps/translation-tester/da.js';
-import { hintFor } from '../../../../tools/apps/translation-tester/hints.js';
+import createTranslationCore from '../../../../tools/translation-core/index.js';
+import { hintFor, DA_ACCESS_HINT } from '../../../../tools/apps/translation-tester/hints.js';
 import { ROOT } from '../../../../tools/apps/translation-tester/util.js';
 
-function fakeDa(initial = {}) {
+function fakeDa(initial = {}, {
+  backend = 'helix5', org = {}, failRead, failWrite,
+} = {}) {
   const store = new Map(Object.entries(initial));
   const calls = [];
-  const fetch = async (url, init = {}) => {
-    const path = new URL(url).pathname.replace('/source/o/s', '').replace('/source/o/.da', '/../.da');
-    calls.push([init.method ?? 'GET', path]);
-    if (init.method === 'PUT') {
-      store.set(path, await init.body.get('data').text());
-      return new Response('', { status: 201 });
-    }
-    return store.has(path) ? new Response(store.get(path)) : new Response('', { status: 404 });
+  const source = {
+    backend: async () => (backend.code ? { error: backend } : { backend }),
+    read: async (o, s, path) => {
+      calls.push(['read', path]);
+      if (failRead) return { error: { code: 'da-error', status: failRead, message: 'x' } };
+      return { text: store.has(path) ? store.get(path) : null };
+    },
+    write: async (o, s, path, content, type) => {
+      calls.push(['write', path, type]);
+      if (failWrite) return { error: { code: 'da-error', status: failWrite, message: 'x' } };
+      store.set(path, content);
+      return { ok: true, status: 201 };
+    },
   };
-  return { store, calls, fetch };
+  const orgConfig = async () => {
+    calls.push(['org']);
+    return org.text === undefined ? { status: org.status ?? 404 } : { status: 200, text: org.text };
+  };
+  return {
+    store, calls, source, orgConfig,
+  };
 }
 
 const base = { org: 'o', site: 's' };
-const serverError = async () => new Response('', { status: 500 });
 
 test('path building', () => {
   assert.equal(sourcePath('page.html'), `${ROOT}/source/page.html`);
@@ -58,12 +71,14 @@ const dntSheet = (names = ['dnt-content-rules']) => JSON.stringify({
   ':type': 'multi-sheet',
 });
 const SITE_DNT = '/.da/translate.json';
-const ORG_DNT = '/../.da/translate.json';
-const checkArgs = (da) => ({ ...base, fetch: da.fetch, samples });
+const checkArgs = (da) => ({
+  ...base, source: da.source, orgConfig: da.orgConfig, samples,
+});
 
 test('checkSetup checks only the two samples and both DNT configs', async () => {
   const da = fakeDa({ [sourcePath('page.html')]: 'x', [sourcePath('own.html')]: 'y' });
   const check = await checkSetup(checkArgs(da));
+  assert.equal(check.backend, 'helix5');
   assert.deepEqual(
     check.files.map((f) => [f.file, f.state]),
     [['page.html', 'found'], ['data.json', 'missing']],
@@ -71,9 +86,9 @@ test('checkSetup checks only the two samples and both DNT configs', async () => 
   assert.deepEqual(check.dnt.map((d) => d.state), ['missing', 'missing']);
 });
 
-test('checkSetup reads the org config and summarizes sheets', async () => {
+test('checkSetup reads the org config on Helix 5 and summarizes sheets', async () => {
   const names = ['dnt-content-rules', 'dnt-sheet-rules'];
-  const da = fakeDa({ [ORG_DNT]: dntSheet(names) });
+  const da = fakeDa({}, { org: { text: dntSheet(names) } });
   const check = await checkSetup(checkArgs(da));
   assert.deepEqual(check.dnt.map((d) => d.state), ['missing', 'found']);
   assert.deepEqual(check.dnt[1].sheets, [
@@ -82,17 +97,39 @@ test('checkSetup reads the org config and summarizes sheets', async () => {
   assert.deepEqual(effectiveDntConfig(check), JSON.parse(dntSheet(names)));
 });
 
+test('checkSetup skips the org config on Helix 6', async () => {
+  const da = fakeDa({ [SITE_DNT]: dntSheet() }, { backend: 'helix6', org: { text: dntSheet(['x']) } });
+  const check = await checkSetup(checkArgs(da));
+  assert.equal(check.backend, 'helix6');
+  assert.deepEqual(check.dnt.map((d) => [d.scope, d.state]), [['site', 'found'], ['org', 'unavailable']]);
+  assert.equal(da.calls.some(([k]) => k === 'org'), false);
+  const none = fakeDa({}, { backend: 'helix6' });
+  const plan = setupPlan({ check: await checkSetup(checkArgs(none)), samples });
+  assert.equal(plan.at(-1).path, SITE_DNT);
+});
+
+test('checkSetup stops with backend-unknown', async () => {
+  const da = fakeDa({}, { backend: { code: 'backend-unknown', message: 'ping' } });
+  const check = await checkSetup(checkArgs(da));
+  assert.equal(check.error.code, 'backend-unknown');
+  assert.equal(da.calls.length, 0);
+  assert.match(hintFor('backend-unknown'), /Helix 5 or Helix 6/);
+});
+
 test('checkSetup prefers the site config and flags unreadable responses', async () => {
-  const da = fakeDa({ [SITE_DNT]: dntSheet(), [ORG_DNT]: dntSheet(['other']) });
+  const da = fakeDa({ [SITE_DNT]: dntSheet() }, { org: { text: dntSheet(['other']) } });
   const check = await checkSetup(checkArgs(da));
   assert.equal(Object.keys(effectiveDntConfig(check))[0], 'dnt-content-rules');
-  const broken = await checkSetup({ ...checkArgs(da), fetch: serverError });
+  const broken = await checkSetup(checkArgs(fakeDa({}, { failRead: 500 })));
   assert.equal(broken.files[0].state, 'error');
+  assert.equal(broken.files[0].status, 500);
   assert.equal(broken.dnt[0].state, 'error');
   assert.deepEqual(effectiveDntConfig(broken), {});
-  const offline = async () => { throw new Error('offline'); };
-  const thrown = await checkSetup({ ...checkArgs(da), fetch: offline });
+  const offline = { ...da.source, read: async () => { throw new Error('offline'); } };
+  const thrown = await checkSetup({ ...checkArgs(da), source: offline });
   assert.equal(thrown.files[0].message, 'offline');
+  const orgDown = await checkSetup({ ...checkArgs(da), orgConfig: async () => ({ status: 500 }) });
+  assert.equal(orgDown.dnt[1].state, 'error');
 });
 
 test('setupPlan lists missing samples and the DNT config only when both are missing', async () => {
@@ -100,34 +137,45 @@ test('setupPlan lists missing samples and the DNT config only when both are miss
   const plan = setupPlan({ check: await checkSetup(checkArgs(da)), samples });
   assert.deepEqual(plan.map((p) => p.path), [sourcePath('data.json'), SITE_DNT]);
   assert.deepEqual(JSON.parse(plan[1].content), buildDntConfig());
-  const orgOnly = fakeDa({ [ORG_DNT]: dntSheet() });
+  const orgOnly = fakeDa({}, { org: { text: dntSheet() } });
   const none = setupPlan({ check: await checkSetup(checkArgs(orgOnly)), samples });
   assert.deepEqual(none.map((p) => p.path), [sourcePath('page.html'), sourcePath('data.json')]);
-  const broken = await checkSetup({ ...checkArgs(da), fetch: serverError });
+  const broken = await checkSetup(checkArgs(fakeDa({}, { failRead: 500 })));
   assert.deepEqual(setupPlan({ check: broken, samples }), []);
 });
 
-test('applySetup creates only what is missing and never overwrites', async () => {
+test('applySetup creates only what is missing, never overwrites and passes file types', async () => {
   const da = fakeDa();
   const check = await checkSetup(checkArgs(da));
   const plan = setupPlan({ check, samples });
   da.store.set(sourcePath('page.html'), 'created meanwhile');
-  const res = await applySetup({ ...base, fetch: da.fetch, plan });
+  da.calls.length = 0;
+  const res = await applySetup({ ...base, source: da.source, plan });
   assert.deepEqual(res.skipped, [sourcePath('page.html')]);
   assert.deepEqual(res.created, [sourcePath('data.json'), SITE_DNT]);
   assert.equal(da.store.get(sourcePath('page.html')), 'created meanwhile');
   assert.equal(da.store.get(sourcePath('data.json')), samples['data.json']);
   assert.deepEqual(JSON.parse(da.store.get(SITE_DNT)), buildDntConfig());
-  assert.equal(da.calls.filter(([m]) => m === 'PUT').length, 2);
+  assert.deepEqual(da.calls.filter(([k]) => k === 'write'), [
+    ['write', sourcePath('data.json'), 'json'], ['write', SITE_DNT, 'json'],
+  ]);
+});
+
+test('sample creation writes html with the html file type', async () => {
+  const da = fakeDa();
+  await applySetup({ ...base, source: da.source, plan: [{ path: sourcePath('page.html'), content: 'p' }] });
+  assert.deepEqual(da.calls.at(-1), ['write', sourcePath('page.html'), 'html']);
 });
 
 test('applySetup stops on a read or write error', async () => {
   const plan = [{ path: '/a.html', content: 'x' }];
-  const failing = await applySetup({ ...base, fetch: serverError, plan });
+  const failing = await applySetup({ ...base, source: fakeDa({}, { failRead: 500 }).source, plan });
   assert.equal(failing.error.code, 'da-error');
-  const noWrite = async (url, init = {}) => new Response('', { status: init.method === 'PUT' ? 403 : 404 });
-  const res = await applySetup({ ...base, fetch: noWrite, plan });
+  assert.equal(failing.error.status, 500);
+  const res = await applySetup({ ...base, source: fakeDa({}, { failWrite: 403 }).source, plan });
   assert.match(res.error.message, /\/a\.html \(403\)/);
+  assert.equal(hintFor('da-error', res.error.status), DA_ACCESS_HINT);
+  assert.equal(hintFor('da-error', 500), 'Check the org, site and path, and your DA access.');
 });
 
 test('DNT config builder matches the DA multi-sheet shape', () => {
@@ -151,32 +199,78 @@ test('built DNT config protects the product name in the sample page', async () =
 test('copySources reports a missing source as setup-required', async () => {
   const da = fakeDa();
   const res = await copySources({
-    ...base, fetch: da.fetch, files: ['page.html'], connectorId: 'vendor', sourceLang: 'en',
+    ...base, source: da.source, files: ['page.html'], connectorId: 'vendor', sourceLang: 'en',
   });
   assert.equal(res.error.code, 'setup-required');
   assert.match(res.error.message, /page\.html/);
-  assert.equal(da.calls.some(([m]) => m === 'PUT'), false);
+  assert.equal(da.calls.some(([k]) => k === 'write'), false);
   assert.equal(hintFor('setup-required'), 'Run Setup first.');
 });
 
 test('copySources copies into the connector source language folder and overwrites', async () => {
   const da = fakeDa({
     [sourcePath('page.html')]: 'new',
+    [sourcePath('data.json')]: '{}',
     [copyPath('vendor', 'en', 'page.html')]: 'old',
   });
   const res = await copySources({
-    ...base, fetch: da.fetch, files: ['page.html'], connectorId: 'vendor', sourceLang: 'en',
+    ...base, source: da.source, files: ['page.html', 'data.json'], connectorId: 'vendor', sourceLang: 'en',
   });
-  assert.deepEqual(res, { paths: [`${ROOT}/vendor/en/page.html`], sourceRoot: `${ROOT}/vendor/en` });
+  assert.deepEqual(res.paths, [`${ROOT}/vendor/en/page.html`, `${ROOT}/vendor/en/data.json`]);
+  assert.equal(res.sourceRoot, `${ROOT}/vendor/en`);
   assert.equal(da.store.get(copyPath('vendor', 'en', 'page.html')), 'new');
+  assert.deepEqual(da.calls.filter(([k]) => k === 'write'), [
+    ['write', copyPath('vendor', 'en', 'page.html'), 'html'],
+    ['write', copyPath('vendor', 'en', 'data.json'), 'json'],
+  ]);
 });
 
 test('copySources errors when the source cannot be read', async () => {
   const res = await copySources({
-    ...base, fetch: serverError, files: ['page.html'], connectorId: 'vendor', sourceLang: 'en',
+    ...base, source: fakeDa({}, { failRead: 500 }).source, files: ['page.html'], connectorId: 'vendor', sourceLang: 'en',
   });
   assert.equal(res.error.code, 'da-error');
   assert.match(res.error.message, /500/);
+});
+
+test('readOrgConfig reads the org path through the authenticated fetch', async () => {
+  const urls = [];
+  const fetch = async (url) => { urls.push(url); return new Response('{}'); };
+  assert.deepEqual(await readOrgConfig({ fetch, org: 'o' }), { status: 200, text: '{}' });
+  assert.deepEqual(urls, ['https://admin.da.live/source/o/.da/translate.json']);
+  const missing = await readOrgConfig({ fetch: async () => new Response('', { status: 404 }), org: 'o' });
+  assert.deepEqual(missing, { status: 404 });
+});
+
+test('Setup and copies reach the Source Bus through the real core on Helix 6', async () => {
+  const store = new Map();
+  const calls = [];
+  const fetch = async (url, init = {}) => {
+    calls.push([init.method ?? 'GET', url, init.headers?.['Content-Type']]);
+    const path = url.replace('https://api.aem.live/o/sites/s/source', '');
+    if (init.method === 'POST') { store.set(path, init.body); return new Response('', { status: 201 }); }
+    return store.has(path) ? new Response(store.get(path)) : new Response('', { status: 404 });
+  };
+  const core = createTranslationCore({
+    fetch, backend: 'helix6', sleep: async () => {}, DOMParser,
+  });
+  const check = await checkSetup({
+    ...base, source: core.source, orgConfig: async () => assert.fail('org'), samples,
+  });
+  assert.equal(check.backend, 'helix6');
+  const plan = setupPlan({ check, samples });
+  const applied = await applySetup({ ...base, source: core.source, plan });
+  assert.equal(applied.created.length, 3);
+  const copy = await copySources({
+    ...base, source: core.source, files: ['page.html', 'data.json'], connectorId: 'v', sourceLang: 'en',
+  });
+  assert.equal(copy.paths.length, 2);
+  const posts = calls.filter(([m]) => m === 'POST');
+  assert.ok(posts.every(([, url]) => url.startsWith('https://api.aem.live/o/sites/s/source/')));
+  assert.deepEqual(posts.map(([, , type]) => type), [
+    'text/html', 'application/json', 'application/json', 'text/html', 'application/json',
+  ]);
+  assert.equal(store.get(copyPath('v', 'en', 'page.html')), samples['page.html']);
 });
 
 test('built-in data sample is a three row sheet', () => {

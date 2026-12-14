@@ -29,11 +29,15 @@ export const HINTS = {
   'unsupported-message': 'Uploads and download items (url instead of html) are not supported yet.',
   'setup-required': 'Run Setup first.',
   'da-error': 'Check the org, site and path, and your DA access.',
+  'backend-unknown': 'Could not tell whether the site runs on Helix 5 or Helix 6 (admin ping failed). Check the org and site, then retry.',
   'auth-failed': 'Check the egress headers.',
   'rate-limited': 'Wait and retry.',
 };
 
-export function hintFor(code) {
+export const DA_ACCESS_HINT = "Your DA token can't access this site — check the org/site and that you have write access";
+
+export function hintFor(code, status) {
+  if (code === 'da-error' && [401, 403].includes(status)) return DA_ACCESS_HINT;
   return HINTS[code] ?? '';
 }
 
@@ -41,6 +45,6 @@ export function describeError(error = {}) {
   return {
     code: error.code ?? 'unknown',
     message: error.message ?? '',
-    hint: hintFor(error.code),
+    hint: hintFor(error.code, error.status),
   };
 }

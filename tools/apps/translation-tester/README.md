@@ -27,12 +27,17 @@ Defaults: org `shsteimer`, site `da-playground`, source `en`, targets `de,fr`. O
 - **Stop** cancels polling and the run between calls; a stopped or replaced run never saves a job or writes a page. **New job** and **Discard** remove a saved job.
 - "Run single steps" (collapsed) keeps the per-step buttons, status badges and results. Single-step Submit stays blocked while a sample file is missing (use Set up); a missing DNT config only warns.
 
+## Backends
+
+Both DA backends are supported: legacy Helix 5 (`admin.da.live`) and Helix 6 (`api.aem.live` Source Bus). The app detects the backend per org/site automatically and reads and writes every file through the core's `core.source`. To test Helix 6, switch Site to a Helix 6 site (for example `source-bus-playground`); the Setup step shows which backend was found. The org-level DNT config is read directly from `admin.da.live`, only on Helix 5.
+
 ## Setup
 
 Setup needs only the org, site and your DA token, not a connector. It runs when the page loads, on "Check" and as the first Run stage. The step holds Org, site and Title (defaults `shsteimer`, `da-playground`, `Translation test`); changing org or site resets it. It lists each item with a link to DA:
 
 - the samples `source/page.html` and `source/data.json`: exists or missing;
-- the DNT config: `/{org}/{site}/.da/translate.json`, else `/{org}/.da/translate.json`, with its rule sheet names and row counts, or missing.
+- the backend: "Backend: Helix 5 (admin.da.live)" or "Helix 6 (api.aem.live)", detected by the core with an admin ping; if the ping fails Setup stops with `backend-unknown`;
+- the DNT config: `/{org}/{site}/.da/translate.json`, else `/{org}/.da/translate.json`, with its rule sheet names and row counts, or missing. The org-level config exists only on Helix 5; on Helix 6 Setup shows "org config: not available on Helix 6".
 
 "Set up" creates only what is missing and never overwrites: the missing samples and, only when neither DNT config exists, a site `/.da/translate.json` with one `dnt-content-rules` row (`{{product-name}}`). The text next to the button lists exactly what it will write. Status is ok when everything exists, warning when only the optional DNT config (or a sample) is missing, error for a DA error. The effective DNT config is used by Submit. Single-step Submit stays blocked until Setup has run without error and no sample is missing; Run creates the missing samples itself.
 

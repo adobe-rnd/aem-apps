@@ -21,7 +21,7 @@ import createGateway from './gateway.js';
 import { createStubVendor } from './stub-vendor.js';
 import samples from './samples.js';
 import {
-  checkSetup, applySetup, setupPlan, effectiveDntConfig, copySources,
+  checkSetup, readOrgConfig, applySetup, setupPlan, effectiveDntConfig, copySources,
 } from './da.js';
 import createLogPanel from './log-panel.js';
 import createRunPanel from './run-panel.js';
@@ -456,9 +456,9 @@ function renderSetup() {
   setup.model.rows.forEach((r) => rows.append(el(
     'li',
     { className: `tt-setup-${r.level}` },
-    el('a', {
+    r.url ? el('a', {
       href: r.url, target: '_blank', rel: 'noopener', textContent: r.label,
-    }),
+    }) : el('span', { textContent: r.label }),
     el('span', { textContent: ` ${r.text}` }),
   )));
   const lines = setupPlanLines({ ...setupInputs(), plan: setup.plan });
@@ -480,11 +480,23 @@ async function doSetup() {
   log('call:setup', i);
   let check;
   try {
-    check = await checkSetup({ fetch: daFetch, ...i, samples });
+    check = await checkSetup({
+      source: core.source,
+      orgConfig: ({ org }) => readOrgConfig({ fetch: daFetch, org }),
+      ...i,
+      samples,
+    });
   } catch (e) {
     const error = { code: 'app-error', message: e.message };
     failStep('setup', error);
     return { error };
+  }
+  if (check.error) {
+    state.setup = null;
+    state.dntConfig = {};
+    renderSetup();
+    failStep('setup', check.error);
+    return { error: check.error };
   }
   const model = setupModel({ org: i.org, site: i.site, check });
   state.dntConfig = effectiveDntConfig(check);
@@ -506,7 +518,7 @@ async function doSetupApply() {
   let res;
   try {
     res = await applySetup({
-      fetch: daFetch, org: i.org, site: i.site, plan: state.setup.plan, log,
+      source: core.source, org: i.org, site: i.site, plan: state.setup.plan, log,
     });
   } catch (e) {
     res = { error: { code: 'app-error', message: e.message } };
@@ -618,7 +630,7 @@ async function doSubmit(isActive = () => true) {
   const files = sampleFiles;
   const logStep = (step, data) => log(step, data);
   const { result: prepared } = await runCall('submit', 'prepare', () => copySources({
-    fetch: daFetch,
+    source: core.source,
     org,
     site,
     files,

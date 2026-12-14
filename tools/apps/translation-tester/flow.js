@@ -76,7 +76,7 @@ function fileRow({ org, site, file }) {
   if (file.state === 'found') return { ...base, level: 'ok', text: 'exists' };
   if (file.state === 'error') {
     return {
-      ...base, level: 'error', code: 'da-error', text: `could not read (${file.status ?? file.message})`,
+      ...base, level: 'error', code: 'da-error', status: file.status, text: `could not read (${file.status ?? file.message})`,
     };
   }
   return { ...base, level: 'warning', text: 'missing (Set up creates it)' };
@@ -93,15 +93,21 @@ function dntRow({
   if (entry.state === 'found') return { ...base, level: 'ok', text: `found: ${sheetText(entry.sheets)}` };
   if (entry.state === 'error') {
     return {
-      ...base, level: 'error', code: 'da-error', text: `could not read (${entry.status ?? entry.message})`,
+      ...base, level: 'error', code: 'da-error', status: entry.status, text: `could not read (${entry.status ?? entry.message})`,
     };
+  }
+  if (entry.state === 'unavailable') {
+    return { label: 'org config:', level: 'ok', text: 'not available on Helix 6' };
   }
   const covered = others.some((o) => o.state === 'found');
   return { ...base, level: covered ? 'ok' : 'warning', text: covered ? 'missing (the other config is used)' : 'missing (optional, only built-in rules apply)' };
 }
 
+const BACKEND_LABELS = { helix5: 'Helix 5 (admin.da.live)', helix6: 'Helix 6 (api.aem.live)' };
+
 export function setupModel({ org, site, check }) {
   const rows = [
+    ...(check.backend ? [{ label: 'Backend:', level: 'ok', text: BACKEND_LABELS[check.backend] }] : []),
     ...check.files.map((file) => fileRow({ org, site, file })),
     ...check.dnt.map((entry) => dntRow({
       org, site, entry, others: check.dnt.filter((o) => o !== entry),
@@ -113,7 +119,7 @@ export function setupModel({ org, site, check }) {
     rows,
     status,
     missingSources: check.files.filter((f) => f.state !== 'found').length,
-    error: bad ? { code: bad.code, message: `${bad.label}: ${bad.text}` } : null,
+    error: bad ? { code: bad.code, message: `${bad.label}: ${bad.text}`, status: bad.status } : null,
     warnings: rows.filter((r) => r.level === 'warning').map((r) => `${r.label}: ${r.text}`),
   };
 }
