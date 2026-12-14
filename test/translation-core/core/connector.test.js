@@ -212,6 +212,7 @@ test('function-valued state is a vendor-error', async () => {
   ['a function', { f: () => 1 }],
   ['a nested undefined', { a: [{ b: undefined }] }],
   ['a sparse array', { a: new Array(2) }],
+  ['an array with an extra property', { list: Object.assign(['job-1'], { cursor: 'page-2' }) }],
   ['null state', null],
   ['array state', [1]],
   ['a string state', 'x'],

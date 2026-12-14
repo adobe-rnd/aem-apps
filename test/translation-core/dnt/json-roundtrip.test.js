@@ -53,4 +53,13 @@ describe('json round trip', () => {
     const html = '<html><body top-attrs="{}"><div data-type="sheet" name="default" sheet-attrs="{}"></div></body></html>';
     assert.equal(JSON.parse(html2json(html, DOMParser))[':type'], 'sheet');
   });
+
+  it('keeps every tab when a translation marks two tabs as a single sheet', () => {
+    const tab = (name, title) => `<div data-type="sheet" name="${name}" sheet-attrs="{}"><div data-type="row"><div key="title">${title}</div></div></div>`;
+    const html = `<html><body sheet-type="sheet" top-attrs="{}">${tab('a', 'First')}${tab('b', 'Second')}</body></html>`;
+    const json = JSON.parse(html2json(html, DOMParser));
+    assert.equal(json[':type'], 'multi-sheet');
+    assert.deepEqual(json[':names'], ['a', 'b']);
+    assert.deepEqual(json.a.data, [{ title: 'First' }]);
+  });
 });

@@ -187,7 +187,7 @@ const html2json = (html, DOMParser) => {
 
   const sheets = htmlDom.querySelectorAll('body > div[data-type="sheet"]');
   const sheetType = htmlDom.body.getAttribute('sheet-type');
-  const isSingleSheet = sheetType ? sheetType === 'sheet' : sheets.length === 1;
+  const isSingleSheet = sheets.length === 1 && sheetType !== 'multi-sheet';
   const jsonData = {};
 
   const topLevelAttrs = JSON.parse(htmlDom.body.getAttribute('top-attrs'));

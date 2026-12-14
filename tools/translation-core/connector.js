@@ -21,7 +21,7 @@ const REQUIRED_METHODS = ['languages', 'submit', 'status', 'fetch'];
 function isJsonValue(v) {
   if (v === null || typeof v === 'string' || typeof v === 'boolean') return true;
   if (typeof v === 'number') return Number.isFinite(v) && !Object.is(v, -0);
-  if (Array.isArray(v)) return Array.from(v).every(isJsonValue);
+  if (Array.isArray(v)) return Reflect.ownKeys(v).length === v.length + 1 && v.every(isJsonValue);
   if (typeof v !== 'object' || Object.getPrototypeOf(v) !== Object.prototype) return false;
   return Reflect.ownKeys(v).every((k) => typeof k === 'string' && isJsonValue(v[k]));
 }
