@@ -22,6 +22,9 @@ const memoryStorage = () => {
   return {
     getItem: (key) => (items.has(key) ? items.get(key) : null),
     setItem: (key, value) => { items.set(key, String(value)); },
+    removeItem: (key) => { items.delete(key); },
+    key: (index) => [...items.keys()][index] ?? null,
+    get length() { return items.size; },
   };
 };
 
@@ -47,6 +50,20 @@ describe('createTitleCache', () => {
     versionless.set({ ...PERSON, lastModified: undefined }, 'Person');
     expect(versionless.get({ ...PERSON, lastModified: undefined })).to.equal(undefined);
     expect(cache.get(PERSON)).to.equal(undefined);
+  });
+
+  it("forgets a site's titles of schemas it no longer lists, and nothing else", () => {
+    const storage = memoryStorage();
+    storage.setItem('other', 'kept');
+    const cache = createTitleCache(() => storage);
+    const place = { ...PERSON, name: 'place' };
+    const elsewhere = { ...PERSON, site: 'web2' };
+    [PERSON, place, elsewhere].forEach((item) => cache.set(item, item.name));
+    cache.keepOnly({ org: 'acme', site: 'web' }, ['person']);
+    expect([PERSON, place, elsewhere].map((item) => cache.get(item)))
+      .to.deep.equal(['person', undefined, 'person']);
+    expect(storage.getItem('other')).to.equal('kept');
+    createTitleCache(() => { throw new Error('SecurityError'); }).keepOnly(PERSON, []);
   });
 
   it('works without storage, or with storage that throws or holds bad data', () => {

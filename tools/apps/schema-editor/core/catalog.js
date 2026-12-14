@@ -199,6 +199,11 @@ export class SchemaCatalog {
     });
   }
 
+  /** Forgets remembered titles of schemas the site no longer lists. */
+  forgetTitlesExcept(items) {
+    this.titles?.keepOnly({ org: this.org, site: this.site }, items.map(({ name }) => name));
+  }
+
   read(name) {
     return this.repository.read({ org: this.org, site: this.site, name });
   }

@@ -139,7 +139,9 @@ The list appears before schema details are loaded in the background, three at a
 time. Rows on or near the screen load first; the rest still load so search and
 title sorting cover every schema. Titles are remembered in the browser's local
 storage per schema version (`lastModified`), so a return visit shows them at
-once; issue counts and upgrade notices are always read fresh.
+once; issue counts and upgrade notices are always read fresh. A row whose
+details fail to load keeps its remembered title, and titles of schemas the site
+no longer lists are forgotten when the list loads.
 Configuration reads use the default fetch cache mode so the browser can reuse
 preflights. The pacer also recovers from rate-limited preflights that
 the SDK reports as synthetic network errors. Reads retry after a pause;

@@ -286,6 +286,7 @@ describe('schema catalog', () => {
     const titles = {
       get: (item) => remembered.get(keyOf(item)),
       set: (item, title) => remembered.set(keyOf(item), title),
+      keepOnly: (site, names) => { titles.kept = [site, names]; },
     };
     const catalog = new SchemaCatalog({
       ...SITE, repository: memoryRepository({ person: PERSON }), titles,
@@ -296,6 +297,8 @@ describe('schema catalog', () => {
     expect(catalog.cachedTitle({ name: 'person', lastModified: 2 })).to.equal(undefined);
     await catalog.summary({ name: 'missing', lastModified: 1 });
     expect(catalog.cachedTitle({ name: 'missing', lastModified: 1 })).to.equal(undefined);
+    catalog.forgetTitlesExcept([{ name: 'person' }]);
+    expect(titles.kept).to.deep.equal([SITE, ['person']]);
   });
 
   it('creates or duplicates no schema over a stored one, even one not listed yet', async () => {

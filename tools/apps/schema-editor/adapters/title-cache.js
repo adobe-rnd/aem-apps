@@ -56,5 +56,19 @@ export function createTitleCache(storage) {
         // Storage full or blocked: the title is read again next time.
       }
     },
+    /** Forgets the titles of a site's schemas other than `names` (deleted or renamed ones). */
+    keepOnly({ org, site }, names) {
+      const prefix = keyOf({ org, site, name: '' });
+      const keep = new Set(names.map((name) => keyOf({ org, site, name })));
+      try {
+        const local = store();
+        if (!local) return;
+        const stale = Array.from({ length: local.length }, (_, i) => local.key(i))
+          .filter((key) => key?.startsWith(prefix) && !keep.has(key));
+        stale.forEach((key) => local.removeItem(key));
+      } catch {
+        // Blocked storage: nothing to forget.
+      }
+    },
   };
 }

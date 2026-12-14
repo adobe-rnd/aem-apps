@@ -106,6 +106,8 @@ class SeBrowse extends LitElement {
     this._queue?.stop();
     this._observer?.disconnect();
     this._observer = null;
+    this._observedRoot = null;
+    this._observedOrder = null;
   }
 
   willUpdate(changed) {
@@ -114,29 +116,33 @@ class SeBrowse extends LitElement {
     if (changed.has('org') || changed.has('site') || changed.has('chat')) this._checkChat();
   }
 
-  updated(changed) {
-    if (['_status', '_items', '_sort', '_query'].some((key) => changed.has(key))) {
-      this._observeRows();
-    }
+  updated() {
+    this._observeRows();
   }
 
   /**
    * Watches the rows, so the details of those on screen load first. Lit reuses row elements
-   * when the order changes, so the rows are watched afresh: each reports where it is now.
+   * when rows are sorted, filtered or retitled, so whenever the shown order changes the rows are
+   * watched afresh: each then reports where it is now.
    */
   _observeRows() {
     const root = this.shadowRoot.querySelector('.content');
-    if (!root) return;
-    if (!this._observer) {
-      this._observer = new IntersectionObserver((entries) => {
+    const rows = root ? [...root.querySelectorAll('.row[data-name]')] : [];
+    const order = rows.map((row) => row.dataset.name).join('/');
+    if (root === this._observedRoot && order === this._observedOrder) return;
+    if (root !== this._observedRoot) {
+      this._observer?.disconnect();
+      this._observer = root && new IntersectionObserver((entries) => {
         const names = entries
           .filter((entry) => entry.isIntersecting)
           .map((entry) => entry.target.dataset.name);
         if (names.length) this._queue?.prioritize(names);
       }, { root, rootMargin: NEAR_SCREEN });
     }
-    this._observer.disconnect();
-    root.querySelectorAll('.row[data-name]').forEach((row) => this._observer.observe(row));
+    this._observedRoot = root;
+    this._observedOrder = order;
+    this._observer?.disconnect();
+    rows.forEach((row) => this._observer.observe(row));
   }
 
   async _checkChat() {
@@ -180,6 +186,7 @@ class SeBrowse extends LitElement {
     }
     this._items = items;
     this._error = null;
+    this._catalog.forgetTitlesExcept(items);
     // Titles remembered from an earlier visit show (and search) at once; each schema is still
     // read for its issues.
     this._summaries = new Map(items.flatMap((item) => {
@@ -190,15 +197,28 @@ class SeBrowse extends LitElement {
     this._loadSummaries(items, loadId);
   }
 
-  /** Reads every schema's details, in the list's order; rows on screen jump the queue. */
+  /**
+   * Reads every schema's details, in the list's order; rows on screen jump the queue. A failed
+   * read keeps the remembered title, so the row still shows and searches by it.
+   */
   _loadSummaries(items, loadId) {
     const byName = new Map(items.map((item) => [item.name, item]));
     const catalog = this._catalog;
+    this._observedOrder = null;
     this._queue = createLoadQueue(async (name) => {
       if (loadId !== this._loadId) return;
-      const { summary, error } = await catalog.summary(byName.get(name));
+      let result;
+      try {
+        result = await catalog.summary(byName.get(name));
+      } catch (error) {
+        // eslint-disable-next-line no-console
+        console.error(`Reading schema ${name} failed`, error);
+        result = { error: 'Request failed.' };
+      }
       if (loadId !== this._loadId) return;
-      this._summaries = new Map(this._summaries).set(name, summary ?? { error });
+      const { summary, error } = result;
+      const title = this._summaries.get(name)?.title;
+      this._summaries = new Map(this._summaries).set(name, summary ?? { error, title });
     }, { concurrency: SUMMARY_CONCURRENCY });
     this._queue.want(sortItems(items, this._sort, this._summaries).map(({ name }) => name));
   }
