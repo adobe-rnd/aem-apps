@@ -97,9 +97,12 @@ export default function createTranslationCore(deps) {
 
   async function convertItem(job, item) {
     const entry = job.items.find((i) => i.id === item.id);
-    const fileType = entry?.fileType ?? 'html';
+    if (!entry) {
+      return { id: item.id, lang: item.lang, error: { code: 'vendor-error', message: `item ${item.id} was not submitted in this job` } };
+    }
+    const { fileType, path } = entry;
     const base = {
-      id: item.id, lang: item.lang, path: entry?.path ?? item.id, fileType,
+      id: item.id, lang: item.lang, path, fileType,
     };
     if (typeof item.html !== 'string') {
       const message = `item ${item.id} is a download, which is not supported`;

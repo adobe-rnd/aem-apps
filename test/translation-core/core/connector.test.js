@@ -188,3 +188,11 @@ test('languages goes through the fixture connector', async () => {
     connector, options: {}, org: 'o', site: 's',
   }), { pairs: 'any' });
 });
+
+test('state that cannot be serialized is a vendor-error', async () => {
+  const state = {};
+  state.self = state;
+  const { run } = make({ name: 'status', fn: async () => ({ state, items: [] }) });
+  const res = await run();
+  assert.equal(res.error.code, 'vendor-error');
+});

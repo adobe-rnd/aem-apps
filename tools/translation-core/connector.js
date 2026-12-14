@@ -126,7 +126,12 @@ export async function callConnector(deps, {
   }
   if (result.error) return { error: result.error };
   if (result.state !== undefined) {
-    const bytes = new TextEncoder().encode(JSON.stringify(result.state)).length;
+    let bytes;
+    try {
+      bytes = new TextEncoder().encode(JSON.stringify(result.state)).length;
+    } catch (e) {
+      return fail('vendor-error', `connector ${method} returned state that is not JSON: ${e.message}`);
+    }
     if (bytes > STATE_LIMIT_BYTES) {
       return fail('payload-too-large', `connector state is ${bytes} bytes, limit is ${STATE_LIMIT_BYTES}`);
     }

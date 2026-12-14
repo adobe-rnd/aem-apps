@@ -220,3 +220,20 @@ test('DA network errors become da-error results', async () => {
   assert.equal(res.error.code, 'da-error');
   assert.match(res.error.message, /offline/);
 });
+
+test('fetch rejects items that were not submitted in the job', async () => {
+  const env = setup({
+    files,
+    vendor: vendorRouter({
+      '/submit': () => json({ id: 'v1' }),
+      '/fetch': () => json({ items: [{ id: '/en/other.html', lang: 'de', html: '<p>x</p>' }] }),
+    }),
+  });
+  const { connector, job } = await submitted(env);
+  const res = await env.core.fetch({
+    connector, options: {}, job, lang: 'de',
+  });
+  assert.equal(res.items[0].error.code, 'vendor-error');
+  assert.equal(res.items[0].content, undefined);
+  assert.equal(res.items[0].path, undefined);
+});
