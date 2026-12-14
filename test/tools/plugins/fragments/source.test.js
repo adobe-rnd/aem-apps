@@ -163,7 +163,7 @@ describe('createLister (hlx6 rate limit)', () => {
     assert.equal(maxInFlight, 3);
   });
 
-  it('spaces listings so preflight and GET stay at 6 counted requests per second', async () => {
+  it('spaces listings at least 334 ms apart', async () => {
     const clock = fakeClock();
     const starts = [];
     const fetchFn = async () => {
@@ -251,26 +251,34 @@ describe('createLister (hlx6 rate limit)', () => {
     assert.equal(pauses, 1);
   });
 
-  it('pauses all listings 60 s after a network error (a 429 on the preflight)', async () => {
+  it('retries a network error after 1, 2 and 4 s without pausing other listings', async () => {
     const clock = fakeClock();
-    const starts = [];
-    const fetchFn = async () => {
-      const penalty = clock.now() < 60000;
-      starts.push(clock.now());
-      await clock.sleep(100);
-      if (penalty) throw new TypeError('Failed to fetch');
+    const starts = { '/a': [], '/b': [], '/c': [] };
+    const fetchFn = async (url) => {
+      const path = url.slice(API.length, -1);
+      starts[path].push(clock.now());
+      if (path === '/a') throw new TypeError('Failed to fetch');
       return fakeResponse({ body: [] });
     };
     let pauses = 0;
+    const failed = [];
     const list = createLister({
-      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock, onPause: () => { pauses += 1; },
+      org: 'acme',
+      repo: 'web',
+      token: 't',
+      hlx6: true,
+      fetchFn,
+      ...clock,
+      onPause: () => { pauses += 1; },
+      onFail: (path) => failed.push(path),
     });
 
     const results = await clock.run(Promise.all(['/a', '/b', '/c'].map((path) => list(path))));
 
-    assert.ok(results.every(({ ok }) => ok));
-    assert.deepEqual(starts.filter((at) => at > 0 && at < 60100), [], `starts ${starts}`);
-    assert.equal(pauses, 1);
+    assert.deepEqual(results.map(({ ok }) => ok), [false, true, true]);
+    assert.deepEqual(starts, { '/a': [0, 1000, 3000, 7000], '/b': [334], '/c': [668] });
+    assert.equal(pauses, 0);
+    assert.deepEqual(failed, ['/a']);
   });
 
   it('gives up after two pauses, reports the folders and sends nothing more', async () => {
@@ -278,7 +286,7 @@ describe('createLister (hlx6 rate limit)', () => {
     const starts = [];
     const fetchFn = async () => {
       starts.push(clock.now());
-      throw new TypeError('Failed to fetch');
+      return fakeResponse({ status: 429, headers: { 'retry-after': '60' } });
     };
     const failed = [];
     const list = createLister({
@@ -298,7 +306,7 @@ describe('createLister (hlx6 rate limit)', () => {
     const starts = [];
     const fetchFn = async () => {
       starts.push(clock.now());
-      throw new TypeError('Failed to fetch');
+      return fakeResponse({ status: 429, headers: { 'retry-after': '60' } });
     };
     const list = createLister({
       org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock,
@@ -336,7 +344,7 @@ describe('createLister (hlx6 rate limit)', () => {
     const starts = [];
     const fetchFn = async () => {
       starts.push(clock.now());
-      if (starts.length === 1) throw new TypeError('Failed to fetch');
+      if (starts.length === 1) return fakeResponse({ status: 429, headers: { 'retry-after': '60' } });
       return fakeResponse(starts.length < 5 ? { status: 503 } : { body: [] });
     };
     const list = createLister({
