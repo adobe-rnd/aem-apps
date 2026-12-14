@@ -1,6 +1,6 @@
 # Translation tester
 
-A throwaway app for testing translation connectors against `tools/translation-core/` (load, languages, DNT config, submit, status, fetch, write, with a log of every core call and egress request).
+An app for testing translation connectors against `tools/translation-core/` (load, languages, DNT config, submit, status, fetch, write). Each step shows a status badge, its error with a fix hint, and the next step to run. An error banner and a log panel (Copy log / Download log) make problems visible; send the copied log to the connector's maintainer.
 
 This lives on the `translation-tester-app` branch, which never merges to main. It is not in the root README table.
 
@@ -8,7 +8,7 @@ This lives on the `translation-tester-app` branch, which never merges to main. I
 
 1. Open `https://da.live/app/adobe-rnd/aem-apps/tools/apps/translation-tester/translation-tester?ref=translation-tester-app`.
 2. In `adobe/aem-translation-connectors`, build your connector: `npm ci && npm run build -w connectors/<id>`.
-3. Choose `connector.json` and `connector.js` from `connectors/<id>/dist` and click "Load from files". Re-picking rebuilt files loads the new code without a page reload.
+3. Choose `connector.json` and `connector.js` from `connectors/<id>/dist` and click "Load". Re-picking rebuilt files loads the new code without a page reload.
 4. Run the steps: Languages, DNT config, Submit, Status, Fetch, Write.
 
 Defaults: org `shsteimer`, site `da-playground`, source `en`, targets `de,fr`, options `{"project":"demo"}`. Org, site and title are under "Rarely changed". Settings and the current job persist in localStorage; "Clear job" drops the job. Extra egress headers (vendor secrets) live in sessionStorage only and are never logged.

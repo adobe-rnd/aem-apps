@@ -21,8 +21,8 @@ const PAGE = [
   '<p>Read more on the <a href="https://main--da-playground--shsteimer.aem.page/drafts/translation-tester/other">other page</a>.</p>',
   '<p><a href="https://example.com/image.png">https://example.com/image.png | A red bicycle</a></p>',
   '<div class="cards"><div><div>Title</div><div>Body text</div></div></div>',
+  '<div class="metadata"><div><div>Title</div><div>Sample page</div></div></div>',
   '</div></main><footer></footer>',
-  '<div class="da-metadata"><div><div>Title</div><div>Sample page</div></div></div>',
   '</body>',
 ].join('');
 

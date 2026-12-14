@@ -19,11 +19,23 @@
     <title>Translation tester</title>
     <meta name="viewport" content="width=device-width, initial-scale=1"/>
     <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="https://da.live/nx2/styles/styles.css">
     <link rel="stylesheet" href="/tools/apps/translation-tester/translation-tester.css">
     <script src="/tools/apps/translation-tester/translation-tester.js" type="module"></script>
   </head>
   <body>
-    <h1>Translation tester (throwaway)</h1>
-    <main id="app"></main>
+    <div class="tt" id="tt">
+      <header class="tt-header">
+        <h1>Translation tester</h1>
+        <p>Drives a translation connector through the translation core: load it, then run the steps in order. Every call and request is logged on the right.</p>
+        <p>Test pages are written to <code id="intro-target">shsteimer/da-playground</code> under <code>/drafts/translation-tester/</code>.</p>
+        <p>Problems? Use <strong>Copy log</strong> and send it to the connector's maintainer.</p>
+      </header>
+      <div class="tt-banner" id="banner" role="alert" hidden></div>
+      <div class="tt-layout">
+        <main id="app"></main>
+        <aside id="log-root"></aside>
+      </div>
+    </div>
   </body>
 </html>

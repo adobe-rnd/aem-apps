@@ -95,14 +95,15 @@ test('built-in data sample is a three row sheet', () => {
   assert.equal(sheet.data.length, 3);
 });
 
-test('built-in page gets translate="no" on code, token and metadata through the core DNT', async () => {
+test('built-in page gets translate="no" on code and token through the core DNT', async () => {
   const config = { 'dnt-content-rules': { data: [{ content: '{{product-name}}' }] } };
   const out = await addDnt(samples['page.html'], config, { fileType: 'html', DOMParser });
   const document = new DOMParser().parseFromString(out, 'text/html');
   assert.equal(document.querySelector('code').getAttribute('translate'), 'no');
   assert.equal(document.querySelector('span.dnt-text').textContent, '{{product-name}}');
   assert.equal(document.querySelector('span.dnt-text').getAttribute('translate'), 'no');
-  assert.equal(document.querySelector('body > .da-metadata').getAttribute('translate'), 'no');
+  assert.ok(document.querySelector('main > div > .metadata'));
+  assert.equal(document.querySelector('.da-metadata'), null);
   assert.ok(document.querySelector('span.icon-adobe'));
   assert.ok(document.querySelector('a[href="/drafts/translation-tester/other"]'));
 });

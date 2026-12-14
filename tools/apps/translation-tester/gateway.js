@@ -32,18 +32,26 @@ export default function createGateway({
 }) {
   async function egress({ connector, scope, request }) {
     const method = request.method ?? 'GET';
+    const started = Date.now();
+    const durationMs = () => Date.now() - started;
     log('egress', {
       connector: connector.id,
       scope,
       method,
       url: request.url,
       headers: redactHeaders({ ...request.headers, ...getExtraHeaders() }),
+      body: request.body,
       stub: isStubEnabled() && stub.matches(request.url),
     });
     if (isStubEnabled() && stub.matches(request.url)) {
       const res = stub.handle({ url: request.url, method, body: request.body });
       log('egress-response', {
-        method, url: request.url, status: res.status, stub: true,
+        method,
+        url: request.url,
+        status: res.status,
+        durationMs: durationMs(),
+        body: res.body,
+        stub: true,
       });
       return res;
     }
@@ -57,13 +65,16 @@ export default function createGateway({
       const headers = {};
       resp.headers.forEach((value, key) => { headers[key.toLowerCase()] = value; });
       const body = await resp.text();
-      log('egress-response', { method, url: request.url, status: resp.status });
+      log('egress-response', {
+        method, url: request.url, status: resp.status, durationMs: durationMs(), body,
+      });
       return { status: resp.status, headers, body };
     } catch (e) {
       log('egress-failed', {
         method,
         url: request.url,
         message: e.message,
+        durationMs: durationMs(),
         hint: 'network or CORS failure (the vendor may not allow CORS requests from the browser) or a refused redirect (redirects are not followed because egress headers could leak to another origin)',
       });
       return { error: { code: 'vendor-error', message: e.message } };
