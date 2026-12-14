@@ -56,6 +56,7 @@ export function setup({ files, vendor, deps } = {}) {
       if (url === `${BASE}/connector.json`) {
         return new Response(await readFile(new URL('connector.json', FIXTURES)), { status: 200 });
       }
+      if (url.startsWith('https://admin.hlx.page/ping/')) return new Response('', { status: 200 });
       return new Response('', { status: 404 });
     },
     importModule: async (url) => {

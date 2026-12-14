@@ -15,7 +15,7 @@
  */
 import { addDnt, removeDnt } from './dnt/dnt.js';
 import { callConnector, loadConnector } from './connector.js';
-import { readSource, readTarget, saveSource } from './da.js';
+import createSource from './da.js';
 
 const PATH_PATTERN = /^\/.*\.(html|json)$/;
 
@@ -35,8 +35,12 @@ function splitPath(path) {
 /**
  * Creates a stateless translation core. The caller persists the `job` objects.
  * @param {object} deps
- * @param {Function} deps.fetch DA-authenticated fetch, used for admin.da.live only.
- * @param {Function} [deps.publicFetch] Fetch for connector.json. Defaults to globalThis.fetch.
+ * @param {Function} deps.fetch DA-authenticated fetch for admin.da.live and api.aem.live.
+ * @param {Function} [deps.publicFetch] Unauthenticated fetch for connector.json and the
+ *   backend ping. Defaults to globalThis.fetch.
+ * @param {string|Function} [deps.backend] 'helix5' | 'helix6' | (org, site) => backend.
+ *   Skips the ping.
+ * @param {Function} [deps.sleep] Waits ms between Helix 6 retries. Defaults to setTimeout.
  * @param {Function} [deps.importModule] Loads connector.js. Defaults to dynamic import.
  * @param {{ egress: Function }} deps.gateway Performs connector egress.
  * @param {Function} deps.DOMParser Passed to DNT.
@@ -47,8 +51,9 @@ function splitPath(path) {
  */
 export default function createTranslationCore(deps) {
   const {
-    fetch, DOMParser, merge, daOrigin,
+    DOMParser, merge,
   } = deps;
+  const source = createSource(deps);
 
   const call = (connector, method, input, org, site) => callConnector(deps, {
     connector, method, input, org, site,
@@ -78,11 +83,12 @@ export default function createTranslationCore(deps) {
       return fail('invalid-path', `path must start with ${sourceRoot}/: ${path}`);
     }
     const { base, fileType } = splitPath(path);
-    const source = await readSource({
-      fetch, daOrigin, org, site, path,
-    });
-    if (source.error) return source;
-    const html = await addDnt(source.text, dntConfig, {
+    const read = await source.read(org, site, path);
+    if (read.error) return read;
+    if (read.text === null) {
+      return { error: { code: 'da-error', message: `could not read ${path} (404)`, status: 404 } };
+    }
+    const html = await addDnt(read.text, dntConfig, {
       fileType, path: base.slice(sourceRoot.length), DOMParser,
     });
     return {
@@ -129,6 +135,8 @@ export default function createTranslationCore(deps) {
   }
 
   return {
+    source,
+
     loadConnector: (baseUrl) => loadConnector(deps, baseUrl),
 
     languages: ({
@@ -207,9 +215,7 @@ export default function createTranslationCore(deps) {
       let body = content;
       let report;
       if (fileType === 'html') {
-        const target = await readTarget({
-          fetch, daOrigin, org, site, path,
-        });
+        const target = await source.read(org, site, path);
         if (target.error) return target;
         const merged = await merge.applyCopy({
           source: content, target: target.text, path: `/${org}/${site}${path}`,
@@ -219,9 +225,7 @@ export default function createTranslationCore(deps) {
         if (typeof merged?.html !== 'string') return fail('merge-error', `merge returned no page for ${path}`);
         body = merged.html;
       }
-      const saved = await saveSource({
-        fetch, daOrigin, org, site, path, content: body, fileType,
-      });
+      const saved = await source.write(org, site, path, body, fileType);
       if (saved.error) return saved;
       return clean({ ...saved, written: true, report });
     },

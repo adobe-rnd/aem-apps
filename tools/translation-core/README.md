@@ -14,14 +14,16 @@ persists it. All I/O is injected.
 import createTranslationCore from './index.js';
 
 const core = createTranslationCore({
-  fetch: daFetch,       // DA-authenticated fetch, admin.da.live only
-  publicFetch,          // optional, default globalThis.fetch (connector.json)
+  fetch: daFetch,       // DA-authenticated fetch, admin.da.live and api.aem.live
+  publicFetch,          // optional, default globalThis.fetch (connector.json, backend ping)
   importModule,         // optional, default (url) => import(url) (connector.js)
   gateway,              // { egress({ connector, scope, request }) }
   DOMParser,            // passed to DNT
   merge,                // { applyCopy({ source, target, path }) => { html } }
   log,                  // optional { info, warn, error }
-  daOrigin,             // optional, default https://admin.da.live
+  daOrigin,             // optional, Helix 5 origin, default https://admin.da.live
+  backend,              // optional 'helix5' | 'helix6' | (org, site) => backend; skips the ping
+  sleep,                // optional (ms) => Promise, used between Helix 6 retries
   callTimeoutMs,        // optional, default 30000
 });
 
@@ -53,7 +55,36 @@ await Promise.all(items.filter((i) => i.content).map((i) => core.write({
   is the merge report; when the merge has nothing to save (`html: null`, for example an
   unchanged page), nothing is written and `written` is `false`. JSON overwrites.
 
-Errors are `{ error: { code, message } }`. Connector calls are wrapped: thrown errors and
+- `source` is the backend-aware DA client the core uses itself, so apps can read and write
+  files through the same routing:
+  - `source.read(org, site, path)` → `{ text }`, `{ text: null }` when the file is missing
+    (404), or `{ error }`.
+  - `source.write(org, site, path, content, fileType)` → `{ ok, status }` or `{ error }`.
+    `fileType` is `html` or `json`.
+  - `source.backend(org, site)` → `{ backend: 'helix5' | 'helix6' }` or `{ error }`.
+
+### Backends
+
+Helix 5 (legacy) sites use `{daOrigin}/source/{org}/{site}{path}`: GET reads, PUT writes a
+multipart form with the file in the `data` field. Helix 6 sites use the Source Bus at
+`https://api.aem.live/{org}/sites/{site}/source{path}`: GET reads, POST writes the raw body
+with `Content-Type: text/html` or `application/json`. The same bearer token works for both,
+through the injected `fetch`.
+
+The backend is detected with an unauthenticated `GET https://admin.hlx.page/ping/{org}/{site}`
+through `publicFetch`: Helix 6 sites answer with an `x-api-upgrade-available` header. The
+answer is cached per org/site for the life of the core; failures are not cached. If the ping
+fails (network error, or an HTTP error without that header) the call returns
+`{ error: { code: 'backend-unknown' } }` instead of guessing. Pass `backend` to skip the ping.
+
+api.aem.live allows 10 requests per second per project, and in browsers a 429 can surface as
+a network error. Helix 6 requests therefore retry a 429 or a network error up to 3 times,
+waiting `Retry-After` seconds (at most 60) or 1 s, 2 s, 4 s. Writes overwrite the whole file,
+so retrying is safe. After the last retry the call returns `da-error` (with `status: 429`
+for a 429). Helix 5 requests are not retried.
+
+Errors are `{ error: { code, message } }`. Source failures are `da-error` (with the HTTP
+`status` when there is one) or `backend-unknown`. Connector calls are wrapped: thrown errors and
 malformed results (including non-array `items` from `status` and `fetch`) become `vendor-error`, state over 64 KB `payload-too-large`, calls over
 the timeout `timeout`. Egress to non-https URLs or hosts outside the manifest `egressHosts`
 is answered with `egress-denied`, and request bodies over 10 MB (measured as UTF-8 bytes of
@@ -63,7 +94,6 @@ the string, also for base64) with `payload-too-large`. The connector `state` is 
 
 - Job engine: persistence, leases, retries, plan/execute.
 - Config parsing beyond DNT.
-- Helix 6 / api.aem.live backend.
 - Assets and external items.
 - Sandboxed iframe host.
 - Conditional writes.

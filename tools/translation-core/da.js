@@ -13,58 +13,99 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import createBackendDetector from './backend.js';
+import fetchWithRetry from './retry.js';
+
 const DEFAULT_ORIGIN = 'https://admin.da.live';
+const HELIX6_ORIGIN = 'https://api.aem.live';
 const MIME = { html: 'text/html', json: 'application/json' };
 
-function sourceUrl(origin, org, site, path) {
-  return `${origin ?? DEFAULT_ORIGIN}/source/${org}/${site}${path}`;
+function daError(what, path, detail, status) {
+  const message = `could not ${what} ${path} (${detail})`;
+  const error = { code: 'da-error', message };
+  if (status !== undefined) error.status = status;
+  return { error };
 }
 
-async function send(fetch, url, init, what) {
-  try {
-    return { resp: await fetch(url, init) };
-  } catch (e) {
-    return { error: { code: 'da-error', message: `could not ${what} (${e.message})` } };
+function target(deps, backend, org, site, path) {
+  if (backend === 'helix6') {
+    return { url: `${HELIX6_ORIGIN}/${org}/sites/${site}/source${path}`, retry: true };
   }
+  return { url: `${deps.daOrigin ?? DEFAULT_ORIGIN}/source/${org}/${site}${path}`, retry: false };
 }
 
-/**
- * Reads a DA source file as text.
- * @returns {Promise<{ text: string }|{ error: object }>}
- */
-export async function readSource({
-  fetch, daOrigin, org, site, path,
-}) {
-  const { resp, error } = await send(fetch, sourceUrl(daOrigin, org, site, path), undefined, `read ${path}`);
-  if (error) return { error };
-  if (!resp.ok) {
-    return { error: { code: 'da-error', message: `could not read ${path} (${resp.status})`, status: resp.status } };
+function writeInit(backend, content, fileType) {
+  if (backend === 'helix6') {
+    return { method: 'POST', headers: { 'Content-Type': MIME[fileType] }, body: content };
   }
-  return { text: await resp.text() };
-}
-
-/**
- * Reads a DA source file, returning `{ text: null }` when it does not exist.
- */
-export async function readTarget(args) {
-  const result = await readSource(args);
-  if (result.error?.status === 404) return { text: null };
-  return result;
-}
-
-/**
- * Saves a DA source file.
- * @returns {Promise<{ ok: true, status: number }|{ error: object }>}
- */
-export async function saveSource({
-  fetch, daOrigin, org, site, path, content, fileType,
-}) {
   const body = new FormData();
   body.append('data', new Blob([content], { type: MIME[fileType] }));
-  const { resp, error } = await send(fetch, sourceUrl(daOrigin, org, site, path), { method: 'PUT', body }, `save ${path}`);
-  if (error) return { error };
-  if (!resp.ok) {
-    return { error: { code: 'da-error', message: `could not save ${path} (${resp.status})`, status: resp.status } };
+  return { method: 'PUT', body };
+}
+
+/**
+ * Creates a backend-aware DA source client. Helix 5 sites use admin.da.live, Helix 6 sites
+ * the api.aem.live Source Bus. The backend is detected with the admin ping unless
+ * `deps.backend` is set to 'helix5' | 'helix6' or a function `(org, site) => backend`.
+ * @param {object} deps
+ * @param {Function} deps.fetch DA-authenticated fetch.
+ * @param {Function} [deps.publicFetch] Unauthenticated fetch for the ping.
+ * @param {string|Function} [deps.backend] Backend override.
+ * @param {Function} [deps.sleep] Waits for a number of milliseconds between retries.
+ * @param {string} [deps.daOrigin] Helix 5 origin. Defaults to https://admin.da.live.
+ */
+export default function createSource(deps) {
+  const detect = createBackendDetector(deps);
+
+  async function request(org, site, path, what, build) {
+    const found = await detect(org, site);
+    if (found.error) return found;
+    const { backend } = found;
+    const { url, retry } = target(deps, backend, org, site, path);
+    const init = build(backend);
+    try {
+      const resp = retry
+        ? await fetchWithRetry(deps.fetch, deps.sleep, url, init)
+        : await deps.fetch(url, init);
+      return { resp };
+    } catch (e) {
+      return daError(what, path, e.message);
+    }
   }
-  return { ok: true, status: resp.status };
+
+  return {
+    backend: async (org, site) => {
+      const found = await detect(org, site);
+      return found.error ? found : { backend: found.backend };
+    },
+
+    /**
+     * Reads a file as text; `{ text: null }` when it does not exist.
+     * @returns {Promise<{ text: string|null }|{ error: object }>}
+     */
+    async read(org, site, path) {
+      const { resp, error } = await request(org, site, path, 'read', () => undefined);
+      if (error) return { error };
+      if (resp.status === 404) return { text: null };
+      if (!resp.ok) return daError('read', path, resp.status, resp.status);
+      return { text: await resp.text() };
+    },
+
+    /**
+     * Saves a file.
+     * @returns {Promise<{ ok: true, status: number }|{ error: object }>}
+     */
+    async write(org, site, path, content, fileType) {
+      const { resp, error } = await request(
+        org,
+        site,
+        path,
+        'save',
+        (backend) => writeInit(backend, content, fileType),
+      );
+      if (error) return { error };
+      if (!resp.ok) return daError('save', path, resp.status, resp.status);
+      return { ok: true, status: resp.status };
+    },
+  };
 }
