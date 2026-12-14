@@ -38,6 +38,11 @@ export function fakeDa(files = {}) {
   return { fetch, store, calls };
 }
 
+export function fakeTime() {
+  let t = 0;
+  return { clock: { now: () => t }, sleep: async (ms) => { t += ms; } };
+}
+
 export function setup({ files, vendor, deps } = {}) {
   const da = fakeDa(files);
   const egressCalls = [];
@@ -51,6 +56,7 @@ export function setup({ files, vendor, deps } = {}) {
     },
   };
   const core = createTranslationCore({
+    ...fakeTime(),
     fetch: da.fetch,
     publicFetch: async (url) => {
       if (url === `${BASE}/connector.json`) {

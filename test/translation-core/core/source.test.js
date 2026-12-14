@@ -18,6 +18,19 @@ import assert from 'node:assert/strict';
 import createSource from '../../../tools/translation-core/da.js';
 import { BASE, setup, json } from './helpers.js';
 
+function fakeTime() {
+  let t = 1000;
+  const waits = [];
+  return {
+    waits,
+    clock: { now: () => t },
+    sleep: async (ms) => {
+      waits.push(ms);
+      t += ms;
+    },
+  };
+}
+
 const H6 = 'https://api.aem.live/o/sites/s/source';
 const H5 = 'https://admin.da.live/source/o/s';
 
@@ -41,7 +54,7 @@ function recorder(respond) {
 
 test('detects helix6 from the upgrade header and caches per site', async () => {
   const { publicFetch, calls } = pingFetch({ 'x-api-upgrade-available': 'true' });
-  const source = createSource({ fetch: async () => new Response(''), publicFetch });
+  const source = createSource({ ...fakeTime(), fetch: async () => new Response(''), publicFetch });
   assert.deepEqual(await source.backend('o', 's'), { backend: 'helix6' });
   assert.deepEqual(await source.backend('o', 's'), { backend: 'helix6' });
   assert.deepEqual(calls, ['https://admin.hlx.page/ping/o/s']);
@@ -51,7 +64,7 @@ test('detects helix6 from the upgrade header and caches per site', async () => {
 
 test('detects helix5 when the header is absent', async () => {
   const { publicFetch } = pingFetch({});
-  const source = createSource({ fetch: async () => new Response(''), publicFetch });
+  const source = createSource({ ...fakeTime(), fetch: async () => new Response(''), publicFetch });
   assert.deepEqual(await source.backend('o', 's'), { backend: 'helix5' });
 });
 
@@ -63,7 +76,7 @@ test('a failed ping is backend-unknown and not cached', async () => {
     return new Response('', { status: 200 });
   };
   const { fetch, calls } = recorder(() => new Response('x'));
-  const source = createSource({ fetch, publicFetch });
+  const source = createSource({ ...fakeTime(), fetch, publicFetch });
   assert.equal((await source.write('o', 's', '/a.html', 'x', 'html')).error.code, 'backend-unknown');
   mode = 'http';
   assert.equal((await source.read('o', 's', '/a.html')).error.code, 'backend-unknown');
@@ -74,17 +87,20 @@ test('a failed ping is backend-unknown and not cached', async () => {
 
 test('upgrade header wins over an HTTP error status', async () => {
   const { publicFetch } = pingFetch({ 'x-api-upgrade-available': '1' }, 404);
-  const source = createSource({ fetch: async () => new Response(''), publicFetch });
+  const source = createSource({ ...fakeTime(), fetch: async () => new Response(''), publicFetch });
   assert.deepEqual(await source.backend('o', 's'), { backend: 'helix6' });
 });
 
 test('backend override as string and function skips the ping', async () => {
   const publicFetch = async () => assert.fail('ping must not run');
   const fetch = async () => new Response('');
-  const asString = createSource({ fetch, publicFetch, backend: 'helix6' });
+  const asString = createSource({
+    ...fakeTime(), fetch, publicFetch, backend: 'helix6',
+  });
   assert.deepEqual(await asString.backend('o', 's'), { backend: 'helix6' });
   const seen = [];
   const asFn = createSource({
+    ...fakeTime(),
     fetch,
     publicFetch,
     backend: (org, site) => {
@@ -95,7 +111,9 @@ test('backend override as string and function skips the ping', async () => {
   assert.deepEqual(await asFn.backend('o', 'new'), { backend: 'helix6' });
   assert.deepEqual(await asFn.backend('o', 'old'), { backend: 'helix5' });
   assert.deepEqual(seen, ['o/new', 'o/old']);
-  const bad = createSource({ fetch, publicFetch, backend: 'helix7' });
+  const bad = createSource({
+    ...fakeTime(), fetch, publicFetch, backend: 'helix7',
+  });
   assert.equal((await bad.backend('o', 's')).error.code, 'backend-unknown');
 });
 
@@ -105,7 +123,7 @@ test('helix6 read, 404 and error', async () => {
     if (url.endsWith('/bad.html')) return new Response('', { status: 500 });
     return new Response('<p>hi</p>');
   });
-  const source = createSource({ fetch, backend: 'helix6' });
+  const source = createSource({ ...fakeTime(), fetch, backend: 'helix6' });
   assert.deepEqual(await source.read('o', 's', '/en/a.html'), { text: '<p>hi</p>' });
   assert.equal(calls[0].url, `${H6}/en/a.html`);
   assert.deepEqual(await source.read('o', 's', '/missing.html'), { text: null });
@@ -116,7 +134,7 @@ test('helix6 read, 404 and error', async () => {
 
 test('helix6 write posts the raw body with a content type', async () => {
   const { fetch, calls } = recorder(() => new Response('', { status: 201 }));
-  const source = createSource({ fetch, backend: 'helix6' });
+  const source = createSource({ ...fakeTime(), fetch, backend: 'helix6' });
   assert.deepEqual(await source.write('o', 's', '/a.html', '<p>x</p>', 'html'), { ok: true, status: 201 });
   await source.write('o', 's', '/d.json', '{"a":1}', 'json');
   assert.equal(calls[0].url, `${H6}/a.html`);
@@ -128,60 +146,86 @@ test('helix6 write posts the raw body with a content type', async () => {
 
 test('helix5 keeps PUT with multipart data', async () => {
   const { fetch, calls } = recorder(() => new Response('', { status: 201 }));
-  const source = createSource({ fetch, backend: 'helix5' });
+  const source = createSource({ ...fakeTime(), fetch, backend: 'helix5' });
   assert.deepEqual(await source.write('o', 's', '/a.html', '<p>x</p>', 'html'), { ok: true, status: 201 });
   assert.equal(calls[0].url, `${H5}/a.html`);
   assert.equal(calls[0].init.method, 'PUT');
   assert.equal(await calls[0].init.body.get('data').text(), '<p>x</p>');
-  const failing = createSource({ fetch: async () => new Response('', { status: 403 }), backend: 'helix5' });
+  const failing = createSource({ ...fakeTime(), fetch: async () => new Response('', { status: 403 }), backend: 'helix5' });
   const res = await failing.write('o', 's', '/a.html', 'x', 'html');
   assert.equal(res.error.status, 403);
 });
 
-test('helix6 retries a 429 honoring Retry-After, then succeeds', async () => {
-  const waits = [];
+test('retries a 429 honoring Retry-After, then succeeds', async () => {
+  const time = fakeTime();
   const { fetch, calls } = recorder((url, init, n) => {
     if (n === 1) return new Response('', { status: 429, headers: { 'retry-after': '3' } });
     if (n === 2) return new Response('', { status: 429, headers: { 'retry-after': '500' } });
     if (n === 3) return new Response('', { status: 429 });
     return new Response('ok');
   });
-  const source = createSource({
-    fetch, backend: 'helix6', sleep: async (ms) => waits.push(ms),
-  });
+  const source = createSource({ fetch, backend: 'helix6', ...time });
   assert.deepEqual(await source.read('o', 's', '/a.html'), { text: 'ok' });
   assert.equal(calls.length, 4);
-  assert.deepEqual(waits, [3000, 60000, 4000]);
+  assert.deepEqual(time.waits, [3000, 60000, 4000]);
 });
 
-test('helix6 retries network errors and gives up after 3 retries', async () => {
-  const waits = [];
+test('retries network errors with backoff and gives up after 3 retries', async () => {
+  const time = fakeTime();
   const { fetch, calls } = recorder(() => {
     throw new Error('Failed to fetch');
   });
-  const source = createSource({
-    fetch, backend: 'helix6', sleep: async (ms) => waits.push(ms),
-  });
+  const source = createSource({ fetch, backend: 'helix6', ...time });
   const res = await source.write('o', 's', '/a.html', 'x', 'html');
   assert.equal(res.error.code, 'da-error');
   assert.match(res.error.message, /Failed to fetch/);
   assert.equal(calls.length, 4);
-  assert.deepEqual(waits, [1000, 2000, 4000]);
+  assert.deepEqual(time.waits.filter((ms) => ms >= 1000), [1000, 2000, 4000]);
 });
 
-test('helix6 persistent 429 ends in da-error with status', async () => {
+test('persistent 429 ends in da-error with status', async () => {
   const { fetch, calls } = recorder(() => new Response('', { status: 429 }));
-  const source = createSource({ fetch, backend: 'helix6', sleep: async () => {} });
+  const source = createSource({ fetch, backend: 'helix6', ...fakeTime() });
   const res = await source.read('o', 's', '/a.html');
   assert.equal(res.error.status, 429);
   assert.equal(calls.length, 4);
 });
 
-test('helix5 does not retry', async () => {
-  const { fetch, calls } = recorder(() => new Response('', { status: 429 }));
-  const source = createSource({ fetch, backend: 'helix5', sleep: async () => assert.fail('no sleep') });
-  assert.equal((await source.read('o', 's', '/a.html')).error.status, 429);
+test('helix5 retries a 429 too', async () => {
+  const time = fakeTime();
+  const { fetch, calls } = recorder((url, init, n) => (n === 1
+    ? new Response('', { status: 429 })
+    : new Response('ok')));
+  const source = createSource({ fetch, backend: 'helix5', ...time });
+  assert.deepEqual(await source.read('o', 's', '/a.html'), { text: 'ok' });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(time.waits, [1000]);
+});
+
+test('other statuses are not retried', async () => {
+  const { fetch, calls } = recorder(() => new Response('', { status: 503 }));
+  const source = createSource({ fetch, backend: 'helix5', ...fakeTime() });
+  assert.equal((await source.read('o', 's', '/a.html')).error.status, 503);
   assert.equal(calls.length, 1);
+});
+
+test('the backend ping is retried and goes through the site queue', async () => {
+  const time = fakeTime();
+  const pings = [];
+  const publicFetch = async () => {
+    pings.push(time.clock.now());
+    return pings.length === 1 ? new Response('', { status: 429 }) : new Response('', { status: 200 });
+  };
+  const reads = [];
+  const fetch = async () => {
+    reads.push(time.clock.now());
+    return new Response('ok');
+  };
+  const source = createSource({ fetch, publicFetch, ...time });
+  assert.deepEqual(await source.read('o', 's', '/a.html'), { text: 'ok' });
+  assert.equal(pings.length, 2);
+  assert.ok(pings[1] - pings[0] >= 1000);
+  assert.ok(reads[0] - pings[1] >= 125);
 });
 
 test('submit and write run end to end against helix6', async () => {

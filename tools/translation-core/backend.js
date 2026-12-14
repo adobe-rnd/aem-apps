@@ -25,10 +25,10 @@ function normalize(value, org, site) {
   return fail(`unknown backend ${value} for ${org}/${site}`);
 }
 
-async function ping(publicFetch, org, site) {
+async function ping(transport, publicFetch, org, site) {
   let resp;
   try {
-    resp = await publicFetch(`${PING_ORIGIN}/ping/${org}/${site}`);
+    resp = await transport.request(org, site, publicFetch, `${PING_ORIGIN}/ping/${org}/${site}`);
   } catch (e) {
     return fail(`could not detect the backend of ${org}/${site} (${e.message})`);
   }
@@ -39,9 +39,9 @@ async function ping(publicFetch, org, site) {
 
 /**
  * Creates a backend detector: `(org, site) => { backend }|{ error }`. Successful pings are
- * cached per org/site; failures are not.
+ * cached per org/site; failures are not. The ping goes through `transport`.
  */
-export default function createBackendDetector({ backend, publicFetch }) {
+export default function createBackendDetector({ backend, publicFetch }, transport) {
   const cache = new Map();
   const doPing = publicFetch ?? ((url) => fetch(url));
 
@@ -55,7 +55,7 @@ export default function createBackendDetector({ backend, publicFetch }) {
     }
     const key = `${org}/${site}`;
     if (!cache.has(key)) {
-      const pending = ping(doPing, org, site).then((result) => {
+      const pending = ping(transport, doPing, org, site).then((result) => {
         if (result.error) cache.delete(key);
         return result;
       });

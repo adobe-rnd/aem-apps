@@ -23,7 +23,8 @@ const core = createTranslationCore({
   log,                  // optional { info, warn, error }
   daOrigin,             // optional, Helix 5 origin, default https://admin.da.live
   backend,              // optional 'helix5' | 'helix6' | (org, site) => backend; skips the ping
-  sleep,                // optional (ms) => Promise, used between Helix 6 retries
+  sleep,                // optional (ms) => Promise, used for throttling and retries
+  clock,                // optional { now() }, default Date.now
   callTimeoutMs,        // optional, default 30000
 });
 
@@ -77,11 +78,15 @@ answer is cached per org/site for the life of the core; failures are not cached.
 fails (network error, or an HTTP error without that header) the call returns
 `{ error: { code: 'backend-unknown' } }` instead of guessing. Pass `backend` to skip the ping.
 
-api.aem.live allows 10 requests per second per project, and in browsers a 429 can surface as
-a network error. Helix 6 requests therefore retry a 429 or a network error up to 3 times,
-waiting `Retry-After` seconds (at most 60) or 1 s, 2 s, 4 s. Writes overwrite the whole file,
-so retrying is safe. After the last retry the call returns `da-error` (with `status: 429`
-for a 429). Helix 5 requests are not retried.
+### Requests
+
+Every request to DA and AEM goes through one transport per core: Helix 5 and Helix 6 reads
+and writes, and the backend ping. It is throttled per org/site (one request start every
+125 ms, at most 4 in flight; sites do not block each other) and retried up to 3 times on a 429
+or a network error (in browsers a 429 can look like one), waiting `Retry-After` seconds (at
+most 60) or 1 s, 2 s, 4 s. A 429 pauses that site's whole queue. Writes overwrite the whole
+file, so retrying is safe. After the last retry the call returns `da-error` (with
+`status: 429` for a 429). Other statuses are not retried. Connector egress is not affected.
 
 Errors are `{ error: { code, message } }`. Source failures are `da-error` (with the HTTP
 `status` when there is one) or `backend-unknown`. Connector calls are wrapped: thrown errors and

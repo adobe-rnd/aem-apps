@@ -40,7 +40,8 @@ function splitPath(path) {
  *   backend ping. Defaults to globalThis.fetch.
  * @param {string|Function} [deps.backend] 'helix5' | 'helix6' | (org, site) => backend.
  *   Skips the ping.
- * @param {Function} [deps.sleep] Waits ms between Helix 6 retries. Defaults to setTimeout.
+ * @param {Function} [deps.sleep] Waits ms for throttling and retries. Defaults to setTimeout.
+ * @param {{ now: Function }} [deps.clock] Defaults to Date.now.
  * @param {Function} [deps.importModule] Loads connector.js. Defaults to dynamic import.
  * @param {{ egress: Function }} deps.gateway Performs connector egress.
  * @param {Function} deps.DOMParser Passed to DNT.

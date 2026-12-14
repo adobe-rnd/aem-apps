@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import createBackendDetector from './backend.js';
-import fetchWithRetry from './retry.js';
+import createTransport from './transport.js';
 
 const DEFAULT_ORIGIN = 'https://admin.da.live';
 const HELIX6_ORIGIN = 'https://api.aem.live';
@@ -29,9 +29,9 @@ function daError(what, path, detail, status) {
 
 function target(deps, backend, org, site, path) {
   if (backend === 'helix6') {
-    return { url: `${HELIX6_ORIGIN}/${org}/sites/${site}/source${path}`, retry: true };
+    return `${HELIX6_ORIGIN}/${org}/sites/${site}/source${path}`;
   }
-  return { url: `${deps.daOrigin ?? DEFAULT_ORIGIN}/source/${org}/${site}${path}`, retry: false };
+  return `${deps.daOrigin ?? DEFAULT_ORIGIN}/source/${org}/${site}${path}`;
 }
 
 function writeInit(backend, content, fileType) {
@@ -51,22 +51,22 @@ function writeInit(backend, content, fileType) {
  * @param {Function} deps.fetch DA-authenticated fetch.
  * @param {Function} [deps.publicFetch] Unauthenticated fetch for the ping.
  * @param {string|Function} [deps.backend] Backend override.
- * @param {Function} [deps.sleep] Waits for a number of milliseconds between retries.
+ * @param {Function} [deps.sleep] Waits for a number of milliseconds. Defaults to setTimeout.
+ * @param {{ now: Function }} [deps.clock] Defaults to Date.now.
  * @param {string} [deps.daOrigin] Helix 5 origin. Defaults to https://admin.da.live.
  */
 export default function createSource(deps) {
-  const detect = createBackendDetector(deps);
+  const transport = createTransport(deps);
+  const detect = createBackendDetector(deps, transport);
 
   async function request(org, site, path, what, build) {
     const found = await detect(org, site);
     if (found.error) return found;
     const { backend } = found;
-    const { url, retry } = target(deps, backend, org, site, path);
+    const url = target(deps, backend, org, site, path);
     const init = build(backend);
     try {
-      const resp = retry
-        ? await fetchWithRetry(deps.fetch, deps.sleep, url, init)
-        : await deps.fetch(url, init);
+      const resp = await transport.request(org, site, deps.fetch, url, init);
       return { resp };
     } catch (e) {
       return daError(what, path, e.message);
