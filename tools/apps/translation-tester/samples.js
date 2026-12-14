@@ -38,6 +38,20 @@ const DATA = {
   ':type': 'sheet',
 };
 
+export const DNT_SHEET = 'dnt-content-rules';
+
+export function buildDntConfig() {
+  const data = [{ content: '{{product-name}}' }];
+  return {
+    [DNT_SHEET]: {
+      total: data.length, limit: data.length, offset: 0, data,
+    },
+    ':names': [DNT_SHEET],
+    ':version': 3,
+    ':type': 'multi-sheet',
+  };
+}
+
 export default {
   'page.html': PAGE,
   'data.json': JSON.stringify(DATA),

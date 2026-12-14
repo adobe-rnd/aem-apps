@@ -16,9 +16,9 @@
 import { daEditUrl, defaultTargetPath } from './util.js';
 
 export const STEPS = [
+  { id: 'setup', title: 'Setup' },
   { id: 'load', title: 'Load' },
   { id: 'languages', title: 'Languages' },
-  { id: 'dnt', title: 'DNT config' },
   { id: 'submit', title: 'Submit' },
   { id: 'status', title: 'Status' },
   { id: 'fetch', title: 'Fetch' },
@@ -37,15 +37,18 @@ const ok = { enabled: true, reason: '' };
 const blocked = (reason) => ({ enabled: false, reason });
 
 export function enablement({
-  filesChosen = false, connector = null, job = null, fetchedCount = 0,
+  filesChosen = false, connector = null, job = null, fetchedCount = 0, setupStatus = 'idle',
 } = {}) {
   const needConnector = connector ? ok : blocked('Load a connector first.');
   const needJob = !connector || !job ? blocked(!connector ? 'Load a connector first.' : 'Submit a job first.') : ok;
+  const setupDone = ['ok', 'warning'].includes(setupStatus);
+  let submit = needConnector;
+  if (connector && !setupDone) submit = blocked('Run Setup first.');
   return {
+    setup: ok,
     load: filesChosen ? ok : blocked('Choose connector.json and connector.js first.'),
     languages: needConnector,
-    dnt: ok,
-    submit: needConnector,
+    submit,
     status: needJob,
     fetch: needJob,
     write: fetchedCount > 0 ? ok : blocked('Fetch translated items first.'),
@@ -55,6 +58,69 @@ export function enablement({
 export function nextStep(statuses = {}) {
   const found = STEPS.find((s) => !['ok', 'warning'].includes(statuses[s.id] ?? 'idle'));
   return found ? found.id : null;
+}
+
+const SETUP_LEVELS = ['ok', 'warning', 'error'];
+
+const rowCount = (n) => `${n} row${n === 1 ? '' : 's'}`;
+const sheetText = (sheets = []) => (sheets.length
+  ? sheets.map((s) => `${s.name} (${rowCount(s.rows)})`).join(', ')
+  : 'no rule sheets');
+
+function fileRow({ org, site, file }) {
+  const base = { label: file.path, url: daEditUrl(org, site, file.path) };
+  if (file.state === 'found') return { ...base, level: 'ok', text: 'exists' };
+  if (file.state === 'error') {
+    return {
+      ...base, level: 'error', code: 'da-error', text: `could not read (${file.status ?? file.message})`,
+    };
+  }
+  if (file.builtIn) return { ...base, level: 'warning', text: 'missing (built-in sample, Set up creates it)' };
+  return {
+    ...base,
+    level: 'error',
+    code: 'source-missing',
+    text: 'missing: create it in DA or remove it from Source files',
+  };
+}
+
+function dntRow({
+  org, site, entry, others,
+}) {
+  const where = entry.scope === 'site' ? `/${org}/${site}${entry.path}` : `/${org}${entry.path}`;
+  const base = {
+    label: `DNT config ${where}`,
+    url: daEditUrl(org, entry.scope === 'site' ? site : '', entry.path),
+  };
+  if (entry.state === 'found') return { ...base, level: 'ok', text: `found: ${sheetText(entry.sheets)}` };
+  if (entry.state === 'error') {
+    return {
+      ...base, level: 'error', code: 'da-error', text: `could not read (${entry.status ?? entry.message})`,
+    };
+  }
+  const covered = others.some((o) => o.state === 'found');
+  return { ...base, level: covered ? 'ok' : 'warning', text: covered ? 'missing (the other config is used)' : 'missing (optional, only built-in rules apply)' };
+}
+
+export function setupModel({ org, site, check }) {
+  const rows = [
+    ...check.files.map((file) => fileRow({ org, site, file })),
+    ...check.dnt.map((entry) => dntRow({
+      org, site, entry, others: check.dnt.filter((o) => o !== entry),
+    })),
+  ];
+  const status = SETUP_LEVELS[Math.max(0, ...rows.map((r) => SETUP_LEVELS.indexOf(r.level)))];
+  const bad = rows.find((r) => r.level === 'error');
+  return {
+    rows,
+    status,
+    error: bad ? { code: bad.code, message: `${bad.label}: ${bad.text}` } : null,
+    warnings: rows.filter((r) => r.level === 'warning').map((r) => `${r.label}: ${r.text}`),
+  };
+}
+
+export function setupPlanLines({ org, site, plan }) {
+  return plan.map((item) => `Create /${org}/${site}${item.path}`);
 }
 
 const HEADER_HELP = {

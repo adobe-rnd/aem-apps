@@ -22,6 +22,7 @@ export const HINTS = {
   'payload-too-large': 'State is over 64 KB (keep only vendor ids and cursors) or an egress body is over 10 MB.',
   timeout: 'A call took over 30 s. Return sooner and let status poll.',
   'unsupported-message': 'Uploads and download items (url instead of html) are not supported yet.',
+  'setup-required': 'Run Setup first.',
   'da-error': 'Check the org, site and path, and your DA access.',
   'auth-failed': 'Check the egress headers.',
   'rate-limited': 'Wait and retry.',

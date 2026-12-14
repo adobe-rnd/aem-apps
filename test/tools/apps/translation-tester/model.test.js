@@ -21,14 +21,15 @@ import {
   formatLogText, formatDetail, BODY_LIMIT,
 } from '../../../../tools/apps/translation-tester/log-model.js';
 import {
-  enablement, nextStep, authHelp, requiredOptions, manifestWarnings, buildJobTable,
+  enablement, nextStep, setupModel, setupPlanLines, STEPS, authHelp, requiredOptions,
+  manifestWarnings, buildJobTable,
   collectWarnings, summarizeManifest, isPlaceholder, stubSuppresses, stubDefault, headersPrefill,
   optionsPrefill, optionDescriptions, prefillText, nextPrefill, placeholderWarnings, headerHelpText,
 } from '../../../../tools/apps/translation-tester/flow.js';
 
 const CODES = [
   'invalid-connector', 'missing-files', 'not-found', 'egress-denied', 'vendor-error',
-  'payload-too-large', 'timeout', 'unsupported-message', 'da-error', 'auth-failed', 'rate-limited',
+  'payload-too-large', 'timeout', 'unsupported-message', 'da-error', 'auth-failed', 'rate-limited', 'setup-required',
 ];
 
 test('hintFor has a hint for every known code and none for unknown codes', () => {
@@ -148,12 +149,17 @@ test('enablement follows prerequisites with reasons', () => {
   assert.equal(none.load.enabled, false);
   assert.match(none.load.reason, /Choose/);
   assert.equal(none.languages.enabled, false);
-  assert.equal(none.dnt.enabled, true);
+  assert.equal(none.setup.enabled, true);
   assert.equal(none.status.reason, 'Load a connector first.');
   assert.equal(none.write.enabled, false);
-  const loaded = enablement({ filesChosen: true, connector: {} });
+  const loaded = enablement({ filesChosen: true, connector: {}, setupStatus: 'warning' });
   assert.equal(loaded.load.enabled, true);
   assert.equal(loaded.submit.enabled, true);
+  const unset = enablement({ connector: {} });
+  assert.equal(unset.submit.enabled, false);
+  assert.equal(unset.submit.reason, 'Run Setup first.');
+  assert.equal(enablement({ connector: {}, setupStatus: 'error' }).submit.enabled, false);
+  assert.equal(enablement({ setupStatus: 'ok' }).submit.reason, 'Load a connector first.');
   assert.equal(loaded.status.enabled, false);
   assert.equal(loaded.status.reason, 'Submit a job first.');
   const job = enablement({ connector: {}, job: {}, fetchedCount: 2 });
@@ -161,11 +167,11 @@ test('enablement follows prerequisites with reasons', () => {
 });
 
 test('nextStep picks the first step that is not ok or warning', () => {
-  assert.equal(nextStep({}), 'load');
-  assert.equal(nextStep({ load: 'ok' }), 'languages');
-  assert.equal(nextStep({ load: 'warning', languages: 'ok', dnt: 'warning' }), 'submit');
-  assert.equal(nextStep({ load: 'ok', languages: 'error' }), 'languages');
-  const all = Object.fromEntries(['load', 'languages', 'dnt', 'submit', 'status', 'fetch', 'write'].map((s) => [s, 'ok']));
+  assert.equal(nextStep({}), 'setup');
+  assert.equal(nextStep({ setup: 'warning' }), 'load');
+  assert.equal(nextStep({ setup: 'ok', load: 'warning', languages: 'ok' }), 'submit');
+  assert.equal(nextStep({ setup: 'ok', load: 'ok', languages: 'error' }), 'languages');
+  const all = Object.fromEntries(['setup', 'load', 'languages', 'submit', 'status', 'fetch', 'write'].map((s) => [s, 'ok']));
   assert.equal(nextStep(all), null);
 });
 
@@ -340,4 +346,66 @@ test('manifestWarnings warns on placeholders and is quiet for the stub case', ()
   assert.match(manifestWarnings({ manifest: SAMPLE, options: { project: 'demo' } })[0], /needs egress headers/);
   assert.equal(headerHelpText(SAMPLE, true), 'Stub vendor is on: no headers or real options needed.');
   assert.match(headerHelpText(SAMPLE, false), /Egress headers needed/);
+});
+
+const file = (name, state, builtIn, extra = {}) => ({
+  file: name, path: `/drafts/translation-tester/source/${name}`, builtIn, state, ...extra,
+});
+const dnt = (scope, state, sheets = []) => ({
+  scope, path: '/.da/translate.json', state, sheets,
+});
+const present = [file('page.html', 'found', true), file('data.json', 'found', true)];
+const model = (files, dntEntries) => setupModel({
+  org: 'o', site: 's', check: { files, dnt: dntEntries },
+});
+
+test('step order starts with setup and has no dnt step', () => {
+  assert.deepEqual(STEPS.map((s) => s.id), ['setup', 'load', 'languages', 'submit', 'status', 'fetch', 'write']);
+});
+
+test('setupModel is ok when everything is present and lists sheets', () => {
+  const m = model(present, [dnt('site', 'found', [{ name: 'dnt-content-rules', rows: 1 }]), dnt('org', 'missing')]);
+  assert.equal(m.status, 'ok');
+  assert.equal(m.error, null);
+  assert.equal(m.rows[0].url, 'https://da.live/edit#/o/s/drafts/translation-tester/source/page');
+  assert.equal(m.rows[1].url, 'https://da.live/sheet#/o/s/drafts/translation-tester/source/data');
+  assert.match(m.rows[2].text, /dnt-content-rules \(1 row\)/);
+  assert.equal(m.rows[2].url, 'https://da.live/sheet#/o/s/.da/translate');
+  assert.equal(m.rows[3].level, 'ok');
+});
+
+test('setupModel falls back to the org config', () => {
+  const m = model(present, [dnt('site', 'missing'), dnt('org', 'found', [{ name: 'dnt-content-rules', rows: 3 }])]);
+  assert.equal(m.status, 'ok');
+  assert.equal(m.rows[3].url, 'https://da.live/sheet#/o/.da/translate');
+  assert.match(m.rows[3].text, /3 rows/);
+});
+
+test('setupModel warns when only the DNT config is missing', () => {
+  const m = model(present, [dnt('site', 'missing'), dnt('org', 'missing')]);
+  assert.equal(m.status, 'warning');
+  assert.equal(m.warnings.length, 2);
+});
+
+test('setupModel errors for a missing non-built-in source file', () => {
+  const m = model([...present, file('own.html', 'missing', false)], [dnt('site', 'found'), dnt('org', 'missing')]);
+  assert.equal(m.status, 'error');
+  assert.equal(m.error.code, 'source-missing');
+  assert.match(m.error.message, /create it in DA or remove it from Source files/);
+});
+
+test('setupModel errors on a DA error and warns on a missing built-in', () => {
+  const failed = model([file('page.html', 'error', true, { status: 500 })], [dnt('site', 'found')]);
+  assert.equal(failed.status, 'error');
+  assert.equal(failed.error.code, 'da-error');
+  const missing = model([file('page.html', 'missing', true)], [dnt('site', 'found')]);
+  assert.equal(missing.status, 'warning');
+});
+
+test('setupPlanLines names what Set up writes and where', () => {
+  const plan = [{ path: '/drafts/translation-tester/source/data.json' }, { path: '/.da/translate.json' }];
+  assert.deepEqual(setupPlanLines({ org: 'o', site: 's', plan }), [
+    'Create /o/s/drafts/translation-tester/source/data.json',
+    'Create /o/s/.da/translate.json',
+  ]);
 });

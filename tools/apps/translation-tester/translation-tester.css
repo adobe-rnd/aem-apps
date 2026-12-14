@@ -383,3 +383,21 @@ details.tt-item {
     max-height: calc(100vh - 200px);
   }
 }
+
+.tt-setup {
+  margin: 8px 0;
+  padding-left: 20px;
+  font-size: 13px;
+}
+
+.tt-setup-ok::marker {
+  color: var(--tt-ok);
+}
+
+.tt-setup-warning::marker {
+  color: var(--tt-warn);
+}
+
+.tt-setup-error {
+  color: var(--tt-error);
+}

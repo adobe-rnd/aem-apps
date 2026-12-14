@@ -15,11 +15,12 @@
  */
 /* eslint-disable no-restricted-syntax, no-await-in-loop */
 import { ROOT } from './util.js';
+import { buildDntConfig } from './samples.js';
 
 const DA_ORIGIN = 'https://admin.da.live';
 const MIME = { html: 'text/html', json: 'application/json' };
 
-const url = (org, site, path) => `${DA_ORIGIN}/source/${org}/${site}${path}`;
+const url = (org, site, path) => `${DA_ORIGIN}/source/${[org, site].filter(Boolean).join('/')}${path}`;
 const fileType = (file) => (file.endsWith('.json') ? 'json' : 'html');
 const fail = (message) => ({ error: { code: 'da-error', message } });
 
@@ -44,29 +45,121 @@ export async function writeFile({
   return { status: resp.status, ok: resp.ok };
 }
 
-export async function ensureSamples({
-  fetch, org, site, files, samples, log = () => {},
+const SITE_DNT = '/.da/translate.json';
+
+function sheetSummary(config) {
+  const names = Array.isArray(config[':names'])
+    ? config[':names']
+    : Object.keys(config).filter((k) => !k.startsWith(':'));
+  return names.map((name) => ({ name, rows: config[name]?.data?.length ?? 0 }));
+}
+
+async function checkFile({
+  fetch, org, site, path,
 }) {
-  for (const file of files) {
-    const path = sourcePath(file);
+  try {
     const { status } = await readFile({
       fetch, org, site, path,
     });
+    if (status === 200) return { state: 'found', status };
+    return { state: status === 404 ? 'missing' : 'error', status };
+  } catch (e) {
+    return { state: 'error', message: e.message };
+  }
+}
+
+async function checkDnt({
+  fetch, org, site, scope,
+}) {
+  const scopeSite = scope === 'site' ? site : '';
+  const path = SITE_DNT;
+  try {
+    const { status, text } = await readFile({
+      fetch, org, site: scopeSite, path,
+    });
+    if (status === 404) {
+      return {
+        scope, path, state: 'missing', status,
+      };
+    }
+    if (text === undefined) {
+      return {
+        scope, path, state: 'error', status,
+      };
+    }
+    const config = JSON.parse(text);
+    return {
+      scope, path, state: 'found', status, config, sheets: sheetSummary(config),
+    };
+  } catch (e) {
+    return {
+      scope, path, state: 'error', message: e.message,
+    };
+  }
+}
+
+export async function checkSetup({
+  fetch, org, site, files = [], samples,
+}) {
+  const names = [...new Set([...Object.keys(samples), ...files])];
+  const results = [];
+  const dnt = [];
+  for (const file of names) {
+    const path = sourcePath(file);
+    results.push({
+      file,
+      path,
+      builtIn: file in samples,
+      ...await checkFile({
+        fetch, org, site, path,
+      }),
+    });
+  }
+  for (const scope of ['site', 'org']) {
+    dnt.push(await checkDnt({
+      fetch, org, site, scope,
+    }));
+  }
+  return { files: results, dnt };
+}
+
+export function effectiveDntConfig(check) {
+  return check.dnt.find((d) => d.state === 'found')?.config ?? {};
+}
+
+export function setupPlan({ check, samples }) {
+  const plan = check.files
+    .filter((f) => f.builtIn && f.state === 'missing')
+    .map((f) => ({ path: f.path, content: samples[f.file] }));
+  if (check.dnt.length && check.dnt.every((d) => d.state === 'missing')) {
+    plan.push({ path: SITE_DNT, content: JSON.stringify(buildDntConfig()) });
+  }
+  return plan;
+}
+
+export async function applySetup({
+  fetch, org, site, plan, log = () => {},
+}) {
+  const created = [];
+  const skipped = [];
+  for (const item of plan) {
+    const { status } = await readFile({
+      fetch, org, site, path: item.path,
+    });
     if (status === 200) {
-      log('ensure', { path, status, action: 'exists' });
+      skipped.push(item.path);
     } else if (status !== 404) {
-      return fail(`could not read ${path} (${status})`);
-    } else if (!(file in samples)) {
-      return fail(`${path} does not exist and is not a built-in sample`);
+      return fail(`could not read ${item.path} (${status})`);
     } else {
       const res = await writeFile({
-        fetch, org, site, path, content: samples[file],
+        fetch, org, site, path: item.path, content: item.content,
       });
-      log('ensure', { path, status: res.status, action: 'created' });
-      if (!res.ok) return fail(`could not create ${path} (${res.status})`);
+      log('setup', { path: item.path, status: res.status });
+      if (!res.ok) return fail(`could not create ${item.path} (${res.status})`);
+      created.push(item.path);
     }
   }
-  return { ok: true };
+  return { created, skipped };
 }
 
 export async function copySources({
@@ -79,6 +172,9 @@ export async function copySources({
     const { status, text } = await readFile({
       fetch, org, site, path: from,
     });
+    if (status === 404) {
+      return { error: { code: 'setup-required', message: `${from} does not exist` } };
+    }
     if (text === undefined) return fail(`could not read ${from} (${status})`);
     const res = await writeFile({
       fetch, org, site, path: to, content: text,

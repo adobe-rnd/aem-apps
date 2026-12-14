@@ -26,7 +26,7 @@ export function defaultTargetPath(sourcePath, lang) {
 
 export function daEditUrl(org, site, path) {
   const kind = path.endsWith('.json') ? 'sheet' : 'edit';
-  return `https://da.live/${kind}#/${org}/${site}${path.replace(/\.(html|json)$/, '')}`;
+  return `https://da.live/${kind}#/${[org, site].filter(Boolean).join('/')}${path.replace(/\.(html|json)$/, '')}`;
 }
 
 export function redactHeaders(headers = {}) {

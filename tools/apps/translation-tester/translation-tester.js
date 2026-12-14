@@ -20,11 +20,14 @@ import { createMerge } from '../../deps/translation-tester/merge.js';
 import createGateway from './gateway.js';
 import { createStubVendor } from './stub-vendor.js';
 import samples from './samples.js';
-import { ensureSamples, copySources } from './da.js';
+import {
+  checkSetup, applySetup, setupPlan, effectiveDntConfig, copySources,
+} from './da.js';
 import createLogPanel from './log-panel.js';
 import { describeError } from './hints.js';
 import {
-  STEPS, STATUS_LABELS, enablement, nextStep, manifestWarnings, summarizeManifest,
+  STEPS, STATUS_LABELS, enablement, nextStep, setupModel, setupPlanLines,
+  manifestWarnings, summarizeManifest,
   buildJobTable, collectWarnings, stubSuppresses, stubDefault, headersPrefill, optionsPrefill,
   optionDescriptions, prefillText, nextPrefill, headerHelpText,
 } from './flow.js';
@@ -54,6 +57,7 @@ const defaults = {
 const state = {
   connector: null,
   dntConfig: {},
+  setup: null,
   job: JSON.parse(localStorage.getItem(JOB_KEY) ?? 'null'),
   fetched: {},
   written: {},
@@ -163,6 +167,7 @@ function refreshSteps() {
     connector: state.connector,
     job: state.job,
     fetchedCount: currentCounts(),
+    setupStatus: state.steps.setup?.status,
   });
   const statuses = Object.fromEntries(STEPS.map((s) => [s.id, state.steps[s.id]?.status ?? 'idle']));
   const next = nextStep(statuses);
@@ -365,43 +370,82 @@ async function doLanguages() {
   setStep('languages', 'ok');
 }
 
-async function doDnt() {
-  const { org, site } = inputs('dnt') ?? {};
-  if (org === undefined) return;
-  setStep('dnt', 'running');
-  const urls = [`/source/${org}/${site}/.da/translate.json`, `/source/${org}/.da/translate.json`];
-  const attempts = [];
+function setupInputs() {
+  const s = settings();
+  return { org: s.org.trim(), site: s.site.trim(), files: parseLines(s.files) };
+}
+
+function renderSetup() {
+  const rows = $('setup-rows');
+  const plan = $('setup-plan');
+  const run = $('setup-run');
+  rows.textContent = '';
+  plan.textContent = '';
+  const { setup } = state;
+  run.disabled = !setup?.plan.length;
+  if (!setup) return;
+  setup.model.rows.forEach((r) => rows.append(el(
+    'li',
+    { className: `tt-setup-${r.level}` },
+    el('a', {
+      href: r.url, target: '_blank', rel: 'noopener', textContent: r.label,
+    }),
+    el('span', { textContent: ` ${r.text}` }),
+  )));
+  const lines = setupPlanLines({ ...setupInputs(), plan: setup.plan });
+  plan.append(el('strong', { textContent: lines.length ? 'Set up will write, never overwriting:' : 'Set up has nothing to write.' }));
+  lines.forEach((line) => plan.append(el('div', { textContent: line })));
+}
+
+function resetSetup() {
+  state.setup = null;
   state.dntConfig = {};
-  let found = null;
-  // eslint-disable-next-line no-restricted-syntax
-  for (const path of urls) {
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      const resp = await daFetch(`https://admin.da.live${path}`);
-      attempts.push({ path, status: resp.status });
-      if (resp.ok) {
-        // eslint-disable-next-line no-await-in-loop
-        state.dntConfig = await resp.json();
-        found = path;
-        break;
-      }
-    } catch (e) {
-      attempts.push({ path, error: e.message });
-    }
-  }
-  log('dnt-config', { found, attempts, ruleSheets: Object.keys(state.dntConfig) });
-  const broken = attempts.filter((a) => a.error || (a.status !== 200 && a.status !== 404));
-  if (found) {
-    showResult('dnt', { found, rules: Object.keys(state.dntConfig) });
-    setStep('dnt', 'ok');
+  state.steps.setup = { status: 'idle' };
+  if (stepViews.setup) renderSetup();
+  refreshSteps();
+}
+
+async function doSetup() {
+  const i = setupInputs();
+  setStep('setup', 'running');
+  log('call:setup', i);
+  let check;
+  try {
+    check = await checkSetup({ fetch: daFetch, ...i, samples });
+  } catch (e) {
+    failStep('setup', { code: 'app-error', message: e.message });
     return;
   }
-  showResult('dnt', { found: null, attempts, note: 'no site DNT rules; only built-in rules apply' });
-  if (broken.length) {
-    failStep('dnt', { code: 'da-error', message: `could not read the DNT config (${JSON.stringify(broken)})` });
+  const model = setupModel({ org: i.org, site: i.site, check });
+  state.dntConfig = effectiveDntConfig(check);
+  state.setup = { check, model, plan: setupPlan({ check, samples }) };
+  log('result:setup', { status: model.status, rows: model.rows.map((r) => `${r.level} ${r.label}: ${r.text}`) });
+  renderSetup();
+  if (model.error) {
+    failStep('setup', model.error);
+  } else {
+    setStep('setup', model.status, { warnings: model.warnings });
+  }
+}
+
+async function doSetupApply() {
+  if (!state.setup?.plan.length) return;
+  const i = setupInputs();
+  setStep('setup', 'running');
+  let res;
+  try {
+    res = await applySetup({
+      fetch: daFetch, org: i.org, site: i.site, plan: state.setup.plan, log,
+    });
+  } catch (e) {
+    res = { error: { code: 'app-error', message: e.message } };
+  }
+  log('result:setup-apply', res);
+  if (res.error) {
+    failStep('setup', res.error);
     return;
   }
-  setStep('dnt', 'warning', { warnings: ['No site DNT rules; only built-in rules apply. {{product-name}} in the sample page is only protected when /.da/translate.json has a content rule.'] });
+  await doSetup();
 }
 
 function renderJob() {
@@ -480,21 +524,15 @@ async function doSubmit() {
   if (!i) return;
   const { org, site, files } = i;
   const logStep = (step, data) => log(step, data);
-  const { result: prepared } = await runCall('submit', 'prepare', async () => {
-    const ensured = await ensureSamples({
-      fetch: daFetch, org, site, files, samples, log: logStep,
-    });
-    if (ensured.error) return ensured;
-    return copySources({
-      fetch: daFetch,
-      org,
-      site,
-      files,
-      connectorId: state.connector.id,
-      sourceLang: i.sourceLang,
-      log: logStep,
-    });
-  }, { org, site, files });
+  const { result: prepared } = await runCall('submit', 'prepare', () => copySources({
+    fetch: daFetch,
+    org,
+    site,
+    files,
+    connectorId: state.connector.id,
+    sourceLang: i.sourceLang,
+    log: logStep,
+  }), { org, site, files });
   if (prepared.error) return;
   const { result: res } = await runCall('submit', 'submit', () => core.submit({
     connector: state.connector,
@@ -689,6 +727,7 @@ function field(id, label, help, multiline) {
     if (id === 'org' || id === 'site') $('intro-target').textContent = orgSite();
     if (id === 'options') refreshLoadWarnings();
     if (id === 'targets') renderFetchButtons();
+    if (['org', 'site', 'files'].includes(id)) resetSetup();
   });
   const extra = id === 'options' ? [el('small', { id: 'options-help', hidden: true })] : [];
   return el('label', { className: 'tt-field' }, el('span', { textContent: label }), input, el('small', { textContent: help }), ...extra);
@@ -785,15 +824,27 @@ function build() {
     loadControls,
   );
   const siteDetails = el('details', { className: 'tt-details' }, el('summary', { textContent: 'Org, site and title' }), field('org', 'Org', 'DA org for all test pages.'), field('site', 'Site', 'DA site for all test pages.'), field('title', 'Title', 'Job title sent to the vendor.'));
+  const setupRun = el('button', {
+    id: 'setup-run', type: 'button', textContent: 'Set up', disabled: true, onclick: doSetupApply,
+  });
+  const setupSection = stepSection(
+    'setup',
+    'Setup',
+    'Creates the sample pages and an optional DNT config in {org}/{site}. Never overwrites.',
+    [btn('setup', 'Check', doSetup), setupRun],
+    field('files', 'Source files', 'Files in /drafts/translation-tester/source/ to translate, one per line. Setup creates page.html and data.json.', true),
+    el('ul', { id: 'setup-rows', className: 'tt-setup' }),
+    el('div', { id: 'setup-plan', className: 'tt-help' }),
+  );
   app.append(
     siteDetails,
+    setupSection,
     loadSection,
     stepSection('languages', 'Languages', 'Asks the connector which language pairs the vendor supports.', [btn('languages', 'Languages', doLanguages)]),
-    stepSection('dnt', 'DNT config', 'Reads the site\'s /.da/translate.json (do-not-translate rules) so submit protects those terms.', [btn('dnt', 'Load DNT config', doDnt)]),
     stepSection(
       'submit',
       'Submit',
-      'Makes sure the sample pages exist in /drafts/translation-tester/source/, copies them to /drafts/translation-tester/<connector-id>/<source>/ and sends them to the connector.',
+      'Copies the source files from /drafts/translation-tester/source/ to /drafts/translation-tester/<connector-id>/<source>/ and sends them to the connector.',
       [btn('submit', 'Submit', doSubmit), el('button', {
         type: 'button',
         textContent: 'Clear job',
@@ -804,7 +855,6 @@ function build() {
       })],
       field('sourceLang', 'Source language', 'Language of the source copies.'),
       field('targets', 'Target languages (comma)', 'Languages to translate into, for example de,fr.'),
-      field('files', 'Source files', 'Names relative to /drafts/translation-tester/source/, one per line. page.html and data.json are built in.', true),
     ),
     el('section', { className: 'tt-job' }, el('h2', { textContent: 'Current job' }), el('div', { id: 'job-panel' })),
     stepSection('status', 'Status', 'Asks the connector how the job is going. Auto-poll repeats every 10 s until all items are settled.', [
@@ -882,6 +932,7 @@ function start() {
     log: coreLog,
   });
   build();
+  doSetup();
   $('intro-target').textContent = orgSite();
 }
 
