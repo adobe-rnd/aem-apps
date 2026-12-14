@@ -76,6 +76,16 @@ describe('createStorage (Helix 6)', () => {
     assert.equal(pings().length, 1);
   });
 
+  it('checks stored and missing names on the Helix 6 source bus', async () => {
+    const { storage, requests } = setup();
+    assert.deepEqual(await storage.exists({ ...SITE, name: 'article' }), { exists: true });
+    assert.deepEqual(await storage.exists({ ...SITE, name: 'missing' }), { exists: false });
+    assert.deepEqual(sent(requests), [
+      `GET ${BUS}/source${JSON_DOC}`,
+      `GET ${BUS}/source/.da/forms/schemas/missing.json`,
+    ]);
+  });
+
   [500, 503].forEach((code) => {
     it(`gives the ping message and writes nothing when the ping fails with ${code}`, async () => {
       const { storage, requests, pings } = setup({ ping: status(code) });
@@ -87,10 +97,11 @@ describe('createStorage (Helix 6)', () => {
         { ok: false, ...UNKNOWN },
       );
       assert.deepEqual(await storage.remove({ ...SITE, name: 'article' }), { ok: false, ...UNKNOWN });
+      assert.deepEqual(await storage.exists({ ...SITE, name: 'article' }), UNKNOWN);
       assert.deepEqual(await storage.layout(SITE), UNKNOWN);
       await assert.rejects(storage.configUrls(SITE));
       assert.equal(requests().length, 0);
-      assert.equal(pings().length, 6);
+      assert.equal(pings().length, 7);
     });
   });
 

@@ -285,9 +285,22 @@ describe('schema catalog', () => {
     expect(await catalog.create({ name: 'faq', title: 'FAQ' })).to.deep.equal(taken('faq'));
     expect(await catalog.duplicate({ from: 'person', name: 'faq' })).to.deep.equal(taken('faq'));
     expect(repository.store.faq).to.deep.equal(PERSON);
+  });
 
+  it('creates no schema when the stored-name check fails', async () => {
+    const repository = memoryRepository();
     repository.exists = async () => ({ error: 'The site is busy. Try again in a minute.' });
+    const catalog = new SchemaCatalog({ ...SITE, repository });
     expect(await catalog.create({ name: 'new', title: 'New' }))
+      .to.deep.equal({ ok: false, error: 'The site is busy. Try again in a minute.' });
+    expect(repository.store.new).to.equal(undefined);
+  });
+
+  it('duplicates no schema when the stored-name check fails', async () => {
+    const repository = memoryRepository({ person: PERSON });
+    repository.exists = async () => ({ error: 'The site is busy. Try again in a minute.' });
+    const catalog = new SchemaCatalog({ ...SITE, repository });
+    expect(await catalog.duplicate({ from: 'person', name: 'new' }))
       .to.deep.equal({ ok: false, error: 'The site is busy. Try again in a minute.' });
     expect(repository.store.new).to.equal(undefined);
   });
