@@ -21,6 +21,7 @@ import createGateway from './gateway.js';
 import { createStubVendor } from './stub-vendor.js';
 import {
   defaultTargetPath, parseJson, parseLines, parseList, isSettled, summarize, isCurrentJob,
+  createGeneration,
 } from './util.js';
 
 const { context, token } = await DA_SDK;
@@ -207,8 +208,11 @@ async function doDnt() {
   });
 }
 
+const submitGeneration = createGeneration();
+
 async function doSubmit() {
   if (!needConnector('submit-result')) return;
+  const generation = submitGeneration.next();
   const i = inputs();
   const res = await run('submit', 'submit-result', () => core.submit({
     connector: state.connector,
@@ -224,6 +228,10 @@ async function doSubmit() {
   }), { ...i, dntConfig: Object.keys(state.dntConfig) });
   if (res.error) {
     show('submit-result', res);
+    return;
+  }
+  if (!submitGeneration.isCurrent(generation)) {
+    log('stale-response', { call: 'submit', submissionKey: res.job?.submissionKey });
     return;
   }
   saveJob(res.job);
@@ -393,7 +401,10 @@ function build() {
     section('load', '2. Load connector', [btn('Load connector', doLoad)]),
     section('languages', '3. Languages', [btn('Languages', doLanguages)]),
     section('dnt', '4. DNT config', [btn('Load DNT config', doDnt)]),
-    section('submit', '5. Submit', [btn('Submit', doSubmit), btn('Clear job', () => saveJob(null))], el('pre', { id: 'job' })),
+    section('submit', '5. Submit', [btn('Submit', doSubmit), btn('Clear job', () => {
+      submitGeneration.next();
+      saveJob(null);
+    })], el('pre', { id: 'job' })),
     section('status', '6. Status', [
       btn('Status', doStatus),
       el('label', {}, el('input', { id: 'autopoll', type: 'checkbox', onchange: onAutoPoll }), ' auto-poll every 10 s'),

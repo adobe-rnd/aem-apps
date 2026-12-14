@@ -53,3 +53,16 @@ export function summarize(value) {
 export function isCurrentJob(current, job) {
   return Boolean(current?.submissionKey) && current.submissionKey === job?.submissionKey;
 }
+
+export function createGeneration() {
+  let current = 0;
+  return {
+    next() {
+      current += 1;
+      return current;
+    },
+    isCurrent(n) {
+      return n === current;
+    },
+  };
+}

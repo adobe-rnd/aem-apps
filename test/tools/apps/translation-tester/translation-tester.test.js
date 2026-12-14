@@ -21,7 +21,7 @@ import { createMerge } from '../../../../tools/deps/translation-tester/merge-ent
 import createGateway from '../../../../tools/apps/translation-tester/gateway.js';
 import { createStubVendor, translateHtml } from '../../../../tools/apps/translation-tester/stub-vendor.js';
 import {
-  defaultTargetPath, redactHeaders, isSettled, summarize, isCurrentJob,
+  defaultTargetPath, redactHeaders, isSettled, summarize, isCurrentJob, createGeneration,
 } from '../../../../tools/apps/translation-tester/util.js';
 
 const SRC = '<body><header></header><main><div><p>Hello <code translate="no">npm i</code></p></div></main><footer></footer></body>';
@@ -212,4 +212,15 @@ test('isCurrentJob matches on submissionKey only', () => {
   assert.equal(isCurrentJob(null, { submissionKey: 'a' }), false);
   assert.equal(isCurrentJob({ submissionKey: 'a' }, undefined), false);
   assert.equal(isCurrentJob({}, {}), false);
+});
+
+test('createGeneration invalidates earlier generations', () => {
+  const gen = createGeneration();
+  const a = gen.next();
+  assert.equal(gen.isCurrent(a), true);
+  const b = gen.next();
+  assert.equal(gen.isCurrent(a), false);
+  assert.equal(gen.isCurrent(b), true);
+  gen.next();
+  assert.equal(gen.isCurrent(b), false);
 });
