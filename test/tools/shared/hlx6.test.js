@@ -256,7 +256,7 @@ describe('pacedAemApiFetch and the rate limit', () => {
     return { fetchFn, starts };
   }
 
-  it('paces each site on its own, a first call to a method and URL taking two slots', async (test) => {
+  it('paces each site on its own, a first call to a method and URL counting as two', async (test) => {
     const clock = fakeApiClock(test);
     const begin = clock.now();
     const starts = [];
@@ -269,8 +269,8 @@ describe('pacedAemApiFetch and the rate limit', () => {
     await shared.pacedAemApiFetch(fetchFn, api('pace-b', 'source/x.html'), {});
     await shared.pacedAemApiFetch(fetchFn, api('pace-a', 'source/y.html'), {});
     assert.deepEqual(starts, [
-      [api('pace-a', 'source/x.html'), 0], // a new URL: two slots
-      [api('pace-a', 'source/x.html'), 400], // one slot from now on
+      [api('pace-a', 'source/x.html'), 0], // a new URL: counts as two
+      [api('pace-a', 'source/x.html'), 400], // counts as one from now on
       [api('pace-b', 'source/x.html'), 400], // another site doesn't wait
       [api('pace-a', 'source/y.html'), 600],
     ]);

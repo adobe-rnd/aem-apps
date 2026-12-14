@@ -50,7 +50,7 @@ function makePanel({ context, token, actions }) {
     }, hlx6));
     // api.aem.live sends CORS headers itself; admin.hlx.page needs the proxy.
     if (hlx6) {
-      const options = operation === 'live' ? { retry: false } : { idempotent: true, onWait };
+      const options = operation === 'live' ? { retry: false } : { onWait };
       const resp = await pacedAemApiFetch(contentRequest, href, { method: 'POST' }, options);
       if (isRateLimited(resp)) throw Object.assign(new Error(SITE_BUSY), { rateLimited: true });
       return resp;

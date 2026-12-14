@@ -60,7 +60,6 @@ const configUrl = (org, site) => `${DA_ADMIN}/config/${org}/${site ? `${site}/` 
 export async function readConfig(org, site, { backend, onWait } = {}) {
   const hlx6 = !!site && (backend ? backend === 'hlx6' : await isHlx6(org, site));
   try {
-    // The API host gets the default cache mode: no-store sends a new preflight every time.
     const resp = hlx6
       ? await pacedAemApiFetch(daFetch, aemApiUrl(org, site, 'config/editor/da.json'), {}, { onWait })
       : await daFetch(configUrl(org, site), { cache: 'no-store' });

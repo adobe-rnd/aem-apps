@@ -185,22 +185,21 @@ export async function v1Backend(org, site, workerBackend, fetchFn = fetch) {
 
 // The API host allows 10 requests per second per site and topic (`source`,
 // `preview` and `live` count apart), averaged over 10 s. A site that goes over
-// gets 429 (`retry-after: 60`) on every call of that topic for 60 s. Preflights
-// count and get the 429 too, so a call that needs a new preflight fails as a
-// network error instead (fetch throws a TypeError, daFetch answers its own 500).
+// gets 429 (`retry-after: 60`) on every call of that topic for 60 s. The API
+// host's CDN answers a browser's preflight itself and doesn't count it.
 //
-// pacedAemApiFetch paces each site on its own at 5 counted requests per second,
-// half the limit, which leaves room for the editor and others on the site: a
-// method and URL this page hasn't sent yet counts twice, for its preflight.
-// Starts are measured from the last real start, so late timers (a background
-// tab) don't send a burst. When an answer says the site is at 70% of its limit
+// pacedAemApiFetch paces each site on its own: calls start at least 200 ms
+// apart (5 per second), half the limit, which leaves room for the editor and
+// others on the site. A method and URL this page hasn't had an answer to yet
+// counts as two calls: the next call starts 400 ms after it. Starts are
+// measured from the last real start, so late timers (a background tab) don't
+// send a burst. When an answer says the site is at 70% of its limit
 // (`x-ratelimit-rate` against `x-ratelimit-limit`), the site's next call waits
-// at least 1 s. A 429, 503 or network error pauses the site: for
-// Retry-After (at most 60 s; a 429 without one 60 s) and 60 s after a network
-// error. After a pause one call goes first and the others wait for its answer.
-// A 429 is retried, a network error too when the request may run twice; a 503
-// never. A call gives up without sending when the pause would outlast its 2
-// minutes.
+// at least 1 s. A 429 or 503 pauses the site for its Retry-After (at most 60 s;
+// without one, 60 s for a 429). After a pause one call goes first and the
+// others wait for its answer. A 429 is retried, a 503 never. A call gives up
+// without sending when the pause would outlast its 2 minutes. A network error
+// is answered as it is: no pause, no retry.
 const API_REQUEST_MS = 200;
 const API_NEAR_LIMIT = 0.7;
 const API_SLOW_DOWN_MS = 1000;
@@ -214,11 +213,10 @@ export const SITE_BUSY_WAITING = 'The site is busy right now. Waiting about a mi
 /**
  * The pacer's clock and state: per org/site `{ lastStart, lastCost,
  * slowUntil, pausedUntil, probe, probing }` in the clock's time, and the
- * `METHOD url`s sent with a readable answer (the browser has their preflight).
- * Tests swap in their own.
+ * `METHOD url`s this page has had an answer to. Tests swap in their own.
  */
 export const apiClock = {
-  now: () => performance.now(), sleep, sites: new Map(), preflighted: new Set(),
+  now: () => performance.now(), sleep, sites: new Map(), answered: new Set(),
 };
 
 function apiSite(url) {
@@ -244,7 +242,7 @@ function retryAfterMs(resp) {
  * (without waiting), or when the first call hasn't answered by then. Else a
  * function to run once the call has its answer.
  * @param {Object} state - the site's (apiSite)
- * @param {() => number} cost - the call's counted requests, asked when it starts
+ * @param {() => number} cost - how many calls it counts as, asked when it starts
  * @param {(ms: number) => void} [onWait]
  * @param {number} deadline
  * @returns {Promise<(() => void)|null>}
@@ -292,12 +290,11 @@ async function apiSlot(state, cost, onWait, deadline) {
 const isNetworkError = (resp) => resp.status === 500 && resp.type === 'default';
 
 /**
- * Whether an answer of pacedAemApiFetch is the rate limit: a 429, or (in the
- * browser) daFetch's network error for a refused preflight.
+ * Whether an answer of pacedAemApiFetch is the rate limit: a 429.
  * @param {Response} resp
  * @returns {boolean}
  */
-export const isRateLimited = (resp) => resp.status === 429 || isNetworkError(resp);
+export const isRateLimited = (resp) => resp.status === 429;
 
 // Whether the answer puts the site's rate at 70% of its limit or more. The rate
 // is the site's requests so far in the current 10 s window, per second, on the
@@ -318,10 +315,9 @@ async function send(fetchFn, url, opts) {
   }
 }
 
-// How long the site pauses after an answer: 60 s after a network error, else
-// Retry-After (without one, 60 s for a 429 and 1 s, 2 s, 4 s... for a 503).
+// How long the site pauses after an answer: Retry-After (without one, 60 s for
+// a 429 and 1 s, 2 s, 4 s... for a 503).
 function pauseMs(resp, attempt) {
-  if (isNetworkError(resp)) return API_PAUSE_MS;
   if (resp.status === 429) return retryAfterMs(resp) ?? API_PAUSE_MS;
   if (resp.status === 503) return retryAfterMs(resp) ?? 1000 * 2 ** attempt;
   return 0;
@@ -333,8 +329,6 @@ function pauseMs(resp, attempt) {
  * @param {string} url
  * @param {RequestInit} [opts]
  * @param {Object} [options]
- * @param {boolean} [options.idempotent] - may run twice: retried after a
- *   network error (default: GET and HEAD)
  * @param {boolean} [options.retry] - false: sent at most once, and not while
  *   the site is paused
  * @param {(ms: number) => void} [options.onWait] - called with the wait before
@@ -343,15 +337,11 @@ function pauseMs(resp, attempt) {
  *   answers it (a 500 of type 'default'); a 429 with the time left as
  *   Retry-After when it gave up without sending
  */
-export async function pacedAemApiFetch(fetchFn, url, opts = {}, {
-  idempotent, retry = true, onWait,
-} = {}) {
-  const method = (opts.method || 'GET').toUpperCase();
-  const twice = idempotent ?? ['GET', 'HEAD'].includes(method);
-  const request = `${method} ${url}`;
-  const { preflighted } = apiClock;
+export async function pacedAemApiFetch(fetchFn, url, opts = {}, { retry = true, onWait } = {}) {
+  const request = `${(opts.method || 'GET').toUpperCase()} ${url}`;
+  const { answered } = apiClock;
   const state = apiSite(url);
-  const cost = () => (preflighted.has(request) ? 1 : 2);
+  const cost = () => (answered.has(request) ? 1 : 2);
   const deadline = apiClock.now() + (retry ? API_MAX_WAIT_MS : 0);
   for (let attempt = 0; ; attempt += 1) {
     // eslint-disable-next-line no-await-in-loop
@@ -366,7 +356,7 @@ export async function pacedAemApiFetch(fetchFn, url, opts = {}, {
       // eslint-disable-next-line no-await-in-loop
       resp = await send(fetchFn, url, opts);
       pause = pauseMs(resp, attempt);
-      if (!isNetworkError(resp)) preflighted.add(request);
+      if (!isNetworkError(resp)) answered.add(request);
       if (nearsLimit(resp)) {
         state.slowUntil = Math.max(state.slowUntil, apiClock.now() + API_SLOW_DOWN_MS);
       }
@@ -377,8 +367,7 @@ export async function pacedAemApiFetch(fetchFn, url, opts = {}, {
     } finally {
       release();
     }
-    const blocked = isNetworkError(resp);
-    const again = retry && attempt < API_RETRIES && (blocked ? twice : resp.status === 429)
+    const again = retry && attempt < API_RETRIES && resp.status === 429
       && apiClock.now() + pause < deadline;
     if (!again) return resp;
   }
@@ -393,8 +382,7 @@ const JOB_BUSY = 'The site is busy right now, so the publish job could not be ch
 /**
  * One read of the job at the site's pace, its body included, given until
  * `deadline` (the pacer's clock). A read still running then is aborted and
- * answers null. It fails with the abort, not as a network error, so the pacer
- * doesn't pause the site for it.
+ * answers null.
  * @returns {Promise<{resp: Response, job?: Object}|null>}
  */
 async function readJob(fetchFn, jobUrl, deadline) {
@@ -430,11 +418,10 @@ async function readJob(fetchFn, jobUrl, deadline) {
 
 /**
  * Watches a bulk job on the API host until it ends or the time is up, reading
- * `jobUrl` (its `/details`) at the site's pace. A 5xx is read again after the
- * interval, a 429 after its Retry-After and a network error after 60 s; those
- * two waits add to the time, up to 3 minutes in all. Any other refusal ends the
- * watch, and a read still running at the deadline is aborted (readJob). It
- * only reads the job.
+ * `jobUrl` (its `/details`) at the site's pace. A 5xx or a network error is
+ * read again after the interval, a 429 after its Retry-After; that wait adds to
+ * the time, up to 3 minutes in all. Any other refusal ends the watch, and a read
+ * still running at the deadline is aborted (readJob). It only reads the job.
  * @param {Function} fetchFn - e.g. daFetch
  * @param {string} jobUrl
  * @param {Object} [options]

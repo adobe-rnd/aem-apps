@@ -217,7 +217,7 @@ export async function previewContent(org, site, path, token, { onWait } = {}) {
     const target = adminUrl('preview', { org, site, path }, hlx6);
     // api.aem.live sends CORS headers itself; admin.hlx.page needs the proxy.
     const resp = hlx6
-      ? await pacedAemApiFetch(daFetch, target, { method: 'POST' }, { idempotent: true, onWait })
+      ? await pacedAemApiFetch(daFetch, target, { method: 'POST' }, { onWait })
       : await daFetch(`${CORS_PROXY}?url=${encodeURIComponent(target)}`, { method: 'POST' });
     if (hlx6 && isRateLimited(resp)) {
       return {
