@@ -66,3 +66,27 @@ export function createGeneration() {
     },
   };
 }
+
+export const LOCAL_BASE = 'local-files://connector';
+
+export function createLocalConnectorSource() {
+  let files = null;
+  let blobUrl = null;
+  return {
+    set({ manifestText, moduleText }) {
+      files = { manifestText, moduleText };
+    },
+    fetch(url, fallback) {
+      if (files && url === `${LOCAL_BASE}/connector.json`) {
+        return new Response(files.manifestText, { headers: { 'content-type': 'application/json' } });
+      }
+      return fallback(url);
+    },
+    importModule(url, fallback, { createObjectURL, revokeObjectURL, importer }) {
+      if (!files || url !== `${LOCAL_BASE}/connector.js`) return fallback(url);
+      if (blobUrl) revokeObjectURL(blobUrl);
+      blobUrl = createObjectURL(new Blob([files.moduleText], { type: 'text/javascript' }));
+      return importer(blobUrl);
+    },
+  };
+}

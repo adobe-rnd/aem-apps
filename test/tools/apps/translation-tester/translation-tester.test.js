@@ -22,6 +22,7 @@ import createGateway from '../../../../tools/apps/translation-tester/gateway.js'
 import { createStubVendor, translateHtml } from '../../../../tools/apps/translation-tester/stub-vendor.js';
 import {
   defaultTargetPath, redactHeaders, isSettled, summarize, isCurrentJob, createGeneration,
+  createLocalConnectorSource, LOCAL_BASE,
 } from '../../../../tools/apps/translation-tester/util.js';
 
 const SRC = '<body><header></header><main><div><p>Hello <code translate="no">npm i</code></p></div></main><footer></footer></body>';
@@ -223,4 +224,35 @@ test('createGeneration invalidates earlier generations', () => {
   assert.equal(gen.isCurrent(b), true);
   gen.next();
   assert.equal(gen.isCurrent(b), false);
+});
+
+test('local connector source serves the manifest and falls through otherwise', async () => {
+  const src = createLocalConnectorSource();
+  const fallback = (u) => `fb:${u}`;
+  assert.equal(src.fetch(`${LOCAL_BASE}/connector.json`, fallback), `fb:${LOCAL_BASE}/connector.json`);
+  src.set({ manifestText: JSON.stringify(MANIFEST), moduleText: 'export default {};' });
+  const resp = await src.fetch(`${LOCAL_BASE}/connector.json`, fallback);
+  assert.deepEqual(await resp.json(), MANIFEST);
+  assert.equal(src.fetch('https://x.test/connector.json', fallback), 'fb:https://x.test/connector.json');
+});
+
+test('local connector source makes a fresh blob url per import and revokes the previous', async () => {
+  const src = createLocalConnectorSource();
+  const created = [];
+  const revoked = [];
+  const deps = {
+    createObjectURL: () => {
+      created.push(`blob:${created.length}`);
+      return created.at(-1);
+    },
+    revokeObjectURL: (u) => revoked.push(u),
+    importer: async (u) => ({ url: u }),
+  };
+  const fallback = (u) => `fb:${u}`;
+  src.set({ manifestText: '{}', moduleText: 'a' });
+  assert.deepEqual(await src.importModule(`${LOCAL_BASE}/connector.js`, fallback, deps), { url: 'blob:0' });
+  src.set({ manifestText: '{}', moduleText: 'b' });
+  assert.deepEqual(await src.importModule(`${LOCAL_BASE}/connector.js`, fallback, deps), { url: 'blob:1' });
+  assert.deepEqual(revoked, ['blob:0']);
+  assert.equal(src.importModule('https://x.test/connector.js', fallback, deps), 'fb:https://x.test/connector.js');
 });

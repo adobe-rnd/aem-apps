@@ -17,14 +17,15 @@ From a checkout of `adobe/aem-translation-connectors`:
 ```bash
 npm install
 npm run build                      # builds every connector: connectors/<name>/dist/{connector.js,connector.json}
-npx http-server connectors/sample/dist --cors -p 8090
 ```
 
-Then use `http://localhost:8090` as the connector base URL. Chrome allows an https page (da.live) to load from `http://localhost`.
+Then, in "2. Load connector", choose `connector.json` and `connector.js` from the `dist` folder with the file picker and click "Load from files". No server is needed, and re-picking a rebuilt file loads the new code without a page reload. This is the main way.
+
+The base URL field only works for https URLs the browser may reach (for example a connector served from a public https host). `http://localhost` is blocked inside the da.live iframe by Chrome's Local Network Access.
 
 ## Sample connector with the stub vendor
 
-Serve `connectors/sample/dist` as above, tick "Stub vendor" and set options to `{"project":"demo"}`. The app's gateway then answers `https://api.sample.example.com/v1/...` itself (`stub-vendor.js`): jobs are kept in memory, status reports `done` on the second poll, and "translation" upper-cases the text nodes (tags, attributes and `translate="no"` elements are untouched). Reloading the page loses stub jobs.
+Load `connectors/sample/dist` as above, tick "Stub vendor" and set options to `{"project":"demo"}`. The app's gateway then answers `https://api.sample.example.com/v1/...` itself (`stub-vendor.js`): jobs are kept in memory, status reports `done` on the second poll, and "translation" upper-cases the text nodes (tags, attributes and `translate="no"` elements are untouched). Reloading the page loses stub jobs.
 
 ## Real vendors
 

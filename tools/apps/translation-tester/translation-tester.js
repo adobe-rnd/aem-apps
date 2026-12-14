@@ -21,7 +21,7 @@ import createGateway from './gateway.js';
 import { createStubVendor } from './stub-vendor.js';
 import {
   defaultTargetPath, parseJson, parseLines, parseList, isSettled, summarize, isCurrentJob,
-  createGeneration,
+  createGeneration, createLocalConnectorSource, LOCAL_BASE,
 } from './util.js';
 
 const { context, token } = await DA_SDK;
@@ -81,10 +81,16 @@ const gateway = createGateway({
   log,
 });
 
+const local = createLocalConnectorSource();
+
 const core = createTranslationCore({
   fetch: daFetch,
-  publicFetch: (url) => window.fetch(url),
-  importModule: (url) => import(url),
+  publicFetch: (url) => local.fetch(url, (u) => window.fetch(u)),
+  importModule: (url) => local.importModule(url, (u) => import(u), {
+    createObjectURL: (b) => URL.createObjectURL(b),
+    revokeObjectURL: (u) => URL.revokeObjectURL(u),
+    importer: (u) => import(u),
+  }),
   gateway,
   DOMParser: window.DOMParser,
   merge: createMerge(),
@@ -155,17 +161,33 @@ function needConnector(resultId) {
   return false;
 }
 
-async function doLoad() {
-  const url = $('connectorUrl').value.trim();
-  const res = await run('loadConnector', 'load-result', () => core.loadConnector(url), { url });
+async function loadFrom(url, source) {
+  const res = await run('loadConnector', 'load-result', () => core.loadConnector(url), { source });
   if (res.error) {
     show('load-result', res);
     return;
   }
   state.connector = res.connector;
   show('load-result', {
-    id: res.connector.id, version: res.connector.version, manifest: res.connector.manifest,
+    source, id: res.connector.id, version: res.connector.version, manifest: res.connector.manifest,
   });
+}
+
+function doLoad() {
+  const url = $('connectorUrl').value.trim();
+  return loadFrom(url, url);
+}
+
+async function doLoadFiles() {
+  const picked = [...$('connector-files').files];
+  const read = (name) => picked.find((f) => f.name === name)?.text();
+  const [manifestText, moduleText] = await Promise.all([read('connector.json'), read('connector.js')]);
+  if (manifestText === undefined || moduleText === undefined) {
+    show('load-result', { error: { code: 'missing-files', message: 'choose both connector.json and connector.js' } });
+    return;
+  }
+  local.set({ manifestText, moduleText });
+  await loadFrom(LOCAL_BASE, 'files');
 }
 
 async function doLanguages() {
@@ -398,7 +420,13 @@ function build() {
   const btn = (text, fn) => el('button', { textContent: text, onclick: fn });
   app.append(
     settingsSec,
-    section('load', '2. Load connector', [btn('Load connector', doLoad)]),
+    section('load', '2. Load connector', [
+      btn('Load connector', doLoad),
+      el('label', {}, el('span', { textContent: 'or choose connector.json and connector.js from your dist folder' }), el('input', {
+        id: 'connector-files', type: 'file', multiple: true, accept: '.js,.json',
+      })),
+      btn('Load from files', doLoadFiles),
+    ]),
     section('languages', '3. Languages', [btn('Languages', doLanguages)]),
     section('dnt', '4. DNT config', [btn('Load DNT config', doDnt)]),
     section('submit', '5. Submit', [btn('Submit', doSubmit), btn('Clear job', () => {
