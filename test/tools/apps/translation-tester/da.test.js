@@ -16,13 +16,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DOMParser } from 'linkedom';
-import { addDnt } from '../../../../tools/translation-core/dnt/dnt.js';
+import { addDnt } from '../../../../tools/localization-core/dnt/dnt.js';
 import samples, { buildDntConfig } from '../../../../tools/apps/translation-tester/samples.js';
 import {
   checkSetup, readOrgConfig, applySetup, samplesPlan, dntPlan, effectiveDntConfig, copySources,
   sourcePath, sourceRoot, copyPath,
 } from '../../../../tools/apps/translation-tester/da.js';
-import createTranslationCore from '../../../../tools/translation-core/index.js';
+import createLocalizationCore from '../../../../tools/localization-core/index.js';
 import { hintFor, DA_ACCESS_HINT } from '../../../../tools/apps/translation-tester/hints.js';
 import { ROOT } from '../../../../tools/apps/translation-tester/util.js';
 
@@ -261,7 +261,7 @@ test('Setup and copies reach the Source Bus through the real core on Helix 6', a
     if (init.method === 'POST') { store.set(path, init.body); return new Response('', { status: 201 }); }
     return store.has(path) ? new Response(store.get(path)) : new Response('', { status: 404 });
   };
-  const core = createTranslationCore({
+  const core = createLocalizationCore({
     fetch, backend: 'helix6', sleep: async () => {}, DOMParser,
   });
   const check = await checkSetup({

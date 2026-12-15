@@ -15,7 +15,7 @@
  */
 /* eslint-disable import/no-unresolved */
 import DA_SDK from 'https://da.live/nx/utils/sdk.js';
-import createTranslationCore from '../../translation-core/index.js';
+import createLocalizationCore from '../../localization-core/index.js';
 import { createMerge } from '../../deps/translation-tester/merge.js';
 import createGateway from './gateway.js';
 import { createStubVendor } from './stub-vendor.js';
@@ -869,7 +869,7 @@ function start() {
     log,
   });
   local = createLocalConnectorSource();
-  core = createTranslationCore({
+  core = createLocalizationCore({
     fetch: daFetch,
     publicFetch: (url) => local.fetch(url, (u) => window.fetch(u)),
     importModule: (url) => local.importModule(url, (u) => import(u), {

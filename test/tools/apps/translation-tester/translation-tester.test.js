@@ -16,7 +16,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DOMParser, parseHTML } from 'linkedom';
-import createTranslationCore from '../../../../tools/translation-core/index.js';
+import createLocalizationCore from '../../../../tools/localization-core/index.js';
 import { createMerge } from '../../../../tools/deps/translation-tester/merge-entry.js';
 import createGateway from '../../../../tools/apps/translation-tester/gateway.js';
 import { createStubVendor, translateHtml } from '../../../../tools/apps/translation-tester/stub-vendor.js';
@@ -50,7 +50,7 @@ function setup({ stubOn = true, fetchImpl } = {}) {
     isStubEnabled: () => stubOn,
     log: (kind, data) => logs.push([kind, data]),
   });
-  const core = createTranslationCore({
+  const core = createLocalizationCore({
     fetch: daFetch,
     publicFetch: async () => new Response(JSON.stringify(MANIFEST)),
     importModule: () => import('./fixtures/sample-connector.js'),
@@ -107,7 +107,7 @@ test('stub vendor drives the sample connector end to end through the core', asyn
     connector, options, org: 'o', site: 's', paths: ['/en/a.html'], sourceLang: 'en', targets: ['de'], title: 'T',
   });
   assert.equal(submitError, undefined);
-  assert.equal(job.state.jobId, 'stub-job-1');
+  assert.equal(job.batches[0].state.jobId, 'stub-job-1');
 
   const first = await env.core.status({ connector, options, job });
   assert.equal(first.items[0].status, 'in-progress');

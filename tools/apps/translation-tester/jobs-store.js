@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-export const JOBS_KEY = 'translation-tester:jobs:v1';
-export const LEGACY_JOB_KEY = 'translation-tester:job';
+export const JOBS_KEY = 'translation-tester:jobs:v2';
+export const LEGACY_JOB_KEYS = ['translation-tester:job', 'translation-tester:jobs:v1'];
 
 const newProgress = () => ({ langs: {}, writes: {} });
 const writeKey = (lang, id) => `${lang}:${id}`;
@@ -57,7 +57,7 @@ export default function createJobStore({ storage, now = () => Date.now() }) {
     write(jobs);
     return jobs[id];
   };
-  storage.removeItem(LEGACY_JOB_KEY);
+  LEGACY_JOB_KEYS.forEach((key) => storage.removeItem(key));
 
   return {
     list: () => Object.entries(read())

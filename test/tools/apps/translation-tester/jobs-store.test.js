@@ -16,7 +16,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import createJobStore, {
-  JOBS_KEY, LEGACY_JOB_KEY, isLangDone, savedLang, savedWrite,
+  JOBS_KEY, LEGACY_JOB_KEYS, isLangDone, savedLang, savedWrite,
 } from '../../../../tools/apps/translation-tester/jobs-store.js';
 import {
   connectorSavedNote, runSavedNote, progressText, resumeStatusError,
@@ -150,10 +150,12 @@ test('discard removes only that connector job', () => {
   assert.deepEqual(store.list().map((e) => e.connectorId), ['other']);
 });
 
-test('the old single-job key is ignored and removed', () => {
-  const { store, storage } = make({ [LEGACY_JOB_KEY]: JSON.stringify(jobOf('old')) });
-  assert.deepEqual(store.list(), []);
-  assert.equal(storage.getItem(LEGACY_JOB_KEY), null);
+LEGACY_JOB_KEYS.forEach((key) => {
+  test(`the old key ${key} is ignored and removed`, () => {
+    const { store, storage } = make({ [key]: JSON.stringify({ sample: { job: jobOf('old') } }) });
+    assert.deepEqual(store.list(), []);
+    assert.equal(storage.getItem(key), null);
+  });
 });
 
 test('corrupt stored data reads as no jobs', () => {
