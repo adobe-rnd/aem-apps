@@ -253,3 +253,10 @@ const LIMIT = 10 * 1024 * 1024;
     assert.equal(calls.length, 1);
   });
 });
+
+test('every connector input gets the calling site', async () => {
+  let seen;
+  const { run } = make({ name: 'status', fn: (input) => { seen = input; return {}; } });
+  await run({ options: { k: 1 }, site: 'spoofed' });
+  assert.deepEqual(seen, { options: { k: 1 }, site: { org: 'o', site: 's' } });
+});

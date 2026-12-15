@@ -88,6 +88,8 @@ most 60) or 1 s, 2 s, 4 s. A 429 pauses that site's whole queue. Writes overwrit
 file, so retrying is safe. After the last retry the call returns `da-error` (with
 `status: 429` for a 429). Other statuses are not retried. Connector egress is not affected.
 
+Every connector call gets `site: { org, site }` in its input, set by the core.
+
 Errors are `{ error: { code, message } }`. Source failures are `da-error` (with the HTTP
 `status` when there is one) or `backend-unknown`. Connector calls are wrapped: thrown errors and
 malformed results (including non-array `items` from `status` and `fetch`) become `vendor-error`, state over 64 KB `payload-too-large`, calls over

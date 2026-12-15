@@ -127,7 +127,7 @@ export async function callConnector(deps, {
   let result;
   try {
     result = await withTimeout(
-      Promise.resolve(fn.call(connector.module, input, host)),
+      Promise.resolve(fn.call(connector.module, { ...input, site: { org, site } }, host)),
       deps.callTimeoutMs ?? DEFAULT_TIMEOUT_MS,
     );
   } catch (e) {
