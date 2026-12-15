@@ -64,6 +64,7 @@ Vendor jobs can take hours or days. After each step the app saves the job in loc
 - **Continue** restores that job's org, site and languages, reloads the connector and resumes polling at Status. 3 · Run shows the results table of the saved job as soon as its connector is loaded.
 - A resume skips languages already fetched and written, and items already written, so nothing is written twice. Items whose write failed, and languages not yet fully written, are fetched and written again.
 - **Run** asks before replacing the connector's saved job with a new one.
+- If a later submit batch fails, Submit fails but the batches already submitted are saved as the job. **Continue** polls and writes those; **Run** submits all samples again as a new job.
 - The stub vendor keeps jobs in memory, so a stub job cannot be resumed after a reload: Continue then fails at Status with a hint to discard it and press Run.
 
 ## Sample connector with the stub vendor

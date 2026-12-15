@@ -513,7 +513,7 @@ async function doSubmit(isActive = () => true) {
     title: TITLE,
     dntConfig: state.dntConfig,
   }), { ...i, dntConfig: Object.keys(state.dntConfig) });
-  if (res.error) return res;
+  if (res.error && !res.job) return res;
   if (!submitGeneration.isCurrent(generation) || !isActive()) {
     log('stale-response', { call: 'submit', submissionKey: res.job?.submissionKey });
     return { stale: true };
@@ -522,6 +522,7 @@ async function doSubmit(isActive = () => true) {
   saveJob(res.job, {
     org, site, sourceLang: i.sourceLang, targets: i.targets, stub: stubActive(),
   });
+  if (res.error) return res;
   return {
     summary: `${res.job.items.length} file${res.job.items.length === 1 ? '' : 's'}, job ${shortKey(res.job.submissionKey)}`,
     details: [`job ${res.job.submissionKey}`, `source copies in ${prepared.sourceRoot}`],
@@ -541,8 +542,8 @@ async function doStatus(isActive = () => true) {
     log('stale-response', { call: 'status', submissionKey: job.submissionKey });
     return null;
   }
+  if (res.job) saveJob(res.job);
   if (res.error) return res;
-  saveJob(res.job);
   jobStore.setStatuses(jobConnectorId(res.job), res.job.submissionKey, Object.fromEntries(
     res.job.targets.map((lang) => [lang, languageStatus(res.items, lang)]),
   ));
@@ -562,8 +563,8 @@ async function doFetch(lang, isActive = () => true) {
     log('stale-response', { call: 'fetch', lang, submissionKey: job.submissionKey });
     return null;
   }
+  if (res.job) saveJob(res.job);
   if (res.error) return res;
-  saveJob(res.job);
   jobStore.markFetched(jobConnectorId(res.job), job.submissionKey, lang);
   state.fetched[lang] = res.items;
   return res;
