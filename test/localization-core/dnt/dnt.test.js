@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { DOMParser } from 'linkedom';
 import {
   addDnt, removeDnt, resetIcons, makeIconSpans,
-} from '../../../tools/translation-core/dnt/dnt.js';
+} from '../../../tools/localization-core/dnt/dnt.js';
 
 describe('parseConfig with dnt sheet', () => {
   it('should parse universal columns from dnt sheet', async () => {

@@ -77,22 +77,22 @@ module.exports = {
       },
     },
     {
-      files: ['tools/translation-core/**/*.js'],
+      files: ['tools/localization-core/**/*.js'],
       env: { browser: false, 'shared-node-browser': true },
       rules: {
         'import/no-restricted-paths': ['error', {
           basePath: __dirname,
           zones: [{
-            target: './tools/translation-core',
+            target: './tools/localization-core',
             from: './',
-            except: ['./tools/translation-core'],
-            message: 'Translation core is standalone: it only imports its own modules.',
+            except: ['./tools/localization-core'],
+            message: 'Localization core is standalone: it only imports its own modules.',
           }],
         }],
         'no-restricted-imports': ['error', {
           patterns: [{
             group: ['*:*'],
-            message: 'Translation core is standalone: inject what it needs instead of loading it.',
+            message: 'Localization core is standalone: inject what it needs instead of loading it.',
           }],
         }],
       },

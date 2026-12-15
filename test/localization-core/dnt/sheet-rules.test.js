@@ -20,7 +20,7 @@ import {
   parseSheetRef,
   matchesPath,
   resolveSheetRules,
-} from '../../../tools/translation-core/dnt/sheet-rules.js';
+} from '../../../tools/localization-core/dnt/sheet-rules.js';
 
 describe('sheetRules normalizePath', () => {
   it('adds a leading slash', () => {

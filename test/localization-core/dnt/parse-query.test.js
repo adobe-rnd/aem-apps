@@ -15,7 +15,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import parseQuery from '../../../tools/translation-core/dnt/parse-query.js';
+import parseQuery from '../../../tools/localization-core/dnt/parse-query.js';
 
 describe('parseQuery', () => {
   it('should parse simple translate directive', () => {

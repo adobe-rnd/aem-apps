@@ -1,4 +1,4 @@
-# Translation core
+# Localization core
 
 A standalone library that drives an AEM translation connector: load a connector bundle, list
 languages, submit DA pages, poll status, fetch translations and write them back to DA. It is
@@ -11,9 +11,9 @@ persists it. All I/O is injected.
 ## API
 
 ```js
-import createTranslationCore from './index.js';
+import createLocalizationCore from './index.js';
 
-const core = createTranslationCore({
+const core = createLocalizationCore({
   fetch: daFetch,       // DA-authenticated fetch, admin.da.live and api.aem.live
   publicFetch,          // optional, default globalThis.fetch (connector.json, backend ping)
   importModule,         // optional, default (url) => import(url) (connector.js)

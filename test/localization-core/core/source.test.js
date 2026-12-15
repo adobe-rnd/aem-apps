@@ -15,7 +15,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import createSource from '../../../tools/translation-core/da.js';
+import createSource from '../../../tools/localization-core/da.js';
 import { BASE, setup, json } from './helpers.js';
 
 function fakeTime() {

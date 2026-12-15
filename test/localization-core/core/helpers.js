@@ -15,7 +15,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { DOMParser } from 'linkedom';
-import createTranslationCore from '../../../tools/translation-core/index.js';
+import createLocalizationCore from '../../../tools/localization-core/index.js';
 
 const FIXTURES = new URL('./fixtures/', import.meta.url);
 export const BASE = 'https://connectors.test/vendor';
@@ -55,7 +55,7 @@ export function setup({ files, vendor, deps } = {}) {
       return { status: 200, headers: {}, body: '{}' };
     },
   };
-  const core = createTranslationCore({
+  const core = createLocalizationCore({
     ...fakeTime(),
     fetch: da.fetch,
     publicFetch: async (url) => {

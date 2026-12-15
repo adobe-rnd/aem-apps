@@ -15,7 +15,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { callConnector, loadConnector } from '../../../tools/translation-core/connector.js';
+import { callConnector, loadConnector } from '../../../tools/localization-core/connector.js';
 import { BASE, setup, json } from './helpers.js';
 
 const manifest = { id: 'x', version: '1.0.0', egressHosts: ['api.vendor.test', '*.cdn.vendor.test'] };

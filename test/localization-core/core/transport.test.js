@@ -15,7 +15,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import createTransport from '../../../tools/translation-core/transport.js';
+import createTransport from '../../../tools/localization-core/transport.js';
 
 function harness() {
   let t = 0;

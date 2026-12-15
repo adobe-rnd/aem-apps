@@ -33,7 +33,7 @@ function splitPath(path) {
 }
 
 /**
- * Creates a stateless translation core. The caller persists the `job` objects.
+ * Creates a stateless localization core. The caller persists the `job` objects.
  * @param {object} deps
  * @param {Function} deps.fetch DA-authenticated fetch for admin.da.live and api.aem.live.
  * @param {Function} [deps.publicFetch] Unauthenticated fetch for connector.json and the
@@ -50,7 +50,7 @@ function splitPath(path) {
  * @param {string} [deps.daOrigin] Defaults to https://admin.da.live.
  * @param {number} [deps.callTimeoutMs] Connector call timeout. Defaults to 30 s.
  */
-export default function createTranslationCore(deps) {
+export default function createLocalizationCore(deps) {
   const {
     DOMParser, merge,
   } = deps;
