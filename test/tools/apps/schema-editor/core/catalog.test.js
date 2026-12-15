@@ -278,6 +278,56 @@ describe('schema catalog', () => {
     expect((await catalog.summary({ name: 'person' })).error).to.equal('Not found');
   });
 
+  it('remembers the title of each schema version it summarizes', async () => {
+    const remembered = new Map();
+    const keyOf = ({
+      org, site, name, lastModified,
+    }) => `${org}/${site}/${name}@${lastModified}`;
+    const titles = {
+      get: (item) => remembered.get(keyOf(item)),
+      set: (item, title) => remembered.set(keyOf(item), title),
+      keepOnly: (site, names) => { titles.kept = [site, names]; },
+    };
+    const catalog = new SchemaCatalog({
+      ...SITE, repository: memoryRepository({ person: PERSON }), titles,
+    });
+    expect(catalog.cachedTitle({ name: 'person', lastModified: 1 })).to.equal(undefined);
+    await catalog.summary({ name: 'person', lastModified: 1 });
+    expect(catalog.cachedTitle({ name: 'person', lastModified: 1 })).to.equal('Person');
+    expect(catalog.cachedTitle({ name: 'person', lastModified: 2 })).to.equal(undefined);
+    await catalog.summary({ name: 'missing', lastModified: 1 });
+    expect(catalog.cachedTitle({ name: 'missing', lastModified: 1 })).to.equal(undefined);
+    catalog.forgetTitlesExcept([{ name: 'person' }]);
+    expect(titles.kept).to.deep.equal([SITE, ['person']]);
+  });
+
+  it('creates or duplicates no schema over a stored one, even one not listed yet', async () => {
+    const repository = memoryRepository({ person: PERSON, faq: PERSON });
+    const catalog = new SchemaCatalog({ ...SITE, repository });
+    const taken = (name) => ({ ok: false, nameTaken: true, error: `A schema named "${name}" already exists.` });
+    expect(await catalog.create({ name: 'faq', title: 'FAQ' })).to.deep.equal(taken('faq'));
+    expect(await catalog.duplicate({ from: 'person', name: 'faq' })).to.deep.equal(taken('faq'));
+    expect(repository.store.faq).to.deep.equal(PERSON);
+  });
+
+  it('creates no schema when the stored-name check fails', async () => {
+    const repository = memoryRepository();
+    repository.exists = async () => ({ error: 'The site is busy. Try again in a minute.' });
+    const catalog = new SchemaCatalog({ ...SITE, repository });
+    expect(await catalog.create({ name: 'new', title: 'New' }))
+      .to.deep.equal({ ok: false, error: 'The site is busy. Try again in a minute.' });
+    expect(repository.store.new).to.equal(undefined);
+  });
+
+  it('duplicates no schema when the stored-name check fails', async () => {
+    const repository = memoryRepository({ person: PERSON });
+    repository.exists = async () => ({ error: 'The site is busy. Try again in a minute.' });
+    const catalog = new SchemaCatalog({ ...SITE, repository });
+    expect(await catalog.duplicate({ from: 'person', name: 'new' }))
+      .to.deep.equal({ ok: false, error: 'The site is busy. Try again in a minute.' });
+    expect(repository.store.new).to.equal(undefined);
+  });
+
   it('duplicates on a document site as a document schema, or as is when it can\'t be upgraded', async () => {
     const untyped = { title: 'Loose', properties: { name: { type: 'string' } } };
     const base = memoryRepository({ person: PERSON, loose: untyped });
@@ -304,6 +354,7 @@ describe('schema catalog', () => {
       read: failed('read', unknown),
       save: failed('save', { ok: false, ...unknown }),
       remove: failed('remove', { ok: false, ...unknown }),
+      exists: failed('exists', unknown),
       layout: failed('layout', unknown),
     };
     const catalog = new SchemaCatalog({ ...SITE, repository });
@@ -312,6 +363,6 @@ describe('schema catalog', () => {
     expect(await catalog.create({ name: 'a', title: 'A' })).to.deep.equal(notSaved);
     expect(await catalog.duplicate({ from: 'person', name: 'b' })).to.deep.equal(notSaved);
     expect(await catalog.remove({ name: 'person' })).to.deep.equal(notSaved);
-    expect(calls).to.deep.equal(['list', 'layout', 'read', 'remove']);
+    expect(calls).to.deep.equal(['list', 'exists', 'exists', 'remove']);
   });
 });
