@@ -1131,7 +1131,7 @@ class PublishRequestsSetup extends LitElement {
           <legend>Email notifications</legend>
           <sl-checkbox name="notifications-disabled" id="notifications-disabled" ?checked=${isOn(values.notificationsDisabled)}
             .error=${this.fieldError('notifications-disabled')} @change=${toggle('notificationsDisabled')}><span class="checkbox-label">Turn off email notifications</span></sl-checkbox>
-          <p class="form-hint">For sites without their own email provider yet. Requests still work: approvers find them in the inbox, and nobody is emailed. Untick it once your email provider is set up in Registration.</p>
+          <p class="form-hint">Optionally turn off email notifications. Requests still work: approvers find them in the inbox, and nobody is emailed.</p>
         </fieldset>
         <fieldset class="settings-group">
           <legend>Request comments</legend>
