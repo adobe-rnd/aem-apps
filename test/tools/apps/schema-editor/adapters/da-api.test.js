@@ -13,7 +13,6 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/* global globalThis */
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
@@ -102,28 +101,6 @@ describe('createDaApi request', () => {
     assert.equal(clock.now(), paced);
   });
 
-  it('retries the SDK synthetic 500 after a rejected preflight', async () => {
-    const url = 'https://api.aem.live/acme/sites/web/source/a.json';
-    let attempts = 0;
-    const fake = createFakeSdk({
-      routes: {
-        [`GET ${url}`]: () => {
-          attempts += 1;
-          return new Response(null, { status: attempts === 1 ? 500 : 200 });
-        },
-      },
-    });
-    assert.equal((await createDaApi(fake.sdk).request(url)).status, 200);
-    assert.equal(attempts, 2);
-  });
-
-  it('surfaces exhausted network retries as a busy response', async () => {
-    const url = 'https://api.aem.live/acme/sites/web/source/a.json';
-    const fake = createFakeSdk({ routes: { [`GET ${url}`]: status(500) } });
-    assert.equal((await createDaApi(fake.sdk).request(url)).status, 429);
-    assert.equal(fake.requests().length, 2);
-  });
-
   it('leaves a write after an ambiguous SDK network failure unanswered, not busy, and unretried', async () => {
     const url = 'https://api.aem.live/acme/sites/web/source/a.json';
     const fake = createFakeSdk({ routes: { [`POST ${url}`]: status(500) } });
@@ -131,10 +108,7 @@ describe('createDaApi request', () => {
     assert.equal(fake.requests().length, 1);
   });
 
-  it('leaves a failed read unanswered, not busy, while the browser is offline', async (test) => {
-    const saved = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
-    Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true });
-    test.after(() => Object.defineProperty(globalThis, 'navigator', saved));
+  it('leaves a read after an SDK network failure unanswered, not busy', async () => {
     const url = 'https://api.aem.live/acme/sites/web/source/a.json';
     const fake = createFakeSdk({ routes: { [`GET ${url}`]: status(500) } });
     assert.equal(await createDaApi(fake.sdk).request(url), undefined);
