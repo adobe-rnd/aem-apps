@@ -137,7 +137,10 @@ describe('createLister (hlx6 rate limit)', () => {
     assert.equal(maxInFlight, 3);
   });
 
-  it('spaces request starts to stay under the per-project rate limit', async () => {
+  // On a fake clock, so a real timer that fires a little early or late can't
+  // shorten a measured gap.
+  it('spaces request starts to stay under the per-project rate limit', async (test) => {
+    test.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     const starts = [];
     const fetchFn = async () => {
       starts.push(Date.now());
@@ -146,11 +149,18 @@ describe('createLister (hlx6 rate limit)', () => {
     const list = createLister({
       org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, minIntervalMs: 20, sleep: noSleep,
     });
+    const flush = () => new Promise((resolve) => { setImmediate(resolve); });
 
-    await Promise.all(Array.from({ length: 5 }, (_, i) => list(`/f${i}`)));
+    const listed = Promise.all(Array.from({ length: 5 }, (_, i) => list(`/f${i}`)));
+    await flush();
+    for (let i = 0; i < 4; i += 1) {
+      test.mock.timers.tick(20);
+      // eslint-disable-next-line no-await-in-loop
+      await flush();
+    }
+    await listed;
 
-    const gaps = starts.slice(1).map((t, i) => t - starts[i]);
-    assert.ok(gaps.every((gap) => gap >= 18), `gaps ${gaps}`);
+    assert.deepEqual(starts.slice(1).map((t, i) => t - starts[i]), [20, 20, 20, 20]);
   });
 
   it('retries a 429 and returns the later result', async () => {
