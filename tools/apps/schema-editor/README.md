@@ -129,9 +129,10 @@ not known. Try again later. Your changes are not saved." and disables New
 until a retry succeeds; the editor doesn't open the schema, so it can't save.
 
 Helix 6 requests use the repository's shared per-site pacer
-(`tools/shared/hlx6.js`): 5 counted requests per second, counting new URLs twice
-for their preflights. When the reported site usage reaches 70% of its limit,
-the next request waits at least a second, leaving room for other callers.
+(`tools/shared/hlx6.js`): 5 requests per second, where a method and URL the tab
+hasn't had an answer for yet counts twice. When the reported site usage reaches
+70% of its limit, the next request waits at least a second, leaving room for
+other callers.
 Pacing is per browser tab; the near-limit slowdown is what keeps several tabs
 of one site apart. Pauses get a random spread of up to 10% (at most a second)
 so paused tabs don't come back at the same moment.
@@ -142,13 +143,11 @@ storage per schema version (`lastModified`), so a return visit shows them at
 once; issue counts and upgrade notices are always read fresh. A row whose
 details fail to load keeps its remembered title, and titles of schemas the site
 no longer lists are forgotten when the list loads.
-Configuration reads use the default fetch cache mode so the browser can reuse
-preflights. The pacer also recovers from rate-limited preflights that
-the SDK reports as synthetic network errors. Reads retry after a pause;
-writes retry explicit 429s but not ambiguous network failures. A notification
-explains when a busy site delays a request, and exhausted retries show a busy
-error. A read that fails without an answer while the browser is offline says
-the site couldn't be reached; a write that fails without an answer says the
+A 429 pauses the site for its Retry-After, and the request is retried, read or
+write. A notification explains when a busy site delays a request, and exhausted
+retries show a busy error. A request that fails without an answer (the SDK
+reports a failed fetch as a 500 of its own) ends with a connection error, not
+the busy error: a read says the site couldn't be reached; a write says the
 change may or may not have been saved and to reload before trying again.
 Legacy DA requests and backend-detection pings are not paced.
 
