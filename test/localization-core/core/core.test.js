@@ -518,3 +518,32 @@ test('fetch rejects an item a batch returns for another batch', async () => {
   });
   assert.equal(res.items[0].error.code, 'vendor-error');
 });
+
+test('choices passes the field, scope and options to the connector', async () => {
+  const env = setup();
+  const loaded = await env.core.loadConnector(BASE);
+  let seen;
+  const choices = (input) => {
+    seen = input;
+    return { items: [{ value: 'p1', label: 'Project 1' }], incomplete: true };
+  };
+  const connector = { ...loaded.connector, module: { ...loaded.connector.module, choices } };
+  const res = await env.core.choices({
+    connector, options: { a: 1 }, submitOptions: { b: 2 }, scope: 'submit', field: 'projectId', org: 'o', site: 's',
+  });
+  assert.deepEqual(res, { items: [{ value: 'p1', label: 'Project 1' }], incomplete: true });
+  assert.deepEqual(seen, {
+    options: { a: 1 }, submitOptions: { b: 2 }, scope: 'submit', field: 'projectId', site: { org: 'o', site: 's' },
+  });
+});
+
+test('choices is unsupported without the method and rejects non-array items', async () => {
+  const env = setup();
+  const { connector } = await env.core.loadConnector(BASE);
+  const args = {
+    connector, options: {}, scope: 'site', field: 'x', org: 'o', site: 's',
+  };
+  assert.equal((await env.core.choices(args)).error.code, 'unsupported-message');
+  const bad = { ...connector, module: { ...connector.module, choices: () => ({ items: {} }) } };
+  assert.equal((await env.core.choices({ ...args, connector: bad })).error.code, 'vendor-error');
+});

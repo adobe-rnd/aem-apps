@@ -195,6 +195,20 @@ export default function createLocalizationCore(deps) {
     }) => call(connector, 'languages', { options }, org, site),
 
     /**
+     * Lists the values for an option field marked `x-choices: true`.
+     * @returns {Promise<{ items: object[], incomplete?: boolean }|{ error: object }>}
+     */
+    async choices({
+      connector, options, submitOptions, scope, field, org, site,
+    }) {
+      const result = await call(connector, 'choices', clean({
+        options, submitOptions, scope, field,
+      }), org, site);
+      if (result.error) return result;
+      return badItems('choices', result) ?? result;
+    },
+
+    /**
      * Reads DA pages, applies DNT and submits them to the connector, one `submit` call per
      * batch of at most `maxBatchItems` items and `maxBatchBytes` bytes.
      * @returns {Promise<{ job: object }|{ error: object, job?: object }>}

@@ -44,6 +44,10 @@ await Promise.all(items.filter((i) => i.content).map((i) => core.write({
 - `loadConnector(baseUrl)` → `{ connector }` or `{ error }`. `connector` is
   `{ id, version, manifest, baseUrl, module }`.
 - `languages({ connector, options, org, site })` → connector result or `{ error }`.
+- `choices({ connector, options, submitOptions, scope, field, org, site })` →
+  `{ items: [{ value, label }], incomplete? }` or `{ error }`. Lists the values of an option
+  field marked `x-choices: true`; `scope` is `site` for `options` and `submit` for
+  `submitOptions`. A connector without `choices` answers `unsupported-message`.
 - `submit({ connector, options, org, site, paths, sourceLang, targets, title, dntConfig, submitOptions, dueDate })`
   → `{ job }` or `{ error }`. Paths start with `/` and end in `.html` or `.json`. The items
   are split into batches of at most `capabilities.maxBatchItems` items and
