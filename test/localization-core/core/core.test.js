@@ -343,7 +343,7 @@ const threePages = {
 };
 const threePaths = ['/en/a.html', '/en/b.html', '/en/c.html'];
 
-async function batched(env, capabilities) {
+async function batched(env, capabilities, paths = threePaths) {
   const loaded = await env.core.loadConnector(BASE);
   const { manifest } = loaded.connector;
   const connector = {
@@ -351,7 +351,7 @@ async function batched(env, capabilities) {
     manifest: { ...manifest, capabilities: { ...manifest.capabilities, ...capabilities } },
   };
   const res = await env.core.submit({
-    connector, options: {}, org: 'o', site: 's', paths: threePaths, sourceLang: 'en', targets: ['de'], title: 'T',
+    connector, options: {}, org: 'o', site: 's', paths, sourceLang: 'en', targets: ['de'], title: 'T',
   });
   return { connector, ...res };
 }
@@ -398,10 +398,27 @@ test('submit gives each batch its own submissionKey and no state', async () => {
   seen.forEach((i) => assert.equal('state' in i, false));
 });
 
-test('submit splits items into batches by maxBatchBytes', async () => {
+test('submit measures maxBatchBytes as the JSON array of the batch items', async () => {
   const env = setup({ files: threePages, vendor: countingVendor() });
-  const { job } = await batched(env, { maxBatchItems: 10, maxBatchBytes: 300 });
-  assert.equal(job.batches.length, 3);
+  const { job } = await batched(env, { maxBatchItems: 10, maxBatchBytes: 361 });
+  assert.deepEqual(job.batches.map((b) => b.ids.length), [2, 1]);
+  env.egressCalls.forEach((c) => {
+    const { items } = JSON.parse(c.request.body);
+    assert.ok(new TextEncoder().encode(JSON.stringify(items)).length <= 361);
+  });
+  const tight = setup({ files: threePages, vendor: countingVendor() });
+  const res = await batched(tight, { maxBatchItems: 10, maxBatchBytes: 360 });
+  assert.deepEqual(res.job.batches.map((b) => b.ids.length), [1, 1, 1]);
+});
+
+test('submit counts multibyte content as UTF-8 bytes', async () => {
+  const page = `<body><main><div><p>${'é'.repeat(100)}</p></div></main></body>`;
+  const env = setup({
+    files: { '/o/s/en/a.html': { body: page }, '/o/s/en/b.html': { body: page } },
+    vendor: countingVendor(),
+  });
+  const { job } = await batched(env, { maxBatchBytes: 400 }, ['/en/a.html', '/en/b.html']);
+  assert.equal(job.batches.length, 2);
 });
 
 test('submit refuses an item larger than maxBatchBytes before calling the connector', async () => {

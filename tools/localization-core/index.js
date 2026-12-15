@@ -38,16 +38,16 @@ const itemBytes = (item) => new TextEncoder().encode(JSON.stringify(item)).lengt
 function toBatches(items, capabilities = {}) {
   const maxItems = capabilities.maxBatchItems ?? Infinity;
   const maxBytes = Math.min(capabilities.maxBatchBytes ?? MAX_BATCH_BYTES, MAX_BATCH_BYTES);
-  const tooBig = items.find((item) => itemBytes(item) > maxBytes);
+  const tooBig = items.find((item) => itemBytes(item) + 2 > maxBytes);
   if (tooBig) return fail('payload-too-large', `${tooBig.id} is over the ${maxBytes} byte batch limit`);
   const batches = items.reduce((acc, item) => {
     const bytes = itemBytes(item);
     const last = acc.at(-1);
-    if (last && last.items.length < maxItems && last.bytes + bytes <= maxBytes) {
+    if (last && last.items.length < maxItems && last.bytes + 1 + bytes <= maxBytes) {
       last.items.push(item);
-      last.bytes += bytes;
+      last.bytes += 1 + bytes;
     } else {
-      acc.push({ items: [item], bytes });
+      acc.push({ items: [item], bytes: 2 + bytes });
     }
     return acc;
   }, []);

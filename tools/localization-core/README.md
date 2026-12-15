@@ -51,7 +51,8 @@ await Promise.all(items.filter((i) => i.content).map((i) => core.write({
 - `submit({ connector, options, org, site, paths, sourceLang, targets, title, dntConfig, submitOptions, dueDate })`
   → `{ job }` or `{ error }`. Paths start with `/` and end in `.html` or `.json`. The items
   are split into batches of at most `capabilities.maxBatchItems` items and
-  `capabilities.maxBatchBytes` bytes (UTF-8 JSON, at most 7 MB). Each batch is one connector
+  `capabilities.maxBatchBytes` bytes (the UTF-8 JSON array of the batch items, at most
+  7 MB). Each batch is one connector
   `submit` call with its own `submissionKey` (`{job submissionKey}-{n}`) and no `state`.
   Batches are submitted in order. If one fails, the call returns `{ error, job }` with only
   the batches already submitted, or `{ error }` when none was. An item over the byte limit is
