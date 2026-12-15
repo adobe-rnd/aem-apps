@@ -1128,6 +1128,12 @@ class PublishRequestsSetup extends LitElement {
     return html`
       <div class="setup-form">
         <fieldset class="settings-group">
+          <legend>Email notifications</legend>
+          <sl-checkbox name="notifications-disabled" id="notifications-disabled" ?checked=${isOn(values.notificationsDisabled)}
+            .error=${this.fieldError('notifications-disabled')} @change=${toggle('notificationsDisabled')}><span class="checkbox-label">Turn off email notifications</span></sl-checkbox>
+          <p class="form-hint">Optionally turn off email notifications. Requests still work: approvers find them in the inbox, and nobody is emailed.</p>
+        </fieldset>
+        <fieldset class="settings-group">
           <legend>Request comments</legend>
           <sl-checkbox name="comments-required" id="comments-required" ?checked=${isOn(values.commentsRequired)}
             .error=${this.fieldError('comments-required')} @change=${toggle('commentsRequired')}><span class="checkbox-label">Require a comment on every request</span></sl-checkbox>
