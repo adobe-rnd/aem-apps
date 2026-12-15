@@ -45,8 +45,9 @@ test('submit reads sources, applies DNT and builds the job', async () => {
   assert.equal(job.connector.id, 'vendor');
   assert.equal(job.connector.baseUrl, BASE);
   assert.deepEqual(job.items, [{ id: '/en/a.html', path: '/en/a.html', fileType: 'html' }]);
-  assert.deepEqual(job.state, { vendorId: 'v1', count: 1 });
-  assert.deepEqual(job.jobs, [{ id: 'v1', targets: ['de'] }]);
+  assert.deepEqual(job.batches, [{
+    submissionKey: `${job.submissionKey}-1`, ids: ['/en/a.html'], state: { vendorId: 'v1', count: 1 }, jobs: [{ id: 'v1', targets: ['de'] }],
+  }]);
   assert.deepEqual(job.targets, ['de']);
   assert.match(job.submissionKey, /^[0-9a-f-]{36}$/);
   const sent = JSON.parse(env.egressCalls[0].request.body);
@@ -159,8 +160,8 @@ test('status updates state and returns items', async () => {
   });
   const { connector, job } = await submitted(env);
   const res = await env.core.status({ connector, options: {}, job });
-  assert.equal(res.job.state.polled, true);
-  assert.equal(job.state.polled, undefined);
+  assert.equal(res.job.batches[0].state.polled, true);
+  assert.equal(job.batches[0].state.polled, undefined);
   assert.equal(res.progress, 0.5);
   assert.equal(res.items[0].status, 'in-progress');
 });
@@ -181,7 +182,7 @@ test('fetch removes DNT and updates state', async () => {
   const res = await env.core.fetch({
     connector, options: {}, job, lang: 'de',
   });
-  assert.equal(res.job.state.fetched, true);
+  assert.equal(res.job.batches[0].state.fetched, true);
   assert.equal(res.items.length, 1);
   const [item] = res.items;
   assert.deepEqual(
@@ -265,7 +266,7 @@ test('status keeps the job state when the connector returns none', async () => {
   const status = async () => ({ items: [] });
   const stateless = { ...connector, module: { ...connector.module, status } };
   const res = await env.core.status({ connector: stateless, options: {}, job });
-  assert.deepEqual(res.job.state, job.state);
+  assert.deepEqual(res.job.batches, job.batches);
 });
 
 test('write saves nothing when the merge has nothing to save', async () => {
@@ -333,4 +334,187 @@ test('fetch rejects items that were not submitted in the job', async () => {
     assert.equal(res.items[0].content, undefined);
     assert.equal(res.items[0].path, undefined);
   });
+});
+
+const threePages = {
+  '/o/s/en/a.html': files['/o/s/en/a.html'],
+  '/o/s/en/b.html': files['/o/s/en/a.html'],
+  '/o/s/en/c.html': files['/o/s/en/a.html'],
+};
+const threePaths = ['/en/a.html', '/en/b.html', '/en/c.html'];
+
+async function batched(env, capabilities) {
+  const loaded = await env.core.loadConnector(BASE);
+  const { manifest } = loaded.connector;
+  const connector = {
+    ...loaded.connector,
+    manifest: { ...manifest, capabilities: { ...manifest.capabilities, ...capabilities } },
+  };
+  const res = await env.core.submit({
+    connector, options: {}, org: 'o', site: 's', paths: threePaths, sourceLang: 'en', targets: ['de'], title: 'T',
+  });
+  return { connector, ...res };
+}
+
+function countingVendor(extra = {}) {
+  let n = 0;
+  return vendorRouter({
+    '/submit': () => { n += 1; return json({ id: `v${n}` }); },
+    ...extra,
+  });
+}
+
+test('submit splits items into batches by maxBatchItems, one submit call each', async () => {
+  const env = setup({ files: threePages, vendor: countingVendor() });
+  const { job, error } = await batched(env, { maxBatchItems: 2 });
+  assert.equal(error, undefined);
+  const sent = env.egressCalls.map((c) => JSON.parse(c.request.body).items.map((i) => i.id));
+  assert.deepEqual(sent, [['/en/a.html', '/en/b.html'], ['/en/c.html']]);
+  assert.deepEqual(job.batches.map((b) => [b.submissionKey, b.ids, b.state.vendorId]), [
+    [`${job.submissionKey}-1`, ['/en/a.html', '/en/b.html'], 'v1'],
+    [`${job.submissionKey}-2`, ['/en/c.html'], 'v2'],
+  ]);
+  assert.equal(job.items.length, 3);
+});
+
+test('submit gives each batch its own submissionKey and no state', async () => {
+  const seen = [];
+  const env = setup({ files: threePages, vendor: countingVendor() });
+  const loaded = await env.core.loadConnector(BASE);
+  const submit = (input, host) => {
+    seen.push(input);
+    return loaded.connector.module.submit(input, host);
+  };
+  const connector = {
+    ...loaded.connector,
+    manifest: { ...loaded.connector.manifest, capabilities: { maxBatchItems: 1 } },
+    module: { ...loaded.connector.module, submit },
+  };
+  const { job } = await env.core.submit({
+    connector, options: {}, org: 'o', site: 's', paths: threePaths, sourceLang: 'en', targets: ['de'], title: 'T',
+  });
+  assert.deepEqual(seen.map((i) => i.submissionKey), job.batches.map((b) => b.submissionKey));
+  assert.equal(new Set(seen.map((i) => i.submissionKey)).size, 3);
+  seen.forEach((i) => assert.equal('state' in i, false));
+});
+
+test('submit splits items into batches by maxBatchBytes', async () => {
+  const env = setup({ files: threePages, vendor: countingVendor() });
+  const { job } = await batched(env, { maxBatchItems: 10, maxBatchBytes: 300 });
+  assert.equal(job.batches.length, 3);
+});
+
+test('submit refuses an item larger than maxBatchBytes before calling the connector', async () => {
+  const env = setup({ files: threePages, vendor: countingVendor() });
+  const res = await batched(env, { maxBatchBytes: 10 });
+  assert.equal(res.error.code, 'payload-too-large');
+  assert.equal(res.job, undefined);
+  assert.equal(env.egressCalls.length, 0);
+});
+
+test('a failed batch stops submit and returns the batches already submitted', async () => {
+  let n = 0;
+  const env = setup({
+    files: threePages,
+    vendor: vendorRouter({
+      '/submit': () => {
+        n += 1;
+        return n === 2 ? { status: 500, headers: {}, body: '' } : json({ id: `v${n}` });
+      },
+    }),
+  });
+  const res = await batched(env, { maxBatchItems: 1 });
+  assert.equal(res.error.code, 'vendor-error');
+  assert.deepEqual(res.job.batches.map((b) => b.ids), [['/en/a.html']]);
+  assert.deepEqual(res.job.items.map((i) => i.id), ['/en/a.html']);
+  assert.equal(n, 2);
+});
+
+test('status polls every batch and weights progress by batch size', async () => {
+  const env = setup({
+    files: threePages,
+    vendor: countingVendor({
+      '/status': (req) => {
+        const { id } = JSON.parse(req.request.body);
+        const progress = id === 'v1' ? 1 : 0.25;
+        return json({ items: [{ id, lang: 'de', status: 'x' }], progress });
+      },
+    }),
+  });
+  const { connector, job } = await batched(env, { maxBatchItems: 2 });
+  const res = await env.core.status({ connector, options: {}, job });
+  assert.deepEqual(res.items.map((i) => i.id), ['v1', 'v2']);
+  assert.equal(res.progress, (2 * 1 + 1 * 0.25) / 3);
+  assert.deepEqual(res.job.batches.map((b) => b.state.polled), [true, true]);
+});
+
+test('status leaves progress out when a batch reports none', async () => {
+  const env = setup({
+    files: threePages,
+    vendor: countingVendor({
+      '/status': (req) => {
+        const { id } = JSON.parse(req.request.body);
+        return json({ items: [], progress: id === 'v1' ? 1 : undefined });
+      },
+    }),
+  });
+  const { connector, job } = await batched(env, { maxBatchItems: 2 });
+  const res = await env.core.status({ connector, options: {}, job });
+  assert.equal('progress' in res, false);
+});
+
+test('a failed status batch returns the error with the states polled so far', async () => {
+  const env = setup({
+    files: threePages,
+    vendor: countingVendor({
+      '/status': (req) => (JSON.parse(req.request.body).id === 'v1'
+        ? json({ items: [] })
+        : { status: 500, headers: {}, body: '' }),
+    }),
+  });
+  const { connector, job } = await batched(env, { maxBatchItems: 2 });
+  const res = await env.core.status({ connector, options: {}, job });
+  assert.equal(res.error.code, 'vendor-error');
+  assert.deepEqual(res.job.batches.map((b) => b.state.polled), [true, undefined]);
+});
+
+test('fetch asks only the batches that hold the requested ids', async () => {
+  const fetched = [];
+  const env = setup({
+    files: threePages,
+    vendor: countingVendor({
+      '/fetch': (req) => {
+        const body = JSON.parse(req.request.body);
+        fetched.push(body);
+        return json({ items: body.ids.map((id) => ({ id, lang: 'de', html: '<p>x</p>' })) });
+      },
+    }),
+  });
+  const { connector, job } = await batched(env, { maxBatchItems: 2 });
+  const res = await env.core.fetch({
+    connector, options: {}, job, lang: 'de', ids: ['/en/b.html', '/en/c.html'],
+  });
+  assert.deepEqual(fetched.map((f) => [f.id, f.ids]), [['v1', ['/en/b.html']], ['v2', ['/en/c.html']]]);
+  assert.deepEqual(res.items.map((i) => i.id), ['/en/b.html', '/en/c.html']);
+  assert.deepEqual(res.job.batches.map((b) => b.state.fetched), [true, true]);
+
+  fetched.length = 0;
+  await env.core.fetch({
+    connector, options: {}, job, lang: 'de', ids: ['/en/c.html'],
+  });
+  assert.deepEqual(fetched.map((f) => f.id), ['v2']);
+});
+
+test('fetch rejects an item a batch returns for another batch', async () => {
+  const env = setup({
+    files: threePages,
+    vendor: countingVendor({
+      '/fetch': () => json({ items: [{ id: '/en/c.html', lang: 'de', html: '<p>x</p>' }] }),
+    }),
+  });
+  const { connector, job } = await batched(env, { maxBatchItems: 2 });
+  const res = await env.core.fetch({
+    connector, options: {}, job, lang: 'de', ids: ['/en/a.html'],
+  });
+  assert.equal(res.items[0].error.code, 'vendor-error');
 });

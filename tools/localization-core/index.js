@@ -18,6 +18,7 @@ import { callConnector, loadConnector } from './connector.js';
 import createSource from './da.js';
 
 const PATH_PATTERN = /^\/.*\.(html|json)$/;
+const MAX_BATCH_BYTES = 7 * 1024 * 1024;
 
 function fail(code, message) {
   return { error: { code, message } };
@@ -30,6 +31,44 @@ function clean(obj) {
 function splitPath(path) {
   const dot = path.lastIndexOf('.');
   return { base: path.slice(0, dot), fileType: path.slice(dot + 1) };
+}
+
+const itemBytes = (item) => new TextEncoder().encode(JSON.stringify(item)).length;
+
+function toBatches(items, capabilities = {}) {
+  const maxItems = capabilities.maxBatchItems ?? Infinity;
+  const maxBytes = Math.min(capabilities.maxBatchBytes ?? MAX_BATCH_BYTES, MAX_BATCH_BYTES);
+  const tooBig = items.find((item) => itemBytes(item) > maxBytes);
+  if (tooBig) return fail('payload-too-large', `${tooBig.id} is over the ${maxBytes} byte batch limit`);
+  const batches = items.reduce((acc, item) => {
+    const bytes = itemBytes(item);
+    const last = acc.at(-1);
+    if (last && last.items.length < maxItems && last.bytes + bytes <= maxBytes) {
+      last.items.push(item);
+      last.bytes += bytes;
+    } else {
+      acc.push({ items: [item], bytes });
+    }
+    return acc;
+  }, []);
+  return { batches: batches.map((b) => b.items) };
+}
+
+function inSequence(list, fn) {
+  return list.reduce(async (prev, entry, i) => {
+    const done = await prev;
+    if (done.error) return done;
+    const result = await fn(entry, i);
+    return result.error
+      ? { ...done, error: result.error }
+      : { ...done, results: [...done.results, result] };
+  }, Promise.resolve({ results: [] }));
+}
+
+function mergeProgress(batches, results) {
+  if (!results.every((r) => typeof r.progress === 'number')) return undefined;
+  const total = batches.reduce((sum, b) => sum + b.ids.length, 0);
+  return results.reduce((sum, r, i) => sum + r.progress * batches[i].ids.length, 0) / total;
 }
 
 /**
@@ -60,10 +99,10 @@ export default function createLocalizationCore(deps) {
     connector, method, input, org, site,
   });
 
-  const jobCall = (connector, method, job, input) => call(
+  const batchCall = (connector, method, job, batch, input) => call(
     connector,
     method,
-    clean({ ...input, state: job.state }),
+    clean({ ...input, state: batch.state }),
     job.org,
     job.site,
   );
@@ -72,7 +111,18 @@ export default function createLocalizationCore(deps) {
     ? null
     : fail('vendor-error', `connector ${method} returned items that are not an array`));
 
-  const nextState = (job, result) => ('state' in result ? result.state : job.state);
+  const nextState = (batch, result) => ('state' in result ? result.state : batch.state);
+
+  async function eachBatch(job, batches, fn) {
+    const updated = [...job.batches];
+    const run = await inSequence(batches, async (batch) => {
+      const result = await fn(batch);
+      if (result.error) return result;
+      updated[job.batches.indexOf(batch)] = { ...batch, state: nextState(batch, result) };
+      return result;
+    });
+    return { ...run, job: { ...job, batches: updated } };
+  }
 
   async function readItem({
     org, site, path, sourceLang, dntConfig, sourceRoot,
@@ -145,8 +195,9 @@ export default function createLocalizationCore(deps) {
     }) => call(connector, 'languages', { options }, org, site),
 
     /**
-     * Reads DA pages, applies DNT and submits them to the connector.
-     * @returns {Promise<{ job: object }|{ error: object }>}
+     * Reads DA pages, applies DNT and submits them to the connector, one `submit` call per
+     * batch of at most `maxBatchItems` items and `maxBatchBytes` bytes.
+     * @returns {Promise<{ job: object }|{ error: object, job?: object }>}
      */
     async submit({
       connector, options, org, site, paths, sourceLang, targets, title,
@@ -156,12 +207,26 @@ export default function createLocalizationCore(deps) {
         org, site, paths, sourceLang, dntConfig, sourceRoot,
       });
       if (read.error) return read;
+      const split = toBatches(read.items, connector.manifest?.capabilities);
+      if (split.error) return split;
       const submissionKey = crypto.randomUUID();
-      const result = await call(connector, 'submit', clean({
-        options, submitOptions, title, items: read.items, targets, dueDate, submissionKey,
-      }), org, site);
-      if (result.error) return result;
-      return {
+      const run = await inSequence(split.batches, async (items, i) => {
+        const batchKey = `${submissionKey}-${i + 1}`;
+        const result = await call(connector, 'submit', clean({
+          options, submitOptions, title, items, targets, dueDate, submissionKey: batchKey,
+        }), org, site);
+        if (result.error) return result;
+        return {
+          submissionKey: batchKey,
+          ids: items.map((it) => it.id),
+          state: result.state,
+          jobs: result.jobs,
+        };
+      });
+      if (!run.results.length) return { error: run.error };
+      const submitted = run.results.flatMap((b) => b.ids);
+      return clean({
+        error: run.error,
         job: {
           connector: { id: connector.id, version: connector.version, baseUrl: connector.baseUrl },
           org,
@@ -169,40 +234,48 @@ export default function createLocalizationCore(deps) {
           sourceLang,
           targets,
           submissionKey,
-          items: read.entries,
-          state: result.state,
-          jobs: result.jobs,
+          items: read.entries.filter((e) => submitted.includes(e.id)),
+          batches: run.results,
         },
-      };
+      });
     },
 
     async status({ connector, options, job }) {
-      const result = await jobCall(connector, 'status', job, { options });
-      if (result.error) return result;
-      const invalid = badItems('status', result);
-      if (invalid) return invalid;
+      const run = await eachBatch(job, job.batches, async (batch) => {
+        const result = await batchCall(connector, 'status', job, batch, { options });
+        return result.error ? result : (badItems('status', result) ?? result);
+      });
+      if (run.error) return { error: run.error, job: run.job };
       return clean({
-        job: { ...job, state: nextState(job, result) },
-        items: result.items,
-        progress: result.progress,
+        job: run.job,
+        items: run.results.flatMap((r) => r.items),
+        progress: mergeProgress(job.batches, run.results),
       });
     },
 
     /**
      * Fetches translations for a language and strips DNT markup.
-     * @returns {Promise<{ job: object, items: object[] }|{ error: object }>}
+     * @returns {Promise<{ job: object, items: object[] }|{ error: object, job: object }>}
      */
     async fetch({
       connector, options, job, lang, ids = job.items.map((i) => i.id),
     }) {
-      const result = await jobCall(connector, 'fetch', job, { options, lang, ids });
-      if (result.error) return result;
-      const invalid = badItems('fetch', result);
-      if (invalid) return invalid;
-      const items = await Promise.all(result.items.map((it) => convertItem(job, it, {
-        lang, ids,
-      })));
-      return { job: { ...job, state: nextState(job, result) }, items };
+      const wanted = job.batches.filter((b) => b.ids.some((id) => ids.includes(id)));
+      const run = await eachBatch(job, wanted, async (batch) => {
+        const batchIds = batch.ids.filter((id) => ids.includes(id));
+        const result = await batchCall(connector, 'fetch', job, batch, {
+          options, lang, ids: batchIds,
+        });
+        if (result.error) return result;
+        const invalid = badItems('fetch', result);
+        if (invalid) return invalid;
+        const items = await Promise.all(result.items.map((it) => convertItem(job, it, {
+          lang, ids: batchIds,
+        })));
+        return { ...result, items };
+      });
+      if (run.error) return { error: run.error, job: run.job };
+      return { job: run.job, items: run.results.flatMap((r) => r.items) };
     },
 
     /**

@@ -45,12 +45,24 @@ await Promise.all(items.filter((i) => i.content).map((i) => core.write({
   `{ id, version, manifest, baseUrl, module }`.
 - `languages({ connector, options, org, site })` → connector result or `{ error }`.
 - `submit({ connector, options, org, site, paths, sourceLang, targets, title, dntConfig, submitOptions, dueDate })`
-  → `{ job }` or `{ error }`. Paths start with `/` and end in `.html` or `.json`.
-- `status({ connector, options, job })` → `{ job, items, progress }` or `{ error }`.
+  → `{ job }` or `{ error }`. Paths start with `/` and end in `.html` or `.json`. The items
+  are split into batches of at most `capabilities.maxBatchItems` items and
+  `capabilities.maxBatchBytes` bytes (UTF-8 JSON, at most 7 MB). Each batch is one connector
+  `submit` call with its own `submissionKey` (`{job submissionKey}-{n}`) and no `state`.
+  Batches are submitted in order. If one fails, the call returns `{ error, job }` with only
+  the batches already submitted, or `{ error }` when none was. An item over the byte limit is
+  `payload-too-large` before anything is sent.
+- `job` is `{ connector, org, site, sourceLang, targets, submissionKey, items, batches }`, and
+  each batch is `{ submissionKey, ids, state, jobs }`.
+- `status({ connector, options, job })` → `{ job, items, progress }` or `{ error, job }`.
+  Polls every batch in order. `progress` is the item-weighted mean of the batch progress, and
+  is left out when a batch reports none. On an error, `job` keeps the states of the batches
+  polled before it.
 - `fetch({ connector, options, job, lang, ids })` →
-  `{ job, items: [{ id, lang, path, fileType, content }] }` or `{ error }`. Download items
+  `{ job, items: [{ id, lang, path, fileType, content }] }` or `{ error, job }`. Only batches
+  that hold a requested id are called, each with its own ids. Download items
   (`{ url, contentType }`) are returned with `error` instead of `content`, and so are items
-  whose `id` was not requested or whose `lang` differs from `lang`.
+  whose `id` was not requested from that batch or whose `lang` differs from `lang`.
 - `write({ org, site, path, content, fileType })` → `{ ok, written, status?, report? }` or
   `{ error }`. HTML is merged into the existing page through `merge.applyCopy`, and `report`
   is the merge report; when the merge has nothing to save (`html: null`, for example an
