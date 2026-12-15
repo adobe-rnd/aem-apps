@@ -196,16 +196,19 @@ export async function v1Backend(org, site, workerBackend, fetchFn = fetch) {
 // send a burst. When an answer says the site is at 70% of its limit
 // (`x-ratelimit-rate` against `x-ratelimit-limit`), the site's next call waits
 // at least 1 s. A 429 or 503 pauses the site for its Retry-After (at most 60 s;
-// without one, 60 s for a 429). After a pause one call goes first and the
-// others wait for its answer. A 429 is retried, a 503 never. A call gives up
-// without sending when the pause would outlast its 2 minutes. A network error
-// is answered as it is: no pause, no retry.
+// without one, 60 s for a 429), plus up to 10% (at most 1 s) at random so that
+// pages paused together don't all come back at once. After a pause one call
+// goes first and the others wait for its answer. A 429 is retried, a 503 never.
+// A call gives up without sending when the pause would outlast its 2 minutes.
+// A network error is answered as it is: no pause, no retry.
 const API_REQUEST_MS = 200;
 const API_NEAR_LIMIT = 0.7;
 const API_SLOW_DOWN_MS = 1000;
 const API_PAUSE_MS = 60000;
 const API_MAX_WAIT_MS = 120000;
 const API_RETRIES = 3;
+const API_JITTER = 0.1;
+const API_MAX_JITTER_MS = 1000;
 
 export const SITE_BUSY = 'The site is busy right now. Try again in about a minute.';
 export const SITE_BUSY_WAITING = 'The site is busy right now. Waiting about a minute before trying again…';
@@ -216,7 +219,11 @@ export const SITE_BUSY_WAITING = 'The site is busy right now. Waiting about a mi
  * `METHOD url`s this page has had an answer to. Tests swap in their own.
  */
 export const apiClock = {
-  now: () => performance.now(), sleep, sites: new Map(), answered: new Set(),
+  now: () => performance.now(),
+  sleep,
+  random: Math.random,
+  sites: new Map(),
+  answered: new Set(),
 };
 
 function apiSite(url) {
@@ -323,6 +330,10 @@ function pauseMs(resp, attempt) {
   return 0;
 }
 
+// A pause with its random spread (see above).
+const spread = (pause) => pause
+  && pause + Math.round(apiClock.random() * Math.min(pause * API_JITTER, API_MAX_JITTER_MS));
+
 /**
  * Sends a request to the API host at the site's pace (see above).
  * @param {Function} fetchFn - e.g. daFetch
@@ -355,7 +366,7 @@ export async function pacedAemApiFetch(fetchFn, url, opts = {}, { retry = true, 
     try {
       // eslint-disable-next-line no-await-in-loop
       resp = await send(fetchFn, url, opts);
-      pause = pauseMs(resp, attempt);
+      pause = spread(pauseMs(resp, attempt));
       if (!isNetworkError(resp)) answered.add(request);
       if (nearsLimit(resp)) {
         state.slowUntil = Math.max(state.slowUntil, apiClock.now() + API_SLOW_DOWN_MS);

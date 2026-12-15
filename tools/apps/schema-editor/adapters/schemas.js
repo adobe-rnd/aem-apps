@@ -69,9 +69,17 @@ export function createSchemaRepository(source, format) {
     return source.remove({ path: pathOf(args) });
   }
 
+  // Whether a schema is stored, listed or not: a write replaces a schema without asking.
+  async function exists(args) {
+    const result = await source.read({ path: pathOf(args) });
+    if (!result.error) return { exists: true };
+    if (result.status === NOT_FOUND) return { exists: false };
+    return failure(result.error, result.status);
+  }
+
   const layout = () => Promise.resolve({ document });
 
   return {
-    list, read, save, remove, layout,
+    list, read, save, remove, exists, layout,
   };
 }

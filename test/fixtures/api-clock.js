@@ -16,7 +16,7 @@
 // Swaps the API host pacer's clock (apiClock in tools/shared/hlx6.js) for one
 // whose sleeps return at once and move its time on, so tests of 60 s waits
 // don't wait, with pace state (sites, answered requests) of its own. The real clock
-// and its state are back when the test ends.
+// and its state are back when the test ends. Pauses get no random spread.
 import { apiClock } from '../../tools/shared/hlx6.js';
 
 /**
@@ -30,6 +30,7 @@ export default function fakeApiClock(test) {
   apiClock.sites = new Map();
   apiClock.answered = new Set();
   apiClock.now = () => now;
+  apiClock.random = () => 0;
   // Sleeps that overlap end together: each moves the time to its own end. Each
   // lasts one turn of the event loop, so an answer that is already due comes first.
   apiClock.sleep = async (ms) => {

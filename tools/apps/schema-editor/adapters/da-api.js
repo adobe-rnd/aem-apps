@@ -14,24 +14,49 @@
  * limitations under the License.
  */
 import { AEM_API } from './hosts.js';
-import { NOT_FOUND } from './http-status.js';
+import { NOT_FOUND, TOO_MANY_REQUESTS } from './http-status.js';
 import { memoRetry } from './memo.js';
+import { isRateLimited, pacedAemApiFetch } from '../../../shared/hlx6.js';
 
 const HLX_ADMIN = 'https://admin.hlx.page';
 
 // eslint-disable-next-line import/prefer-default-export
-export function createDaApi(sdk) {
+export function createDaApi(sdk, { onPause } = {}) {
   const connection = Promise.resolve(sdk).then(({ actions }) => ({ daFetch: actions.daFetch }));
+  const waiting = new Set();
 
-  // Resolves to the response, or undefined when the request fails before one.
+  // Resolves to the response, or undefined when the request fails before one. On Helix 6 a
+  // failed read is the site refusing its preflight (busy, 429), unless the browser is offline.
+  // A failed write may still have been saved, so it stays a failure without a response.
   async function request(url, opts = {}) {
     const { daFetch } = await connection;
     // As nx2 does, the AEM admin APIs get the full referrer.
-    const privileged = [HLX_ADMIN, AEM_API].includes(new URL(url).origin);
+    const { origin, pathname } = new URL(url);
+    const privileged = [HLX_ADMIN, AEM_API].includes(origin);
+    const options = privileged ? { ...opts, referrerPolicy: 'unsafe-url' } : opts;
+    const sourceBus = origin === AEM_API && /^\/[^/]+\/sites\/[^/]+\//.test(pathname);
+    const pending = {};
+    const onWait = (ms) => {
+      if (!ms) {
+        waiting.delete(pending);
+      } else {
+        const notify = waiting.size === 0;
+        waiting.add(pending);
+        if (notify) onPause?.();
+      }
+    };
     try {
-      return await daFetch(url, privileged ? { ...opts, referrerPolicy: 'unsafe-url' } : opts);
+      if (!sourceBus) return await daFetch(url, options);
+      const response = await pacedAemApiFetch(daFetch, url, options, { onWait });
+      // daFetch hides failed fetches (refused preflights included) in synthetic 500s.
+      if (!isRateLimited(response) || response.status === TOO_MANY_REQUESTS) return response;
+      const read = ['GET', 'HEAD'].includes((options.method || 'GET').toUpperCase());
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      return read && !offline ? new Response(null, { status: TOO_MANY_REQUESTS }) : undefined;
     } catch {
       return undefined;
+    } finally {
+      waiting.delete(pending);
     }
   }
 

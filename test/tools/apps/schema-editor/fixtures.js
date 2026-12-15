@@ -84,6 +84,7 @@ export function memoryRepository(files = {}, { listError, document = false } = {
       delete store[name];
       return { ok: true };
     },
+    exists: async ({ name }) => ({ exists: name in store }),
     layout: async () => ({ document }),
   };
 }

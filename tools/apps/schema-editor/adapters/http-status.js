@@ -15,6 +15,7 @@
  */
 // The HTTP statuses the adapters read. The core and UI get their meaning, not the status.
 export const NOT_FOUND = 404;
+export const TOO_MANY_REQUESTS = 429;
 const DENIED = [401, 403];
 
 /** A failed request: its error, plus `missing` (404) or `denied` (401, 403). */
