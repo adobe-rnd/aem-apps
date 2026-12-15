@@ -29,7 +29,7 @@ export function createTitleCache(storage) {
     try {
       return storage();
     } catch {
-      return null;
+      return undefined;
     }
   };
 
@@ -39,7 +39,9 @@ export function createTitleCache(storage) {
     }) {
       if (!lastModified) return undefined;
       try {
-        const entry = JSON.parse(store()?.getItem(keyOf({ org, site, name })) ?? 'null');
+        const stored = store()?.getItem(keyOf({ org, site, name }));
+        if (stored == null) return undefined;
+        const entry = JSON.parse(stored);
         return entry?.lastModified === lastModified && typeof entry.title === 'string'
           ? entry.title : undefined;
       } catch {

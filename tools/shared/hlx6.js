@@ -310,9 +310,9 @@ export const isRateLimited = (resp) => resp.status === 429 || isNetworkError(res
 // Whether the answer puts the site's rate at 70% of its limit or more. The rate
 // is the site's requests so far in the current 10 s window, per second, on the
 // CDN node that answered: it starts again at 0 in each window.
-function nearsLimit(resp) {
-  const rate = Number(resp.headers?.get('x-ratelimit-rate'));
-  const limit = Number(resp.headers?.get('x-ratelimit-limit'));
+function nearsLimit(response) {
+  const rate = Number(response.headers?.get('x-ratelimit-rate'));
+  const limit = Number(response.headers?.get('x-ratelimit-limit'));
   return limit > 0 && rate >= API_NEAR_LIMIT * limit;
 }
 

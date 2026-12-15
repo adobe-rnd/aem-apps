@@ -13,7 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-const TOO_MANY_REQUESTS = 429;
+import { TOO_MANY_REQUESTS } from './http-status.js';
+
 // No response (`request` gives undefined) means the connection failed: a write may still have
 // been saved, so it says to check before trying again.
 const messageOf = (response, { write } = {}) => {

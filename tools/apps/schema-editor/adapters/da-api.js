@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { AEM_API } from './hosts.js';
-import { NOT_FOUND } from './http-status.js';
+import { NOT_FOUND, TOO_MANY_REQUESTS } from './http-status.js';
 import { memoRetry } from './memo.js';
 import { isRateLimited, pacedAemApiFetch } from '../../../shared/hlx6.js';
 
@@ -49,10 +49,10 @@ export function createDaApi(sdk, { onPause } = {}) {
       if (!sourceBus) return await daFetch(url, options);
       const response = await pacedAemApiFetch(daFetch, url, options, { onWait });
       // daFetch hides failed fetches (refused preflights included) in synthetic 500s.
-      if (!isRateLimited(response) || response.status === 429) return response;
+      if (!isRateLimited(response) || response.status === TOO_MANY_REQUESTS) return response;
       const read = ['GET', 'HEAD'].includes((options.method || 'GET').toUpperCase());
       const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
-      return read && !offline ? new Response(null, { status: 429 }) : undefined;
+      return read && !offline ? new Response(null, { status: TOO_MANY_REQUESTS }) : undefined;
     } catch {
       return undefined;
     } finally {

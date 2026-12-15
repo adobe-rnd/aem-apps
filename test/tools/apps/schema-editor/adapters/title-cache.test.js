@@ -44,12 +44,11 @@ describe('createTitleCache', () => {
   });
 
   it('caches nothing without a version', () => {
-    const cache = createTitleCache(memoryStorage);
     const storage = memoryStorage();
-    const versionless = createTitleCache(() => storage);
-    versionless.set({ ...PERSON, lastModified: undefined }, 'Person');
-    expect(versionless.get({ ...PERSON, lastModified: undefined })).to.equal(undefined);
-    expect(cache.get(PERSON)).to.equal(undefined);
+    const cache = createTitleCache(() => storage);
+    cache.set({ ...PERSON, lastModified: undefined }, 'Person');
+    expect(cache.get({ ...PERSON, lastModified: undefined })).to.equal(undefined);
+    expect(storage.length).to.equal(0);
   });
 
   it("forgets a site's titles of schemas it no longer lists, and nothing else", () => {
