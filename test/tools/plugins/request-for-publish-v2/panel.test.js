@@ -146,6 +146,7 @@ describe('background re-read', () => {
     await first;
     const again = panel.refresh({ force: true });
     assert.equal(panel.disabled, false, 'a background re-read disabled actions');
+    await flush();
     release();
     await again;
     assert.equal(panel.disabled, false);
@@ -245,7 +246,8 @@ describe('loader', () => {
       invalidate: async () => {},
     };
     await panel.refresh({ force: true });
-    assert.deepEqual(used, [{ force: true }]);
+    // The options object comes from the panel's realm: compare its JSON.
+    assert.equal(JSON.stringify(used), JSON.stringify([{ force: true }]));
     assert.equal(loads(c), 0);
     const other = countingClient([loaded()]);
     panel.client = other;

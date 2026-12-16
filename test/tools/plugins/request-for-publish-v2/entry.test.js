@@ -333,7 +333,7 @@ it('gives the panel a loader for its client and token', () => {
   const makePanel = loadPanel({
     createPanelLoader: (options) => { made.push(options); return { client: options.client }; },
     tabStorage: () => storage,
-    crypto: { subtle: 'subtle' },
+    window: { location: new URL('https://apps.example.com/'), crypto: { subtle: 'subtle' } },
   });
   const panel = makePanel({ context: {}, token: 'sdk-token', actions: {} });
   assert.equal(made.length, 1);
