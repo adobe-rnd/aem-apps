@@ -662,9 +662,29 @@ export function createPanelLoader({
     if (!key) return null;
     try { return JSON.parse(storage.getItem(key)); } catch { return null; }
   };
+  // The tab's sessionStorage is shared by every tool of the origin: before each write, drop
+  // this cache's answers and cleared marks of any token that are PANEL_FRESH_MS old or more,
+  // or unreadable, so it holds about a minute of answers. Other keys are never touched.
+  const prune = () => {
+    try {
+      for (let index = storage.length - 1; index >= 0; index -= 1) {
+        const key = storage.key(index);
+        if (key?.startsWith(CACHE_PREFIX)) {
+          let entry = null;
+          try { entry = JSON.parse(storage.getItem(key)); } catch { /* unreadable */ }
+          if (!isFresh(entry?.at ?? entry?.cleared, now())) storage.removeItem(key);
+        }
+      }
+    } catch { /* nothing to prune */ }
+  };
+  // A write the storage refuses (full) removes the page's entry instead, so an older answer
+  // can't outlive the one that should have replaced it; the panel goes on without the cache.
   const put = (key, value) => {
     if (!key) return;
-    try { storage.setItem(key, JSON.stringify(value)); } catch { /* no cache */ }
+    prune();
+    try { storage.setItem(key, JSON.stringify(value)); } catch {
+      try { storage.removeItem(key); } catch { /* no cache */ }
+    }
   };
   // A cleared page keeps when it was cleared, so a read that started earlier isn't cached.
   const clear = (key, at) => put(key, { cleared: at });
