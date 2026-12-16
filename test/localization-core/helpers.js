@@ -101,16 +101,8 @@ export function setup({
     ...overrides,
     ...deps,
   });
-  const load = async () => {
-    const m = await fixtureManifest();
-    return {
-      connector: {
-        id: m.id, version: m.version, manifest: m, module: await fixtureModule(),
-      },
-    };
-  };
   return {
-    core, da, egressCalls, logs, mergeCalls, gateway, load,
+    core, da, egressCalls, logs, mergeCalls, gateway,
   };
 }
 
