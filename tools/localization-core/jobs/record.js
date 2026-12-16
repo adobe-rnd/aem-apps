@@ -24,6 +24,16 @@ const JOB_STATES = ['planned', 'running', 'done', 'done-with-issues', 'cancelled
 
 export const isTerminal = (item) => TERMINAL.includes(item.state);
 
+const OPS = ['create', 'merge', 'replace'];
+const isText = (v) => typeof v === 'string' && v.length > 0;
+const isTexts = (v) => Array.isArray(v) && v.every(isText);
+
+const isPlanItem = (p) => isText(p?.key) && isText(p.lang) && OPS.includes(p.op)
+  && isText(p.source?.path) && ['html', 'json'].includes(p.source.fileType)
+  && isText(p.source.hash) && isText(p.target?.path) && typeof p.target.exists === 'boolean';
+
+const isSubmission = (s) => isText(s?.key) && isTexts(s.sources) && isTexts(s.targets);
+
 /** A new, unstarted job record for a plan. */
 export function newRecord({
   id, org, intent, plan, now,
@@ -66,15 +76,18 @@ export function checkRecord(saved, org) {
   if (intent) return bad(`has an invalid intent: ${intent.error.message}`);
   if (!JOB_STATES.includes(saved.state)) return bad(`has state ${saved.state}`);
   const planned = saved.plan?.items;
-  const matches = (p, i) => p?.key === saved.items[i]?.key
+  const matches = (p, i) => isPlanItem(p) && p.key === saved.items[i]?.key
     && ITEM_STATES.includes(saved.items[i].state);
   if (!Array.isArray(planned) || !Array.isArray(saved.items)
     || planned.length !== saved.items.length || !planned.every(matches)) {
     return bad('has items that do not match its plan');
   }
-  if (!Array.isArray(saved.submissions)
-    || saved.submissions.some((s) => typeof s?.key !== 'string' || !Array.isArray(s.sources))) {
+  if (!Array.isArray(saved.submissions) || !saved.submissions.every(isSubmission)) {
     return bad('has invalid submissions');
+  }
+  if (saved.connector !== undefined
+    && !(isText(saved.connector?.id) && isText(saved.connector.version))) {
+    return bad('has an invalid connector');
   }
   return null;
 }

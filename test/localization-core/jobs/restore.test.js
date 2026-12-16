@@ -61,12 +61,29 @@ test('toJSON returns a copy that later calls do not change', async () => {
   ['an unknown item state', (r) => ({ ...r, items: r.items.map((i) => ({ ...i, state: 'lost' })) })],
   ['no plan', (r) => ({ ...r, plan: undefined })],
   ['invalid submissions', (r) => ({ ...r, submissions: [{ key: 1, sources: [] }] })],
+  ['a null submission', (r) => ({ ...r, submissions: [null] })],
+  ['a submission without targets', (r) => ({ ...r, submissions: r.submissions.map(({ targets, ...s }) => s) })],
+  ['a null plan', (r) => ({ ...r, plan: null })],
+  ['a null plan item', (r) => ({ ...r, plan: { ...r.plan, items: [null, r.plan.items[1]] } })],
+  ['a null item', (r) => ({ ...r, items: [null, r.items[1]] })],
+  ['a plan item without a source', (r) => ({ ...r, plan: { ...r.plan, items: r.plan.items.map(({ source, ...p }) => p) } })],
+  ['a plan item with an unknown op', (r) => ({ ...r, plan: { ...r.plan, items: r.plan.items.map((p) => ({ ...p, op: 'delete' })) } })],
+  ['an invalid connector', (r) => ({ ...r, connector: { id: 'vendor' } })],
 ].forEach(([name, change]) => {
   test(`getJob refuses a record with ${name} as invalid-job`, async () => {
     const { env, record } = await saved();
     const res = await env.core.getJob(change(record));
     assert.deepEqual([res.ok, res.error.code, res.job], [false, 'invalid-job', undefined]);
   });
+});
+
+test('a job started with another connector version is refused as connector-changed', async () => {
+  const { record } = await saved();
+  const upgraded = setup({ files: pages('a', 'b'), module: {}, manifest: { version: '2.0.0' } });
+  const { job } = await upgraded.core.getJob(record);
+  const res = await job.update();
+  assert.deepEqual([res.ok, res.error.code], [false, 'connector-changed']);
+  assert.equal(upgraded.egressCalls.length, 0);
 });
 
 test('a second call on the same handle while one runs is refused as busy', async () => {

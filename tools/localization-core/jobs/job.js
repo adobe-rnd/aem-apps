@@ -79,6 +79,10 @@ export default function createJobHandle(ctx, initial) {
   async function connect() {
     const loaded = await connectors.load(org, site, intent.config.connector);
     if (loaded.error) return loaded;
+    const saved = record.connector?.version;
+    if (saved && saved !== loaded.connector.version) {
+      return fail('connector-changed', `the job was started with ${loaded.connector.id} ${saved}, but the gateway now allows ${loaded.connector.version}`);
+    }
     const { options } = intent.config;
     return { bound: connectors.bind(loaded.connector, { org, site, options }) };
   }
