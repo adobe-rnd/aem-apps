@@ -34,7 +34,7 @@ import {
   resendPublishRequest,
   fetchSiteConfig,
   getLiveHostFromConfig,
-  fetchAccentSettings,
+  fetchDisplaySettings,
   getSetupGap,
   emailWarning,
 } from './api.js';
@@ -119,6 +119,7 @@ class PublishRequestsApp extends LitElement {
     // Inline reject error
     _rejectError: { state: true },
     _setupReason: { state: true },
+    _notificationsOff: { state: true },
   };
 
   constructor() {
@@ -215,17 +216,18 @@ class PublishRequestsApp extends LitElement {
 
   async loadSiteSettings(org, site) {
     try {
-      const [siteConfig, accentSettings] = await Promise.all([
+      const [siteConfig, displaySettings] = await Promise.all([
         fetchSiteConfig(org, site),
-        fetchAccentSettings(org, site, this.token),
+        fetchDisplaySettings(org, site, this.token),
       ]);
       this._liveHost = getLiveHostFromConfig(org, site, siteConfig);
-      if (accentSettings.accentColor) {
-        this.style.setProperty('--pw-accent', accentSettings.accentColor);
+      if (displaySettings.accentColor) {
+        this.style.setProperty('--pw-accent', displaySettings.accentColor);
       }
-      if (accentSettings.accentColorHover) {
-        this.style.setProperty('--pw-accent-hover', accentSettings.accentColorHover);
+      if (displaySettings.accentColorHover) {
+        this.style.setProperty('--pw-accent-hover', displaySettings.accentColorHover);
       }
+      this._notificationsOff = displaySettings.notificationsDisabled === true;
     } catch {
       this._liveHost = null;
     }
@@ -850,7 +852,7 @@ published,
   // ======== My-requests action handlers ========
 
   async handleMyRequestResend(request) {
-    if (this._myRequestActions.has(request.path)) return;
+    if (this._notificationsOff || this._myRequestActions.has(request.path)) return;
     this._myRequestActions = new Map([...this._myRequestActions, [request.path, 'resending']]);
     this._message = null;
 
@@ -1173,13 +1175,13 @@ published,
               <svg class="action-icon" viewBox="0 0 18 18"><path d="M15.5 1h-13A1.5 1.5 0 0 0 1 2.5v13A1.5 1.5 0 0 0 2.5 17h13a1.5 1.5 0 0 0 1.5-1.5v-13A1.5 1.5 0 0 0 15.5 1Zm.5 14.5a.5.5 0 0 1-.5.5h-13a.5.5 0 0 1-.5-.5v-13a.5.5 0 0 1 .5-.5h13a.5.5 0 0 1 .5.5v13ZM13 4.5a.5.5 0 0 0-.5-.5h-4a.5.5 0 0 0-.354.854L9.793 6.5 5.146 11.146a.5.5 0 0 0 .708.708L10.5 7.207l1.646 1.647A.5.5 0 0 0 13 8.5v-4Z"/></svg>
               Preview
             </a>
-            <sl-button
+            ${this._notificationsOff ? nothing : html`<sl-button
               class="pw-quiet-secondary pw-action-sm"
               @click=${(e) => { e.stopPropagation(); this.handleMyRequestResend(request); }}
               ?disabled=${isBusy}
             >
               ${action === 'resending' ? 'Resending...' : 'Resend'}
-            </sl-button>
+            </sl-button>`}
             <sl-button
               class="pw-fill-negative pw-action-sm"
               @click=${(e) => { e.stopPropagation(); this.handleMyRequestWithdraw(request); }}
@@ -1359,7 +1361,9 @@ published,
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.36 5.64a1 1 0 0 0-1.41 0L12 10.59 7.05 5.64a1 1 0 0 0-1.41 1.41L10.59 12l-4.95 4.95a1 1 0 1 0 1.41 1.41L12 13.41l4.95 4.95a1 1 0 0 0 1.41-1.41L13.41 12l4.95-4.95a1 1 0 0 0 0-1.41Z" fill="currentColor"/></svg>
         </div>
         <h2 class="status-heading status-heading--error">Request Rejected</h2>
-        <p class="status-body">The author has been notified about the rejection.</p>
+        <p class="status-body">${this._notificationsOff
+    ? "Email notifications are off for this site, so the author hasn't been told. Let them know directly."
+    : 'The author has been notified about the rejection.'}</p>
 
         <section class="review-card">
           <dl class="detail-list">

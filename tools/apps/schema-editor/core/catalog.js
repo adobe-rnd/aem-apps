@@ -179,10 +179,29 @@ export function importNotice(json, { document = false } = {}) {
 }
 
 export class SchemaCatalog {
-  constructor({ org, site, repository }) {
+  /**
+   * `titles` (optional) remembers titles across visits, `get(item)` / `set(item, title)` with
+   * `item` as `{ org, site, name, lastModified }` (adapters/title-cache.js).
+   */
+  constructor({
+    org, site, repository, titles,
+  }) {
     this.org = org;
     this.site = site;
     this.repository = repository;
+    this.titles = titles;
+  }
+
+  /** The title remembered for this version of a listed schema, or undefined. */
+  cachedTitle({ name, lastModified }) {
+    return this.titles?.get({
+      org: this.org, site: this.site, name, lastModified,
+    });
+  }
+
+  /** Forgets remembered titles of schemas the site no longer lists. */
+  forgetTitlesExcept(items) {
+    this.titles?.keepOnly({ org: this.org, site: this.site }, items.map(({ name }) => name));
   }
 
   read(name) {
@@ -193,10 +212,14 @@ export class SchemaCatalog {
     return this.repository.list({ org: this.org, site: this.site });
   }
 
-  async summary({ name }) {
+  async summary({ name, lastModified }) {
     const { json, document, error } = await this.read(name);
     if (error) return { error };
-    return { summary: summarize(json, name, { document }) };
+    const summary = summarize(json, name, { document });
+    this.titles?.set({
+      org: this.org, site: this.site, name, lastModified,
+    }, summary.title);
+    return { summary };
   }
 
   /** Whether the site stores document schemas. */
@@ -211,6 +234,8 @@ export class SchemaCatalog {
    * and an import is kept as it is (`importNotice`).
    */
   async create({ name, title, json }) {
+    const taken = await this.taken(name);
+    if (taken) return taken;
     const { document, error } = await this.layout();
     if (error) return { ok: false, error };
     let model;
@@ -227,9 +252,22 @@ export class SchemaCatalog {
 
   /** Copies a schema; a document schema gets its fixed parts (if it can't, it's copied as is). */
   async duplicate({ from, name }) {
+    const taken = await this.taken(name);
+    if (taken) return taken;
     const { json, document, error } = await this.read(from);
     if (error) return { ok: false, error };
     return this.write(name, (document && toDocument(json)) || json);
+  }
+
+  /**
+   * The failed result when `name` can't be a new schema's, or undefined. A save replaces a stored
+   * schema without asking, so one stored (maybe unlisted yet) is `nameTaken`.
+   */
+  async taken(name) {
+    const result = await this.repository.exists({ org: this.org, site: this.site, name });
+    if (result.error) return { ok: false, error: result.error };
+    if (!result.exists) return undefined;
+    return { ok: false, nameTaken: true, error: `A schema named "${name}" already exists.` };
   }
 
   async remove({ name }) {

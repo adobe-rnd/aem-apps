@@ -33,6 +33,7 @@ export const SETTING_KEYS = {
   accentColor: 'theme.accent-color',
   accentColorHover: 'theme.accent-color-hover',
   ccCanApprove: 'approvals.cc.can-approve',
+  notificationsDisabled: 'notifications.disabled',
 };
 const GUIDANCE_ITEM = /^request\.guidance\.item\.\d+$/;
 // Keys that belong to one guidance item, such as `request.guidance.item.2.marker`.
@@ -557,6 +558,7 @@ const SETTING_CHECKS = {
   commentsLength: ['comments-length', (v) => (/^\d+$/.test(v) && Number(v) >= 1 && Number(v) <= 10000
     ? null : 'Enter a whole number from 1 to 10000.')],
   ccCanApprove: ['cc-can-approve', (v) => (isBooleanText(v) ? null : notBoolean(v))],
+  notificationsDisabled: ['notifications-disabled', (v) => (isBooleanText(v) ? null : notBoolean(v))],
   supportContact: ['support-contact', atMost(254)],
   guidanceTitle: ['guidance-title', atMost(200)],
   guidanceText: ['guidance-text', atMost(2000)],
@@ -584,7 +586,9 @@ export function settingsDraftErrors({ settings = [], values = {}, items = '' }) 
   return errors;
 }
 
-const COMMON_SETTINGS = ['commentsRequired', 'commentsLength', 'supportContact', 'accentColor', 'accentColorHover'];
+const COMMON_SETTINGS = [
+  'notificationsDisabled', 'commentsRequired', 'commentsLength', 'supportContact', 'accentColor', 'accentColorHover',
+];
 
 /**
  * The Settings fields a version reads (its plugin and inbox, and the worker). Both read the

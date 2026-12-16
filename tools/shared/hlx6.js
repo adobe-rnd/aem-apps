@@ -189,31 +189,44 @@ export async function v1Backend(org, site, workerBackend, fetchFn = fetch) {
 // count and get the 429 too, so a call that needs a new preflight fails as a
 // network error instead (fetch throws a TypeError, daFetch answers its own 500).
 //
-// pacedAemApiFetch paces each site on its own at 8 counted requests per second:
-// a method and URL this page hasn't sent yet counts twice, for its preflight.
+// pacedAemApiFetch paces each site on its own at 5 counted requests per second,
+// half the limit, which leaves room for the editor and others on the site: a
+// method and URL this page hasn't sent yet counts twice, for its preflight.
 // Starts are measured from the last real start, so late timers (a background
-// tab) don't send a burst. A 429, 503 or network error pauses the site: for
+// tab) don't send a burst. When an answer says the site is at 70% of its limit
+// (`x-ratelimit-rate` against `x-ratelimit-limit`), the site's next call waits
+// at least 1 s. A 429, 503 or network error pauses the site: for
 // Retry-After (at most 60 s; a 429 without one 60 s) and 60 s after a network
-// error. After a pause one call goes first and the others wait for its answer.
+// error, plus up to 10% (at most 1 s) at random so that pages paused together
+// don't all come back at once. After a pause one call goes first and the others
+// wait for its answer.
 // A 429 is retried, a network error too when the request may run twice; a 503
 // never. A call gives up without sending when the pause would outlast its 2
 // minutes.
-const API_REQUEST_MS = 125;
+const API_REQUEST_MS = 200;
+const API_NEAR_LIMIT = 0.7;
+const API_SLOW_DOWN_MS = 1000;
 const API_PAUSE_MS = 60000;
 const API_MAX_WAIT_MS = 120000;
 const API_RETRIES = 3;
+const API_JITTER = 0.1;
+const API_MAX_JITTER_MS = 1000;
 
 export const SITE_BUSY = 'The site is busy right now. Try again in about a minute.';
 export const SITE_BUSY_WAITING = 'The site is busy right now. Waiting about a minute before trying again…';
 
 /**
  * The pacer's clock and state: per org/site `{ lastStart, lastCost,
- * pausedUntil, probe, probing }` in the clock's time, and the `METHOD url`s
- * sent with a readable answer (the browser has their preflight). Tests swap in
- * their own.
+ * slowUntil, pausedUntil, probe, probing }` in the clock's time, and the
+ * `METHOD url`s sent with a readable answer (the browser has their preflight).
+ * Tests swap in their own.
  */
 export const apiClock = {
-  now: () => performance.now(), sleep, sites: new Map(), preflighted: new Set(),
+  now: () => performance.now(),
+  sleep,
+  random: Math.random,
+  sites: new Map(),
+  preflighted: new Set(),
 };
 
 function apiSite(url) {
@@ -221,7 +234,7 @@ function apiSite(url) {
   const { sites } = apiClock;
   if (!sites.has(key)) {
     sites.set(key, {
-      lastStart: 0, lastCost: 0, pausedUntil: 0, probe: false, probing: null,
+      lastStart: 0, lastCost: 0, slowUntil: 0, pausedUntil: 0, probe: false, probing: null,
     });
   }
   return sites.get(key);
@@ -256,7 +269,7 @@ async function apiSlot(state, cost, onWait, deadline) {
     } else {
       const now = apiClock.now();
       if (state.pausedUntil > now && state.pausedUntil >= deadline) return null;
-      const paced = state.lastStart + state.lastCost * API_REQUEST_MS;
+      const paced = Math.max(state.lastStart + state.lastCost * API_REQUEST_MS, state.slowUntil);
       const turn = Math.max(state.pausedUntil, paced);
       if (turn <= now) {
         state.lastStart = now;
@@ -294,6 +307,15 @@ const isNetworkError = (resp) => resp.status === 500 && resp.type === 'default';
  */
 export const isRateLimited = (resp) => resp.status === 429 || isNetworkError(resp);
 
+// Whether the answer puts the site's rate at 70% of its limit or more. The rate
+// is the site's requests so far in the current 10 s window, per second, on the
+// CDN node that answered: it starts again at 0 in each window.
+function nearsLimit(response) {
+  const rate = Number(response.headers?.get('x-ratelimit-rate'));
+  const limit = Number(response.headers?.get('x-ratelimit-limit'));
+  return limit > 0 && rate >= API_NEAR_LIMIT * limit;
+}
+
 // fetchFn's answer; a thrown network error as daFetch answers it.
 async function send(fetchFn, url, opts) {
   try {
@@ -312,6 +334,10 @@ function pauseMs(resp, attempt) {
   if (resp.status === 503) return retryAfterMs(resp) ?? 1000 * 2 ** attempt;
   return 0;
 }
+
+// A pause with its random spread (see above).
+const spread = (pause) => pause
+  && pause + Math.round(apiClock.random() * Math.min(pause * API_JITTER, API_MAX_JITTER_MS));
 
 /**
  * Sends a request to the API host at the site's pace (see above).
@@ -351,8 +377,11 @@ export async function pacedAemApiFetch(fetchFn, url, opts = {}, {
     try {
       // eslint-disable-next-line no-await-in-loop
       resp = await send(fetchFn, url, opts);
-      pause = pauseMs(resp, attempt);
+      pause = spread(pauseMs(resp, attempt));
       if (!isNetworkError(resp)) preflighted.add(request);
+      if (nearsLimit(resp)) {
+        state.slowUntil = Math.max(state.slowUntil, apiClock.now() + API_SLOW_DOWN_MS);
+      }
       if (pause) {
         state.pausedUntil = Math.max(state.pausedUntil, apiClock.now() + pause);
         state.probe = true;

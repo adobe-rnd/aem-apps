@@ -116,6 +116,10 @@ class RequestForPublish extends LitElement {
 
   get state() { return deriveView(this.page, this._data); }
 
+  get notificationsOff() { return this._data?.settings?.notificationsDisabled === true; }
+
+  get ccLabel() { return this.notificationsOff ? 'CC' : 'Also notified'; }
+
   get disabled() { return !!this._busy || !!this._loading || !!this._reviewing; }
 
   async reviewChanges() {
@@ -222,7 +226,7 @@ class RequestForPublish extends LitElement {
       reject: 'Request rejected.',
       approve: final
         ? 'Published. The publish request is complete.'
-        : `Step approved. The reviewers for ${next?.title || 'the next step'} have been notified.`,
+        : `Step approved. The reviewers for ${next?.title || 'the next step'} ${this.notificationsOff ? 'can now review this page' : 'have been notified'}.`,
       complete: 'The publish request is now complete.',
     };
     this._busy = 'Working…';
@@ -279,7 +283,9 @@ class RequestForPublish extends LitElement {
         <textarea id="reason" rows="3" required .value=${this._reason}
           aria-describedby="reason-hint field-error" aria-invalid=${this._fieldError ? 'true' : 'false'}
           ?disabled=${this.disabled} @input=${(e) => { this._reason = e.target.value; }}></textarea>
-        <p id="reason-hint" class="hint">The requester will receive this reason.</p>
+        <p id="reason-hint" class="hint">${this.notificationsOff
+    ? "Email notifications are off for this site, so the requester won't see this reason. Let them know directly."
+    : 'The requester will receive this reason.'}</p>
       ` : html`<p>This removes your pending request. You can request approval again later.</p>`}
       ${this.renderFieldError()}
       <div class="actions">
@@ -296,7 +302,9 @@ class RequestForPublish extends LitElement {
   renderReceipt() {
     const links = pageLinks(this.linkPage);
     const canRetry = sameRequest(this.state.request, this._receipt);
-    let nextStep = 'The request is no longer pending. Notification delivery could not be confirmed.';
+    let nextStep = this.notificationsOff
+      ? 'The request is no longer pending.'
+      : 'The request is no longer pending. Notification delivery could not be confirmed.';
     if (this._error) nextStep = 'Request status could not be checked. Refresh before taking another action.';
     if (canRetry) nextStep = 'The page was published. Retry only the request update; this will not publish again.';
     return html`<section class="receipt" role="status">
@@ -379,20 +387,20 @@ class RequestForPublish extends LitElement {
     }
     if (step.state === 'upcoming' || !state.request) {
       return html`${peopleList('Approvers', step.approvers)}
-        ${peopleList('Also notified', step.cc)}`;
+        ${peopleList(this.ccLabel, step.cc)}`;
     }
     if (this._confirmation) return this.renderConfirmation();
     const approveInline = state.canApprove;
     const actionable = approveInline || state.canApprove || state.canWithdraw;
     return html`
       ${peopleList('Approvers', step.approvers)}
-      ${peopleList('Also notified', step.cc)}
+      ${peopleList(this.ccLabel, step.cc)}
       ${state.request.comment ? html`<div class="detail"><span class="label">Request note</span><p class="note">${state.request.comment}</p></div>` : nothing}
       ${this.renderLinks()}
       ${actionable ? html`<div class="decision-actions">
         ${approveInline ? html`<button class="primary" ?disabled=${this.disabled} @click=${() => this.act('approve')}>${state.request?.isFinal === true ? 'Approve & publish' : 'Approve'}</button>` : nothing}
         ${state.canApprove ? html`<button class="quiet" data-action="reject" ?disabled=${this.disabled} @click=${() => this.confirm('reject')}>Reject…</button>` : nothing}
-        ${state.canWithdraw ? html`<button class="quiet" ?disabled=${this.disabled} @click=${() => this.act('resend')}>Resend notification</button>
+        ${state.canWithdraw ? html`${this.notificationsOff ? nothing : html`<button class="quiet" ?disabled=${this.disabled} @click=${() => this.act('resend')}>Resend notification</button>`}
           <button class="quiet" data-action="withdraw" ?disabled=${this.disabled} @click=${() => this.confirm('withdraw')}>Withdraw…</button>` : nothing}
       </div>` : nothing}`;
   }

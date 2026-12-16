@@ -13,12 +13,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { describe, it } from 'node:test';
+import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
 import { STORAGE_UNKNOWN, createStorage } from '../../../../../tools/apps/schema-editor/adapters/storage.js';
 import { toDocumentSchema } from '../../../../../tools/deps/da-sc-sdk/dist/index.js';
 import { createFakeSdk, json, status } from './helpers/fake-sdk.js';
+import fakeApiClock from '../../../../fixtures/api-clock.js';
+
+beforeEach(fakeApiClock);
 
 // The storage switch on Helix 6 and with an unknown backend. These tests use the switch's own
 // loaders and don't need the legacy modules, so that they also run without the legacy code
@@ -73,6 +76,16 @@ describe('createStorage (Helix 6)', () => {
     assert.equal(pings().length, 1);
   });
 
+  it('checks stored and missing names on the Helix 6 source bus', async () => {
+    const { storage, requests } = setup();
+    assert.deepEqual(await storage.exists({ ...SITE, name: 'article' }), { exists: true });
+    assert.deepEqual(await storage.exists({ ...SITE, name: 'missing' }), { exists: false });
+    assert.deepEqual(sent(requests), [
+      `GET ${BUS}/source${JSON_DOC}`,
+      `GET ${BUS}/source/.da/forms/schemas/missing.json`,
+    ]);
+  });
+
   [500, 503].forEach((code) => {
     it(`gives the ping message and writes nothing when the ping fails with ${code}`, async () => {
       const { storage, requests, pings } = setup({ ping: status(code) });
@@ -84,10 +97,11 @@ describe('createStorage (Helix 6)', () => {
         { ok: false, ...UNKNOWN },
       );
       assert.deepEqual(await storage.remove({ ...SITE, name: 'article' }), { ok: false, ...UNKNOWN });
+      assert.deepEqual(await storage.exists({ ...SITE, name: 'article' }), UNKNOWN);
       assert.deepEqual(await storage.layout(SITE), UNKNOWN);
       await assert.rejects(storage.configUrls(SITE));
       assert.equal(requests().length, 0);
-      assert.equal(pings().length, 6);
+      assert.equal(pings().length, 7);
     });
   });
 

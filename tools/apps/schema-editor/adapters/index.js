@@ -20,12 +20,16 @@ import { createDaApi } from './da-api.js';
 import { createRum } from './rum.js';
 import { createShellUrl } from './shell-url.js';
 import { createStorage } from './storage.js';
+import { createTitleCache } from './title-cache.js';
+import { createChannel } from '../core/session/bus.js';
 
-// Requests wait for the shell's DA SDK handshake and go through its token-aware fetch.
-const daApi = createDaApi(DA_SDK);
+export const requestPause = createChannel();
+// Requests use the shell's token-aware fetch and the shared Helix 6 per-site pacer.
+const daApi = createDaApi(DA_SDK, { onPause: () => requestPause.emit() });
 // One RUM sender per page load (adapters/rum.js), shared by the storage and the views.
 export const rum = createRum();
 const storage = createStorage(DA_SDK, daApi, { rum });
 export const repository = storage;
 export const chat = createChat(DA_SDK, { request: daApi.request, configUrls: storage.configUrls });
 export const shellUrl = createShellUrl(DA_SDK);
+export const titles = createTitleCache(() => window.localStorage);

@@ -26,7 +26,7 @@ const flagRows = (config) => {
 
 /** The `flags` sheet of the DA config docs at `urls`, read with `request` (see `readFlags`). */
 async function fetchFlags(request, urls) {
-  const responses = await Promise.all(urls.map((url) => request(url, { cache: 'no-store' })));
+  const responses = await Promise.all(urls.map((url) => request(url)));
   if (responses.some((resp) => !resp?.ok && resp?.status !== NOT_FOUND)) {
     throw new Error('A DA config could not be read.');
   }
