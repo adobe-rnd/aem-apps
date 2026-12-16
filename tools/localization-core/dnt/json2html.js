@@ -1,0 +1,232 @@
+/*
+ * Copyright 2026 Adobe Systems Incorporated
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { resolveSheetRules } from './sheet-rules.js';
+
+/*
+  This is a simple JSON to HTML converter that is used to convert the JSON data
+  to HTML for translation. The HTML format can then be modified by the different
+  services to their own format. This output format is the format used by GLAAS,
+  so no transformation is needed for that service.
+*/
+
+const SYSTEM_COLUMNS = [':translate', ':rollout', ':uid', ':regional'];
+
+const setDntAttribute = (el) => {
+  el.setAttribute('translate', 'no');
+};
+
+const extractNonDataKeys = (obj) => {
+  // eslint-disable-next-line no-unused-vars
+  const { data, ...nonDataKeys } = obj; // Destructure to exclude 'data'
+  return JSON.stringify(nonDataKeys); // Serialize the remaining keys
+};
+
+/**
+ * Converts sheet JSON to HTML, marking do-not-translate tabs, columns and rows.
+ * @param {Object} json - Sheet JSON (single or multi-sheet).
+ * @param {Object} dntConfig - Parsed DNT config.
+ * @param {string} [path] - Language-agnostic document path for `/path` rules.
+ * @param {Document} document - Document used to create elements.
+ * @returns {string} HTML string.
+ */
+const json2html = (json, dntConfig, path, document) => {
+  // Support both sheetRule config formats (plain object and Map-like)
+  const sheetRules = dntConfig?.sheetRules || dntConfig?.get?.('sheetRules');
+
+  const isMultiSheet = json[':type'] === 'multi-sheet';
+
+  // Path rules match a single-tab sheet by its `:sheetname` (DA's default is `data`).
+  const {
+    sheets: configSheets,
+    sheetToColumns: configSheetToColumns,
+    universalColumns: configUniversalColumns,
+    allSheets,
+  } = resolveSheetRules({
+    dntConfig,
+    path,
+    singleTabName: isMultiSheet ? undefined : json[':sheetname'] || 'data',
+  });
+  /**
+   * Checks a cell value against `dnt-sheet-rules`, ignoring case.
+   * @param {string} text - Cell value.
+   * @returns {boolean} True when any rule matches.
+   */
+  const isTextInDntRules = (text) => sheetRules && sheetRules
+    .some((rule) => {
+      if (rule.condition === 'exists') {
+        return true;
+      }
+      // Rule values are lowercased in `extractPattern`.
+      const value = String(text).toLowerCase();
+      const matchTexts = rule.match;
+      return (rule.condition === 'equals' && matchTexts.includes(value)) || (rule.condition === 'beginsWith' && matchTexts.some((matchText) => value.startsWith(matchText)));
+    });
+
+  const createSheetDiv = (dataJson, name, dntInfo) => {
+    let isDntAttributeSet = false;
+    const { sheets, sheetToColumns, universalColumns } = dntInfo;
+    const { data } = dataJson;
+    const div = document.createElement('div');
+    const sheetAttrs = extractNonDataKeys(dataJson);
+    div.setAttribute('sheet-attrs', sheetAttrs);
+    div.setAttribute('name', name);
+    div.setAttribute('data-type', 'sheet');
+    if (allSheets || sheets.includes(name)) {
+      setDntAttribute(div);
+      isDntAttributeSet = true;
+    }
+    if (data?.length > 0) {
+      data.forEach((jsonObject) => {
+        const rowDiv = div.appendChild(document.createElement('div'));
+        rowDiv.setAttribute('data-type', 'row');
+        const hasTranslateColumn = Object.hasOwn(jsonObject, ':translate');
+        const shouldRowBeTranslated = !hasTranslateColumn || (jsonObject[':translate'] && jsonObject[':translate'].toLowerCase() === 'yes');
+        let isRowSetAsDnt = false;
+        if (!shouldRowBeTranslated) {
+          setDntAttribute(rowDiv);
+          isRowSetAsDnt = true;
+        }
+        const keys = Object.keys(jsonObject);
+        keys.forEach((key) => {
+          const colDiv = rowDiv.appendChild(document.createElement('div'));
+          const text = jsonObject[key];
+          if (!isDntAttributeSet
+            && !isRowSetAsDnt
+            && (universalColumns.includes(key)
+              || sheetToColumns.get(name)?.includes(key)
+              || isTextInDntRules(text))
+          ) {
+            setDntAttribute(colDiv);
+          }
+          colDiv.setAttribute('key', key);
+          colDiv.setAttribute('data-type', 'col');
+          if (text.includes('|')) {
+            colDiv.setAttribute('segmented', 'yes');
+            text.split('|').forEach((splitText) => {
+              const segmentSpan = colDiv.appendChild(document.createElement('p'));
+              segmentSpan.textContent = splitText.trim();
+            });
+          } else {
+            colDiv.textContent = text;
+          }
+        });
+      });
+    }
+    return div;
+  };
+
+  const getDntInfo = (dntJson) => {
+    const dntInfo = {
+      sheets: [...configSheets],
+      sheetToColumns: new Map(configSheetToColumns),
+      universalColumns: [...SYSTEM_COLUMNS, ...configUniversalColumns],
+    };
+    const { data } = dntJson || {};
+    if (data?.length > 0) {
+      dntInfo.sheets.push('dnt', 'non-default');
+      data.forEach((jsonObject) => {
+        const dntSheet = jsonObject['dnt-sheet'];
+        const dntColumnsStr = jsonObject['dnt-columns'];
+        if (dntColumnsStr === '*') {
+          dntInfo.sheets.push(dntSheet);
+        } else {
+          const dntColumns = dntColumnsStr.split(',').map((columnName) => columnName.trim());
+          if (dntSheet === '*') {
+            dntInfo.universalColumns.push(...dntColumns);
+          } else {
+            dntInfo.sheetToColumns.set(dntSheet, dntColumns);
+          }
+        }
+      });
+    }
+    return dntInfo;
+  };
+
+  const html = document.createElement('html');
+  const body = document.createElement('body');
+  html.appendChild(body);
+
+  const jsonCopy = { ...json };
+
+  if (isMultiSheet) {
+    const dntInfo = getDntInfo(jsonCopy?.dnt);
+    jsonCopy[':names'].sort().forEach((name) => {
+      body.appendChild(createSheetDiv(jsonCopy[name], name, dntInfo));
+      delete jsonCopy[name];
+    });
+  } else {
+    body.appendChild(createSheetDiv(jsonCopy, 'default', getDntInfo()));
+    delete jsonCopy.data;
+  }
+
+  // Save any remaining top-level attributes
+  delete jsonCopy[':type'];
+  delete jsonCopy[':names'];
+  body.setAttribute('sheet-type', isMultiSheet ? 'multi-sheet' : 'sheet');
+  body.setAttribute('top-attrs', JSON.stringify(jsonCopy));
+
+  return html.outerHTML;
+};
+
+const html2json = (html, DOMParser) => {
+  const parser = new DOMParser();
+  const htmlDom = parser.parseFromString(html, 'text/html');
+
+  const sheets = htmlDom.querySelectorAll('body > div[data-type="sheet"]');
+  const sheetType = htmlDom.body.getAttribute('sheet-type');
+  const isSingleSheet = sheets.length === 1 && sheetType !== 'multi-sheet';
+  const jsonData = {};
+
+  const topLevelAttrs = JSON.parse(htmlDom.body.getAttribute('top-attrs'));
+  if (topLevelAttrs) {
+    Object.assign(jsonData, topLevelAttrs);
+  }
+
+  jsonData[':type'] = isSingleSheet ? 'sheet' : 'multi-sheet';
+  if (!isSingleSheet) {
+    jsonData[':names'] = [];
+  }
+  sheets.forEach((sheet) => {
+    const name = sheet.getAttribute('name');
+    let jsonElement = jsonData;
+    if (!isSingleSheet) {
+      jsonData[':names'].push(name);
+      jsonData[name] = {};
+      jsonElement = jsonData[name];
+    }
+    const sheetAttrs = JSON.parse(sheet.getAttribute('sheet-attrs'));
+    Object.assign(jsonElement, sheetAttrs);
+    jsonElement.data = [];
+    sheet.querySelectorAll('div[data-type="row"]').forEach((row) => {
+      const columns = row.children;
+      const columnsArray = Array.from(columns);
+      const columnJson = {};
+      columnsArray.forEach((column) => {
+        let value = column.textContent;
+        if (column.getAttribute('segmented') === 'yes') {
+          const segmentParagraphs = column.children;
+          const segmentParagraphArray = Array.from(segmentParagraphs).map((el) => el.textContent);
+          value = segmentParagraphArray.join(' | ');
+        }
+        columnJson[column.getAttribute('key')] = value;
+      });
+      jsonElement.data.push(columnJson);
+    });
+  });
+  return JSON.stringify(jsonData);
+};
+
+export { json2html, html2json };

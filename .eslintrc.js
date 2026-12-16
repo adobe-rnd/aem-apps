@@ -77,6 +77,27 @@ module.exports = {
       },
     },
     {
+      files: ['tools/localization-core/**/*.js'],
+      env: { browser: false, 'shared-node-browser': true },
+      rules: {
+        'import/no-restricted-paths': ['error', {
+          basePath: __dirname,
+          zones: [{
+            target: './tools/localization-core',
+            from: './',
+            except: ['./tools/localization-core'],
+            message: 'Localization core is standalone: it only imports its own modules.',
+          }],
+        }],
+        'no-restricted-imports': ['error', {
+          patterns: [{
+            group: ['*:*'],
+            message: 'Localization core is standalone: inject what it needs instead of loading it.',
+          }],
+        }],
+      },
+    },
+    {
       // Lit elements: `_` marks private members and reactive state.
       files: ['tools/apps/schema-editor/*.js', 'tools/apps/schema-editor/ui/**/*.js'],
       rules: {

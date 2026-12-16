@@ -1,0 +1,10 @@
+{
+  "id": "vendor",
+  "version": "1.0.0",
+  "name": "Vendor",
+  "sdkContractVersion": 1,
+  "egressHosts": ["api.vendor.test", "*.cdn.vendor.test"],
+  "auth": { "profile": "bearer-static", "credentials": [{ "name": "token", "required": true }] },
+  "options": {},
+  "capabilities": { "cancel": false, "maxBatchItems": 10, "maxBatchBytes": 1000000, "formats": ["html"] }
+}
