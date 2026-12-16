@@ -1,0 +1,225 @@
+<!--
+ Copyright 2026 Adobe Systems Incorporated
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Site Search Configurator</title>
+  <link rel="stylesheet" href="./site-search.css">
+</head>
+<body>
+  <header class="sc-header">
+    <div>
+      <h1>Site Search Configurator</h1>
+      <p>Configure search tiers, add-ons, and curated suggestions, then paste the table into DA.live, Google Docs, or Word.</p>
+    </div>
+    <div class="sc-presets">
+      <button type="button" id="sc-save-da" class="sc-btn-primary" hidden>Save Sheets to DA</button>
+      <button type="button" data-preset="worker">Query Index Only</button>
+      <button type="button" data-preset="pagefind">Pagefind Only</button>
+      <button type="button" data-preset="full">Full Setup</button>
+    </div>
+  </header>
+
+  <div id="sc-da-banner" class="sc-banner" hidden>
+    <span><strong>Document Authoring detected:</strong> Open inside DA.live for auto-saving sheets and 1-click block insertion (no copy-pasting).</span>
+    <a id="sc-open-da" class="sc-btn-primary" href="#" target="_top" rel="noopener">Open in DA.live &rarr;</a>
+  </div>
+
+  <ol class="sc-steps" id="sc-steps" aria-label="How to use">
+    <li><strong>1. Describe your search</strong> — paste the URL of the search page (e.g. <code>/search/machines</code>).</li>
+    <li><strong>2. Sheets save automatically</strong> — no download/upload when opened inside DA.live.</li>
+    <li><strong>3. Copy the table</strong> — paste it into the search block on that page in DA.live.</li>
+  </ol>
+
+  <main class="sc-grid">
+    <section class="sc-panel" aria-label="Configuration">
+      <div class="sc-card">
+        <h2>Block &amp; Search Tiers</h2>
+        <div class="sc-fields">
+          <label>Block Name
+            <select id="sc-block-name">
+              <option value="Site Search" selected>Site Search</option>
+              <option value="Site Search (addons)">Site Search (upstream addons)</option>
+            </select>
+          </label>
+          <label>Search Page URL (optional — we'll name the sheets for you)
+            <input id="sc-search-url" type="text" value="" placeholder="/search/machines">
+          </label>
+          <label>Config Name (optional)
+            <input id="sc-config-name" type="text" value="" placeholder="auto from URL, or e.g. machines">
+          </label>
+          <p class="sc-hint sc-dyn-full" id="sc-sheet-hint"></p>
+        </div>
+        <details class="sc-advanced">
+          <summary>Advanced options</summary>
+          <div class="sc-fields">
+            <label>Results per page (<code>pageSize</code>)
+              <input id="sc-page-size" type="number" min="1" max="50" value="12">
+            </label>
+            <label>Include Paths (optional, e.g. <code>/machines, /blog</code>)
+              <input id="sc-paths" type="text" value="" placeholder="/machines, /blog">
+            </label>
+            <label>Exclude Paths (optional, e.g. <code>/fragments</code>)
+              <input id="sc-exclude-paths" type="text" value="" placeholder="/fragments, /lp">
+            </label>
+          </div>
+        </details>
+        <label>Search Engine
+          <select id="sc-engine">
+            <option value="pagefind" selected>Pagefind (Full-Text Sharded Index + Typo Recovery)</option>
+            <option value="worker">Query Index (Fast Fuzzy Web Worker)</option>
+            <option value="hybrid">Hybrid (Query Index + Pagefind)</option>
+          </select>
+        </label>
+        <div id="sc-worker-fields" class="sc-subfields" hidden>
+          <label>Query Index Source
+            <input id="sc-source" type="text" value="/query-index.json">
+          </label>
+        </div>
+        <div id="sc-pagefind-fields" class="sc-subfields">
+          <label>Bundle Path
+            <input id="sc-pagefind-bundle" type="text" value="/pagefind/pagefind.js">
+          </label>
+          <label>Result Limit
+            <input id="sc-pagefind-limit" type="number" min="1" max="50" value="12">
+          </label>
+          <label>Result Origin (<code>local</code> or <code>https://...</code>)
+            <input id="sc-pagefind-origin" type="text" value="local" placeholder="local">
+          </label>
+        </div>
+
+        <label class="sc-check">
+          <input id="sc-use-ui" type="checkbox" checked>
+          <span><strong>Reference UI</strong> (Cards/List toggle, Load more, ARIA combobox)</span>
+        </label>
+        <div id="sc-ui-fields" class="sc-subfields">
+          <label>UI Module Path
+            <input id="sc-ui-module" type="text" value="/blocks/site-search/ui.js">
+          </label>
+          <label>Default View
+            <select id="sc-renderer">
+              <option value="card">Cards</option>
+              <option value="list">List</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <div class="sc-card">
+        <label class="sc-check sc-check-heading">
+          <input id="sc-use-suggestions" type="checkbox" checked>
+          <span><strong>Smart Suggestions</strong> (clustering + EDS sheet)</span>
+        </label>
+        <div id="sc-suggestions-fields" class="sc-subfields">
+          <label>Suggestions Sheet URL
+            <input id="sc-suggestion-sheet" type="text" value="/search-suggestions.json">
+          </label>
+          <label>Clustering Fields
+            <input id="sc-suggestion-fields" type="text" value="title">
+          </label>
+          <label>Max Suggestions
+            <input id="sc-suggestion-limit" type="number" min="1" max="20" value="8">
+          </label>
+        </div>
+
+        <div class="sc-sheet-editor">
+          <div class="sc-row-head">
+            <h3>Curated Suggestions <span class="sc-hint" id="sc-suggestions-file"></span></h3>
+            <button type="button" id="sc-add-suggestion" class="sc-btn-sm">+ Add Row</button>
+          </div>
+          <div id="sc-suggestion-rows" class="sc-dynamic-list"></div>
+        </div>
+      </div>
+
+      <div class="sc-card">
+        <label class="sc-check sc-check-heading">
+          <input id="sc-use-fragments" type="checkbox" checked>
+          <span><strong>Featured / Promoted Results</strong> (fragment URL, inline HTML, or page slot)</span>
+        </label>
+        <div id="sc-fragments-fields" class="sc-subfields">
+          <label>Allowlisted Page Slots (for Slot rules)
+            <input id="sc-fragment-slots" type="text" value="promo">
+          </label>
+          <div class="sc-row-head sc-dyn-full">
+            <h3>Featured / Injection Rules</h3>
+            <div class="sc-actions">
+              <button type="button" id="sc-download-featured" class="sc-btn-sm">Download featured.json</button>
+              <button type="button" id="sc-add-rule" class="sc-btn-sm">+ Add Rule</button>
+            </div>
+          </div>
+          <div id="sc-fragment-rows" class="sc-dynamic-list sc-dyn-full"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sc-panel sc-sticky" aria-label="Generated Output">
+      <div class="sc-card">
+        <div class="sc-row-head">
+          <h2>EDS Block Table</h2>
+          <div class="sc-actions">
+            <button type="button" id="sc-insert-da" class="sc-btn-primary" hidden>Insert Block into Page</button>
+            <button type="button" id="sc-copy-table" class="sc-btn-primary">Copy for Docs / DA</button>
+            <button type="button" id="sc-copy-html" class="sc-btn-secondary">Copy HTML</button>
+          </div>
+        </div>
+        <p class="sc-status" id="sc-copy-status" aria-live="polite"></p>
+        <div id="sc-table-preview" class="sc-table-wrap"></div>
+      </div>
+
+      <div class="sc-card">
+        <div class="sc-row-head">
+          <h2><code id="sc-output-file">search-suggestions.json</code></h2>
+          <div class="sc-actions">
+            <button type="button" id="sc-copy-json" class="sc-btn-secondary">Copy JSON</button>
+            <button type="button" id="sc-download-json" class="sc-btn-primary">Download JSON</button>
+          </div>
+        </div>
+        <pre id="sc-json-preview" class="sc-code"></pre>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="sc-da-prompt" class="sc-picker" aria-label="Open in DA.live">
+    <div class="sc-picker-head">
+      <h3>Open in DA.live Editor</h3>
+      <button type="button" id="sc-da-stay-x" class="sc-btn-sm">Close</button>
+    </div>
+    <p style="margin:0 0 10px">This site uses Document Authoring (DA.live). Open the configurator inside DA so sheets auto-save and blocks insert with one click:</p>
+    <ol style="margin:0 0 16px;padding-left:20px;line-height:1.5">
+      <li>Click <strong>Open DA.live Editor</strong> below.</li>
+      <li>Click the <strong>book icon (Open library)</strong> in the left toolbar &rarr; <strong>Search Config</strong>.</li>
+    </ol>
+    <div class="sc-actions">
+      <a id="sc-da-go" class="sc-btn-primary" href="#" style="text-decoration:none;padding:8px 14px;border-radius:7px">Open DA.live Editor &rarr;</a>
+      <button type="button" id="sc-da-stay" class="sc-btn-secondary">Stay in Standalone Mode</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="./site-search.js"></script>
+
+  <dialog id="sc-picker" class="sc-picker" aria-label="Browse site paths and fragments">
+    <div class="sc-picker-head">
+      <h3>Browse Pages &amp; Fragments</h3>
+      <button type="button" id="sc-picker-close" class="sc-btn-sm">Close</button>
+    </div>
+    <input id="sc-picker-filter" type="text" placeholder="Filter by path (e.g. /fragments or /machines)...">
+    <p id="sc-picker-status" class="sc-status"></p>
+    <ul id="sc-picker-list" class="sc-picker-list"></ul>
+  </dialog>
+</body>
+</html>
