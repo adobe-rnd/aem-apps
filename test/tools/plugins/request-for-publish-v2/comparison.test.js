@@ -201,6 +201,8 @@ describe('mutation notification results', () => {
         await panel.act(action);
         const notice = Reflect.get(panel, '_notice');
         assert.equal(mutations, 1);
+        // Every action re-reads the page once; a clean withdraw, resend or reject also
+        // updates the view before that.
         assert.equal(refreshed, 1);
         assert.equal(closed, ['submit', 'approve', 'reject', 'withdraw'].includes(action) ? 1 : 0);
         assert.equal(notice.type, emailFailed ? 'info' : 'success');

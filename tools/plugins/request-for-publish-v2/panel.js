@@ -17,7 +17,7 @@
 import { LitElement, html, nothing } from 'da-lit';
 import {
   normalizeContext, deriveView, pageLinks, sameRequest, setupUrl, emailWarning,
-  deliveryContext,
+  deliveryContext, isFresh, settledLocally, createPanelLoader,
 } from './workflow.js';
 
 const style = new CSSStyleSheet();
@@ -38,6 +38,7 @@ class RequestForPublish extends LitElement {
     _reviewing: { state: true },
     _data: { state: true },
     _loading: { state: true },
+    _revalidating: { state: true },
     _busy: { state: true },
     _notice: { state: true },
     _error: { state: true },
@@ -56,8 +57,13 @@ class RequestForPublish extends LitElement {
 
   _reason = '';
 
+  // When the shown data was read (ms); unset before the first load and after a failed one.
+  _loadedAt = undefined;
+
+  // Back on the tab: re-read only data older than PANEL_FRESH_MS.
   _return = () => {
-    if (!this._busy && !this._confirmation && document.visibilityState === 'visible') this.refresh();
+    if (!this._busy && !this._confirmation && document.visibilityState === 'visible'
+      && !isFresh(this._loadedAt)) this.refresh();
   };
 
   // A class field would shadow Lit's reactive accessor, so initialize here.
@@ -94,6 +100,8 @@ class RequestForPublish extends LitElement {
       this._fieldError = undefined;
       this._error = undefined;
       this._backend = undefined;
+      this._loadedAt = undefined;
+      this._revalidating = false;
       this._loading = !!this.page;
     }
   }
@@ -122,6 +130,15 @@ class RequestForPublish extends LitElement {
 
   get disabled() { return !!this._busy || !!this._loading || !!this._reviewing; }
 
+  // The entry's loader (with the tab cache) when it is for this client, else one without.
+  get pageLoader() {
+    if (this.loader?.client === this.client) return this.loader;
+    if (this._ownLoader?.client !== this.client) {
+      this._ownLoader = createPanelLoader({ client: this.client });
+    }
+    return this._ownLoader;
+  }
+
   async reviewChanges() {
     if (this.disabled || !this.workspace?.canCompare || this.page?.file) return;
     const epoch = this._epoch;
@@ -146,19 +163,23 @@ class RequestForPublish extends LitElement {
     this._expanded = new Set(this._expanded).add(index);
   }
 
-  async refresh() {
+  // `force` skips the tab cache: the Refresh button and the re-read after an action.
+  async refresh({ force = false } = {}) {
     const { page } = this;
     if (!page || !this.client || this._busy) return;
     const epoch = this._epoch;
     this._read += 1;
     const read = this._read;
-    this._loading = true;
+    // Only a first load disables the view; a re-read of shown data keeps it usable.
+    if (this._data) this._revalidating = true;
+    else this._loading = true;
     this._error = undefined;
     try {
-      const data = await this.client.load(page);
+      const { data, at } = await this.pageLoader.load(page, { force });
       if (epoch !== this._epoch || read !== this._read) return;
       const previous = this.state.request;
       this._data = data;
+      this._loadedAt = at;
       if (data?.backend) this._backend = data.backend;
       if (previous && !this.state.request && !this._notice && !this._receipt) {
         this._notice = { text: 'This request is no longer pending. It has been approved, rejected or withdrawn.' };
@@ -166,9 +187,13 @@ class RequestForPublish extends LitElement {
     } catch (error) {
       if (epoch !== this._epoch || read !== this._read) return;
       this._data = undefined;
+      this._loadedAt = undefined;
       this._error = error;
     } finally {
-      if (epoch === this._epoch && read === this._read) this._loading = false;
+      if (epoch === this._epoch && read === this._read) {
+        this._loading = false;
+        this._revalidating = false;
+      }
     }
   }
 
@@ -230,6 +255,12 @@ class RequestForPublish extends LitElement {
     this._busy = 'Working…';
     this._notice = undefined;
     this._fieldError = undefined;
+    // A read already running started before this action: never apply or cache it.
+    this._read += 1;
+    this._revalidating = false;
+    const loader = this.pageLoader;
+    loader.invalidate(context);
+    let settled = null;
     const phase = (label) => { if (epoch === this._epoch) this._busy = label; };
     try {
       let result;
@@ -256,6 +287,7 @@ class RequestForPublish extends LitElement {
       if (action === 'submit') this._comment = '';
       if (action === 'approve' || action === 'complete') this._receipt = undefined;
       this._confirmation = undefined;
+      settled = settledLocally(action, this._data, context.path, result);
     } catch (error) {
       if (epoch !== this._epoch) return;
       if (error.clearReceipt) this._receipt = undefined;
@@ -266,7 +298,10 @@ class RequestForPublish extends LitElement {
     } finally {
       if (epoch === this._epoch) {
         this._busy = undefined;
-        await this.refresh();
+        loader.invalidate(context);
+        // A clean withdraw, resend or reject shows at once; the re-read below confirms it.
+        if (settled) this._data = settled;
+        await this.refresh({ force: true });
       }
     }
   }
@@ -457,9 +492,9 @@ class RequestForPublish extends LitElement {
 
   render() {
     const links = this.page && pageLinks(this.page, new URLSearchParams(window.location.search).get('env'));
-    return html`<div class="panel" aria-busy=${this.disabled ? 'true' : 'false'}>
+    return html`<div class="panel" aria-busy=${this.disabled || this._revalidating ? 'true' : 'false'}>
       <header class="page-header"><div><span class="eyebrow">Publish request</span><p class="page-path">${this.page?.path || 'No page selected'}</p></div>
-        <button class="quiet refresh" ?disabled=${this.disabled || !this.page} @click=${this.refresh}>Refresh</button>
+        <button class="quiet refresh" ?disabled=${this.disabled || !this.page} @click=${() => this.refresh({ force: true })}>Refresh</button>
       </header>
       ${this._notice ? html`<div class="notice ${this._notice.type || ''}" role=${this._notice.type === 'error' ? 'alert' : 'status'}>${this._notice.text}</div>` : nothing}
       ${this._busy ? html`<p class="progress" role="status">${this._busy}</p>` : nothing}
