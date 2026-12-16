@@ -201,11 +201,11 @@ export async function saveCredential({
     org, site: config.site, connector, field, value, ...extra,
   });
   let stored = await store(replaces ? { replaces } : {});
-  if (stored.error?.code === 'invalid-request' && replaces) {
+  if (!stored.ok && stored.error?.code === 'invalid-request' && replaces) {
     log('credential-replace-skipped', { connector, field, message: stored.error.message });
     stored = await store({});
   }
-  if (stored.error) return stored;
+  if (!stored.ok) return { error: stored.error };
   const written = await writeJson({
     source,
     org,
@@ -216,7 +216,7 @@ export async function saveCredential({
   });
   if (written.error) {
     const cleanup = await client.deleteCredential({ org, site: config.site, id: stored.id });
-    if (cleanup.error) {
+    if (!cleanup.ok) {
       return fail(written.error.code, `${written.error.message}; credential ${stored.id} is stored in the gateway but not in ${TRANSLATION_CONFIG}: add it as { connector: ${connector}, field: ${field}, id: ${stored.id} } or delete it`, written.error.status);
     }
     return written;
@@ -232,7 +232,7 @@ export async function removeCredential({
   const id = credentialId(config.json, connector, field);
   if (!id) return { configSite: config.site, removed: false };
   const deleted = await client.deleteCredential({ org, site: config.site, id });
-  if (deleted.error && deleted.error.code !== 'credential-not-found') return deleted;
+  if (!deleted.ok && deleted.error?.code !== 'credential-not-found') return { error: deleted.error };
   const written = await writeJson({
     source,
     org,
@@ -251,8 +251,8 @@ export async function credentialStatus({
   const config = await resolveConfigSite({ source, org, site });
   if (config.error) return config;
   const health = await client.credentialHealth({ org, site: config.site });
-  if (health.error && health.error.code !== 'translation-config-not-found') return health;
-  const own = health.connectors?.[connector] ?? {};
+  if (!health.ok && health.error?.code !== 'translation-config-not-found') return { error: health.error };
+  const own = (health.ok && health.connectors[connector]) || {};
   return {
     configSite: config.site,
     fields: Object.fromEntries(fields.map((name) => [name, own[name]?.status ?? 'not-set'])),

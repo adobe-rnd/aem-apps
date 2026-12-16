@@ -39,6 +39,8 @@ const CODES = [
   'translation-config-unreadable', 'translation-config-invalid', 'secret-missing', 'secret-invalid',
   'vendor-sign-in-required', 'backend-error', 'gateway-error', 'gateway-unreachable', 'no-gateway',
   'no-connectors', 'integrity-mismatch', 'invalid-request', 'loopback-blocked',
+  'not-allowed', 'dev-only', 'stale-plan', 'connector-changed', 'invalid-job', 'plan-changed',
+  'merge-error', 'not-submitted',
 ];
 
 test('hintFor has a hint for every known code and none for unknown codes', () => {
@@ -196,26 +198,22 @@ test('pathLinks builds an editor link per path and sheets open in the sheet edit
   );
 });
 
-const entry = (writes) => ({
-  job: {
-    org: 'o',
-    site: 's',
-    targets: ['de', 'fr'],
-    items: [
-      { id: 'a', path: '/drafts/translation-tester/v/en/page.html' },
-      { id: 'b', path: '/drafts/translation-tester/v/en/data.json' },
-    ],
-  },
-  progress: { writes },
+const V = '/drafts/translation-tester/v';
+const row = (file, lang, state, extra = {}) => ({
+  source: `${V}/en/${file}`, target: `${V}/${lang}/${file}`, lang, state, ...extra,
+});
+const entry = (items) => ({
+  org: 'o', site: 's', targets: ['de', 'fr'], status: { state: 'running', items },
 });
 
 test('resultsTable has a row per file, a cell per language and links to the translated pages', () => {
   const table = resultsTable({
-    entry: entry({
-      'de:a': { written: true, path: '/drafts/translation-tester/v/de/page.html' },
-      'fr:a': { written: false, path: '/drafts/translation-tester/v/fr/page.html' },
-      'de:b': { error: { code: 'da-error', message: 'no' }, path: '/drafts/translation-tester/v/de/data.json' },
-    }),
+    entry: entry([
+      row('page.html', 'de', 'applied'),
+      row('page.html', 'fr', 'unchanged'),
+      row('data.json', 'de', 'failed', { error: { code: 'da-error', message: 'no' } }),
+      row('data.json', 'fr', 'translating'),
+    ]),
   });
   assert.deepEqual(table.langs, ['de', 'fr']);
   assert.deepEqual(table.rows.map((r) => r.file), ['page.html', 'data.json']);
@@ -224,10 +222,15 @@ test('resultsTable has a row per file, a cell per language and links to the tran
   assert.equal(table.rows[0].cells[0].url, 'https://da.live/edit#/o/s/drafts/translation-tester/v/de/page');
   assert.equal(table.rows[1].cells[0].error.code, 'da-error');
   assert.equal(table.rows[1].cells[1].url, 'https://da.live/sheet#/o/s/drafts/translation-tester/v/fr/data');
+  const changed = resultsTable({ entry: entry([row('page.html', 'de', 'plan-changed')]) });
+  assert.equal(changed.rows[0].cells[0].state, 'error');
+  assert.equal(changed.rows[0].cells[0].error.code, 'plan-changed');
+  assert.equal(changed.rows[0].cells[1].state, 'pending');
 });
 
-test('resultsTable is empty until something was written or without a saved job', () => {
-  assert.equal(resultsTable({ entry: entry({}) }), null);
+test('resultsTable is empty until an item is written or failed, or without a saved job', () => {
+  assert.equal(resultsTable({ entry: entry([row('page.html', 'de', 'ready'), row('page.html', 'fr', 'cancelled')]) }), null);
+  assert.equal(resultsTable({ entry: { targets: ['de'] } }), null);
   assert.equal(resultsTable({ entry: null }), null);
 });
 

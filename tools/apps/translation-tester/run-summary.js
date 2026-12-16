@@ -42,16 +42,19 @@ export function checkLanguages({ pairs, sourceLang, targets }) {
   return { summary: `${plural(count, 'pair')}, ${targets.map((t) => `${sourceLang}→${t}`).join(', ')} supported` };
 }
 
+export const JOB_DONE = ['done', 'done-with-issues', 'cancelled'];
+const WRITTEN = ['applied', 'unchanged'];
+const FETCH_CODES = ['unsupported-message'];
+const WRITE_CODES = ['merge-error', 'da-error', 'plan-changed'];
+const fileOf = (path = '') => path.split('/').pop();
+
 export function languageStatus(items, lang) {
   const own = itemsFor(items, lang);
   if (!own.length) return 'in progress';
-  if (own.some((i) => i.status === 'failed')) return 'failed';
-  if (own.some((i) => i.status === 'cancelled')) return 'cancelled';
-  return own.every((i) => i.status === 'ready') ? 'ready' : 'in progress';
-}
-
-export function readyLangs(items, targets) {
-  return targets.filter((lang) => languageStatus(items, lang) === 'ready');
+  if (own.some((i) => ['failed', 'plan-changed'].includes(i.state))) return 'failed';
+  if (own.some((i) => i.state === 'cancelled')) return 'cancelled';
+  if (own.every((i) => WRITTEN.includes(i.state))) return 'written';
+  return own.every((i) => i.state === 'ready' || WRITTEN.includes(i.state)) ? 'ready' : 'in progress';
 }
 
 export function statusSummary({ items, targets, progress }) {
@@ -61,22 +64,58 @@ export function statusSummary({ items, targets, progress }) {
   }).join(', ');
 }
 
-export function statusProblems(items) {
-  return items.filter((i) => i.error || ['failed', 'cancelled'].includes(i.status)).map((i) => ({
-    step: 'status',
-    id: i.id,
-    lang: i.lang,
-    error: i.error ?? { code: 'item-failed', message: `the vendor reports this item as ${i.status}` },
-  }));
+function stepOf(item) {
+  if (item.state === 'plan-changed') return 'write';
+  if (item.state === 'cancelled') return 'status';
+  if (FETCH_CODES.includes(item.error?.code)) return 'fetch';
+  return WRITE_CODES.includes(item.error?.code) ? 'write' : 'status';
+}
+
+function problemError(item) {
+  if (item.error) return item.error;
+  if (item.state === 'plan-changed') {
+    return { code: 'plan-changed', message: `${item.target} changed since the plan, so it was not written` };
+  }
+  return { code: 'item-failed', message: `the vendor reports this item as ${item.state}` };
+}
+
+export function itemProblems(items = []) {
+  const problems = { status: [], fetch: [], write: [] };
+  items.filter((i) => ['failed', 'cancelled', 'plan-changed'].includes(i.state)).forEach((i) => {
+    const step = stepOf(i);
+    problems[step].push({
+      step, id: fileOf(i.source), lang: i.lang, error: problemError(i),
+    });
+  });
+  return problems;
+}
+
+const isFetched = (item) => WRITTEN.includes(item.state) || item.state === 'plan-changed'
+  || (item.state === 'failed' && stepOf(item) !== 'status');
+
+export function fetchCounts(items = []) {
+  return items.filter(isFetched).reduce((counts, i) => ({
+    ...counts, [i.lang]: (counts[i.lang] ?? 0) + 1,
+  }), {});
+}
+
+export function writeCounts(items = []) {
+  return {
+    written: items.filter((i) => i.state === 'applied').length,
+    unchanged: items.filter((i) => i.state === 'unchanged').length,
+  };
 }
 
 export function fetchSummary({ counts, targets }) {
   return targets.map((lang) => (lang in counts ? `${lang} ${plural(counts[lang], 'item')}` : `${lang} waiting`)).join(', ');
 }
 
-export function writeSummary({ written, unchanged, already = 0 }) {
-  const extra = already ? `, ${already} already written` : '';
-  return `${plural(written, 'page')} written, ${unchanged} unchanged${extra}`;
+export function writeSummary({ written, unchanged }) {
+  return `${plural(written, 'page')} written, ${unchanged} unchanged`;
+}
+
+export function planLines(plan) {
+  return (plan?.items ?? []).map((i) => `${i.op} ${i.target.path} (${i.lang})`);
 }
 
 export function shortKey(key = '') {

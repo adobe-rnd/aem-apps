@@ -43,11 +43,6 @@ export function parseList(text) {
   return (text ?? '').split(',').map((l) => l.trim()).filter(Boolean);
 }
 
-export function isSettled(items = []) {
-  return items.length > 0
-    && items.every((i) => ['ready', 'failed', 'cancelled'].includes(i.status));
-}
-
 export function summarize(value) {
   return JSON.parse(JSON.stringify(value ?? null, (key, v) => {
     if (['html', 'content', 'body'].includes(key) && typeof v === 'string') return `[${v.length} chars]`;
@@ -56,7 +51,7 @@ export function summarize(value) {
 }
 
 export function isCurrentJob(current, job) {
-  return Boolean(current?.submissionKey) && current.submissionKey === job?.submissionKey;
+  return Boolean(current?.id) && current.id === job?.id;
 }
 
 export function createGeneration() {

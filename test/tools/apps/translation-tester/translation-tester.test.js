@@ -20,19 +20,23 @@ import createLocalizationCore from '../../../../tools/localization-core/index.js
 import { createMerge } from '../../../../tools/deps/translation-tester/merge-entry.js';
 import createGateway from '../../../../tools/apps/translation-tester/gateway.js';
 import { createStubVendor, translateHtml } from '../../../../tools/apps/translation-tester/stub-vendor.js';
+import { resultsTable } from '../../../../tools/apps/translation-tester/flow.js';
 import {
-  ROOT, defaultTargetPath, daEditUrl, redactHeaders, isSettled, summarize, isCurrentJob,
+  ROOT, defaultTargetPath, daEditUrl, redactHeaders, summarize, isCurrentJob,
   createGeneration,
   createBlobImporter,
 } from '../../../../tools/apps/translation-tester/util.js';
+import connectorModule from './fixtures/sample-connector.js';
 
 const SRC = '<body><header></header><main><div><p>Hello <code translate="no">npm i</code></p></div></main><footer></footer></body>';
 const MANIFEST = {
   id: 'sample', version: '1.0.0', egressHosts: ['api.sample.example.com'],
 };
+const SOURCE = `${ROOT}/sample/en/a.html`;
+const TARGET = `${ROOT}/sample/de/a.html`;
 
-function setup({ stubOn = true, fetchImpl } = {}) {
-  const store = new Map([['/o/s/en/a.html', SRC]]);
+function setup() {
+  const store = new Map([[`/o/s${SOURCE}`, SRC]]);
   const daFetch = async (url, init = {}) => {
     const path = new URL(url).pathname.replace(/^\/source/, '');
     if (init.method === 'PUT') {
@@ -44,23 +48,50 @@ function setup({ stubOn = true, fetchImpl } = {}) {
   const logs = [];
   const stub = createStubVendor({ DOMParser });
   const gateway = createGateway({
-    fetch: fetchImpl ?? (async () => { throw new Error('no network'); }),
-    getGatewayUrl: () => 'http://localhost:8787/gateway',
+    fetch: async () => { throw new Error('no network'); },
+    baseUrl: 'http://localhost:8787/gateway',
     stub,
-    isStubEnabled: () => stubOn,
+    isStubEnabled: () => true,
     log: (kind, data) => logs.push([kind, data]),
   });
   const core = createLocalizationCore({
+    org: 'o',
     fetch: daFetch,
-    publicFetch: async () => new Response(JSON.stringify(MANIFEST)),
-    importModule: () => import('./fixtures/sample-connector.js'),
     gateway,
-    DOMParser,
+    dev: gateway.dev,
+    backend: 'helix5',
+    sleep: async () => {},
+    loadConnector: async () => ({ manifest: MANIFEST, module: connectorModule }),
+    dom: { DOMParser },
     merge: createMerge(parseHTML('<!DOCTYPE html><html><body></body></html>')),
   });
   return {
     core, store, logs, stub,
   };
+}
+
+const intent = () => ({
+  action: 'translate',
+  source: { site: 's', lang: 'en' },
+  target: { site: 's' },
+  items: [{ source: SOURCE, target: defaultTargetPath(SOURCE, 'de'), lang: 'de' }],
+  config: {
+    connector: 'sample',
+    options: { project: 'demo' },
+    locations: [`${ROOT}/sample/de`],
+    dnt: {},
+    dntRoot: `${ROOT}/sample/en`,
+  },
+  title: 'Translation test',
+});
+
+async function runJob(core) {
+  const { job } = await core.createJob(intent());
+  assert.equal((await job.start()).ok, true);
+  assert.equal((await job.update()).ok, true);
+  assert.equal(job.getStatus().state, 'running');
+  assert.equal((await job.update()).ok, true);
+  return job;
 }
 
 test('defaultTargetPath replaces the language folder under the connector folder', () => {
@@ -78,10 +109,7 @@ test('redactHeaders hides values', () => {
   assert.deepEqual(redactHeaders({ 'x-api-key': 'secret' }), { 'x-api-key': '[redacted]' });
 });
 
-test('isSettled and summarize', () => {
-  assert.equal(isSettled([{ status: 'ready' }, { status: 'failed' }]), true);
-  assert.equal(isSettled([{ status: 'ready' }, { status: 'queued' }]), false);
-  assert.equal(isSettled([]), false);
+test('summarize shortens page content', () => {
   assert.deepEqual(summarize({ html: 'abc', a: 1 }), { html: '[3 chars]', a: 1 });
 });
 
@@ -92,50 +120,48 @@ test('translateHtml upper-cases text but not do-not-translate elements', () => {
   assert.match(out, /class="x"/);
 });
 
-test('stub vendor drives the sample connector end to end through the core', async () => {
+test('stub vendor drives the sample connector end to end through the core job', async () => {
   const env = setup();
-  const { connector, error } = await env.core.loadConnector('http://localhost:8090');
-  assert.equal(error, undefined);
-  const options = { project: 'demo' };
-
-  const langs = await env.core.languages({
-    connector, options, org: 'o', site: 's',
+  const { ok, connector } = await env.core.getConnector({
+    site: 's', connector: 'sample', options: { project: 'demo' },
   });
-  assert.equal(langs.pairs[0].source, 'en');
+  assert.equal(ok, true);
+  const langs = await connector.getLanguages();
+  assert.deepEqual(langs.languages[0], { source: 'en', targets: ['de', 'fr', 'es', 'it', 'ja'] });
 
-  const { job, error: submitError } = await env.core.submit({
-    connector, options, org: 'o', site: 's', paths: ['/en/a.html'], sourceLang: 'en', targets: ['de'], title: 'T',
+  const job = await runJob(env.core);
+  assert.equal(job.plan.items[0].op, 'create');
+  const status = job.getStatus();
+  assert.equal(status.state, 'done');
+  assert.deepEqual(status.items.map((i) => [i.target, i.state]), [[TARGET, 'applied']]);
+  assert.match(env.store.get(`/o/s${TARGET}`), /HELLO/);
+  assert.match(env.store.get(`/o/s${TARGET}`), /npm i/);
+  const table = resultsTable({
+    entry: {
+      org: 'o', site: 's', targets: ['de'], status,
+    },
   });
-  assert.equal(submitError, undefined);
-  assert.equal(job.batches[0].state.jobId, 'stub-job-1');
+  assert.deepEqual(table.rows[0].cells.map((c) => c.state), ['written']);
 
-  const first = await env.core.status({ connector, options, job });
-  assert.equal(first.items[0].status, 'in-progress');
-  const second = await env.core.status({ connector, options, job: first.job });
-  assert.equal(second.items[0].status, 'ready');
-  assert.equal(isSettled(second.items), true);
-
-  const fetched = await env.core.fetch({
-    connector, options, job: second.job, lang: 'de',
-  });
-  const [item] = fetched.items;
-  assert.match(item.content, /HELLO/);
-  assert.match(item.content, /npm i/);
-
-  const target = '/o/s/de/a.html'.replace('/o/s', '');
-  const written = await env.core.write({
-    org: 'o', site: 's', path: target, content: item.content, fileType: item.fileType,
-  });
-  assert.equal(written.written, true);
-  assert.equal(written.report.outcome, 'written');
-  assert.match(env.store.get('/o/s/de/a.html'), /HELLO/);
-
-  const unchangedRewrite = await env.core.write({
-    org: 'o', site: 's', path: target, content: item.content, fileType: item.fileType,
-  });
-  assert.equal(unchangedRewrite.written, false);
-  assert.equal(unchangedRewrite.report.outcome, 'unchanged');
+  const again = await runJob(env.core);
+  assert.equal(again.plan.items[0].op, 'merge');
+  assert.equal(again.getStatus().items[0].state, 'unchanged');
+  assert.ok(env.logs.some(([kind, d]) => kind === 'egress' && d.stub));
   assert.equal(env.logs.some(([, d]) => JSON.stringify(d).includes('secret')), false);
+});
+
+test('a saved job resumes through getJob and finishes on a later update', async () => {
+  const env = setup();
+  const { job } = await env.core.createJob(intent());
+  await job.start();
+  await job.update();
+  const saved = JSON.parse(JSON.stringify(job.toJSON()));
+  const restored = await env.core.getJob(saved);
+  assert.equal(restored.ok, true);
+  await restored.job.update();
+  assert.equal(restored.job.getStatus().state, 'done');
+  const other = createLocalizationCore({ org: 'x', fetch: async () => new Response(''), dom: { DOMParser } });
+  assert.equal((await other.getJob(saved)).error.code, 'invalid-job');
 });
 
 test('merge engine returns no html when the target already matches', async () => {
@@ -154,11 +180,11 @@ test('merge bundle entry applies a copy for a missing and an existing target', a
   assert.equal(typeof existing.report.outcome, 'string');
 });
 
-test('isCurrentJob matches on submissionKey only', () => {
-  assert.equal(isCurrentJob({ submissionKey: 'a' }, { submissionKey: 'a', state: 1 }), true);
-  assert.equal(isCurrentJob({ submissionKey: 'a' }, { submissionKey: 'b' }), false);
-  assert.equal(isCurrentJob(null, { submissionKey: 'a' }), false);
-  assert.equal(isCurrentJob({ submissionKey: 'a' }, undefined), false);
+test('isCurrentJob matches on the job id only', () => {
+  assert.equal(isCurrentJob({ id: 'a' }, { id: 'a', state: 1 }), true);
+  assert.equal(isCurrentJob({ id: 'a' }, { id: 'b' }), false);
+  assert.equal(isCurrentJob(null, { id: 'a' }), false);
+  assert.equal(isCurrentJob({ id: 'a' }, undefined), false);
   assert.equal(isCurrentJob({}, {}), false);
 });
 

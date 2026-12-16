@@ -13,20 +13,41 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { createGatewayClient } from '../../localization-core/index.js';
+import { createGatewayClient, isGatewayUrl } from '../../localization-core/index.js';
+import { isLoopbackUrl } from './loopback.js';
 import { redactHeaders } from './util.js';
+
+export function isDevGateway(url = '') {
+  try {
+    return new URL(url).protocol === 'http:' && isLoopbackUrl(url);
+  } catch {
+    return false;
+  }
+}
+
+export function gatewayUrlError(url = '') {
+  if (isGatewayUrl(url.trim(), { dev: isDevGateway(url.trim()) })) return null;
+  return {
+    code: 'no-gateway',
+    message: `${url} is not an allowed gateway URL: use https, or http on localhost, 127.0.0.1 or [::1]`,
+  };
+}
 
 export default function createGateway({
   fetch,
-  getGatewayUrl = () => '',
+  baseUrl,
   getToken = () => '',
   stub,
   isStubEnabled,
   log,
 }) {
-  async function viaGateway(baseUrl, message, durationMs) {
-    const client = createGatewayClient({ fetch, baseUrl, getToken });
-    const gateway = `${client.baseUrl}/egress`;
+  const dev = isDevGateway(baseUrl);
+  const client = createGatewayClient({
+    fetch, baseUrl, getToken, dev,
+  });
+  const gateway = `${client.baseUrl}/egress`;
+
+  async function viaGateway(message, durationMs) {
     const { request } = message;
     const res = await client.egress(message);
     if (!res.error) {
@@ -55,14 +76,13 @@ export default function createGateway({
     const method = request.method ?? 'GET';
     const started = Date.now();
     const durationMs = () => Date.now() - started;
-    const gatewayUrl = getGatewayUrl();
     const stubbed = isStubEnabled() && stub.matches(request.url);
     log('egress', {
       connector: connector.id,
       scope,
       method,
       url: request.url,
-      gateway: !stubbed && gatewayUrl ? gatewayUrl : undefined,
+      gateway: stubbed ? undefined : client.baseUrl,
       headers: redactHeaders({ ...request.headers }),
       body: request.body,
       stub: stubbed,
@@ -79,12 +99,24 @@ export default function createGateway({
       });
       return res;
     }
-    if (!gatewayUrl) {
-      const error = { code: 'no-gateway', message: 'Choose a gateway: egress goes only through the gateway' };
-      log('egress-gateway-error', { url: request.url, durationMs: durationMs(), error });
-      return { error };
-    }
-    return viaGateway(gatewayUrl, { connector, scope, request }, durationMs);
+    return viaGateway({ connector, scope, request }, durationMs);
   }
-  return { egress };
+
+  async function connectors() {
+    const res = await client.connectors();
+    log('gateway-connectors', res.ok
+      ? { gateway: client.baseUrl, ids: Object.keys(res.connectors) }
+      : { gateway: client.baseUrl, error: res.error });
+    return res;
+  }
+
+  return {
+    baseUrl: client.baseUrl,
+    dev,
+    egress,
+    connectors,
+    storeCredential: (args) => client.storeCredential(args),
+    deleteCredential: (args) => client.deleteCredential(args),
+    credentialHealth: (args) => client.credentialHealth(args),
+  };
 }

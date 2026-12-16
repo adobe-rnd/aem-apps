@@ -48,6 +48,14 @@ export const HINTS = {
   'loopback-blocked': 'Chrome lets the da.live app frame reach localhost only when da.live allows it. Start Chrome with the command in the message (a separate profile), or run the tester with aem up and ?ref=local.',
   'invalid-request': 'The gateway rejected the request. Read the message in the log.',
   'rate-limited': 'Wait and retry.',
+  'not-allowed': 'The gateway does not list this connector. Pick another one, or add it to the gateway CONNECTORS list (connectors.dev.json in Dev).',
+  'dev-only': 'The gateway lists this connector with a local url, which loads only through a loopback http gateway (Dev).',
+  'stale-plan': 'A source page changed between the plan and the submit. Press Run for a new job.',
+  'connector-changed': 'The gateway now allows another version of the connector than the job started with. Discard the saved job and press Run, or restore that version in the gateway list.',
+  'invalid-job': 'The saved job does not fit this org or this tester version. Discard it and press Run.',
+  'plan-changed': 'The target page was created or deleted after the plan, so it was not written. Press Run for a new job.',
+  'merge-error': 'The translation could not be merged into the existing page. Read the log entry.',
+  'not-submitted': 'The vendor never received this item. Press Run for a new job.',
 };
 
 export const DA_ACCESS_HINT = "Your DA token can't access this site — check the org/site and that you have write access";

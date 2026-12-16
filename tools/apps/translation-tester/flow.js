@@ -236,27 +236,29 @@ export function connectorSummaryLine(manifest = {}, stubbed = false) {
   ].join(' · ');
 }
 
-const cellState = (record) => {
-  if (!record) return 'pending';
-  if (record.error) return 'error';
-  return record.written === false ? 'unchanged' : 'written';
+const CELL_STATES = {
+  applied: 'written', unchanged: 'unchanged', failed: 'error', 'plan-changed': 'error',
 };
 
 export function resultsTable({ entry }) {
-  const writes = entry?.progress?.writes ?? {};
-  if (!Object.keys(writes).length) return null;
-  const { job } = entry;
+  const items = entry?.status?.items ?? [];
+  const cells = items.map((item) => ({ item, state: CELL_STATES[item.state] ?? 'pending' }));
+  if (!cells.some((c) => c.state !== 'pending')) return null;
+  const langs = entry.targets?.length ? entry.targets : [...new Set(items.map((i) => i.lang))];
+  const sources = [...new Set(items.map((i) => i.source))];
   return {
-    langs: job.targets,
-    rows: job.items.map((item) => ({
-      file: item.path.split('/').pop(),
-      cells: job.targets.map((lang) => {
-        const record = writes[`${lang}:${item.id}`];
+    langs,
+    rows: sources.map((source) => ({
+      file: source.split('/').pop(),
+      cells: langs.map((lang) => {
+        const found = cells.find((c) => c.item.source === source && c.item.lang === lang);
         return {
           lang,
-          state: cellState(record),
-          url: daEditUrl(job.org, job.site, record?.path ?? defaultTargetPath(item.path, lang)),
-          error: record?.error,
+          state: found?.state ?? 'pending',
+          url: daEditUrl(entry.org, entry.site, found?.item.target
+            ?? defaultTargetPath(source, lang)),
+          error: found?.state === 'error'
+            ? found.item.error ?? { code: found.item.state, message: '' } : undefined,
         };
       }),
     })),

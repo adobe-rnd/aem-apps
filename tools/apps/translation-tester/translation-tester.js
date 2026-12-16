@@ -15,9 +15,10 @@
  */
 /* eslint-disable import/no-unresolved */
 import DA_SDK from 'https://da.live/nx/utils/sdk.js';
-import createLocalizationCore, { createGatewayClient } from '../../localization-core/index.js';
+import createLocalizationCore from '../../localization-core/index.js';
 import { createMerge } from '../../deps/translation-tester/merge.js';
-import createGateway from './gateway.js';
+import createGateway, { gatewayUrlError } from './gateway.js';
+import createSource from './source.js';
 import { createStubVendor } from './stub-vendor.js';
 import samples from './samples.js';
 import {
@@ -31,8 +32,8 @@ import { checkLoopback } from './loopback.js';
 import createLogPanel from './log-panel.js';
 import createRunPanel from './run-panel.js';
 import createRunner from './runner.js';
-import { checkLanguages, languageStatus, shortKey } from './run-summary.js';
-import createJobStore, { savedLang, savedWrite } from './jobs-store.js';
+import { checkLanguages, planLines, shortKey } from './run-summary.js';
+import createJobStore, { jobConnector } from './jobs-store.js';
 import {
   connectorSavedNote, runSavedNote, resumeStatusError, showSavedJob,
 } from './saved-jobs.js';
@@ -44,7 +45,7 @@ import {
 } from './flow.js';
 import {
   defaultTargetPath, parseJson, parseList, isCurrentJob, createGeneration,
-  createBlobImporter,
+  createBlobImporter, summarize,
 } from './util.js';
 
 const SETTINGS_KEY = 'translation-tester:settings:v2';
@@ -75,7 +76,7 @@ const state = {
   dntConfig: {},
   setup: null,
   job: null,
-  fetched: {},
+  jobCore: null,
   folderDirty: true,
   continuing: false,
   running: false,
@@ -95,7 +96,8 @@ let runner;
 let token = '';
 let logPanel;
 let daFetch;
-let core;
+let source;
+let wiring = null;
 let stubVendor;
 const prefilled = { options: '' };
 
@@ -356,31 +358,95 @@ function applyPrefill() {
 
 const gatewayMode = () => Boolean(readGatewayUrl());
 
-const gatewayClient = () => createGatewayClient({
-  fetch: (u, init) => window.fetch(u, init),
-  baseUrl: readGatewayUrl(),
-  getToken: () => token,
+const coreLog = {
+  info: (m, d) => log('core-info', { message: m, data: d }),
+  warn: (m, d) => log('core-warn', { message: m, data: d }),
+  error: (m, d) => log('core-error', { message: m, data: d }),
+};
+
+const importText = createBlobImporter({
+  createObjectURL: (b) => URL.createObjectURL(b),
+  revokeObjectURL: (u) => URL.revokeObjectURL(u),
+  importer: (u) => import(u),
 });
+
+async function detectBackend(org, site) {
+  const found = await source.backend(org, site);
+  if (found.error) throw new Error(found.error.message);
+  return found.backend;
+}
+
+function wire() {
+  const url = readGatewayUrl();
+  const org = $('org').value.trim();
+  if (!gatewayMode() || isPlaceholder(url)) {
+    return { error: { code: 'no-gateway', message: gatewayWarning(url) || 'Enter the gateway URL' } };
+  }
+  const bad = gatewayUrlError(url);
+  if (bad) return { error: bad };
+  const key = `${org}|${url}`;
+  if (wiring?.key === key) return wiring;
+  try {
+    const gateway = createGateway({
+      fetch: (u, init) => window.fetch(u, init),
+      baseUrl: url,
+      getToken: () => token,
+      stub: stubVendor,
+      isStubEnabled: stubActive,
+      log,
+    });
+    const core = createLocalizationCore({
+      org,
+      fetch: daFetch,
+      publicFetch: (u, init) => window.fetch(u, init),
+      importText,
+      gateway,
+      dom: { DOMParser: window.DOMParser },
+      merge: createMerge(),
+      log: coreLog,
+      backend: detectBackend,
+      dev: gateway.dev,
+    });
+    wiring = {
+      key, url: gateway.baseUrl, gateway, core,
+    };
+    return wiring;
+  } catch (e) {
+    return { error: { code: 'invalid-input', message: e.message } };
+  }
+}
+
+const formOptions = () => {
+  try {
+    return parseJson($('options').value, {});
+  } catch {
+    return {};
+  }
+};
+
+const bundleLocation = (id, version, entry) => (entry?.url
+  ? entry.url.replace(/\/+$/, '')
+  : `https://cdn.jsdelivr.net/npm/@adobe/aem-translation-connector-${id}@${version}/dist`);
 
 async function doLoadGateway(pick) {
   const generation = loadGeneration.next();
-  if (!gatewayMode() || isPlaceholder(readGatewayUrl())) {
-    const error = { code: 'no-gateway', message: gatewayWarning(readGatewayUrl()) || 'Enter the gateway URL' };
-    failStep('load', error);
-    return { error };
+  const w = wire();
+  if (w.error) {
+    failStep('load', w.error);
+    return { error: w.error };
   }
   const { permissions } = navigator;
   const explain = async (url, result) => (await checkLoopback({ url, permissions })) ?? result;
-  let list = await gatewayClient().connectors();
-  if (list.error?.code === 'gateway-unreachable') list = await explain(readGatewayUrl(), list);
+  let list = await w.gateway.connectors();
+  if (list.error?.code === 'gateway-unreachable') list = await explain(w.url, list);
   if (!loadGeneration.isCurrent(generation)) return { stale: true };
   if (list.error) {
     failStep('load', list.error);
-    return list;
+    return { error: list.error };
   }
   const ids = Object.keys(list.connectors).sort();
   if (!ids.length) {
-    const error = { code: 'no-connectors', message: `${readGatewayUrl()}/connectors lists no connectors` };
+    const error = { code: 'no-connectors', message: `${w.url}/connectors lists no connectors` };
     failStep('load', error);
     return { error };
   }
@@ -389,10 +455,13 @@ async function doLoadGateway(pick) {
   localStorage.setItem(GATEWAY_CONNECTOR_KEY, id);
   runPanel.setConnectors(ids, id);
   const entry = list.connectors[id];
-  const { result } = await runCall('load', 'loadGatewayConnector', async () => {
-    const res = await core.loadGatewayConnector({ id, entry });
-    return res.error?.code === 'not-found' && entry?.url ? explain(entry.url, res) : res;
-  }, { id, entry });
+  const site = $('site').value.trim();
+  const { result } = await runCall('load', 'getConnector', async () => {
+    const res = await w.core.getConnector({ site, connector: id, options: formOptions() });
+    if (res.error?.code === 'not-found' && entry?.url) return explain(entry.url, res);
+    if (res.error?.code === 'gateway-unreachable') return explain(w.url, res);
+    return res;
+  }, { site, connector: id, entry });
   if (!loadGeneration.isCurrent(generation)) return { stale: true };
   if (result.error) {
     state.connector = null;
@@ -409,19 +478,27 @@ async function doLoadGateway(pick) {
   state.folderDirty = false;
   // eslint-disable-next-line no-use-before-define
   refreshCredentials();
-  return { connector: result.connector, location: result.connector.baseUrl };
+  const { version } = result.connector;
+  return { connector: result.connector, location: bundleLocation(id, version, entry) };
 }
 
 async function doLanguages() {
   const i = inputs('languages');
   if (i.error) return i;
-  const { org, site, options } = i;
-  const { result } = await runCall('languages', 'languages', () => core.languages({
-    connector: state.connector, options, org, site,
-  }), { org, site, options });
+  const w = wire();
+  if (w.error) {
+    failStep('languages', w.error);
+    return { error: w.error };
+  }
+  const { site, options } = i;
+  const connector = state.connector.id;
+  const { result } = await runCall('languages', 'getLanguages', async () => {
+    const got = await w.core.getConnector({ site, connector, options });
+    return got.ok ? got.connector.getLanguages() : got;
+  }, { site, connector, options });
   if (result.error) return result;
   const check = checkLanguages({
-    pairs: result.pairs, sourceLang: i.sourceLang, targets: i.targets,
+    pairs: result.languages, sourceLang: i.sourceLang, targets: i.targets,
   });
   if (check.error) failStep('languages', check.error);
   return check;
@@ -432,15 +509,15 @@ function setupInputs() {
   return { org: s.org.trim(), site: s.site.trim() };
 }
 
-const credentialsActive = () => gatewayMode() && Boolean(state.connector) && !stubActive()
-  && credentialFields(state.connector.manifest).length > 0;
+const credentialsActive = () => Boolean(state.connector) && !stubActive()
+  && credentialFields(state.connector.manifest).length > 0 && !wire().error;
 
 const credentialGeneration = createGeneration();
 
 const credentialArgs = () => {
   const { org, site } = setupInputs();
   return {
-    source: core.source, client: gatewayClient(), org, site, connector: state.connector.id, log,
+    source, client: wire().gateway, org, site, connector: state.connector.id, log,
   };
 };
 
@@ -499,7 +576,7 @@ async function doConfig() {
   if (i.error) return i;
   const { org, site } = i;
   const { result } = await runCall('config', 'gatewayConfig', () => ensureGatewayConfig({
-    source: core.source,
+    source,
     org,
     site,
     connectorId: state.connector.id,
@@ -587,7 +664,7 @@ async function doSetup() {
   let check;
   try {
     check = await checkSetup({
-      source: core.source,
+      source,
       orgConfig: ({ org }) => readOrgConfig({ fetch: daFetch, org }),
       ...i,
       samples,
@@ -612,7 +689,7 @@ async function applyPlan(plan) {
   let res;
   try {
     res = await applySetup({
-      source: core.source, org: i.org, site: i.site, plan, log,
+      source, org: i.org, site: i.site, plan, log,
     });
   } catch (e) {
     res = { error: { code: 'app-error', message: e.message } };
@@ -630,29 +707,21 @@ async function createMissing(action) {
   await doSetup();
 }
 
-function resetJobViews() {
-  state.fetched = {};
-}
-
-function setJob(job) {
-  const changed = state.job?.submissionKey !== job?.submissionKey;
+function setJob(job, jobCore = null) {
   state.job = job;
-  if (changed) resetJobViews();
+  state.jobCore = job ? jobCore : null;
   renderRun();
 }
 
-const jobConnectorId = (job) => job?.connector?.id ?? state.connector?.id;
-
-function saveJob(job, meta) {
-  const id = jobConnectorId(job);
-  if (meta) jobStore.start(id, job, meta);
-  else jobStore.update(id, job);
-  setJob(job);
+function saveJob(job) {
+  const record = job.toJSON();
+  jobStore.update(jobConnector(record), record, job.getStatus());
+  renderRun();
 }
 
 function discardJob(id) {
   jobStore.remove(id);
-  if (jobConnectorId(state.job) === id) setJob(null);
+  if (state.job && jobConnector(state.job.toJSON()) === id) setJob(null);
   renderRun();
 }
 
@@ -664,114 +733,121 @@ function confirmReplace(id) {
 
 const submitGeneration = createGeneration();
 
+function jobIntent(i, prepared) {
+  const { id } = state.connector;
+  return {
+    action: 'translate',
+    source: { site: i.site, lang: i.sourceLang },
+    target: { site: i.site },
+    items: prepared.paths.flatMap((path) => i.targets.map((lang) => ({
+      source: path, target: defaultTargetPath(path, lang), lang,
+    }))),
+    config: {
+      connector: id,
+      options: i.options,
+      locations: targetLocations(id, i.targets),
+      dnt: state.dntConfig,
+      dntRoot: prepared.sourceRoot,
+    },
+    title: TITLE,
+  };
+}
+
 async function doSubmit(isActive = () => true) {
   const generation = submitGeneration.next();
   const i = inputs('submit');
   if (i.error) return i;
+  const w = wire();
+  if (w.error) {
+    failStep('submit', w.error);
+    return { error: w.error };
+  }
   const { org, site } = i;
   const files = sampleFiles;
-  const logStep = (step, data) => log(step, data);
+  const current = () => submitGeneration.isCurrent(generation) && isActive();
   const { result: prepared } = await runCall('submit', 'prepare', () => copySources({
-    source: core.source,
+    source,
     org,
     site,
     files,
     connectorId: state.connector.id,
     sourceLang: i.sourceLang,
-    log: logStep,
+    log: (step, data) => log(step, data),
   }), { org, site, files });
   if (prepared.error) return prepared;
-  if (!submitGeneration.isCurrent(generation) || !isActive()) {
+  if (!current()) {
     log('stale-response', { call: 'prepare' });
     return { stale: true };
   }
-  const { result: res } = await runCall('submit', 'submit', () => core.submit({
-    connector: state.connector,
-    options: i.options,
-    org,
-    site,
-    paths: prepared.paths,
-    sourceLang: i.sourceLang,
-    sourceRoot: prepared.sourceRoot,
-    targets: i.targets,
-    title: TITLE,
-    dntConfig: state.dntConfig,
-    locations: targetLocations(state.connector.id, i.targets),
-  }), { ...i, dntConfig: Object.keys(state.dntConfig) });
-  if (res.error && !res.job) return res;
-  if (!submitGeneration.isCurrent(generation) || !isActive()) {
-    log('stale-response', { call: 'submit', submissionKey: res.job?.submissionKey });
+  const intent = jobIntent(i, prepared);
+  const { result: created } = await runCall(
+    'submit',
+    'createJob',
+    () => w.core.createJob(intent),
+    { ...intent, config: { ...intent.config, dnt: Object.keys(state.dntConfig) } },
+  );
+  if (created.error) return created;
+  const { job } = created;
+  const plan = planLines(job.plan);
+  const { result: started } = await runCall('submit', 'start', () => job.start(), { jobId: job.id });
+  if (!current()) {
+    log('stale-response', { call: 'start', jobId: job.id });
     return { stale: true };
   }
-  sessionKeys.add(res.job.submissionKey);
-  saveJob(res.job, {
+  sessionKeys.add(job.id);
+  jobStore.start(state.connector.id, job.toJSON(), job.getStatus(), {
     org, site, sourceLang: i.sourceLang, targets: i.targets, stub: stubActive(),
   });
-  if (res.error) return res;
+  setJob(job, w.core);
+  if (started.error) return { error: started.error };
   return {
-    summary: `${res.job.items.length} file${res.job.items.length === 1 ? '' : 's'}, job ${shortKey(res.job.submissionKey)}`,
-    details: [`job ${res.job.submissionKey}`, `source copies in ${prepared.sourceRoot}`],
+    summary: `${prepared.paths.length} file${prepared.paths.length === 1 ? '' : 's'}, job ${shortKey(job.id)}`,
+    details: [`job ${job.id}`, `source copies in ${prepared.sourceRoot}`, ...plan],
     links: pathLinks({ org, site, paths: prepared.paths }),
   };
 }
 
+async function activeJob(w) {
+  if (state.job && state.jobCore === w.core) return { job: state.job };
+  const entry = jobStore.get(state.connector.id);
+  if (!entry) return { error: { code: 'setup-required', message: 'There is no job to check: press Run to start one' } };
+  const { result } = await runCall('status', 'getJob', () => w.core.getJob(entry.job), { jobId: entry.job?.id });
+  if (result.error) return result;
+  setJob(result.job, w.core);
+  return { job: result.job };
+}
+
 async function doStatus(isActive = () => true) {
-  if (!state.job) return null;
-  const i = inputs('status');
-  if (i.error) return i;
-  const { job } = state;
-  const { result: res } = await runCall('status', 'status', () => core.status({
-    connector: state.connector, options: i.options, job,
-  }), { jobId: job.submissionKey });
-  if (!isCurrentJob(state.job, job) || !isActive()) {
-    log('stale-response', { call: 'status', submissionKey: job.submissionKey });
-    return null;
+  const w = wire();
+  if (w.error) {
+    failStep('status', w.error);
+    return { error: w.error };
   }
-  if (res.job) saveJob(res.job);
-  if (res.error) return res;
-  jobStore.setStatuses(jobConnectorId(res.job), res.job.submissionKey, Object.fromEntries(
-    res.job.targets.map((lang) => [lang, languageStatus(res.items, lang)]),
-  ));
-  renderRun();
-  return res;
-}
-
-async function doFetch(lang, isActive = () => true) {
-  if (!state.job) return null;
-  const i = inputs('fetch');
-  if (i.error) return i;
-  const { job } = state;
-  const { result: res } = await runCall('fetch', 'fetch', () => core.fetch({
-    connector: state.connector, options: i.options, job, lang,
-  }), { lang });
+  const found = await activeJob(w);
+  if (found.error) return found;
+  const { job } = found;
+  const method = job.getStatus().state === 'planned' ? 'start' : 'update';
+  const { result } = await runCall('status', method, () => job[method](), { jobId: job.id });
   if (!isCurrentJob(state.job, job) || !isActive()) {
-    log('stale-response', { call: 'fetch', lang, submissionKey: job.submissionKey });
-    return null;
+    log('stale-response', { call: method, jobId: job.id });
+    return { stale: true };
   }
-  if (res.job) saveJob(res.job);
-  if (res.error) return res;
-  jobStore.markFetched(jobConnectorId(res.job), job.submissionKey, lang);
-  state.fetched[lang] = res.items;
-  return res;
-}
-
-async function doWrite({ id, lang }) {
-  const item = state.fetched[lang]?.find((it) => it.id === id);
-  if (!item) return { error: { code: 'app-error', message: `no fetched content for ${lang}:${id}` } };
-  const i = inputs('write');
-  if (i.error) return i;
-  const { org, site } = i;
-  const path = defaultTargetPath(item.path, lang);
-  const { result: res } = await runCall('write', 'write', () => core.write({
-    org, site, path, content: item.content, fileType: item.fileType,
-  }), {
-    org, site, path, fileType: item.fileType,
-  });
-  jobStore.recordWrite(jobConnectorId(state.job), state.job.submissionKey, {
-    lang, itemId: id, path, result: res,
-  });
-  renderRun();
-  return res.error ? res : { ...res, path };
+  saveJob(job);
+  const status = job.getStatus();
+  log('job-status', summarize(status));
+  const entry = jobStore.get(state.connector.id);
+  if (result.error) {
+    return {
+      status,
+      targets: entry?.targets ?? [],
+      error: resumeStatusError({
+        error: result.error,
+        entry,
+        sameSession: sessionKeys.has(job.id),
+      }),
+    };
+  }
+  return { status, targets: entry?.targets ?? [] };
 }
 
 function field(id, label, multiline) {
@@ -915,8 +991,6 @@ function build() {
 
 const runSteps = {
   isLoaded: () => false,
-  savedLang: (lang) => savedLang(jobStore.get(jobConnectorId(state.job)), lang),
-  savedWrite: ({ id, lang }) => savedWrite(jobStore.get(jobConnectorId(state.job)), lang, id),
   async setup() {
     const checked = await doSetup();
     if (checked.error || checked.stale) return checked;
@@ -936,8 +1010,9 @@ const runSteps = {
     const res = await doLoadGateway();
     if (res.error || res.stale) return res;
     const { id, version } = state.connector;
-    if (state.continuing && state.job && state.job.connector?.id !== id) {
-      const error = { code: 'connector-mismatch', message: `The saved job belongs to connector ${state.job.connector?.id}, not ${id}` };
+    const savedId = state.continuing;
+    if (savedId && savedId !== id) {
+      const error = { code: 'connector-mismatch', message: `The saved job belongs to connector ${savedId}, not ${id}` };
       failStep('load', error);
       return { error };
     }
@@ -951,27 +1026,7 @@ const runSteps = {
   config: () => doConfig(),
   languages: () => doLanguages(),
   submit: ({ isActive }) => doSubmit(isActive),
-  async status({ isActive }) {
-    if (!state.job) return { error: { code: 'setup-required', message: 'There is no job to check: press Run to start one' } };
-    const res = await doStatus(isActive);
-    if (!res) return { stale: true };
-    if (res.error) {
-      const { job } = state;
-      return {
-        error: resumeStatusError({
-          error: res.error,
-          entry: jobStore.get(jobConnectorId(job)),
-          sameSession: sessionKeys.has(job.submissionKey),
-        }),
-      };
-    }
-    return { items: res.items, progress: res.progress, targets: state.job.targets };
-  },
-  async fetch({ lang, isActive }) {
-    const res = await doFetch(lang, isActive);
-    return res ?? { stale: true };
-  },
-  write: (args) => doWrite(args),
+  status: ({ isActive }) => doStatus(isActive),
 };
 
 function onRunState(snap) {
@@ -1031,7 +1086,7 @@ async function onGateway(pick, { explicit = false } = {}) {
 function adoptSaved(id) {
   const entry = jobStore.get(id);
   if (!entry) return false;
-  if (state.job?.submissionKey === entry.job.submissionKey) return true;
+  if (state.job?.id === entry.job?.id) return true;
   const changed = entry.org !== $('org').value.trim() || entry.site !== $('site').value.trim();
   const values = {
     org: entry.org, site: entry.site, sourceLang: entry.sourceLang, targets: entry.targets.join(','),
@@ -1040,7 +1095,7 @@ function adoptSaved(id) {
     if (value !== undefined) $(name).value = value;
   });
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings()));
-  setJob(entry.job);
+  setJob(null);
   if (changed) doSetup();
   return true;
 }
@@ -1050,7 +1105,7 @@ function startRun(fresh) {
   const id = loadedId();
   if (fresh && !confirmReplace(id)) return null;
   if (!fresh && !adoptSaved(id)) return null;
-  state.continuing = !fresh;
+  state.continuing = fresh ? false : id;
   submitGeneration.next();
   if (fresh) {
     if (id) jobStore.remove(id);
@@ -1095,38 +1150,12 @@ function start() {
   $('log-root').append(logPanel.element);
   window.addEventListener('error', (e) => onWindowProblem(e.message, { source: e.filename, line: e.lineno }));
   window.addEventListener('unhandledrejection', (e) => onWindowProblem(String(e.reason?.message ?? e.reason)));
-  const coreLog = {
-    info: (m, d) => log('core-info', { message: m, data: d }),
-    warn: (m, d) => log('core-warn', { message: m, data: d }),
-    error: (m, d) => log('core-error', { message: m, data: d }),
-  };
   daFetch = (url, init = {}) => window.fetch(url, {
     ...init,
     headers: { ...init.headers, Authorization: `Bearer ${token}` },
   });
-  const stub = createStubVendor({ DOMParser: window.DOMParser });
-  stubVendor = stub;
-  const gateway = createGateway({
-    fetch: (url, init) => window.fetch(url, init),
-    getGatewayUrl: readGatewayUrl,
-    getToken: () => token,
-    stub,
-    isStubEnabled: stubActive,
-    log,
-  });
-  core = createLocalizationCore({
-    fetch: daFetch,
-    publicFetch: (url, init) => window.fetch(url, init),
-    importText: createBlobImporter({
-      createObjectURL: (b) => URL.createObjectURL(b),
-      revokeObjectURL: (u) => URL.revokeObjectURL(u),
-      importer: (u) => import(u),
-    }),
-    gateway,
-    DOMParser: window.DOMParser,
-    merge: createMerge(),
-    log: coreLog,
-  });
+  source = createSource({ fetch: daFetch, publicFetch: (url, init) => window.fetch(url, init) });
+  stubVendor = createStubVendor({ DOMParser: window.DOMParser });
   runner = createRunner({
     steps: runSteps,
     wait: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),

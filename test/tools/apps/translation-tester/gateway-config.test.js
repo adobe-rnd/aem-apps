@@ -163,22 +163,24 @@ test('ensureGatewayConfig reports read and write failures as da-error', async ()
   assert.equal((await ensureGatewayConfig({ source: unreadable, ...args })).error.status, 401);
 });
 
+const answer = (res) => (res.error ? { ok: false, ...res } : { ok: true, ...res });
+
 function fakeClient({ store = {}, del = {}, health = {} } = {}) {
   const calls = [];
   return {
     calls,
     storeCredential: async (body) => {
       calls.push(['store', body]);
-      if (typeof store === 'function') return store(body);
-      return store.error ? store : { id: 'cred_new' };
+      if (typeof store === 'function') return answer(store(body));
+      return answer(store.error ? store : { id: 'cred_new' });
     },
     deleteCredential: async (body) => {
       calls.push(['delete', body]);
-      return del.error ? del : { ok: true };
+      return answer(del.error ? del : {});
     },
     credentialHealth: async (body) => {
       calls.push(['health', body]);
-      return health.error ? health : { connectors: health };
+      return answer(health.error ? health : { connectors: health });
     },
   };
 }
@@ -233,7 +235,7 @@ test('saveCredential uses the use site and returns gateway errors', async () => 
   const denied = await saveCredential({
     source: fakeDa().source, client: fakeClient({ store: { error: { code: 'forbidden-config', message: 'x', status: 403 } } }), org: 'o', site: 's', ...cred, value: 'v',
   });
-  assert.equal(denied.error.code, 'forbidden-config');
+  assert.deepEqual(denied, { error: { code: 'forbidden-config', message: 'x', status: 403 } });
 });
 
 test('removeCredential deletes through the gateway and drops the row, also when the gateway lost it', async () => {

@@ -16,13 +16,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DOMParser } from 'linkedom';
-import { addDnt } from '../../../../tools/localization-core/dnt/dnt.js';
+import { addDnt } from '../../../../tools/localization-core/translate/dnt/dnt.js';
 import samples, { buildDntConfig } from '../../../../tools/apps/translation-tester/samples.js';
 import {
   checkSetup, readOrgConfig, applySetup, samplesPlan, dntPlan, effectiveDntConfig, copySources,
   sourcePath, sourceRoot, copyPath, targetLocations,
 } from '../../../../tools/apps/translation-tester/da.js';
-import createLocalizationCore from '../../../../tools/localization-core/index.js';
+import createSource from '../../../../tools/apps/translation-tester/source.js';
 import { hintFor, DA_ACCESS_HINT } from '../../../../tools/apps/translation-tester/hints.js';
 import { ROOT } from '../../../../tools/apps/translation-tester/util.js';
 
@@ -252,35 +252,57 @@ test('readOrgConfig reads the org path through the authenticated fetch', async (
   assert.deepEqual(missing, { status: 404 });
 });
 
-test('Setup and copies reach the Source Bus through the real core on Helix 6', async () => {
+const ping = (hlx6) => async () => new Response('', {
+  status: 200, headers: hlx6 ? { 'x-api-upgrade-available': 'true' } : {},
+});
+
+test('Setup and copies reach the Source Bus through the app source on Helix 6', async () => {
   const store = new Map();
   const calls = [];
   const fetch = async (url, init = {}) => {
     calls.push([init.method ?? 'GET', url, init.headers?.['Content-Type']]);
-    const path = url.replace('https://api.aem.live/o/sites/s/source', '');
+    const path = url.replace('https://api.aem.live/o/sites/h6/source', '');
     if (init.method === 'POST') { store.set(path, init.body); return new Response('', { status: 201 }); }
     return store.has(path) ? new Response(store.get(path)) : new Response('', { status: 404 });
   };
-  const core = createLocalizationCore({
-    fetch, backend: 'helix6', sleep: async () => {}, DOMParser,
-  });
+  const source = createSource({ fetch, publicFetch: ping(true) });
+  const site = { org: 'o', site: 'h6' };
   const check = await checkSetup({
-    ...base, source: core.source, orgConfig: async () => assert.fail('org'), samples,
+    ...site, source, orgConfig: async () => assert.fail('org'), samples,
   });
   assert.equal(check.backend, 'helix6');
   const plan = [...samplesPlan({ check, samples }), ...dntPlan({ check })];
-  const applied = await applySetup({ ...base, source: core.source, plan });
+  const applied = await applySetup({ ...site, source, plan });
   assert.equal(applied.created.length, 3);
   const copy = await copySources({
-    ...base, source: core.source, files: ['page.html', 'data.json'], connectorId: 'v', sourceLang: 'en',
+    ...site, source, files: ['page.html', 'data.json'], connectorId: 'v', sourceLang: 'en',
   });
   assert.equal(copy.paths.length, 2);
   const posts = calls.filter(([m]) => m === 'POST');
-  assert.ok(posts.every(([, url]) => url.startsWith('https://api.aem.live/o/sites/s/source/')));
+  assert.ok(posts.every(([, url]) => url.startsWith('https://api.aem.live/o/sites/h6/source/')));
   assert.deepEqual(posts.map(([, , type]) => type), [
     'text/html', 'application/json', 'application/json', 'text/html', 'application/json',
   ]);
   assert.equal(store.get(copyPath('v', 'en', 'page.html')), samples['page.html']);
+});
+
+test('the app source writes Helix 5 files as multipart data and reads 404 as missing', async () => {
+  const calls = [];
+  const fetch = async (url, init = {}) => {
+    calls.push([init.method ?? 'GET', url, init.body]);
+    return new Response('', { status: init.method === 'PUT' ? 201 : 404 });
+  };
+  const source = createSource({ fetch, publicFetch: ping(false) });
+  assert.deepEqual(await source.backend('o', 'h5'), { backend: 'helix5' });
+  assert.deepEqual(await source.read('o', 'h5', '/a.html'), { text: null });
+  assert.deepEqual(await source.write('o', 'h5', '/a.json', '{}', 'json'), { ok: true, status: 201 });
+  assert.equal(calls[1][1], 'https://admin.da.live/source/o/h5/a.json');
+  assert.equal(calls[1][0], 'PUT');
+  assert.equal(await calls[1][2].get('data').text(), '{}');
+  const denied = createSource({ fetch: async () => new Response('', { status: 403 }), publicFetch: ping(false) });
+  assert.equal((await denied.read('o', 'h5', '/a.html')).error.status, 403);
+  const offline = createSource({ fetch, publicFetch: async () => new Response('', { status: 500 }) });
+  assert.equal((await offline.read('o', 'down', '/a.html')).error.code, 'backend-unknown');
 });
 
 test('built-in data sample is a three row sheet', () => {

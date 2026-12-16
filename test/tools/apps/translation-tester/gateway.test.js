@@ -15,7 +15,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import createGateway from '../../../../tools/apps/translation-tester/gateway.js';
+import createGateway, { gatewayUrlError, isDevGateway } from '../../../../tools/apps/translation-tester/gateway.js';
 
 const msg = {
   connector: { id: 'c', version: '1.0.0' },
@@ -25,7 +25,7 @@ const msg = {
   },
 };
 
-function make({ url = 'http://localhost:8787/gateway', respond } = {}) {
+function make({ url = 'http://localhost:8787/gateway', respond, stubbed = false } = {}) {
   const calls = [];
   const logs = [];
   const gateway = createGateway({
@@ -33,10 +33,10 @@ function make({ url = 'http://localhost:8787/gateway', respond } = {}) {
       calls.push({ url: u, init });
       return respond ? respond(u, init) : new Response(JSON.stringify({ status: 201, headers: { x: 'y' }, body: 'ok' }), { status: 200 });
     },
-    getGatewayUrl: () => url,
+    baseUrl: url,
     getToken: () => 'ims-token',
-    stub: { matches: () => false },
-    isStubEnabled: () => false,
+    stub: { matches: () => true, handle: () => ({ status: 200, headers: {}, body: 'stub' }) },
+    isStubEnabled: () => stubbed,
     log: (kind, data) => logs.push([kind, data]),
   });
   return { gateway, calls, logs };
@@ -52,7 +52,7 @@ test('gateway mode posts the egress envelope without credentials to <gateway>/eg
   assert.deepEqual(JSON.parse(calls[0].init.body), msg);
 });
 
-test('gateway mode sends the DA token to https and loopback gateways only', async () => {
+test('the DA token goes to https and loopback gateways; other URLs are refused', async () => {
   const urls = [
     'https://da-msm.adobeaem.workers.dev/gateway',
     'http://localhost:8787/gateway',
@@ -63,10 +63,14 @@ test('gateway mode sends the DA token to https and loopback gateways only', asyn
     const { gateway, calls } = make({ url });
     await gateway.egress(msg);
     assert.equal(calls[0].init.headers.authorization, 'Bearer ims-token', url);
+    assert.equal(gateway.dev, url.startsWith('http:'), url);
+    assert.equal(gatewayUrlError(url), null, url);
   }));
-  const other = make({ url: 'http://gateway.example.com/gateway' });
-  await other.gateway.egress(msg);
-  assert.equal(other.calls[0].init.headers.authorization, undefined);
+  ['http://gateway.example.com/gateway', 'not a url', ''].forEach((url) => {
+    assert.throws(() => make({ url }), TypeError, url);
+    assert.equal(gatewayUrlError(url).code, 'no-gateway', url);
+  });
+  assert.equal(isDevGateway('https://localhost/gateway'), false);
 });
 
 test('gateway mode keeps a base64 vendor body', async () => {
@@ -99,9 +103,29 @@ test('an unreachable gateway is a vendor-error with a hint', async () => {
   assert.ok(logs.some(([kind, d]) => kind === 'egress-failed' && /gateway/.test(d.hint)));
 });
 
-test('without a gateway URL egress is refused, never sent from the browser', async () => {
-  const { gateway, calls } = make({ url: '' });
-  const res = await gateway.egress(msg);
-  assert.equal(res.error.code, 'no-gateway');
+test('the stub answers matching requests without calling the gateway', async () => {
+  const { gateway, calls, logs } = make({ stubbed: true });
+  assert.equal((await gateway.egress(msg)).body, 'stub');
   assert.equal(calls.length, 0);
+  assert.ok(logs.some(([kind, d]) => kind === 'egress' && d.stub && d.headers.a === '[redacted]'));
+});
+
+test('connectors and the credential calls go through the same client', async () => {
+  const { gateway, calls, logs } = make({
+    respond: (u) => {
+      if (u.endsWith('/connectors')) return new Response(JSON.stringify({ connectors: { sample: { version: '1.0.0', url: 'http://127.0.0.1:7431/sample/' } } }));
+      if (u.includes('/credential-health')) return new Response(JSON.stringify({ connectors: {} }));
+      return new Response(JSON.stringify({ id: 'cred_1' }));
+    },
+  });
+  const list = await gateway.connectors();
+  assert.equal(list.ok, true);
+  assert.deepEqual(Object.keys(list.connectors), ['sample']);
+  assert.equal(calls[0].init.cache, 'no-store');
+  assert.deepEqual(logs.at(-1), ['gateway-connectors', { gateway: 'http://localhost:8787/gateway', ids: ['sample'] }]);
+  assert.deepEqual(await gateway.storeCredential({
+    org: 'o', site: 's', connector: 'sample', field: 'apiKey', value: 'v',
+  }), { ok: true, id: 'cred_1' });
+  assert.equal((await gateway.credentialHealth({ org: 'o', site: 's' })).ok, true);
+  assert.deepEqual(calls.map((c) => c.init.headers.authorization), Array(3).fill('Bearer ims-token'));
 });

@@ -16,7 +16,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import createJobStore, {
-  JOBS_KEY, LEGACY_JOB_KEYS, isLangDone, savedLang, savedWrite,
+  JOBS_KEY, LEGACY_JOB_KEYS, jobConnector,
 } from '../../../../tools/apps/translation-tester/jobs-store.js';
 import {
   connectorSavedNote, runSavedNote, progressText, resumeStatusError,
@@ -33,11 +33,14 @@ const memoryStorage = (initial = {}) => {
   };
 };
 
-const jobOf = (key, id = 'sample') => ({
-  submissionKey: key,
-  connector: { id },
-  targets: ['de', 'fr'],
-  items: [{ id: 'a', path: '/p/en/a.html' }, { id: 'b', path: '/p/en/b.json' }],
+const recordOf = (id, connector = 'sample') => ({
+  version: 1, id, intent: { config: { connector } }, state: 'running',
+});
+const statusOf = (...states) => ({
+  state: 'running',
+  items: states.map(([lang, state]) => ({
+    source: '/p/en/a.html', target: `/p/${lang}/a.html`, lang, state,
+  })),
 });
 const meta = {
   org: 'o', site: 's', sourceLang: 'en', targets: ['de', 'fr'], stub: false,
@@ -49,111 +52,55 @@ const make = (initial) => {
   return { storage, store };
 };
 
-test('saves and loads one job per connector id', () => {
+test('saves the job record and its status, one job per connector id', () => {
   const { store, storage } = make();
-  store.start('sample', jobOf('k1'), meta);
-  store.start('other', jobOf('k2', 'other'), { ...meta, stub: true });
+  store.start('sample', recordOf('j1'), statusOf(['de', 'submitted']), meta);
+  store.start('other', recordOf('j2', 'other'), statusOf(), { ...meta, stub: true });
   assert.deepEqual(store.list().map((e) => e.connectorId), ['sample', 'other']);
-  assert.equal(store.get('sample').job.submissionKey, 'k1');
+  assert.equal(store.get('sample').job.id, 'j1');
+  assert.equal(store.get('sample').status.items[0].state, 'submitted');
   assert.equal(store.get('other').stub, true);
   assert.equal(store.get('sample').org, 'o');
+  assert.equal('progress' in store.get('sample'), false);
   assert.deepEqual(Object.keys(JSON.parse(storage.getItem(JOBS_KEY))), ['sample', 'other']);
-  store.start('sample', jobOf('k3'), meta);
-  assert.equal(store.get('sample').job.submissionKey, 'k3');
-  assert.deepEqual(store.get('sample').progress, { langs: {}, writes: {} });
+  store.start('sample', recordOf('j3'), statusOf(), meta);
+  assert.equal(store.get('sample').job.id, 'j3');
   assert.equal(store.list().length, 2);
+  assert.equal(jobConnector(store.get('other').job), 'other');
+  assert.equal(JOBS_KEY, 'translation-tester:jobs:v3');
 });
 
 test('a second store on the same storage sees the saved jobs', () => {
   const { store, storage } = make();
-  store.start('sample', jobOf('k1'), meta);
-  assert.equal(createJobStore({ storage }).get('sample').job.submissionKey, 'k1');
+  store.start('sample', recordOf('j1'), statusOf(), meta);
+  assert.equal(createJobStore({ storage }).get('sample').job.id, 'j1');
 });
 
-test('update replaces the job only for the same job key', () => {
+test('update replaces the record and status only for the same job id', () => {
   const { store } = make();
-  store.start('sample', jobOf('k1'), meta);
-  store.setStatuses('sample', 'k1', { de: 'ready' });
-  const next = { ...jobOf('k1'), extra: true };
-  store.update('sample', next);
-  assert.equal(store.get('sample').job.extra, true);
-  assert.equal(store.get('sample').progress.langs.de.status, 'ready');
-  assert.equal(store.update('sample', jobOf('other-key')), null);
-  assert.equal(store.update('missing', jobOf('k1', 'missing')), null);
+  store.start('sample', recordOf('j1'), statusOf(['de', 'submitted']), meta);
+  store.update('sample', { ...recordOf('j1'), state: 'done' }, statusOf(['de', 'applied']));
+  assert.equal(store.get('sample').job.state, 'done');
+  assert.equal(store.get('sample').status.items[0].state, 'applied');
+  assert.equal(store.get('sample').startedAt, 1001);
+  assert.equal(store.update('sample', recordOf('other'), statusOf()), null);
+  assert.equal(store.update('missing', recordOf('j1', 'missing'), statusOf()), null);
   assert.equal(store.get('missing'), null);
-});
-
-test('progress records statuses, fetches and the last write result per item', () => {
-  const { store } = make();
-  store.start('sample', jobOf('k1'), meta);
-  store.setStatuses('sample', 'k1', { de: 'ready', fr: 'in progress' });
-  store.markFetched('sample', 'k1', 'de');
-  let entry = store.get('sample');
-  assert.equal(isLangDone(entry, 'de'), false);
-  store.recordWrite('sample', 'k1', {
-    lang: 'de', itemId: 'a', path: '/p/de/a.html', result: { written: true },
-  });
-  entry = store.get('sample');
-  assert.equal(isLangDone(entry, 'de'), false);
-  assert.deepEqual(savedWrite(entry, 'de', 'a'), { written: true, path: '/p/de/a.html' });
-  store.recordWrite('sample', 'k1', {
-    lang: 'de', itemId: 'b', path: '/p/de/b.json', result: { error: { code: 'da-error', message: 'x', extra: 1 } },
-  });
-  entry = store.get('sample');
-  assert.equal(savedWrite(entry, 'de', 'b'), null);
-  assert.deepEqual(entry.progress.writes['de:b'].error, { code: 'da-error', message: 'x' });
-  assert.equal(isLangDone(entry, 'de'), false);
-  store.recordWrite('sample', 'k1', {
-    lang: 'de', itemId: 'b', path: '/p/de/b.json', result: { written: false },
-  });
-  entry = store.get('sample');
-  assert.equal(isLangDone(entry, 'de'), true);
-  assert.equal(isLangDone(entry, 'fr'), false);
-  assert.equal(entry.progress.langs.fr.status, 'in progress');
-});
-
-test('progress updates for another job key or a discarded job are ignored', () => {
-  const { store } = make();
-  store.start('sample', jobOf('k1'), meta);
-  assert.equal(store.markFetched('sample', 'old', 'de'), null);
   store.remove('sample');
-  assert.equal(store.markFetched('sample', 'k1', 'de'), null);
-  assert.equal(store.get('sample'), null);
-});
-
-test('a resume skips languages already fetched and written and their items', () => {
-  const { store } = make();
-  store.start('sample', jobOf('k1'), meta);
-  store.markFetched('sample', 'k1', 'de');
-  ['a', 'b'].forEach((itemId) => store.recordWrite('sample', 'k1', {
-    lang: 'de', itemId, path: `/p/de/${itemId}`, result: { written: true },
-  }));
-  store.markFetched('sample', 'k1', 'fr');
-  store.recordWrite('sample', 'k1', {
-    lang: 'fr', itemId: 'a', path: '/p/fr/a', result: { written: true },
-  });
-  const entry = store.get('sample');
-  assert.deepEqual(savedLang(entry, 'de'), {
-    count: 2,
-    pages: [{ id: 'a', lang: 'de', path: '/p/de/a' }, { id: 'b', lang: 'de', path: '/p/de/b' }],
-  });
-  assert.equal(savedLang(entry, 'fr'), null);
-  assert.deepEqual(savedWrite(entry, 'fr', 'a'), { written: true, path: '/p/fr/a' });
-  assert.equal(savedWrite(entry, 'fr', 'b'), null);
-  assert.equal(savedLang(null, 'de'), null);
+  assert.equal(store.update('sample', recordOf('j1'), statusOf()), null);
 });
 
 test('discard removes only that connector job', () => {
   const { store } = make();
-  store.start('sample', jobOf('k1'), meta);
-  store.start('other', jobOf('k2', 'other'), meta);
+  store.start('sample', recordOf('j1'), statusOf(), meta);
+  store.start('other', recordOf('j2', 'other'), statusOf(), meta);
   store.remove('sample');
   assert.deepEqual(store.list().map((e) => e.connectorId), ['other']);
 });
 
 LEGACY_JOB_KEYS.forEach((key) => {
   test(`the old key ${key} is ignored and removed`, () => {
-    const { store, storage } = make({ [key]: JSON.stringify({ sample: { job: jobOf('old') } }) });
+    const { store, storage } = make({ [key]: JSON.stringify({ sample: { job: recordOf('old') } }) });
     assert.deepEqual(store.list(), []);
     assert.equal(storage.getItem(key), null);
   });
@@ -169,14 +116,14 @@ const entryOf = (connectorId, extra = {}) => ({
   startedAt: 5,
   targets: ['de', 'fr'],
   stub: false,
-  progress: { langs: { de: { status: 'ready', fetched: true, written: true }, fr: { status: 'in progress' } }, writes: {} },
+  status: statusOf(['de', 'applied'], ['fr', 'translating']),
   ...extra,
 });
 const fmt = (ts) => `T${ts}`;
 
-test('progressText lists the furthest known state per language', () => {
+test('progressText lists the state per language from the saved status', () => {
   assert.equal(progressText(entryOf('a')), 'de written · fr in progress');
-  assert.equal(progressText(entryOf('a', { progress: { langs: { de: { fetched: true } }, writes: {} } })), 'de fetched · fr unknown');
+  assert.equal(progressText(entryOf('a', { status: statusOf(['de', 'ready'], ['fr', 'plan-changed']) })), 'de ready · fr failed');
   assert.equal(progressText({ targets: ['de'] }), 'de unknown');
 });
 

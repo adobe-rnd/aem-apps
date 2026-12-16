@@ -13,17 +13,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { languageStatus } from './run-summary.js';
+
 const defaultFormat = (ts) => new Date(ts).toLocaleString();
 
 export function progressText(entry) {
-  const langs = entry.progress?.langs ?? {};
-  return (entry.targets ?? []).map((lang) => {
-    const s = langs[lang] ?? {};
-    let status = s.status ?? 'unknown';
-    if (s.written) status = 'written';
-    else if (s.fetched) status = 'fetched';
-    return `${lang} ${status}`;
-  }).join(' · ');
+  const items = entry.status?.items;
+  return (entry.targets ?? [])
+    .map((lang) => `${lang} ${items ? languageStatus(items, lang) : 'unknown'}`)
+    .join(' · ');
 }
 
 export function connectorSavedNote({ jobs, formatTime = defaultFormat }) {

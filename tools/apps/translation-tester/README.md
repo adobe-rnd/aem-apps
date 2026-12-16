@@ -1,6 +1,6 @@
 # Translation tester
 
-An app for testing translation connectors against `tools/localization-core/`. Pick a site and a gateway, load the connector from the gateway and press **Run**: it creates missing sample pages, loads the connector, checks languages, submits, polls the status, fetches each language as soon as it is ready and writes the pages to DA. A live checklist shows one row per stage (✓ / ✗ / spinner / skipped) with a one-line result and expandable details. The Submit row links to the copies in DA, and once pages are written a results table (one row per file, one column per target language) links to every translated page with its state (written / unchanged / error / pending). An error banner (with the fix hint and **Retry from here**) and a log panel (Copy log / Download log) make problems visible; send the copied log to the connector's maintainer.
+An app for testing translation connectors against `tools/localization-core/`. Pick a site and a gateway, load the connector from the gateway and press **Run**: it creates missing sample pages, loads the connector, checks languages, creates a core job for the samples and starts it, then updates the job until it is done. Each update polls the vendor, fetches what is ready and writes it to DA; the core does that, the tester shows it. A live checklist shows one row per stage (✓ / ✗ / spinner / skipped) with a one-line result and expandable details. The Submit row links to the copies in DA, and once pages are written a results table (one row per file, one column per target language) links to every translated page with its state (written / unchanged / error / pending). An error banner (with the fix hint and **Retry from here**) and a log panel (Copy log / Download log) make problems visible; send the copied log to the connector's maintainer.
 
 This lives on the `translation-tester-app` branch, which never merges to main. It is not in the root README table.
 
@@ -22,22 +22,22 @@ Defaults: org `shsteimer`, site `da-playground`, source `en`, targets `de,fr`. O
 - **Load**: loads the connector from the gateway's connector list. No gateway, a gateway that lists no connectors, or a bundle that fails its checks stops here.
 - **Config**: skipped for the stub vendor. Adds the rows the gateway checks, if missing, and checks that the required credentials are stored (see Real vendors).
 - **Languages**: the source language and every target must be among the connector's `languages` pairs, otherwise the run stops here.
-- **Submit**: copies the sources and submits.
-- **Status**: polls every 30 s for as long as the tab is open, until every item is ready, failed or cancelled; **Stop** ends it. Each target language is fetched, and its pages written, as soon as all its items are ready.
-- **Write**: writes each fetched item to its default target path. The results table under the checklist links every page to its editor in DA (`page.html` in the page editor, `data.json` in the sheet editor).
-- Item-level problems (an item `failed` or `cancelled` at the vendor, a fetch item with `error`, a write error) do not hide the other items: the healthy ones continue through Fetch and Write, then the run is shown as failed at the first stage with problems, with all problems listed.
+- **Submit**: copies the sources, then `core.createJob` with one item per sample and target language (target `/drafts/translation-tester/<connector>/<lang>/<file>`, the target folders as `locations`, the effective DNT config with the source folder as `dntRoot`) and `job.start()`. The Details list the plan: `create`, `merge` or `replace` per target.
+- **Status**: calls `job.update()` right away and then every 30 s for as long as the tab is open, until the job is `done`, `done-with-issues` or `cancelled`; **Stop** ends it. Each update polls the vendor, fetches the ready items and writes them, so a language is written as soon as its items are ready.
+- **Fetch** and **Write** show what the updates did, from `job.getStatus()`: items fetched per language, and pages written or unchanged. The results table under the checklist links every page to its editor in DA (`page.html` in the page editor, `data.json` in the sheet editor), as written, unchanged, error (`failed` or `plan-changed`) or pending.
+- Item-level problems (an item `failed` or `cancelled` at the vendor, a download item, a target that changed since the plan (`plan-changed`), a merge or DA write error) do not hide the other items: the core finishes the healthy ones, then the run is shown as failed at the first stage with problems, with all problems listed. A failing `update` (for example `connector-changed`) fails Status; **Retry from here** updates again.
 - **Continue** (in the saved-job note of 3 · Run) resumes the saved job of the loaded connector (see Resuming a job). It resumes polling, so a job that is still in progress keeps being polled.
-- **Stop** cancels polling and the run between calls; a stopped or replaced run never saves a job or writes a page. **Discard** (same note) removes the saved job.
+- **Stop** cancels polling and the run between calls; a stopped or replaced run never saves a job. It does not cancel the vendor job. **Discard** (same note) removes the saved job.
 
 ## Backends
 
-Both DA backends are supported: legacy Helix 5 (`admin.da.live`) and Helix 6 (`api.aem.live` Source Bus). The app detects the backend per org/site automatically and reads and writes every file through the core's `core.source`. To test Helix 6, switch Site to a Helix 6 site (for example `source-bus-playground`); the Site section shows which backend was found. The org-level DNT config is read directly from `admin.da.live`, only on Helix 5.
+Both DA backends are supported: legacy Helix 5 (`admin.da.live`) and Helix 6 (`api.aem.live` Source Bus). The app detects the backend per org/site with the admin ping (`pingBackend` in `tools/shared/hlx6.js`) and passes it to the core. Its own files (samples, source copies, DNT config, `translation.json`, `locations.json`) go through `source.js`: Helix 5 `GET`/`PUT` (multipart `data`) on `https://admin.da.live/source/{org}/{site}{path}`, Helix 6 `GET`/`POST` (raw body) on `https://api.aem.live/{org}/sites/{site}/source{path}`, paced with `pacedAemApiFetch`. The core reads the sources and writes the translations itself. To test Helix 6, switch Site to a Helix 6 site (for example `source-bus-playground`); the Site section shows which backend was found. The org-level DNT config is read directly from `admin.da.live`, only on Helix 5.
 
 ## Site
 
 The Site section needs only the org, site and your DA token, not a connector. It checks automatically on page load and when you leave the org or site field after changing it; there are no Check or Set up buttons. Rows:
 
-- the backend: "Helix 5 (admin.da.live)" or "Helix 6 (api.aem.live)", detected by the core with an admin ping; if the ping fails the row shows `backend-unknown` with its hint (401/403 show the access hint);
+- the backend: "Helix 5 (admin.da.live)" or "Helix 6 (api.aem.live)", detected with an admin ping; if the ping fails the row shows `backend-unknown` with its hint (401/403 show the access hint);
 - the samples `source/page.html` and `source/data.json`: `page.html` and `data.json` link to the source pages in DA. When one is missing the row lists it and shows a **Create sample pages** button that creates only the missing ones, never overwriting (Run creates them too);
 - the DNT config: `/{org}/{site}/.da/translate.json`, else `/{org}/.da/translate.json`, with its rule sheet names and row counts. The org-level config exists only on Helix 5. When neither exists the row reads "No DNT config. Only built-in rules apply." with a **Create DNT config** button that writes only the site `/.da/translate.json` with one `dnt-content-rules` row (`{{product-name}}`), never overwriting.
 
@@ -52,22 +52,23 @@ Everything lives under `/drafts/translation-tester` in the configured org and si
   source/            shared samples (page.html, data.json), created by Run if missing, never overwritten
   <connector-id>/
     <sourceLang>/    fresh copy of the two samples on every submit
-    <lang>/          targets, written by Write
+    <lang>/          targets, written by the job
 ```
 
 Only the two built-in samples are translated. Submit never creates files; a missing sample fails with `setup-required` (press Run or Create sample pages).
 
 ## Resuming a job
 
-Vendor jobs can take hours or days. After each step the app saves the job in localStorage under `translation-tester:jobs:v2` (the job includes the target folders it writes to as `locations`), one job per connector id: `{ [connectorId]: { job, startedAt, org, site, sourceLang, targets, stub, progress } }`. `progress` records, per language, the last known status and whether it was fetched and written, and per item the last write result. The old keys `translation-tester:job` and `translation-tester:jobs:v1` (jobs from before the core submitted in batches) are ignored and removed.
+Vendor jobs can take hours or days. After `start` and after every `update` (also when it fails) the app saves the job in localStorage under `translation-tester:jobs:v3`, one job per connector id: `{ [connectorId]: { job, status, startedAt, org, site, sourceLang, targets, stub } }`. `job` is `job.toJSON()`, the core's own record (plan, item states and the vendor state, no page content and no credentials); `status` is `job.getStatus()` for the notes and the results table. The old keys `translation-tester:job`, `translation-tester:jobs:v1` and `translation-tester:jobs:v2` (jobs from before the core jobs API) are ignored and removed.
 
 - On open, with no connector loaded, 2 · Connector shows: "Saved jobs: <id> (<date>) · … Load that connector from the gateway to continue."
 - Once the loaded connector has a saved job, 3 · Run shows "Saved job for <id> from <date> · <per-language status>" with **Continue** and **Discard**.
 - The connector loads from the gateway list when the page opens. Credentials stay in the gateway, so nothing needs re-entering.
-- **Continue** restores that job's org, site and languages, reloads the connector and resumes polling at Status. 3 · Run shows the results table of the saved job as soon as its connector is loaded.
-- A resume skips languages already fetched and written, and items already written, so nothing is written twice. Items whose write failed, and languages not yet fully written, are fetched and written again.
+- **Continue** restores that job's org, site and languages, reloads the connector, restores the job with `core.getJob(saved)` and resumes updating at Status. 3 · Run shows the results table of the saved job as soon as its connector is loaded.
+- The core keeps the item states, so a resume never writes an item twice: written items stay written, items whose DA write failed stay ready and are written on the next update. A job whose `start` sent nothing is started again by Continue.
+- When the gateway now allows another version of the connector, Continue fails with `connector-changed`: discard the job and press Run.
 - **Run** asks before replacing the connector's saved job with a new one.
-- If a later submit batch fails, Submit fails but the batches already submitted are saved as the job. **Continue** polls and writes those; **Run** submits all samples again as a new job.
+- If a later submit batch fails, Submit fails but the job is saved with the batches already sent; the rest are `failed`. **Continue** updates those; **Run** submits all samples again as a new job.
 - The stub vendor keeps jobs in memory, so a stub job cannot be resumed after a reload: Continue then fails at Status with a hint to discard it and press Run.
 
 ## Sample connector with the stub vendor
@@ -89,11 +90,11 @@ The URL is kept in localStorage.
 
 ### How the gateway is used
 
-The tester uses the core's gateway client (`createGatewayClient` and `loadGatewayConnector` in `tools/localization-core`):
+The tester builds one gateway client (`createGatewayClient`) and one core (`createLocalizationCore`) per org and gateway URL, and builds them again when either changes. A loopback `http` gateway (Dev) gets `dev: true` on both; any other URL must be `https`, else Load fails with `no-gateway` before anything is sent. The app wraps the client (`gateway.js`) to log every egress with redacted headers, to answer the stub vendor, and to log the connector list.
 
-- The connector comes from the gateway's `GET <gateway>/connectors` list, not from a folder. **Load from gateway** reads the list; with two or more connectors a picker shows them. An `{ version, integrity }` entry loads from jsDelivr at that version and must match the integrity. A `{ version, url }` entry (da-msm dev mode) loads from that folder without the browser cache. Every Run, Continue and Retry loads it again, so a rebuild applies on the next run.
+- The connector comes from the gateway's `GET <gateway>/connectors` list, not from a folder. **Load from gateway** reads the list for the picker (shown with two or more connectors) and loads the chosen id with `core.getConnector({ site, connector, options })`; the core reads the list itself. An `{ version, integrity }` entry loads from jsDelivr at that version and must match the integrity. A `{ version, url }` entry (da-msm dev mode) needs the Dev gateway (`dev-only` otherwise) and loads from that folder without the browser cache. Every Run, Continue and Retry loads it again, so a rebuild applies on the next run. Languages are `connector.getLanguages()`.
 - Every egress is posted to `<gateway>/egress` as `{ connector: { id, version }, scope: { org, site, locations }, request }`, without credentials.
-- The DA token goes as `Authorization` to an `https` gateway and to `http://localhost`, `127.0.0.1` and `[::1]`. The gateway uses it to check your access to the site.
+- The DA token goes as `Authorization` to an `https` gateway and, in Dev, to `http://localhost`, `127.0.0.1` and `[::1]`. The gateway uses it to check your access to the site.
 - The **Config** stage adds, when missing, a `connectors` row `{ id }` to `/.da/loc/config/translation.json` and a `locations` row `{ path, source }` per target folder to `/.da/loc/config/locations.json`. It only appends rows; it creates a file that does not exist. A `use` row in `translation.json` makes it edit that other site's `translation.json` instead. Use a test site: these are the site's real translation configs.
 - A gateway error (`{ error, message }`) is returned to the connector with that code, for example `scope-invalid` or `secret-missing`, and shown with a hint. An unreachable gateway is a `vendor-error` with a hint in the log.
 
@@ -140,10 +141,10 @@ Preview and Prod gateways are not on localhost, so they are not affected.
 
 ## Merge bundle
 
-`write` merges HTML into the existing target through `@adobe/da-merge`. The bundle is `tools/deps/translation-tester/merge.js` (committed, minified ESM; the folder is ignored by eslint and the license check). Rebuild after changing `tools/deps/translation-tester/merge-entry.js` or the pinned dependencies:
+The core merges HTML into the existing target through `@adobe/da-merge` (the `merge` option of the core). The bundle is `tools/deps/translation-tester/merge.js` (committed, minified ESM; the folder is ignored by eslint and the license check). Rebuild after changing `tools/deps/translation-tester/merge-entry.js` or the pinned dependencies:
 
 ```bash
 npm run build:translation-tester
 ```
 
-If the merge has nothing to save (for example the target already matches), `core.write` saves nothing and returns `written: false` with the merge `report`.
+If the merge has nothing to save (for example the target already matches), the core saves nothing and the item is `unchanged`, with the merge `report` in its status.

@@ -14,20 +14,18 @@
  * limitations under the License.
  */
 import { STEPS } from './flow.js';
-import { isSettled } from './util.js';
 import {
-  readyLangs, statusSummary, statusProblems, fetchSummary, writeSummary,
+  JOB_DONE, statusSummary, itemProblems, fetchCounts, fetchSummary, writeCounts, writeSummary,
 } from './run-summary.js';
 
 const ORDER = STEPS.map((s) => s.id);
 const index = (id) => ORDER.indexOf(id);
-const RETRY_AT = { fetch: 'status', languages: 'config', submit: 'config' };
+const RETRY_AT = {
+  fetch: 'status', write: 'status', languages: 'config', submit: 'config',
+};
 
 const newStage = ({ id, title }) => ({
   id, label: title, status: 'pending', summary: '', details: [], links: [], problems: [], error: null,
-});
-const newMemory = () => ({
-  counts: {}, items: [], problems: [], langs: new Set(), donePages: 0,
 });
 
 export default function createRunner({
@@ -35,7 +33,6 @@ export default function createRunner({
 }) {
   let runId = 0;
   let wake = null;
-  let memory = newMemory();
   let snap = {
     phase: 'idle', failedAt: null, error: null, problems: [], stages: STEPS.map(newStage),
   };
@@ -96,64 +93,32 @@ export default function createRunner({
     return 'ok';
   }
 
-  function restoreLang(lang, done, targets) {
-    memory.counts[lang] = done.count;
-    memory.donePages += done.pages.length;
-    patch('fetch', { status: 'running', summary: fetchSummary({ counts: memory.counts, targets }) });
-  }
-
-  async function fetchLang(lang, targets, ctx, alive) {
-    patch('fetch', { status: 'running', summary: fetchSummary({ counts: memory.counts, targets }) });
-    const res = await call(steps.fetch, { ...ctx, lang });
-    if (!alive() || res.stale) return 'abandon';
-    if (res.error) {
-      memory.problems.push({
-        step: 'fetch', id: 'all items', lang, error: res.error,
-      });
-    } else {
-      memory.counts[lang] = res.items.length;
-      const mem = memory;
-      res.items.forEach((it) => {
-        if (it.error) {
-          mem.problems.push({
-            step: 'fetch', id: it.id, lang, error: it.error,
-          });
-        } else {
-          mem.items.push({ id: it.id, lang });
-        }
-      });
-    }
-    patch('fetch', { summary: fetchSummary({ counts: memory.counts, targets }), problems: [...memory.problems] });
-    return 'ok';
-  }
-
-  async function fetchReady({ items, targets }, ctx, alive) {
-    const langs = readyLangs(items, targets).filter((lang) => !memory.langs.has(lang));
-    for (let i = 0; i < langs.length; i += 1) {
-      const lang = langs[i];
-      if (!alive()) return 'abandon';
-      memory.langs.add(lang);
-      const done = steps.savedLang?.(lang);
+  function showJob({ status: job, targets }, done) {
+    const { items, progress } = job;
+    const problems = itemProblems(items);
+    const counts = fetchCounts(items);
+    const written = writeCounts(items);
+    const fetched = Object.keys(counts).length > 0 || problems.fetch.length > 0;
+    const wrote = written.written + written.unchanged + problems.write.length > 0;
+    const settle = (list, any, idle) => {
       if (done) {
-        restoreLang(lang, done, targets);
-      // eslint-disable-next-line no-await-in-loop
-      } else if (await fetchLang(lang, targets, ctx, alive) === 'abandon') {
-        return 'abandon';
+        if (!any) return { status: 'skipped', summary: idle };
+        return { status: list.length ? 'failed' : 'ok' };
       }
-    }
-    return 'ok';
-  }
-
-  function finishFetch(targets) {
-    if (!memory.langs.size) {
-      patch('fetch', { status: 'skipped', summary: 'nothing to fetch' });
-      return;
-    }
+      return any ? { status: 'running' } : {};
+    };
+    patch('status', { summary: statusSummary({ items, targets, progress }) });
     patch('fetch', {
-      status: memory.problems.length ? 'failed' : 'ok',
-      summary: fetchSummary({ counts: memory.counts, targets }),
-      problems: [...memory.problems],
+      summary: fetchSummary({ counts, targets }),
+      problems: problems.fetch,
+      ...settle(problems.fetch, fetched, 'nothing to fetch'),
     });
+    patch('write', {
+      summary: writeSummary(written),
+      problems: problems.write,
+      ...settle(problems.write, wrote, 'nothing to write'),
+    });
+    return problems.status;
   }
 
   async function status(ctx, alive) {
@@ -162,57 +127,21 @@ export default function createRunner({
       // eslint-disable-next-line no-await-in-loop
       const res = await call(steps.status, ctx);
       if (!alive() || res.stale) return 'abandon';
+      const done = Boolean(res.status)
+        && (Boolean(res.error) || JOB_DONE.includes(res.status.state));
+      const problems = res.status ? showJob(res, done) : [];
       if (res.error) {
         fail('status', res.error);
         return 'fatal';
       }
-      const { items, targets, progress } = res;
-      patch('status', { summary: statusSummary({ items, targets, progress }) });
-      // eslint-disable-next-line no-await-in-loop
-      if (await fetchReady(res, ctx, alive) === 'abandon') return 'abandon';
-      if (isSettled(items)) {
-        const problems = statusProblems(items);
+      if (done) {
         patch('status', { status: problems.length ? 'failed' : 'ok', problems });
-        finishFetch(targets);
         return 'ok';
       }
       // eslint-disable-next-line no-await-in-loop
       await sleep(pollMs);
       if (!alive()) return 'abandon';
     }
-  }
-
-  async function write(ctx, alive) {
-    if (!memory.items.length) {
-      const already = memory.donePages;
-      patch('write', { status: 'skipped', summary: already ? `${already} page${already === 1 ? '' : 's'} already written` : 'nothing to write' });
-      return 'ok';
-    }
-    const counts = { written: 0, unchanged: 0, already: 0 };
-    const problems = [];
-    patch('write', { status: 'running' });
-    for (let i = 0; i < memory.items.length; i += 1) {
-      const item = memory.items[i];
-      if (!alive()) return 'abandon';
-      const prior = steps.savedWrite?.(item);
-      if (prior) {
-        counts.already += 1;
-      } else {
-        // eslint-disable-next-line no-await-in-loop
-        const res = await call(steps.write, { ...ctx, ...item });
-        if (!alive() || res.stale) return 'abandon';
-        if (res.error) {
-          problems.push({
-            step: 'write', id: item.id, lang: item.lang, error: res.error,
-          });
-        } else {
-          counts[res.written === false ? 'unchanged' : 'written'] += 1;
-        }
-      }
-      patch('write', { summary: writeSummary(counts), problems: [...problems] });
-    }
-    patch('write', { status: problems.length ? 'failed' : 'ok' });
-    return 'ok';
   }
 
   async function pipeline(from, id) {
@@ -228,10 +157,7 @@ export default function createRunner({
       if (stage === 'status') {
         // eslint-disable-next-line no-await-in-loop
         outcome = await status(ctx, alive);
-      } else if (stage === 'write') {
-        // eslint-disable-next-line no-await-in-loop
-        outcome = await write(ctx, alive);
-      } else if (stage !== 'fetch') {
+      } else if (!['fetch', 'write'].includes(stage)) {
         // eslint-disable-next-line no-await-in-loop
         outcome = await simple(stage, ctx, alive);
       }
@@ -249,7 +175,6 @@ export default function createRunner({
     runId += 1;
     const start = index(from);
     const reload = start > index('load') && !steps.isLoaded();
-    if (start <= index('status')) memory = newMemory();
     snap = {
       phase: 'running',
       failedAt: null,
