@@ -1168,7 +1168,8 @@ describe('a busy Helix 6 site', () => {
 });
 
 // Fewer worker loads: the panel re-reads only when its data is older than a minute, keeps a
-// per-tab cache, joins a load already running, and settles withdraw, resend and reject locally.
+// per-tab cache and joins a load already running. A clean withdraw, resend or reject also
+// updates the view at once, before the re-read after the action.
 // Through the module namespace so a missing export fails only these tests.
 describe('panel loads', () => {
   const {
@@ -1246,7 +1247,7 @@ describe('panel loads', () => {
     assert.deepEqual(settledLocally('resend', before, context.path, { success: true, notifiedApprovers: [] }), before);
   });
 
-  it('asks for a full re-read after an email failure, an unconfirmed result, or another action', () => {
+  it('skips the instant update after an email failure, an unconfirmed result, or another action', () => {
     const before = loaded();
     assert.equal(settledLocally('withdraw', before, context.path, { success: true, emailErrors: ['x'] }), null);
     assert.equal(settledLocally('resend', before, context.path, { success: true, emailErrors: ['x'] }), null);

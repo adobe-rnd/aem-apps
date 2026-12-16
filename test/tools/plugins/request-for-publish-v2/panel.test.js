@@ -159,36 +159,59 @@ describe('background re-read', () => {
 
 describe('settled actions', () => {
   const requester = () => loaded({ own: [pending], page: [pending] });
+  // Flush until the client has seen `count` calls (the re-read after an action starts late).
+  const until = async (c, count) => {
+    // eslint-disable-next-line no-await-in-loop
+    for (let i = 0; i < 20 && c.calls.length < count; i += 1) await flush();
+  };
 
-  it('updates the view after a withdraw without re-reading the page', async () => {
-    const c = countingClient([requester()]);
+  it('shows a withdraw at once, then re-reads the page once in the background', async () => {
+    let release;
+    const c = countingClient([requester(), () => new Promise((resolve) => { release = resolve; })]);
     const { panel } = panelWith(c);
     await panel.refresh();
-    await panel.act('withdraw');
-    assert.deepEqual(c.calls, ['load', 'withdraw']);
+    const acting = panel.act('withdraw');
+    await until(c, 3);
+    assert.deepEqual(c.calls, ['load', 'withdraw', 'load']);
+    assert.equal(panel.state.view, 'request', 'the withdraw waited for the re-read');
+    assert.equal(panel.disabled, false, 'the re-read disabled the actions');
+    assert.equal(panel._revalidating, true);
+    release(loaded());
+    await acting;
     assert.equal(panel.state.view, 'request');
     assert.equal(panel._notice.type, 'success');
     assert.equal(panel._busy, undefined);
+    assert.equal(panel._revalidating, false);
   });
 
-  it('updates the view after a reject, and keeps it after a resend, without re-reading', async () => {
-    const rejecting = countingClient([loaded({ approvable: [pending], page: [pending] })]);
+  it('shows a reject at once and keeps a resend, each with one re-read', async () => {
+    const approvable = loaded({ approvable: [pending], page: [pending] });
+    const rejecting = countingClient([approvable, loaded()]);
     const { panel: approver } = panelWith(rejecting);
     await approver.refresh();
     approver._reason = 'Not ready';
     await approver.act('reject');
-    assert.deepEqual(rejecting.calls, ['load', 'reject']);
+    assert.deepEqual(rejecting.calls, ['load', 'reject', 'load']);
     assert.equal(approver.state.view, 'request');
 
     const resending = countingClient([requester()]);
     const { panel: author } = panelWith(resending);
     await author.refresh();
     await author.act('resend');
-    assert.deepEqual(resending.calls, ['load', 'resend']);
+    assert.deepEqual(resending.calls, ['load', 'resend', 'load']);
     assert.equal(author.state.view, 'requester');
   });
 
-  it('re-reads after an email failure or an error', async () => {
+  it('applies the re-read after an action, even when it still shows the request', async () => {
+    const c = countingClient([requester()]);
+    const { panel } = panelWith(c);
+    await panel.refresh();
+    await panel.act('withdraw');
+    assert.deepEqual(c.calls, ['load', 'withdraw', 'load']);
+    assert.equal(panel.state.view, 'requester', 'the answer read after the withdraw was not applied');
+  });
+
+  it('re-reads after an email failure or an error, without the instant update', async () => {
     const emailed = countingClient([requester(), loaded()], { withdraw: () => ({ success: true, emailErrors: ['bounce'] }) });
     const { panel: one } = panelWith(emailed);
     await one.refresh();
@@ -216,15 +239,16 @@ describe('settled actions', () => {
   it('never applies a read that started before the action', async () => {
     let release;
     const c = countingClient([
-      loaded({ own: [pending], page: [pending] }),
-      () => new Promise((resolve) => {
-        release = () => resolve(loaded({ own: [pending], page: [pending] }));
-      }),
+      requester(),
+      () => new Promise((resolve) => { release = () => resolve(requester()); }),
+      loaded(),
     ]);
     const { panel } = panelWith(c);
     await panel.refresh();
     const before = panel.refresh({ force: true });
+    await until(c, 2);
     await panel.act('withdraw');
+    assert.deepEqual(c.calls, ['load', 'load', 'withdraw', 'load']);
     release();
     await before;
     assert.equal(panel.state.view, 'request', 'a read from before the withdraw brought the request back');

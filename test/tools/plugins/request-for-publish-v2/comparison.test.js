@@ -201,10 +201,9 @@ describe('mutation notification results', () => {
         await panel.act(action);
         const notice = Reflect.get(panel, '_notice');
         assert.equal(mutations, 1);
-        // A clean withdraw, resend or reject is settled without reading the page again;
-        // everything else, and any email failure, re-reads it.
-        const settled = !emailFailed && ['withdraw', 'resend', 'reject'].includes(action);
-        assert.equal(refreshed, settled ? 0 : 1);
+        // Every action re-reads the page once; a clean withdraw, resend or reject also
+        // updates the view before that.
+        assert.equal(refreshed, 1);
         assert.equal(closed, ['submit', 'approve', 'reject', 'withdraw'].includes(action) ? 1 : 0);
         assert.equal(notice.type, emailFailed ? 'info' : 'success');
         if (emailFailed) assert.match(notice.text, /notification.*fail/i);
