@@ -787,6 +787,10 @@ async function doSubmit(isActive = () => true) {
     { ...intent, config: { ...intent.config, dnt: Object.keys(state.dntConfig) } },
   );
   if (created.error) return created;
+  if (!current()) {
+    log('stale-response', { call: 'createJob' });
+    return { stale: true };
+  }
   const { job } = created;
   const plan = planLines(job.plan);
   const { result: started } = await runCall('submit', 'start', () => job.start(), { jobId: job.id });
