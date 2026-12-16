@@ -1422,6 +1422,89 @@ describe('panel loads', () => {
     assert.deepEqual(second.data, first.data);
   });
 
+  // sessionStorage is shared by every aem-apps tool of the origin in the tab: the cache keeps
+  // only about a minute of answers, and a full storage never leaves an older answer behind.
+  const PREFIX = 'request-for-publish-v2:panel:';
+  const listStorage = (seed = {}, { failSet = () => false } = {}) => {
+    const items = new Map(Object.entries(seed));
+    return {
+      items,
+      get length() { return items.size; },
+      key: (index) => [...items.keys()][index] ?? null,
+      getItem: (key) => (items.has(key) ? items.get(key) : null),
+      setItem: (key, value) => {
+        if (failSet(key, value)) throw new Error('QuotaExceededError');
+        items.set(key, String(value));
+      },
+      removeItem: (key) => { items.delete(key); },
+    };
+  };
+
+  it('drops expired, cleared and unreadable answers of any token when it writes', async () => {
+    const now = 9_000_000;
+    const old = now - PANEL_FRESH_MS;
+    const recent = now - 1000;
+    const seed = {
+      [`${PREFIX}aaa:example/website/old`]: JSON.stringify({ at: old, data: loaded() }),
+      [`${PREFIX}bbb:example/website/old`]: JSON.stringify({ at: old - 5000, data: loaded() }),
+      [`${PREFIX}aaa:example/website/cleared`]: JSON.stringify({ cleared: old - 1 }),
+      [`${PREFIX}aaa:example/website/broken`]: '{not json',
+      [`${PREFIX}aaa:example/website/fresh`]: JSON.stringify({ at: recent, data: loaded() }),
+      [`${PREFIX}bbb:example/website/just-cleared`]: JSON.stringify({ cleared: recent }),
+      'other-tool:state': '{not json',
+      'request-for-publish-v2:settings': JSON.stringify({ at: old }),
+    };
+    const expected = [
+      `${PREFIX}aaa:example/website/fresh`,
+      `${PREFIX}bbb:example/website/just-cleared`,
+      'other-tool:state',
+      'request-for-publish-v2:settings',
+    ];
+    const options = { token: 'token-a', subtle, now: () => now };
+    const pageKey = `${PREFIX}${await tokenHash('token-a')}:${context.org}/${context.site}${context.path}`;
+
+    const writing = listStorage(seed);
+    await createPanelLoader({
+      client: loadingClient(loaded()), storage: writing, ...options,
+    }).load(context);
+    assert.deepEqual([...writing.items.keys()].sort(), [...expected, pageKey].sort());
+
+    const clearing = listStorage(seed);
+    await createPanelLoader({ client: loadingClient(loaded()), storage: clearing, ...options })
+      .invalidate(context);
+    assert.deepEqual([...clearing.items.keys()].sort(), [...expected, pageKey].sort());
+    assert.deepEqual(JSON.parse(clearing.items.get(pageKey)), { cleared: now });
+  });
+
+  it('leaves no older answer for the page when the storage is full, and still loads', async () => {
+    const token = 'token-a';
+    const pageKey = `${PREFIX}${await tokenHash(token)}:${context.org}/${context.site}${context.path}`;
+    const before = JSON.stringify({ at: Date.now(), data: loaded() });
+    const full = listStorage({ [pageKey]: before }, { failSet: () => true });
+    const probe = async () => {
+      const client = loadingClient(data());
+      await createPanelLoader({
+        client, token, storage: listStorage(Object.fromEntries(full.items)), subtle,
+      }).load(context);
+      return client.loads;
+    };
+
+    // An action clears the page: the tombstone can't be written, the older answer must go.
+    await createPanelLoader({
+      client: loadingClient(data()), token, storage: full, subtle,
+    }).invalidate(context);
+    assert.equal(full.items.has(pageKey), false, 'the answer from before the action survived');
+
+    // A forced read can't replace the cached answer: it must not stay behind either.
+    full.items.set(pageKey, before);
+    const answer = await createPanelLoader({
+      client: loadingClient(data()), token, storage: full, subtle,
+    }).load(context, { force: true });
+    assert.deepEqual(answer.data.own, []);
+    assert.equal(full.items.has(pageKey), false, 'an answer older than the forced read survived');
+    assert.equal(await probe(), 1);
+  });
+
   it('previews on the backend of a cached answer', async () => {
     const { client, calls } = fixture({ backend: 'hlx6', ping: 'legacy' });
     client.useBackend(context, 'hlx6');
