@@ -713,10 +713,9 @@ function setJob(job, jobCore = null) {
   renderRun();
 }
 
-function saveJob(job) {
+function persist(job) {
   const record = job.toJSON();
   jobStore.update(jobConnector(record), record, job.getStatus());
-  renderRun();
 }
 
 function discardJob(id) {
@@ -793,15 +792,16 @@ async function doSubmit(isActive = () => true) {
   }
   const { job } = created;
   const plan = planLines(job.plan);
-  const { result: started } = await runCall('submit', 'start', () => job.start(), { jobId: job.id });
-  if (!current()) {
-    log('stale-response', { call: 'start', jobId: job.id });
-    return { stale: true };
-  }
   sessionKeys.add(job.id);
   jobStore.start(state.connector.id, job.toJSON(), job.getStatus(), {
     org, site, sourceLang: i.sourceLang, targets: i.targets, stub: stubActive(),
   });
+  const { result: started } = await runCall('submit', 'start', () => job.start(), { jobId: job.id });
+  persist(job);
+  if (!current()) {
+    log('stale-response', { call: 'start', jobId: job.id });
+    return { stale: true };
+  }
   setJob(job, w.core);
   if (started.error) return { error: started.error };
   return {
@@ -832,11 +832,12 @@ async function doStatus(isActive = () => true) {
   const { job } = found;
   const method = job.getStatus().state === 'planned' ? 'start' : 'update';
   const { result } = await runCall('status', method, () => job[method](), { jobId: job.id });
+  persist(job);
   if (!isCurrentJob(state.job, job) || !isActive()) {
     log('stale-response', { call: method, jobId: job.id });
     return { stale: true };
   }
-  saveJob(job);
+  renderRun();
   const status = job.getStatus();
   log('job-status', summarize(status));
   const entry = jobStore.get(state.connector.id);
