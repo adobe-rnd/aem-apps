@@ -92,10 +92,10 @@ test('gateway errors become error results with the gateway code', async () => {
   assert.deepEqual(await gateway.egress(msg), { error: { code: 'egress-denied', message: 'no', status: 403 } });
 });
 
-test('a gateway answer that is not the gateway shape is a vendor-error', async () => {
+test('a gateway answer that is not the gateway shape is a gateway-error', async () => {
   const { gateway } = make({ respond: () => new Response('<html>', { status: 502 }) });
   const res = await gateway.egress(msg);
-  assert.equal(res.error.code, 'vendor-error');
+  assert.equal(res.error.code, 'gateway-error');
   assert.match(res.error.message, /502/);
 });
 

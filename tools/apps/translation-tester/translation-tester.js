@@ -15,7 +15,7 @@
  */
 /* eslint-disable import/no-unresolved */
 import DA_SDK from 'https://da.live/nx/utils/sdk.js';
-import createLocalizationCore from '../../localization-core/index.js';
+import createLocalizationCore, { createGatewayClient } from '../../localization-core/index.js';
 import { createMerge } from '../../deps/translation-tester/merge.js';
 import createGateway from './gateway.js';
 import { createStubVendor } from './stub-vendor.js';
@@ -39,8 +39,7 @@ import {
 } from './flow.js';
 import {
   defaultTargetPath, parseJson, parseList, isCurrentJob, createGeneration,
-  createLocalConnectorSource, findConnectorFiles, LOCAL_BASE, fetchGatewayConnectors,
-  fetchConnectorBundle,
+  createLocalConnectorSource, createBlobImporter, findConnectorFiles, LOCAL_BASE,
 } from './util.js';
 
 const SETTINGS_KEY = 'translation-tester:settings:v2';
@@ -399,15 +398,20 @@ async function doLoadFiles() {
 
 const gatewayMode = () => Boolean(readGatewayUrl());
 
+const gatewayClient = () => createGatewayClient({
+  fetch: (u, init) => window.fetch(u, init),
+  baseUrl: readGatewayUrl(),
+  getToken: () => token,
+});
+
 async function doLoadGateway(pick) {
   const generation = loadGeneration.next();
-  const fetch = (u, init) => window.fetch(u, init);
   if (isPlaceholder(readGatewayUrl())) {
     const error = { code: 'no-gateway', message: gatewayWarning(readGatewayUrl()) };
     failStep('load', error);
     return { error };
   }
-  const list = await fetchGatewayConnectors(fetch, readGatewayUrl());
+  const list = await gatewayClient().connectors();
   if (!loadGeneration.isCurrent(generation)) return { stale: true };
   if (list.error) {
     failStep('load', list.error);
@@ -423,17 +427,22 @@ async function doLoadGateway(pick) {
   const id = ids.includes(wanted) ? wanted : ids[0];
   localStorage.setItem(GATEWAY_CONNECTOR_KEY, id);
   runPanel.setConnectors(ids, id);
-  const found = await fetchConnectorBundle(fetch, id, list.connectors[id]);
+  const entry = list.connectors[id];
+  const { result } = await runCall('load', 'loadGatewayConnector', () => core.loadGatewayConnector({ id, entry }), { id, entry });
   if (!loadGeneration.isCurrent(generation)) return { stale: true };
-  if (found.error) {
-    failStep('load', found.error);
-    return found;
+  if (result.error) {
+    state.connector = null;
+    renderSummary();
+    renderRun();
+    return { error: result.error };
   }
-  local.set(found);
-  const res = await loadFrom(LOCAL_BASE, generation);
-  if (res.error || res.stale) return res;
+  state.connector = result.connector;
+  applyPrefill();
+  renderSummary();
+  renderLoadWarnings();
+  renderRun();
   state.folderDirty = false;
-  return { ...res, location: found.location };
+  return { connector: result.connector, location: result.connector.baseUrl };
 }
 
 async function doLanguages() {
@@ -1098,7 +1107,6 @@ function start() {
     fetch: (url, init) => window.fetch(url, init),
     getExtraHeaders: readHeaders,
     getGatewayUrl: readGatewayUrl,
-    getCredentials: () => readCredentials(),
     getToken: () => token,
     stub,
     isStubEnabled: stubActive,
@@ -1107,8 +1115,8 @@ function start() {
   local = createLocalConnectorSource();
   core = createLocalizationCore({
     fetch: daFetch,
-    publicFetch: (url) => local.fetch(url, (u) => window.fetch(u)),
-    importModule: (url) => local.importModule(url, (u) => import(u), {
+    publicFetch: (url, init) => local.fetch(url, (u) => window.fetch(u, init)),
+    importText: createBlobImporter({
       createObjectURL: (b) => URL.createObjectURL(b),
       revokeObjectURL: (u) => URL.revokeObjectURL(u),
       importer: (u) => import(u),

@@ -105,7 +105,6 @@ export const LOCAL_BASE = 'local-files://connector';
 
 export function createLocalConnectorSource() {
   let files = null;
-  let blobUrl = null;
   return {
     set({ manifestText, moduleText }) {
       files = { manifestText, moduleText };
@@ -114,89 +113,19 @@ export function createLocalConnectorSource() {
       if (files && url === `${LOCAL_BASE}/connector.json`) {
         return new Response(files.manifestText, { headers: { 'content-type': 'application/json' } });
       }
+      if (files && url === `${LOCAL_BASE}/connector.js`) {
+        return new Response(files.moduleText, { headers: { 'content-type': 'text/javascript' } });
+      }
       return fallback(url);
     },
-    importModule(url, fallback, { createObjectURL, revokeObjectURL, importer }) {
-      if (!files || url !== `${LOCAL_BASE}/connector.js`) return fallback(url);
-      if (blobUrl) revokeObjectURL(blobUrl);
-      blobUrl = createObjectURL(new Blob([files.moduleText], { type: 'text/javascript' }));
-      return importer(blobUrl);
-    },
   };
 }
 
-const JSDELIVR = 'https://cdn.jsdelivr.net/npm';
-
-const trimBase = (url) => String(url ?? '').trim().replace(/\/+$/, '');
-
-export async function fetchGatewayConnectors(fetch, gatewayUrl) {
-  const base = trimBase(gatewayUrl);
-  if (!base) return { error: { code: 'no-gateway', message: 'Choose a gateway to load connectors from it' } };
-  const url = `${base}/connectors`;
-  let resp;
-  try {
-    resp = await fetch(url, { cache: 'no-store' });
-  } catch (e) {
-    return { error: { code: 'gateway-unreachable', message: `Could not reach ${url} (${e.message})` } };
-  }
-  let body;
-  try {
-    body = await resp.json();
-  } catch {
-    body = null;
-  }
-  if (!resp.ok || !body?.connectors || typeof body.connectors !== 'object') {
-    return { error: { code: 'gateway-error', message: `${url} returned ${resp.status} without a connector list`, status: resp.status } };
-  }
-  return { connectors: body.connectors };
-}
-
-export function bundleBase(id, entry) {
-  if (entry.url) return entry.url.endsWith('/') ? entry.url : `${entry.url}/`;
-  return `${JSDELIVR}/@adobe/aem-translation-connector-${id}@${entry.version}/dist/`;
-}
-
-export async function sha384(bytes) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-384', bytes));
-  return `sha384-${btoa(String.fromCharCode(...digest))}`;
-}
-
-export async function fetchConnectorBundle(fetch, id, entry, digest = sha384) {
-  if (!entry || typeof entry.version !== 'string' || !(entry.url || entry.integrity)) {
-    return { error: { code: 'invalid-connector', message: `The gateway entry for ${id} needs a version and a url or integrity` } };
-  }
-  const base = bundleBase(id, entry);
-  const read = async (name) => {
-    const url = `${base}${name}`;
-    let resp;
-    try {
-      resp = await fetch(url, entry.url ? { cache: 'no-store' } : {});
-    } catch (e) {
-      return { error: { code: 'missing-files', message: `Could not reach ${url} (${e.message})` } };
-    }
-    if (!resp.ok) return { error: { code: 'missing-files', message: `${url} returned ${resp.status}` } };
-    return { bytes: new Uint8Array(await resp.arrayBuffer()) };
+export function createBlobImporter({ createObjectURL, revokeObjectURL, importer }) {
+  let blobUrl = null;
+  return (text) => {
+    if (blobUrl) revokeObjectURL(blobUrl);
+    blobUrl = createObjectURL(new Blob([text], { type: 'text/javascript' }));
+    return importer(blobUrl);
   };
-  const manifest = await read('connector.json');
-  if (manifest.error) return manifest;
-  const module = await read('connector.js');
-  if (module.error) return module;
-  const decode = (bytes) => new TextDecoder().decode(bytes);
-  const manifestText = decode(manifest.bytes);
-  let parsed;
-  try {
-    parsed = JSON.parse(manifestText);
-  } catch (e) {
-    return { error: { code: 'invalid-connector', message: `${base}connector.json is not valid JSON (${e.message})` } };
-  }
-  if (parsed?.id !== id) {
-    return { error: { code: 'invalid-connector', message: `${base}connector.json has id ${parsed?.id}, but the gateway lists it as ${id}` } };
-  }
-  if (entry.integrity) {
-    const actual = await digest(module.bytes);
-    if (parsed.integrity !== entry.integrity || actual !== entry.integrity) {
-      return { error: { code: 'integrity-mismatch', message: `${id}@${entry.version} does not match the gateway allow list integrity` } };
-    }
-  }
-  return { manifestText, moduleText: decode(module.bytes), location: base.replace(/\/$/, '') };
 }

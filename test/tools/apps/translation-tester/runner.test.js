@@ -235,6 +235,23 @@ test('Retry from here restarts at the failed stage and keeps earlier results', a
   assert.equal(stageStatus(runner, 'setup'), 'ok');
 });
 
+test('Retry after Languages or Submit runs Config again, so changed targets get their rows', async () => {
+  let attempt = 0;
+  const { runner, calls } = harness({
+    statuses: [ready],
+    overrides: {
+      languages: async () => {
+        attempt += 1;
+        return attempt === 1 ? { error: { code: 'unsupported-language', message: 'x' } } : { summary: 'ok' };
+      },
+    },
+  });
+  await runner.run();
+  await runner.retry();
+  assert.deepEqual(calls.slice(0, 6), ['setup', 'load', 'config', 'languages', 'config', 'languages']);
+  assert.equal(runner.state.phase, 'done');
+});
+
 test('Retry reloads the connector first when the folder changed since', async () => {
   let loaded = true;
   let attempt = 0;
@@ -251,7 +268,7 @@ test('Retry reloads the connector first when the folder changed since', async ()
   await runner.run();
   loaded = false;
   await runner.retry();
-  assert.deepEqual(calls.slice(0, 6), ['setup', 'load', 'config', 'languages', 'load', 'languages']);
+  assert.deepEqual(calls.slice(0, 7), ['setup', 'load', 'config', 'languages', 'load', 'config', 'languages']);
 });
 
 test('Stop between calls ends the run and ignores the in-flight result', async () => {

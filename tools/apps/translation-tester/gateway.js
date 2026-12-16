@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { createGatewayClient } from '../../localization-core/index.js';
 import { redactHeaders } from './util.js';
 
 function toBody(request) {
@@ -21,17 +22,6 @@ function toBody(request) {
     return Uint8Array.from(atob(request.body), (c) => c.charCodeAt(0));
   }
   return request.body;
-}
-
-const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
-
-export function sendsToken(url) {
-  try {
-    const { protocol, hostname } = new URL(url);
-    return protocol === 'https:' || (protocol === 'http:' && LOOPBACK.includes(hostname));
-  } catch {
-    return false;
-  }
 }
 
 export default function createGateway({
@@ -43,51 +33,31 @@ export default function createGateway({
   isStubEnabled,
   log,
 }) {
-  async function viaGateway(base, { connector, scope, request }, durationMs) {
-    const url = `${base.replace(/\/+$/, '')}/egress`;
-    const headers = { 'content-type': 'application/json' };
-    if (sendsToken(url)) headers.authorization = `Bearer ${getToken()}`;
-    let resp;
-    try {
-      resp = await fetch(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ connector, scope, request }),
+  async function viaGateway(baseUrl, message, durationMs) {
+    const client = createGatewayClient({ fetch, baseUrl, getToken });
+    const gateway = `${client.baseUrl}/egress`;
+    const { request } = message;
+    const res = await client.egress(message);
+    if (!res.error) {
+      log('egress-response', {
+        gateway, url: request.url, status: res.status, durationMs: durationMs(), body: res.body,
       });
-    } catch (e) {
+      return res;
+    }
+    if (res.error.code === 'vendor-error' && res.error.status === undefined) {
       log('egress-failed', {
-        gateway: url,
+        gateway,
         url: request.url,
-        message: e.message,
+        message: res.error.message,
         durationMs: durationMs(),
         hint: 'the gateway could not be reached: check the gateway URL and, for Dev, that `npm run dev` runs in da-msm',
       });
-      return { error: { code: 'vendor-error', message: e.message } };
+      return res;
     }
-    const text = await resp.text();
-    let body;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      body = null;
-    }
-    if (resp.ok && Number.isInteger(body?.status)) {
-      log('egress-response', {
-        gateway: url,
-        url: request.url,
-        status: body.status,
-        durationMs: durationMs(),
-        body: body.body,
-      });
-      return body;
-    }
-    const error = typeof body?.error === 'string'
-      ? { code: body.error, message: body.message ?? body.error, status: resp.status }
-      : { code: 'vendor-error', message: `gateway answered ${resp.status} with no gateway result` };
     log('egress-gateway-error', {
-      gateway: url, url: request.url, durationMs: durationMs(), error,
+      gateway, url: request.url, durationMs: durationMs(), error: res.error,
     });
-    return { error };
+    return res;
   }
 
   async function egress({ connector, scope, request }) {

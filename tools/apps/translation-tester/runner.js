@@ -21,7 +21,7 @@ import {
 
 const ORDER = STEPS.map((s) => s.id);
 const index = (id) => ORDER.indexOf(id);
-const RETRY_AT = { fetch: 'status' };
+const RETRY_AT = { fetch: 'status', languages: 'config', submit: 'config' };
 
 const newStage = ({ id, title }) => ({
   id, label: title, status: 'pending', summary: '', details: [], links: [], problems: [], error: null,
