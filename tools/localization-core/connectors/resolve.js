@@ -22,7 +22,7 @@ const ALLOW_LIST_TTL_MS = 5 * 60 * 1000;
 /**
  * Resolves connectors by id. With `deps.loadConnector` the caller supplies the bundle;
  * otherwise it comes from the gateway allow list. The allow list is kept for 5 minutes and
- * checked bundles per id@version; `url` (dev) entries load fresh every time.
+ * checked bundles per id, version and integrity; `url` (dev) entries load fresh every time.
  * @param {object} deps Core dependencies.
  * @returns {{ load: Function, bind: Function }}
  */
@@ -33,12 +33,19 @@ export default function createConnectors(deps) {
 
   function entries() {
     if (allowList && now() - allowList.at < ALLOW_LIST_TTL_MS) return allowList.promise;
-    const promise = deps.gateway.connectors().then((result) => {
-      if (result.error) allowList = undefined;
-      return result;
-    });
-    allowList = { at: now(), promise };
-    return promise;
+    const current = { at: now() };
+    current.promise = Promise.resolve()
+      .then(() => deps.gateway.connectors())
+      .catch((e) => fail('gateway-error', `could not read the connector allow list: ${e.message}`))
+      .then((answer) => {
+        const result = answer?.error || (answer?.connectors && typeof answer.connectors === 'object')
+          ? answer
+          : fail('gateway-error', 'the gateway answered the connector allow list without connectors');
+        if (result.error && allowList === current) allowList = undefined;
+        return result;
+      });
+    allowList = current;
+    return current.promise;
   }
 
   async function fromCaller(org, site, id) {
@@ -56,7 +63,7 @@ export default function createConnectors(deps) {
     const entry = Object.hasOwn(list.connectors, id) ? list.connectors[id] : undefined;
     if (!entry) return fail('not-allowed', `the gateway does not allow connector ${id}`);
     if (entry.url) return loadEntry(deps, id, entry);
-    const key = `${id}@${entry.version}`;
+    const key = `${id}@${entry.version}#${entry.integrity}`;
     if (!bundles.has(key)) {
       bundles.set(key, loadEntry(deps, id, entry).then((result) => {
         if (result.error) bundles.delete(key);

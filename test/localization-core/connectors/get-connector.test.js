@@ -159,6 +159,40 @@ test('getConnector reports a gateway error and loads again after it', async () =
   assert.equal((await core.getConnector({ site: 's', connector: 'vendor' })).ok, true);
 });
 
+test('getConnector checks a bundle again when the allow list changes its integrity', async () => {
+  const first = await bundle();
+  const second = await bundle({ code: 'export default { languages() {}, submit() {}, status() {}, fetch() {} };' });
+  const files = { 'connector.json': JSON.stringify(first.manifest), 'connector.js': first.js };
+  let { integrity } = first;
+  const { core, time } = make({
+    files,
+    deps: {
+      gateway: {
+        egress: async () => ({}),
+        connectors: async () => ({ connectors: { vendor: { version: '1.0.0', integrity } } }),
+      },
+    },
+  });
+  assert.equal((await core.getConnector({ site: 's', connector: 'vendor' })).ok, true);
+  integrity = second.integrity;
+  await time.sleep(5 * 60 * 1000);
+  assert.equal((await core.getConnector({ site: 's', connector: 'vendor' })).error.code, 'integrity-mismatch');
+});
+
+test('getConnector turns a thrown or malformed allow list into a result and retries', async () => {
+  const { js, manifest, integrity } = await bundle();
+  let answer = () => { throw new Error('boom'); };
+  const { core } = make({
+    files: { 'connector.json': JSON.stringify(manifest), 'connector.js': js },
+    deps: { gateway: { egress: async () => ({}), connectors: async () => answer() } },
+  });
+  assert.equal((await core.getConnector({ site: 's', connector: 'vendor' })).error.code, 'gateway-error');
+  answer = () => ({});
+  assert.equal((await core.getConnector({ site: 's', connector: 'vendor' })).error.code, 'gateway-error');
+  answer = () => ({ connectors: { vendor: { version: '1.0.0', integrity } } });
+  assert.equal((await core.getConnector({ site: 's', connector: 'vendor' })).ok, true);
+});
+
 test('getConnector needs a gateway', async () => {
   const core = createLocalizationCore({ org: 'o', fetch: async () => new Response(''), dom: { DOMParser } });
   assert.equal((await core.getConnector({ site: 's', connector: 'vendor' })).error.code, 'no-gateway');
