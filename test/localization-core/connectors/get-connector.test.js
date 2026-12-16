@@ -251,14 +251,14 @@ test('loadConnector supplies the bundle instead of the allow list and is checked
 });
 
 test('getLanguages calls the connector with the bound site and options', async () => {
-  const env = setup({ vendor: () => json({ pairs: [{ source: 'en', target: 'de' }] }) });
+  const env = setup({ vendor: () => json({ pairs: [{ source: 'en', targets: ['de'] }] }) });
   let seen;
   const fixture = setup({ module: { languages: (input) => { seen = input; return { pairs: 'any' }; } } });
   const { connector } = await fixture.core.getConnector({ site: 's', connector: 'vendor', options: { k: 1 } });
   assert.deepEqual(await connector.getLanguages(), { ok: true, languages: 'any' });
   assert.deepEqual(seen, { options: { k: 1 }, site: { org: 'o', site: 's' } });
   const real = await env.core.getConnector({ site: 's', connector: 'vendor' });
-  assert.deepEqual(await real.connector.getLanguages(), { ok: true, languages: [{ source: 'en', target: 'de' }] });
+  assert.deepEqual(await real.connector.getLanguages(), { ok: true, languages: [{ source: 'en', targets: ['de'] }] });
   assert.deepEqual(env.egressCalls[0].scope, { org: 'o', site: 's', locations: [] });
   assert.deepEqual(env.egressCalls[0].connector, { id: 'vendor', version: '1.0.0' });
 });

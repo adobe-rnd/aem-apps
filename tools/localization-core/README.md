@@ -52,7 +52,8 @@ mistakes throw, at construction: no `org`, no `fetch`, or no DOMParser.
 | `importText` | data: URL import | Imports connector.js from its checked source text. |
 | `backend` | ping | `'helix5'`, `'helix6'` or `(org, site) => backend`. |
 | `log` | none | `{ info, warn, error }`. |
-| `clock`, `sleep` | `Date.now`, `setTimeout` | For tests. |
+| `clock` | `{ now: Date.now }` | `{ now: () => milliseconds }`, for tests. |
+| `sleep` | a `setTimeout` promise | `(ms) => Promise`, used for throttling and retries; for tests. |
 | `daOrigin` | `https://admin.da.live` | Helix 5 origin. |
 | `callTimeoutMs` | 30000 | Per connector call. |
 
@@ -61,7 +62,7 @@ mistakes throw, at construction: no `org`, no `fetch`, or no DOMParser.
 ```js
 const { connector } = await core.getConnector({ site: 'de-site', connector: 'smartling', options });
 connector.manifest;                                   // options schema, capabilities, auth
-const { languages } = await connector.getLanguages(); // [{ source, targets }] or 'any'
+const { languages } = await connector.getLanguages(); // [{ source, targets: [...] }] or 'any', as the connector SDK defines
 const { choices, incomplete } = await connector.getChoices({ field: 'project', scope: 'submit', submitOptions });
 ```
 
