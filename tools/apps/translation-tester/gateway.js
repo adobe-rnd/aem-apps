@@ -16,17 +16,8 @@
 import { createGatewayClient } from '../../localization-core/index.js';
 import { redactHeaders } from './util.js';
 
-function toBody(request) {
-  if (request.body === undefined) return undefined;
-  if (request.bodyEncoding === 'base64') {
-    return Uint8Array.from(atob(request.body), (c) => c.charCodeAt(0));
-  }
-  return request.body;
-}
-
 export default function createGateway({
   fetch,
-  getExtraHeaders,
   getGatewayUrl = () => '',
   getToken = () => '',
   stub,
@@ -72,9 +63,7 @@ export default function createGateway({
       method,
       url: request.url,
       gateway: !stubbed && gatewayUrl ? gatewayUrl : undefined,
-      headers: redactHeaders(gatewayUrl
-        ? { ...request.headers }
-        : { ...request.headers, ...getExtraHeaders() }),
+      headers: redactHeaders({ ...request.headers }),
       body: request.body,
       stub: stubbed,
     });
@@ -90,31 +79,12 @@ export default function createGateway({
       });
       return res;
     }
-    if (gatewayUrl) return viaGateway(gatewayUrl, { connector, scope, request }, durationMs);
-    try {
-      const resp = await fetch(request.url, {
-        method,
-        headers: { ...request.headers, ...getExtraHeaders() },
-        body: toBody(request),
-        redirect: 'error',
-      });
-      const headers = {};
-      resp.headers.forEach((value, key) => { headers[key.toLowerCase()] = value; });
-      const body = await resp.text();
-      log('egress-response', {
-        method, url: request.url, status: resp.status, durationMs: durationMs(), body,
-      });
-      return { status: resp.status, headers, body };
-    } catch (e) {
-      log('egress-failed', {
-        method,
-        url: request.url,
-        message: e.message,
-        durationMs: durationMs(),
-        hint: 'network or CORS failure (the vendor may not allow CORS requests from the browser) or a refused redirect (redirects are not followed because egress headers could leak to another origin)',
-      });
-      return { error: { code: 'vendor-error', message: e.message } };
+    if (!gatewayUrl) {
+      const error = { code: 'no-gateway', message: 'Choose a gateway: egress goes only through the gateway' };
+      log('egress-gateway-error', { url: request.url, durationMs: durationMs(), error });
+      return { error };
     }
+    return viaGateway(gatewayUrl, { connector, scope, request }, durationMs);
   }
   return { egress };
 }

@@ -29,7 +29,7 @@ export function progressText(entry) {
 export function connectorSavedNote({ jobs, formatTime = defaultFormat }) {
   if (!jobs.length) return '';
   const list = jobs.map((j) => `${j.connectorId} (${formatTime(j.startedAt)})`).join(' · ');
-  return `Saved jobs: ${list}. Choose that connector's folder to continue.`;
+  return `Saved jobs: ${list}. Load that connector from the gateway to continue.`;
 }
 
 export function runSavedNote({ id, entry, formatTime = defaultFormat }) {

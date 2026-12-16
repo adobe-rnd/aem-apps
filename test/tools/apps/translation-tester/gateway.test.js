@@ -33,7 +33,6 @@ function make({ url = 'http://localhost:8787/gateway', respond } = {}) {
       calls.push({ url: u, init });
       return respond ? respond(u, init) : new Response(JSON.stringify({ status: 201, headers: { x: 'y' }, body: 'ok' }), { status: 200 });
     },
-    getExtraHeaders: () => ({ 'x-direct': 'no' }),
     getGatewayUrl: () => url,
     getToken: () => 'ims-token',
     stub: { matches: () => false },
@@ -70,12 +69,6 @@ test('gateway mode sends the DA token to https and loopback gateways only', asyn
   assert.equal(other.calls[0].init.headers.authorization, undefined);
 });
 
-test('gateway mode does not add the direct-mode headers', async () => {
-  const { gateway, calls } = make();
-  await gateway.egress(msg);
-  assert.equal(JSON.parse(calls[0].init.body).request.headers['x-direct'], undefined);
-});
-
 test('gateway mode keeps a base64 vendor body', async () => {
   const { gateway } = make({
     respond: () => new Response(JSON.stringify({
@@ -106,12 +99,9 @@ test('an unreachable gateway is a vendor-error with a hint', async () => {
   assert.ok(logs.some(([kind, d]) => kind === 'egress-failed' && /gateway/.test(d.hint)));
 });
 
-test('without a gateway URL the direct mode is used', async () => {
-  const { gateway, calls } = make({
-    url: '',
-    respond: () => new Response('direct', { status: 200 }),
-  });
+test('without a gateway URL egress is refused, never sent from the browser', async () => {
+  const { gateway, calls } = make({ url: '' });
   const res = await gateway.egress(msg);
-  assert.equal(calls[0].url, 'https://api.vendor.test/x');
-  assert.equal(res.body, 'direct');
+  assert.equal(res.error.code, 'no-gateway');
+  assert.equal(calls.length, 0);
 });

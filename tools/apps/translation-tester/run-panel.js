@@ -16,7 +16,6 @@
 const ICONS = {
   pending: '○', running: '', ok: '✓', failed: '✗', skipped: '–', stopped: '■',
 };
-const BUILD_HINT = 'Build first: npm run build -w connectors/<id> in aem-translation-connectors. Chrome asks to "upload": the files stay in your browser.';
 
 const el = (tag, props = {}, ...kids) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -25,26 +24,16 @@ const el = (tag, props = {}, ...kids) => {
 };
 
 export default function createRunPanel({
-  onFolder, onGateway, onGatewayConnector, onRun, onContinue, onStop, onDiscard,
+  onGateway, onGatewayConnector, onRun, onContinue, onStop, onDiscard,
 }) {
-  const input = el('input', {
-    id: 'connector-folder', type: 'file', multiple: true, hidden: true,
-  });
-  input.setAttribute('webkitdirectory', '');
-  input.addEventListener('change', () => {
-    const files = [...input.files];
-    input.value = '';
-    onFolder(files);
-  });
   const note = el('small', { className: 'tt-folder-note' });
   const button = (text, fn, id, className = '') => el('button', {
     id, type: 'button', textContent: text, onclick: fn, className,
   });
-  const choose = button('Choose dist folder…', () => input.click(), 'choose-folder');
   const fromGateway = button('Load from gateway', () => onGateway(), 'load-gateway');
   const picker = el('select', { id: 'gateway-connector', hidden: true });
+  picker.setAttribute('aria-label', 'Connector');
   picker.addEventListener('change', () => onGatewayConnector(picker.value));
-  const buildHint = el('small', { textContent: BUILD_HINT });
   const run = button('Run', onRun, 'run', 'tt-primary');
   const stop = button('Stop', onStop, 'stop');
   const resume = button('Continue', onContinue, 'continue');
@@ -58,7 +47,7 @@ export default function createRunPanel({
   const folder = el(
     'div',
     { className: 'tt-folder' },
-    el('div', { className: 'tt-controls' }, choose, fromGateway, picker, input, buildHint),
+    el('div', { className: 'tt-controls' }, fromGateway, picker),
     note,
   );
 
@@ -116,12 +105,6 @@ export default function createRunPanel({
     jobNote,
     controls: el('div', { className: 'tt-controls tt-run-controls' }, run, stop),
     progress: el('div', {}, message, list, results),
-    setMode(gateway) {
-      choose.hidden = gateway;
-      buildHint.hidden = gateway;
-      fromGateway.hidden = !gateway;
-      if (!gateway) picker.hidden = true;
-    },
     setConnectors(ids, selected) {
       picker.textContent = '';
       ids.forEach((id) => picker.append(el('option', { value: id, textContent: id })));
@@ -145,7 +128,6 @@ export default function createRunPanel({
       }
       resume.disabled = running || blocked;
       discard.disabled = running;
-      choose.disabled = running;
       fromGateway.disabled = running;
       picker.disabled = running;
       run.disabled = running || blocked;

@@ -25,16 +25,16 @@ import {
 import samples from '../../../../tools/apps/translation-tester/samples.js';
 import { samplesPlan } from '../../../../tools/apps/translation-tester/da.js';
 import {
-  siteStatusModel, connectorSummaryLine, STEPS, authHelp, requiredOptions, manifestWarnings,
-  summarizeManifest, isPlaceholder, usesStub, headersPrefill, optionsPrefill, optionDescriptions,
+  siteStatusModel, connectorSummaryLine, STEPS, requiredOptions, manifestWarnings,
+  summarizeManifest, isPlaceholder, usesStub, optionsPrefill, optionDescriptions,
   credentialFields, gatewayAuthHelp, GATEWAY_PRESETS, gatewayPreset, gatewayWarning,
   prefillText, nextPrefill, placeholderWarnings, pathLinks, resultsTable,
 } from '../../../../tools/apps/translation-tester/flow.js';
 
 const CODES = [
-  'invalid-connector', 'missing-files', 'not-found', 'egress-denied', 'vendor-error',
+  'invalid-connector', 'not-found', 'egress-denied', 'vendor-error',
   'payload-too-large', 'timeout', 'unsupported-message', 'da-error', 'auth-failed', 'rate-limited', 'setup-required',
-  'no-folder', 'backend-unknown', 'unsupported-language', 'connector-mismatch', 'item-failed', 'stub-job-lost',
+  'backend-unknown', 'unsupported-language', 'connector-mismatch', 'item-failed', 'stub-job-lost',
   'unauthenticated', 'forbidden-target', 'forbidden-config', 'scope-invalid', 'connector-not-allowed',
   'translation-config-unreadable', 'translation-config-invalid', 'secret-missing', 'secret-invalid',
   'vendor-sign-in-required', 'backend-error', 'gateway-error', 'gateway-unreachable', 'no-gateway',
@@ -45,7 +45,7 @@ test('hintFor has a hint for every known code and none for unknown codes', () =>
   CODES.forEach((c) => assert.ok(hintFor(c).length > 0, c));
   assert.equal(Object.keys(HINTS).length, CODES.length);
   assert.equal(hintFor('my-own-code'), '');
-  assert.match(hintFor('invalid-connector'), /dist, not src/);
+  assert.match(hintFor('invalid-connector'), /serve its dist folder/);
   assert.match(hintFor('vendor-error'), /connectorError/);
 });
 
@@ -153,24 +153,6 @@ test('formatLogText includes version info and scrubs secrets', () => {
   assert.equal(text.includes('tok-12345'), false);
 });
 
-test('authHelp describes each auth profile', () => {
-  const header = authHelp({ auth: { profile: 'api-key-header', header: 'X-Key' } });
-  assert.equal(header.needsHeaders, true);
-  assert.match(header.text, /\{"X-Key": "<your key>"\}/);
-  assert.match(authHelp({ auth: { profile: 'bearer-static' } }).text, /Bearer <token>/);
-  assert.match(authHelp({ auth: { profile: 'basic' } }).text, /Basic <base64 user:password>/);
-  ['token-exchange', 'oauth-client', 'oauth-code'].forEach((profile) => {
-    const h = authHelp({ auth: { profile } });
-    assert.equal(h.supported, false);
-    assert.match(h.text, /bearer-static/);
-  });
-  ['platform-credential', 'user-session'].forEach((profile) => {
-    const h = authHelp({ auth: { profile } });
-    assert.equal(h.needsHeaders, false);
-    assert.match(h.text, /No egress headers needed/);
-  });
-});
-
 test('requiredOptions reads flat and JSON schema shapes', () => {
   assert.deepEqual(requiredOptions({}), []);
   assert.deepEqual(requiredOptions({ options: { project: { required: true }, x: {} } }), ['project']);
@@ -178,17 +160,14 @@ test('requiredOptions reads flat and JSON schema shapes', () => {
   assert.deepEqual(requiredOptions({ options: { properties: { b: { required: true } } } }), ['b']);
 });
 
-test('manifestWarnings flags missing options, missing headers and unsupported auth', () => {
+test('manifestWarnings flags missing options and unsupported auth', () => {
   const manifest = { auth: { profile: 'bearer-static' }, options: { project: { required: true } } };
-  const warnings = manifestWarnings({ manifest, options: {}, headers: {} });
-  assert.equal(warnings.length, 2);
+  const warnings = manifestWarnings({ manifest, options: {} });
+  assert.deepEqual(warnings.length, 1);
   assert.match(warnings[0], /project/);
-  assert.match(warnings[1], /needs egress headers/);
-  assert.deepEqual(manifestWarnings({
-    manifest, options: { project: 'p' }, headers: { Authorization: 'Bearer x' },
-  }), []);
+  assert.deepEqual(manifestWarnings({ manifest, options: { project: 'p' } }), []);
   const oauth = manifestWarnings({ manifest: { auth: { profile: 'oauth-client' } }, options: {} });
-  assert.match(oauth[0], /not supported in direct mode/);
+  assert.match(oauth[0], /not supported by the gateway/);
   assert.deepEqual(manifestWarnings({ manifest: { auth: { profile: 'user-session' } }, options: {} }), []);
 });
 
@@ -264,16 +243,6 @@ const SAMPLE = {
 };
 const matches = (url) => new URL(url).hostname === 'api.sample.example.com';
 
-test('headersPrefill builds headers per auth profile', () => {
-  assert.deepEqual(headersPrefill(SAMPLE), { 'x-api-key': '<your API key>' });
-  assert.deepEqual(headersPrefill({ auth: { profile: 'bearer-static' } }), {
-    Authorization: 'Bearer <your token>',
-  });
-  assert.deepEqual(headersPrefill({ auth: { profile: 'basic' } }), { Authorization: 'Basic <base64 of user:password>' });
-  assert.equal(headersPrefill({ auth: { profile: 'user-session' } }), null);
-  assert.equal(headersPrefill({}), null);
-});
-
 test('optionsPrefill uses schema properties, sample demo value, or null', () => {
   assert.deepEqual(optionsPrefill(SAMPLE), { project: 'demo' });
   const schema = { properties: { a: {}, b: {} }, required: ['a'] };
@@ -304,8 +273,8 @@ test('placeholder detection and warnings', () => {
   assert.equal(isPlaceholder('plain'), false);
   assert.equal(isPlaceholder(5), false);
   assert.deepEqual(
-    placeholderWarnings({ headers: { k: '<your API key>' }, options: { project: '<project>', ok: 'x' } }),
-    ['Replace <your API key> in Egress headers', 'Replace <project> in Connector options'],
+    placeholderWarnings({ options: { project: '<project>', ok: 'x' } }),
+    ['Replace <project> in Connector options'],
   );
 });
 
@@ -318,19 +287,9 @@ test('the stub is used only for the sample connector whose hosts the stub answer
 });
 
 test('manifestWarnings warns on placeholders and is quiet for the stub case', () => {
-  const headers = { 'x-api-key': '<your API key>' };
   const options = { project: '<project>' };
-  assert.deepEqual(manifestWarnings({ manifest: SAMPLE, options, headers }), [
-    'Replace <your API key> in Egress headers',
-    'Replace <project> in Connector options',
-  ]);
-  assert.deepEqual(
-    manifestWarnings({
-      manifest: SAMPLE, options, headers, stubbed: true,
-    }),
-    [],
-  );
-  assert.match(manifestWarnings({ manifest: SAMPLE, options: { project: 'demo' } })[0], /needs egress headers/);
+  assert.deepEqual(manifestWarnings({ manifest: SAMPLE, options }), ['Replace <project> in Connector options']);
+  assert.deepEqual(manifestWarnings({ manifest: SAMPLE, options, stubbed: true }), []);
 });
 
 const file = (name, state, extra = {}) => ({
@@ -448,21 +407,21 @@ test('gatewayAuthHelp supports token-exchange and names unsupported profiles', (
   assert.match(oauth.text, /oauth-client-credentials/);
 });
 
-test('manifestWarnings in gateway mode checks credentials instead of headers', () => {
+test('manifestWarnings checks the stored credentials', () => {
   const missing = manifestWarnings({
-    manifest: SMARTLING, options: {}, gateway: true, credentials: { userIdentifier: 'u' },
+    manifest: SMARTLING, options: {}, credentials: { userIdentifier: 'u' },
   });
   assert.deepEqual(missing, ['Credentials missing: userSecret.']);
   assert.deepEqual(manifestWarnings({
-    manifest: SMARTLING, options: {}, gateway: true, credentials: { userIdentifier: 'u', userSecret: 's' },
+    manifest: SMARTLING, options: {}, credentials: { userIdentifier: 'u', userSecret: 's' },
   }), []);
-  const oauth = manifestWarnings({ manifest: { auth: { profile: 'oauth-password' } }, options: {}, gateway: true });
+  const oauth = manifestWarnings({ manifest: { auth: { profile: 'oauth-password' } }, options: {} });
   assert.match(oauth[0], /not supported by the gateway/);
 });
 
 test('gatewayPreset recognizes the presets and treats anything else as custom', () => {
-  assert.deepEqual(GATEWAY_PRESETS.map((p) => p.id), ['direct', 'dev', 'preview', 'prod', 'custom']);
-  assert.equal(gatewayPreset(''), 'direct');
+  assert.deepEqual(GATEWAY_PRESETS.map((p) => p.id), ['dev', 'preview', 'prod', 'custom']);
+  assert.equal(gatewayPreset(''), 'custom');
   assert.equal(gatewayPreset('http://localhost:8787/gateway/'), 'dev');
   assert.equal(gatewayPreset('https://da-msm.adobeaem.workers.dev/gateway'), 'prod');
   assert.equal(gatewayPreset('https://<branch>-da-msm.adobeaem.workers.dev/gateway'), 'preview');

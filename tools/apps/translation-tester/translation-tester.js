@@ -35,17 +35,16 @@ import createJobStore, { savedLang, savedWrite } from './jobs-store.js';
 import { connectorSavedNote, runSavedNote, resumeStatusError } from './saved-jobs.js';
 import { describeError, HINTS } from './hints.js';
 import {
-  siteStatusModel, manifestWarnings, connectorSummaryLine, usesStub, authHelp, gatewayAuthHelp,
+  siteStatusModel, manifestWarnings, connectorSummaryLine, usesStub, gatewayAuthHelp,
   credentialFields, pathLinks, GATEWAY_PRESETS, gatewayPreset, gatewayWarning, isPlaceholder,
-  resultsTable, headersPrefill, optionsPrefill, optionDescriptions, prefillText, nextPrefill,
+  resultsTable, optionsPrefill, optionDescriptions, prefillText, nextPrefill,
 } from './flow.js';
 import {
   defaultTargetPath, parseJson, parseList, isCurrentJob, createGeneration,
-  createLocalConnectorSource, createBlobImporter, findConnectorFiles, LOCAL_BASE,
+  createBlobImporter,
 } from './util.js';
 
 const SETTINGS_KEY = 'translation-tester:settings:v2';
-const HEADERS_KEY = 'translation-tester:egress-headers';
 const GATEWAY_KEY = 'translation-tester:gateway';
 const GATEWAY_CONNECTOR_KEY = 'translation-tester:gateway-connector';
 const FIELDS = ['org', 'site', 'options', 'sourceLang', 'targets'];
@@ -74,7 +73,6 @@ const state = {
   setup: null,
   job: null,
   fetched: {},
-  pickedFiles: [],
   folderDirty: true,
   continuing: false,
   running: false,
@@ -95,9 +93,8 @@ let token = '';
 let logPanel;
 let daFetch;
 let core;
-let local;
 let stubVendor;
-const prefilled = { headers: '', options: '' };
+const prefilled = { options: '' };
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -111,15 +108,8 @@ const orgSite = () => {
   return `${org}/${site}`;
 };
 
-function readHeaders() {
-  try {
-    return JSON.parse(sessionStorage.getItem(HEADERS_KEY) ?? '{}');
-  } catch {
-    return {};
-  }
-}
-
-const readGatewayUrl = () => (localStorage.getItem(GATEWAY_KEY) ?? '').trim();
+const DEV_GATEWAY = GATEWAY_PRESETS.find((p) => p.id === 'dev').url;
+const readGatewayUrl = () => (localStorage.getItem(GATEWAY_KEY) ?? DEV_GATEWAY).trim();
 
 function log(kind, data, extra) {
   return logPanel.add(kind, data, extra);
@@ -217,9 +207,7 @@ function loadWarnings() {
   return manifestWarnings({
     manifest: state.connector.manifest,
     options,
-    headers: readHeaders(),
     stubbed: stubActive(),
-    gateway: Boolean(readGatewayUrl()),
     credentials: Object.fromEntries(Object.entries(state.credentials?.fields ?? {})
       .filter(([, status]) => status === 'set')
       .map(([name]) => [name, true])),
@@ -341,31 +329,17 @@ function renderSummary() {
   const box = $('load-summary');
   box.hidden = !state.connector;
   box.textContent = state.connector ? connectorSummaryLine(state.connector.manifest, stubbed) : '';
-  const gateway = Boolean(readGatewayUrl());
-  $('headers-field').hidden = stubbed || gateway;
-  renderCredentials(!stubbed && gateway);
+  renderCredentials(!stubbed);
   const authBox = $('auth-help');
-  authBox.hidden = !state.connector;
-  if (state.connector) {
-    authBox.textContent = (gateway ? gatewayAuthHelp : authHelp)(state.connector.manifest).text;
-  }
+  authBox.hidden = !state.connector || stubbed;
+  if (state.connector) authBox.textContent = gatewayAuthHelp(state.connector.manifest).text;
   renderOptionHelp();
 }
 
 function applyPrefill() {
   const { manifest } = state.connector;
-  const headersNext = prefillText(headersPrefill(manifest));
   const optionsNext = prefillText(optionsPrefill(manifest));
-  const headersBox = $('headers');
   const optionsBox = $('options');
-  const headers = nextPrefill({
-    current: headersBox.value, previous: prefilled.headers, next: headersNext,
-  });
-  if (headers !== headersBox.value) {
-    headersBox.value = headers;
-    if (headers) sessionStorage.setItem(HEADERS_KEY, headers);
-    else sessionStorage.removeItem(HEADERS_KEY);
-  }
   const options = nextPrefill({
     current: optionsBox.value, previous: prefilled.options, next: optionsNext,
   });
@@ -373,48 +347,7 @@ function applyPrefill() {
     optionsBox.value = options;
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings()));
   }
-  prefilled.headers = headersNext;
   prefilled.options = optionsNext;
-}
-
-async function loadFrom(url, generation) {
-  const { result } = await runCall('load', 'loadConnector', () => core.loadConnector(url), { source: 'files' });
-  if (!loadGeneration.isCurrent(generation)) return { stale: true };
-  if (result.error) {
-    state.connector = null;
-    renderSummary();
-    renderRun();
-    return { error: result.error };
-  }
-  state.connector = result.connector;
-  applyPrefill();
-  renderSummary();
-  renderLoadWarnings();
-  renderRun();
-  return { connector: result.connector };
-}
-
-async function doLoadFiles() {
-  const generation = loadGeneration.next();
-  const found = findConnectorFiles(state.pickedFiles);
-  if (found.error) {
-    failStep('load', found.error);
-    return found;
-  }
-  let texts;
-  try {
-    texts = await Promise.all([found.manifestFile.text(), found.moduleFile.text()]);
-  } catch (e) {
-    const error = { code: 'missing-files', message: `Could not read the files in ${found.location}/ (${e.message}). Choose the folder again.` };
-    failStep('load', error);
-    return { error };
-  }
-  if (!loadGeneration.isCurrent(generation)) return { stale: true };
-  local.set({ manifestText: texts[0], moduleText: texts[1] });
-  const res = await loadFrom(LOCAL_BASE, generation);
-  if (res.error || res.stale) return res;
-  state.folderDirty = false;
-  return { ...res, location: found.location };
 }
 
 const gatewayMode = () => Boolean(readGatewayUrl());
@@ -427,8 +360,8 @@ const gatewayClient = () => createGatewayClient({
 
 async function doLoadGateway(pick) {
   const generation = loadGeneration.next();
-  if (isPlaceholder(readGatewayUrl())) {
-    const error = { code: 'no-gateway', message: gatewayWarning(readGatewayUrl()) };
+  if (!gatewayMode() || isPlaceholder(readGatewayUrl())) {
+    const error = { code: 'no-gateway', message: gatewayWarning(readGatewayUrl()) || 'Enter the gateway URL' };
     failStep('load', error);
     return { error };
   }
@@ -551,7 +484,6 @@ function onRemoveCredential(name) {
 }
 
 async function doConfig() {
-  if (!gatewayMode()) return { summary: 'not needed without a gateway', details: [] };
   if (stubActive()) return { summary: 'not needed: the vendor is simulated in the browser', details: [] };
   const i = inputs('config');
   if (i.error) return i;
@@ -869,7 +801,6 @@ function gatewayField() {
     preset.value = gatewayPreset(input.value);
     warning.textContent = gatewayWarning(input.value);
     warning.hidden = !warning.textContent;
-    input.hidden = preset.value === 'direct';
   };
   const save = () => {
     localStorage.setItem(GATEWAY_KEY, input.value.trim());
@@ -891,7 +822,6 @@ function gatewayField() {
     sync();
     if (chosen.id === 'custom') {
       preset.value = 'custom';
-      input.hidden = false;
       input.focus();
     } else if (chosen.id === 'preview') {
       const at = input.value.indexOf('<branch>');
@@ -921,34 +851,6 @@ function credentialsField() {
   );
 }
 
-function headersField() {
-  const input = el('textarea', { id: 'headers', rows: 2 });
-  const error = el('small', { className: 'tt-field-error', hidden: true });
-  input.value = sessionStorage.getItem(HEADERS_KEY) ?? '';
-  input.addEventListener('input', () => {
-    try {
-      const value = parseJson(input.value, {});
-      sessionStorage.setItem(HEADERS_KEY, JSON.stringify(value));
-      error.hidden = true;
-      input.classList.remove('tt-invalid');
-      renderLoadWarnings();
-    } catch (e) {
-      error.hidden = false;
-      error.textContent = `Not valid JSON: ${e.message}`;
-      input.classList.add('tt-invalid');
-    }
-  });
-  return el(
-    'label',
-    { id: 'headers-field', className: 'tt-field tt-field-headers' },
-    el('span', { textContent: 'Credentials: egress headers as JSON (this tab only, never logged)' }),
-    input,
-    el('small', { id: 'auth-help', hidden: true }),
-    el('small', { textContent: 'Requests go straight from your browser, so the vendor API must allow CORS.' }),
-    error,
-  );
-}
-
 const card = (num, title, ...kids) => el(
   'section',
   { className: 'tt-card' },
@@ -971,11 +873,12 @@ function connectorCard() {
     '2',
     'Connector',
     runPanel.connectorNote,
+    gatewayField(),
     runPanel.folder,
     el('p', { id: 'load-summary', className: 'tt-summary', hidden: true }),
     el('div', { id: 'load-warnings', className: 'tt-note', hidden: true }),
-    gatewayField(),
-    el('div', { className: 'tt-stack' }, field('options', 'Options (connector options JSON)', true), headersField(), credentialsField()),
+    el('small', { id: 'auth-help', hidden: true }),
+    el('div', { className: 'tt-stack' }, field('options', 'Options (connector options JSON)', true), credentialsField()),
   );
 }
 
@@ -1000,10 +903,8 @@ function build() {
   renderSite();
 }
 
-const noFolder = { code: 'no-folder', message: 'Choose your connector folder' };
-
 const runSteps = {
-  isLoaded: () => !gatewayMode() && Boolean(state.connector) && !state.folderDirty,
+  isLoaded: () => false,
   savedLang: (lang) => savedLang(jobStore.get(jobConnectorId(state.job)), lang),
   savedWrite: ({ id, lang }) => savedWrite(jobStore.get(jobConnectorId(state.job)), lang, id),
   async setup() {
@@ -1022,11 +923,7 @@ const runSteps = {
     };
   },
   async load() {
-    if (!gatewayMode() && !state.pickedFiles.length) {
-      failStep('load', noFolder);
-      return { error: noFolder };
-    }
-    const res = await (gatewayMode() ? doLoadGateway() : doLoadFiles());
+    const res = await doLoadGateway();
     if (res.error || res.stale) return res;
     const { id, version } = state.connector;
     if (state.continuing && state.job && state.job.connector?.id !== id) {
@@ -1092,9 +989,7 @@ function onRunState(snap) {
 function resetConnector() {
   loadGeneration.next();
   state.connector = null;
-  state.pickedFiles = [];
   state.folderDirty = true;
-  runPanel.setMode(gatewayMode());
   runPanel.setConnectors([], '');
   runPanel.setFolderNote('');
   renderSummary();
@@ -1102,39 +997,19 @@ function resetConnector() {
   renderRun();
 }
 
-async function onGateway(pick) {
-  if (state.running || !gatewayMode() || isPlaceholder(readGatewayUrl())) return;
-  state.pickedFiles = [];
+async function onGateway(pick, { explicit = false } = {}) {
+  if (state.running) return;
+  if (!explicit && (!gatewayMode() || isPlaceholder(readGatewayUrl()))) return;
   state.folderDirty = true;
   runPanel.setFolderNote('Loading…');
   const res = await doLoadGateway(pick);
-  if (res.stale || !gatewayMode()) return;
+  if (res.stale) return;
   if (res.error) {
     state.connector = null;
     renderSummary();
     runPanel.setFolderNote(res.error.message, true);
   } else {
     runPanel.setFolderNote(`Loaded ${state.connector.id} from ${res.location}/; every Run loads it again`);
-    if (['load', 'Load'].includes(state.banner?.step)) {
-      state.banner = null;
-      renderBanner();
-    }
-  }
-  renderRun();
-}
-
-async function onFolder(files) {
-  state.pickedFiles = files;
-  state.folderDirty = true;
-  runPanel.setFolderNote('Loading…');
-  const res = await doLoadFiles();
-  if (res.stale || state.pickedFiles !== files) return;
-  if (res.error) {
-    state.connector = null;
-    renderSummary();
-    runPanel.setFolderNote(res.error.message, true);
-  } else {
-    runPanel.setFolderNote(`Loaded connector.js from ${res.location}/`);
     if (['load', 'Load'].includes(state.banner?.step)) {
       state.banner = null;
       renderBanner();
@@ -1204,7 +1079,6 @@ function start() {
     }),
     getSecrets: () => [
       token,
-      ...Object.values(readHeaders()).map(String),
       ...enteredSecrets,
     ],
   });
@@ -1224,17 +1098,15 @@ function start() {
   stubVendor = stub;
   const gateway = createGateway({
     fetch: (url, init) => window.fetch(url, init),
-    getExtraHeaders: readHeaders,
     getGatewayUrl: readGatewayUrl,
     getToken: () => token,
     stub,
     isStubEnabled: stubActive,
     log,
   });
-  local = createLocalConnectorSource();
   core = createLocalizationCore({
     fetch: daFetch,
-    publicFetch: (url, init) => local.fetch(url, (u) => window.fetch(u, init)),
+    publicFetch: (url, init) => window.fetch(url, init),
     importText: createBlobImporter({
       createObjectURL: (b) => URL.createObjectURL(b),
       revokeObjectURL: (u) => URL.revokeObjectURL(u),
@@ -1251,8 +1123,7 @@ function start() {
     onChange: onRunState,
   });
   runPanel = createRunPanel({
-    onFolder,
-    onGateway: () => onGateway(),
+    onGateway: () => onGateway(undefined, { explicit: true }),
     onGatewayConnector: (id) => onGateway(id),
     onRun: () => startRun(true),
     onContinue: () => startRun(false),
@@ -1264,10 +1135,9 @@ function start() {
   });
   state.run = runner.state;
   build();
-  runPanel.setMode(gatewayMode());
   renderRun();
   doSetup();
-  if (gatewayMode()) onGateway();
+  onGateway();
 }
 
 const sdk = await Promise.race([

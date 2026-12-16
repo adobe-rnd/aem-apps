@@ -97,42 +97,6 @@ export function siteStatusModel({ check, org, site }) {
   };
 }
 
-const HEADER_HELP = {
-  'api-key-header': (manifest) => ({
-    needsHeaders: true,
-    supported: true,
-    example: `{"${manifest.auth?.header ?? 'X-Api-Key'}": "<your key>"}`,
-  }),
-  'bearer-static': () => ({ needsHeaders: true, supported: true, example: '{"Authorization": "Bearer <token>"}' }),
-  basic: () => ({ needsHeaders: true, supported: true, example: '{"Authorization": "Basic <base64 user:password>"}' }),
-  'platform-credential': () => ({ needsHeaders: false, supported: true }),
-  'user-session': () => ({ needsHeaders: false, supported: true }),
-};
-
-export function authHelp(manifest = {}) {
-  const profile = manifest.auth?.profile;
-  const make = HEADER_HELP[profile];
-  if (make) {
-    const help = make(manifest);
-    return {
-      profile,
-      ...help,
-      text: help.needsHeaders ? `Egress headers needed: ${help.example}` : 'No egress headers needed.',
-    };
-  }
-  if (profile === 'token-exchange' || String(profile).startsWith('oauth')) {
-    return {
-      profile,
-      needsHeaders: false,
-      supported: false,
-      text: 'Not supported in this app yet. Use a token with bearer-static style headers.',
-    };
-  }
-  return {
-    profile, needsHeaders: false, supported: true, text: 'No egress headers needed.',
-  };
-}
-
 export function requiredOptions(manifest = {}) {
   const schema = manifest.options;
   if (!schema || typeof schema !== 'object') return [];
@@ -151,14 +115,6 @@ export function usesStub({ manifest = {}, matches }) {
   const hosts = manifest.egressHosts ?? [];
   return manifest.id === SAMPLE_ID && hosts.length > 0
     && hosts.every((host) => matches(`https://${host}/v1/`));
-}
-
-export function headersPrefill(manifest = {}) {
-  const { profile, header } = manifest.auth ?? {};
-  if (profile === 'api-key-header') return { [header ?? 'X-Api-Key']: '<your API key>' };
-  if (profile === 'bearer-static') return { Authorization: 'Bearer <your token>' };
-  if (profile === 'basic') return { Authorization: 'Basic <base64 of user:password>' };
-  return null;
 }
 
 export function optionsPrefill(manifest = {}) {
@@ -190,15 +146,13 @@ export function nextPrefill({ current, previous, next }) {
   return !text || text === previous ? next : current;
 }
 
-export function placeholderWarnings({ headers = {}, options = {} }) {
-  const collect = (obj, label) => Object.values(obj ?? {})
+export function placeholderWarnings({ options = {} }) {
+  return Object.values(options ?? {})
     .filter(isPlaceholder)
-    .map((v) => `Replace ${v.match(PLACEHOLDER)[0]} in ${label}`);
-  return [...collect(headers, 'Egress headers'), ...collect(options, 'Connector options')];
+    .map((v) => `Replace ${v.match(PLACEHOLDER)[0]} in Connector options`);
 }
 
 export const GATEWAY_PRESETS = [
-  { id: 'direct', label: 'None (from the browser)', url: '' },
   { id: 'dev', label: 'Dev (da-msm npm run dev)', url: 'http://localhost:8787/gateway' },
   { id: 'preview', label: 'Preview (da-msm branch)', url: 'https://<branch>-da-msm.adobeaem.workers.dev/gateway' },
   { id: 'prod', label: 'Prod', url: 'https://da-msm.adobeaem.workers.dev/gateway' },
@@ -242,26 +196,17 @@ export function gatewayAuthHelp(manifest = {}) {
 }
 
 export function manifestWarnings({
-  manifest, options, headers = {}, stubbed = false, gateway = false, credentials = {},
+  manifest, options, stubbed = false, credentials = {},
 }) {
   const warnings = [];
   const missing = requiredOptions(manifest).filter((k) => options?.[k] === undefined || options[k] === '');
   if (missing.length) warnings.push(`Required options missing from the options JSON: ${missing.join(', ')}.`);
   if (stubbed) return warnings;
-  if (gateway) {
-    const help = gatewayAuthHelp(manifest);
-    if (!help.supported) warnings.push(help.text);
-    const unset = credentialFields(manifest).filter((c) => c.required && !credentials[c.name]);
-    if (help.supported && unset.length) warnings.push(`Credentials missing: ${unset.map((c) => c.name).join(', ')}.`);
-    warnings.push(...placeholderWarnings({ headers: {}, options }));
-    return warnings;
-  }
-  const help = authHelp(manifest);
-  if (!help.supported) warnings.push(`Auth profile ${help.profile} is not supported in direct mode.`);
-  else if (help.needsHeaders && Object.keys(headers).length === 0) {
-    warnings.push(`Auth profile ${help.profile} needs egress headers, but none are set.`);
-  }
-  warnings.push(...placeholderWarnings({ headers, options }));
+  const help = gatewayAuthHelp(manifest);
+  if (!help.supported) warnings.push(help.text);
+  const unset = credentialFields(manifest).filter((c) => c.required && !credentials[c.name]);
+  if (help.supported && unset.length) warnings.push(`Credentials missing: ${unset.map((c) => c.name).join(', ')}.`);
+  warnings.push(...placeholderWarnings({ options }));
   return warnings;
 }
 

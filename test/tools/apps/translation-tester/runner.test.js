@@ -208,7 +208,7 @@ test('Continue stops at Load when the connector cannot load', async () => {
     statuses: [ready],
     overrides: {
       isLoaded: () => false,
-      load: async () => ({ error: { code: 'no-folder', message: 'Choose your connector folder' } }),
+      load: async () => ({ error: { code: 'no-gateway', message: 'Choose a gateway' } }),
     },
   });
   await runner.continueJob();
@@ -252,7 +252,7 @@ test('Retry after Languages or Submit runs Config again, so changed targets get 
   assert.equal(runner.state.phase, 'done');
 });
 
-test('Retry reloads the connector first when the folder changed since', async () => {
+test('Retry reloads the connector first when it is not loaded', async () => {
   let loaded = true;
   let attempt = 0;
   const { runner, calls } = harness({

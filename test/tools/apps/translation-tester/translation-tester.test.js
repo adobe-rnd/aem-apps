@@ -23,7 +23,6 @@ import { createStubVendor, translateHtml } from '../../../../tools/apps/translat
 import {
   ROOT, defaultTargetPath, daEditUrl, redactHeaders, isSettled, summarize, isCurrentJob,
   createGeneration,
-  createLocalConnectorSource, findConnectorFiles, LOCAL_BASE,
   createBlobImporter,
 } from '../../../../tools/apps/translation-tester/util.js';
 
@@ -46,7 +45,7 @@ function setup({ stubOn = true, fetchImpl } = {}) {
   const stub = createStubVendor({ DOMParser });
   const gateway = createGateway({
     fetch: fetchImpl ?? (async () => { throw new Error('no network'); }),
-    getExtraHeaders: () => ({ 'x-api-key': 'secret' }),
+    getGatewayUrl: () => 'http://localhost:8787/gateway',
     stub,
     isStubEnabled: () => stubOn,
     log: (kind, data) => logs.push([kind, data]),
@@ -147,72 +146,12 @@ test('merge engine returns no html when the target already matches', async () =>
   assert.equal(second.report.outcome, 'unchanged');
 });
 
-test('direct mode reports network failure with a CORS hint', async () => {
-  const env = setup({ stubOn: false });
-  const { connector } = await env.core.loadConnector('http://localhost:8090');
-  const res = await env.core.languages({
-    connector, options: { project: 'demo' }, org: 'o', site: 's',
-  });
-  assert.equal(res.error.code, 'vendor-error');
-  assert.ok(env.logs.some(([kind, d]) => kind === 'egress-failed' && /CORS/.test(d.hint)));
-});
-
-test('direct mode sends extra headers, lowercases response headers, decodes base64', async () => {
-  const seen = [];
-  const env = setup({
-    stubOn: false,
-    fetchImpl: async (url, init) => {
-      seen.push({ url, init });
-      return new Response('{"pairs":[]}', { status: 200, headers: { 'Content-Type': 'application/json' } });
-    },
-  });
-  const gateway = createGateway({
-    fetch: async (url, init) => {
-      seen.push({ url, init });
-      return new Response('ok', { headers: { 'X-Foo': 'bar' } });
-    },
-    getExtraHeaders: () => ({ 'x-api-key': 'secret' }),
-    stub: env.stub,
-    isStubEnabled: () => false,
-    log: () => {},
-  });
-  const res = await gateway.egress({
-    connector: { id: 'c' },
-    scope: {},
-    request: {
-      url: 'https://v.example.com/x', method: 'POST', headers: { a: 'b' }, body: btoa('hi'), bodyEncoding: 'base64',
-    },
-  });
-  assert.equal(res.status, 200);
-  assert.equal(res.headers['x-foo'], 'bar');
-  assert.equal(res.body, 'ok');
-  const { init } = seen.at(-1);
-  assert.equal(init.headers['x-api-key'], 'secret');
-  assert.equal(init.headers.a, 'b');
-  assert.equal(init.redirect, 'error');
-  assert.equal(new TextDecoder().decode(init.body), 'hi');
-});
-
 test('merge bundle entry applies a copy for a missing and an existing target', async () => {
   const merge = createMerge(parseHTML('<!DOCTYPE html><html><body></body></html>'));
   const created = await merge.applyCopy({ source: SRC, target: null, path: '/o/s/de/a.html' });
   assert.match(created.html, /<p>Hello/);
   const existing = await merge.applyCopy({ source: SRC, target: SRC, path: '/o/s/de/a.html' });
   assert.equal(typeof existing.report.outcome, 'string');
-});
-
-test('direct mode refuses redirects and logs the failure', async () => {
-  const logs = [];
-  const gateway = createGateway({
-    fetch: async () => { throw new TypeError('redirect mode is set to error'); },
-    getExtraHeaders: () => ({ 'x-api-key': 'secret' }),
-    stub: { matches: () => false },
-    isStubEnabled: () => false,
-    log: (kind, data) => logs.push([kind, data]),
-  });
-  const res = await gateway.egress({ connector: { id: 'c' }, scope: {}, request: { url: 'https://v.example.com/x' } });
-  assert.equal(res.error.code, 'vendor-error');
-  assert.ok(logs.some(([kind, d]) => kind === 'egress-failed' && /redirect/.test(d.hint)));
 });
 
 test('isCurrentJob matches on submissionKey only', () => {
@@ -234,16 +173,6 @@ test('createGeneration invalidates earlier generations', () => {
   assert.equal(gen.isCurrent(b), false);
 });
 
-test('local connector source serves both files and falls through otherwise', async () => {
-  const src = createLocalConnectorSource();
-  const fallback = (u) => `fb:${u}`;
-  assert.equal(src.fetch(`${LOCAL_BASE}/connector.json`, fallback), `fb:${LOCAL_BASE}/connector.json`);
-  src.set({ manifestText: JSON.stringify(MANIFEST), moduleText: 'export default {};' });
-  assert.deepEqual(await src.fetch(`${LOCAL_BASE}/connector.json`, fallback).json(), MANIFEST);
-  assert.equal(await src.fetch(`${LOCAL_BASE}/connector.js`, fallback).text(), 'export default {};');
-  assert.equal(src.fetch('https://x.test/connector.json', fallback), 'fb:https://x.test/connector.json');
-});
-
 test('blob importer makes a fresh blob url per import and revokes the previous', async () => {
   const created = [];
   const revoked = [];
@@ -258,71 +187,4 @@ test('blob importer makes a fresh blob url per import and revokes the previous',
   assert.deepEqual(await importText('a'), { url: 'blob:0' });
   assert.deepEqual(await importText('b'), { url: 'blob:1' });
   assert.deepEqual(revoked, ['blob:0']);
-});
-
-const pick = (...paths) => paths.map((webkitRelativePath) => ({
-  webkitRelativePath, name: webkitRelativePath.split(/[/\\]/).at(-1),
-}));
-
-test('findConnectorFiles prefers the top of the chosen folder', () => {
-  const files = pick(
-    'sample/connector.json',
-    'sample/connector.js',
-    'sample/dist/connector.json',
-    'sample/dist/connector.js',
-  );
-  const found = findConnectorFiles(files);
-  assert.equal(found.manifestFile, files[0]);
-  assert.equal(found.moduleFile, files[1]);
-  assert.equal(found.location, 'sample');
-});
-
-test('findConnectorFiles falls back to the dist subfolder and ignores everything else', () => {
-  const files = pick(
-    'sample/src/connector.js',
-    'sample/test/connector.json',
-    'sample/node_modules/x/connector.js',
-    'sample/dist/connector.json',
-    'sample/dist/connector.js',
-  );
-  const found = findConnectorFiles(files);
-  assert.equal(found.manifestFile, files[3]);
-  assert.equal(found.moduleFile, files[4]);
-  assert.equal(found.location, 'sample/dist');
-});
-
-test('findConnectorFiles works when the dist folder itself is chosen', () => {
-  const found = findConnectorFiles(pick('dist/connector.json', 'dist/connector.js', 'dist/connector.js.map'));
-  assert.equal(found.location, 'dist');
-});
-
-test('findConnectorFiles names the missing file and where it looked', () => {
-  const found = findConnectorFiles(pick('sample/connector.json', 'sample/dist/connector.json', 'sample/src/connector.js'));
-  assert.equal(found.error.code, 'missing-files');
-  assert.equal(
-    found.error.message,
-    'No connector.js in sample/ or sample/dist/ — run `npm run build -w connectors/sample`',
-  );
-  assert.equal(findConnectorFiles(pick('sample/dist/connector.js')).error.message.startsWith('No connector.json in'), true);
-});
-
-test('findConnectorFiles ignores files nested deeper than dist', () => {
-  const found = findConnectorFiles(pick(
-    'sample/dist/nested/connector.json',
-    'sample/dist/nested/connector.js',
-    'sample/a/b/connector.json',
-  ));
-  assert.equal(found.error.code, 'missing-files');
-});
-
-test('findConnectorFiles does not match Windows-style separators and handles no selection', () => {
-  const files = pick('sample\\dist\\connector.json', 'sample\\dist\\connector.js');
-  assert.equal(findConnectorFiles(files).error.code, 'no-folder');
-  assert.equal(findConnectorFiles([]).error.code, 'no-folder');
-  assert.equal(findConnectorFiles().error.message, 'Choose your connector folder');
-});
-
-test('findConnectorFiles asks for a build when the chosen folder is dist', () => {
-  const found = findConnectorFiles(pick('dist/connector.json'));
-  assert.match(found.error.message, /build the connector first/);
 });

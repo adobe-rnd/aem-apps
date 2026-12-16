@@ -179,11 +179,11 @@ test('progressText lists the furthest known state per language', () => {
   assert.equal(progressText({ targets: ['de'] }), 'de unknown');
 });
 
-test('the Connector note lists every saved job and asks for the folder', () => {
+test('the Connector note lists every saved job and asks to load its connector', () => {
   const jobs = [entryOf('sample', { startedAt: 1 }), entryOf('lilt', { startedAt: 2 })];
   assert.equal(
     connectorSavedNote({ jobs, formatTime: fmt }),
-    "Saved jobs: sample (T1) · lilt (T2). Choose that connector's folder to continue.",
+    'Saved jobs: sample (T1) · lilt (T2). Load that connector from the gateway to continue.',
   );
   assert.equal(connectorSavedNote({ jobs: [] }), '');
 });
