@@ -20,6 +20,7 @@ import {
   readWorkerBusy,
 } from '../../shared/hlx6.js';
 import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
+import notificationsDisabled from '../../shared/notifications.js';
 
 const WORKER_URL = 'https://publish-requests.aem-poc-lab.workers.dev';
 const CI_WORKER_URL = 'https://publish-requests-ci.aem-poc-lab.workers.dev';
@@ -187,6 +188,7 @@ export async function resolveWorkflowConfig(path, org, site, token) {
     accentColor,
     accentColorHover,
     supportContact,
+    notificationsDisabled: notificationsDisabled(config),
   };
 }
 

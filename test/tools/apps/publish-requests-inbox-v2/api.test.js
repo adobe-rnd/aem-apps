@@ -1138,6 +1138,15 @@ describe('inbox v2 and the worker contract of publish-requests-worker#41', () =>
     assert.equal(await api.getSetupGap('org', 'site', 'token'), '');
   });
 
+  it('reads notifications.disabled with the display settings', async (test) => {
+    global.window = { location: { hostname: 'da.live', search: '?env=ci' } };
+    test.after(() => { delete global.window; });
+    test.mock.method(global, 'fetch', async () => Response.json({
+      config: { 'publish-workflow-settings': { data: [{ key: 'notifications.disabled', value: 'true' }] } },
+    }));
+    assert.equal((await api.fetchDisplaySettings('org', 'site', 'token')).notificationsDisabled, true);
+  });
+
   it('adds refused recipient domains to the existing email warning', () => {
     assert.equal(api.emailWarning([]), '');
     assert.equal(api.emailWarning([{ error: 'Mail unavailable' }]), 'Some notification emails could not be sent.');
