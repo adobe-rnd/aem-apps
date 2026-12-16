@@ -127,6 +127,7 @@ export function createWorkfrontClient({
         signal: controller.signal,
         headers: {
           Authorization: `Bearer ${token}`,
+          ...(proxyOrigin ? { 'X-Workfront-Origin': origin } : {}),
           ...(writing ? { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' } : {}),
         },
         body: writing ? params : undefined,
