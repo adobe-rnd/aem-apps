@@ -39,7 +39,7 @@ export const HINTS = {
   'secret-missing': 'Store the credential under Connector → Credentials.',
   'secret-invalid': 'The stored id is not valid for this gateway. Each gateway (dev, preview, prod) has its own store: store the credential again.',
   'vendor-sign-in-required': 'The vendor refused the stored credentials. Store them again under Connector → Credentials.',
-  'backend-error': 'The gateway could not reach DA, AEM or the connector manifest. In Dev, check that `npm run dev` runs in aem-translation-connectors (it serves the connector url).',
+  'backend-error': 'The gateway could not reach DA, AEM or the connector manifest. In Dev, check that `npm run dev -w packages/sdk` runs in aem-translation-connectors (it serves the connector url).',
   'gateway-error': 'The gateway URL answered, but not as a gateway. Check that it ends with /gateway.',
   'gateway-unreachable': 'Check the gateway URL. For Dev, run `npm run dev` in da-msm.',
   'no-gateway': 'Choose a gateway (Dev, Preview or Prod), or replace <branch> in the Preview URL.',

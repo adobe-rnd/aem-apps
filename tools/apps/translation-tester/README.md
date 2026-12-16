@@ -110,7 +110,7 @@ Credential ids belong to one gateway. Dev, Preview and Prod each have their own 
 
 ### Testing an unpublished connector (Dev)
 
-1. In adobe/aem-translation-connectors, run `npm run dev` (from adobe/aem-translation-connectors#40). It builds the connectors, serves each one at `http://127.0.0.1:7431/<id>/` and prints a `connectors.dev.json`. It rebuilds on every change; `npm run dev -- <id>` serves only that connector and `npm run dev -- --port <port>` uses another port.
+1. In adobe/aem-translation-connectors, run `npm install`, then `npm run dev -w packages/sdk` from the root (adobe/aem-translation-connectors#40). It builds the connectors, serves each one at `http://127.0.0.1:7431/<id>/` and prints a `connectors.dev.json`. It rebuilds on every change; `npm run dev -w packages/sdk -- <id>` serves only that connector and `npm run dev -w packages/sdk -- --port <port>` uses another port.
 2. In da-sites/da-msm, save the printed JSON as the gitignored `connectors.dev.json` and run `npm run dev`. The gateway runs at `http://localhost:8787/gateway`. Restart it after you change `connectors.dev.json`.
 
    ```json
