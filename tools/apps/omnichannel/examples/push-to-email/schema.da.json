@@ -1,0 +1,306 @@
+{
+  "name": "channel-email",
+  "schema": {
+    "type": "object",
+    "title": "Email channel",
+    "properties": {
+      "subject": {
+        "type": "string",
+        "title": "Subject"
+      },
+      "preheader": {
+        "type": "string",
+        "title": "Preheader",
+        "x-semantic-type": "long-text"
+      },
+      "order": {
+        "type": "array",
+        "title": "Element order",
+        "items": {
+          "type": "string",
+          "title": "Element"
+        }
+      },
+      "hp-hero": {
+        "type": "array",
+        "title": "Hero",
+        "items": {
+          "$ref": "#/$defs/hp-hero"
+        }
+      },
+      "hp-stats": {
+        "type": "array",
+        "title": "Stats",
+        "items": {
+          "$ref": "#/$defs/hp-stats"
+        }
+      },
+      "hp-teaser": {
+        "type": "array",
+        "title": "Teaser",
+        "items": {
+          "$ref": "#/$defs/hp-teaser"
+        }
+      },
+      "hp-quotes": {
+        "type": "array",
+        "title": "Quotes",
+        "items": {
+          "$ref": "#/$defs/hp-quotes"
+        }
+      },
+      "hp-cta": {
+        "type": "array",
+        "title": "CTA",
+        "items": {
+          "$ref": "#/$defs/hp-cta"
+        }
+      }
+    },
+    "$defs": {
+      "hp-hero": {
+        "type": "object",
+        "title": "Hero",
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "subtitle": {
+            "type": "string",
+            "title": "Subtitle"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "x-semantic-type": "long-text"
+          },
+          "trial-note": {
+            "type": "string",
+            "title": "Trial Note"
+          },
+          "email-field-label": {
+            "type": "string",
+            "title": "Email Field Label"
+          },
+          "email-placeholder": {
+            "type": "string",
+            "title": "Email Placeholder"
+          },
+          "email-help-text": {
+            "type": "string",
+            "title": "Email Help Text"
+          },
+          "cta-button": {
+            "type": "object",
+            "title": "Link",
+            "properties": {
+              "label": {
+                "type": "string",
+                "title": "Label"
+              },
+              "url": {
+                "type": "string",
+                "title": "URL"
+              }
+            }
+          },
+          "consent-text": {
+            "type": "string",
+            "title": "Consent Text",
+            "x-semantic-type": "long-text"
+          },
+          "hero-image": {
+            "type": "string",
+            "title": "Hero Image"
+          },
+          "homepage-screenshot": {
+            "type": "string",
+            "title": "Homepage Screenshot"
+          },
+          "animation-image": {
+            "type": "string",
+            "title": "Animation Image"
+          },
+          "animation-description": {
+            "type": "string",
+            "title": "Animation Description"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "hp-stats": {
+        "type": "object",
+        "title": "Stat",
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ]
+      },
+      "hp-teaser": {
+        "type": "object",
+        "title": "Teaser",
+        "properties": {
+          "image": {
+            "type": "string",
+            "title": "Image"
+          },
+          "heading": {
+            "type": "string",
+            "title": "Heading"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "x-semantic-type": "long-text"
+          },
+          "cta": {
+            "type": "object",
+            "title": "Link",
+            "properties": {
+              "label": {
+                "type": "string",
+                "title": "Label"
+              },
+              "url": {
+                "type": "string",
+                "title": "URL"
+              }
+            }
+          }
+        },
+        "required": [
+          "heading"
+        ]
+      },
+      "hp-quotes": {
+        "type": "object",
+        "title": "Quote",
+        "properties": {
+          "logo": {
+            "type": "string",
+            "title": "Logo"
+          },
+          "stats": {
+            "type": "array",
+            "title": "Stats",
+            "items": {
+              "type": "object",
+              "title": "Stat",
+              "properties": {
+                "value": {
+                  "type": "string",
+                  "title": "Value"
+                },
+                "label": {
+                  "type": "string",
+                  "title": "Label"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ]
+            }
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote",
+            "x-semantic-type": "long-text"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "link": {
+            "type": "object",
+            "title": "Link",
+            "properties": {
+              "label": {
+                "type": "string",
+                "title": "Label"
+              },
+              "url": {
+                "type": "string",
+                "title": "URL"
+              }
+            }
+          },
+          "portrait": {
+            "type": "string",
+            "title": "Portrait"
+          }
+        },
+        "required": [
+          "quote"
+        ]
+      },
+      "hp-cta": {
+        "type": "object",
+        "title": "CTA",
+        "properties": {
+          "variant": {
+            "type": "string",
+            "title": "Variant"
+          },
+          "heading": {
+            "type": "string",
+            "title": "Heading"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "x-semantic-type": "long-text"
+          },
+          "primary-cta": {
+            "type": "object",
+            "title": "Link",
+            "properties": {
+              "label": {
+                "type": "string",
+                "title": "Label"
+              },
+              "url": {
+                "type": "string",
+                "title": "URL"
+              }
+            }
+          },
+          "secondary-cta": {
+            "type": "object",
+            "title": "Link",
+            "properties": {
+              "label": {
+                "type": "string",
+                "title": "Label"
+              },
+              "url": {
+                "type": "string",
+                "title": "URL"
+              }
+            }
+          }
+        },
+        "required": [
+          "heading"
+        ]
+      }
+    }
+  }
+}
