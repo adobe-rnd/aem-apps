@@ -11,13 +11,16 @@ This lives on the `translation-tester-app` branch, which never merges to main. I
 3. Choose the folder with the folder picker: the connector's `dist` folder (`connectors/<id>/dist`) or the connector folder itself. `connector.json` and `connector.js` are taken from the top of the chosen folder, else from its `dist/` subfolder; everything else (`src/`, `test/`, `node_modules/`) is ignored. Chrome asks to "upload"; the files stay in your browser. Picking the folder loads the connector immediately; rebuilt? Choose it again.
 4. Press **Run**.
 
+To test against a real vendor through the da-msm gateway instead, see [Real vendors](#real-vendors).
+
 Defaults: org `shsteimer`, site `da-playground`, source `en`, targets `de,fr`. Options and egress headers are prefilled from the connector manifest on load (placeholders like `<your API key>` warn until replaced). Org and Site are in 1 · Site. The job title is always "Translation test". Settings and saved jobs persist in localStorage. Extra egress headers (vendor secrets) live in sessionStorage only and are never logged.
 
 ## The Run flow
 
-- **Run** starts a new job for the loaded connector and asks before replacing a saved one. It stops at the first failing stage, shows the error with its hint and offers **Retry from here**.
+- **Run** starts a new job for the loaded connector and asks before replacing a saved one. It stops at the first failing stage, shows the error with its hint and offers **Retry from here**. A retry at Languages or Submit starts at Config, so changed targets get their rows.
 - **Setup**: checks the two sample files and creates the missing ones (never overwrites); it never creates the DNT config.
-- **Load**: reads the connector from the chosen folder. No folder, or no `connector.json`/`connector.js` in the folder or its `dist/`, stops with a message naming what was searched.
+- **Load**: reads the connector from the chosen folder, or with a gateway from the gateway's connector list. No folder, or no `connector.json`/`connector.js` in the folder or its `dist/`, stops with a message naming what was searched.
+- **Config**: with a gateway only (skipped otherwise, and for the stub vendor). Adds the rows the gateway checks, if missing, and checks that the required credentials are stored (see Real vendors).
 - **Languages**: the source language and every target must be among the connector's `languages` pairs, otherwise the run stops here.
 - **Submit**: copies the sources and submits.
 - **Status**: polls every 30 s for as long as the tab is open, until every item is ready, failed or cancelled; **Stop** ends it. Each target language is fetched, and its pages written, as soon as all its items are ready.
@@ -60,7 +63,7 @@ Vendor jobs can take hours or days. After each step the app saves the job in loc
 
 - On open, with no connector loaded, 2 · Connector shows: "Saved jobs: <id> (<date>) · … Choose that connector's folder to continue."
 - Once the loaded connector has a saved job, 3 · Run shows "Saved job for <id> from <date> · <per-language status>" with **Continue** and **Discard**.
-- Files are not saved, so choose the connector folder again after every reload. Egress headers are kept for this tab only: re-enter them if the connector needs them (not needed for the sample connector).
+- Files are not saved, so choose the connector folder again after every reload. With a gateway, the connector loads from the gateway list when the page opens. Egress headers are kept for this tab only: re-enter them if the connector needs them (not needed for the sample connector).
 - **Continue** restores that job's org, site and languages, reloads the connector and resumes polling at Status. 3 · Run shows the results table of the saved job as soon as its connector is loaded.
 - A resume skips languages already fetched and written, and items already written, so nothing is written twice. Items whose write failed, and languages not yet fully written, are fetched and written again.
 - **Run** asks before replacing the connector's saved job with a new one.
@@ -91,15 +94,39 @@ Egress goes directly from the browser (`fetch` with the connector's request plus
 
 ### With a gateway
 
-The tester uses the core's gateway client (`createGatewayClient` in `tools/localization-core`):
+The tester uses the core's gateway client (`createGatewayClient` and `loadGatewayConnector` in `tools/localization-core`):
 
 - The connector comes from the gateway's `GET <gateway>/connectors` list, not from a folder. **Load from gateway** reads the list; with two or more connectors a picker shows them. An `{ version, integrity }` entry loads from jsDelivr at that version and must match the integrity. A `{ version, url }` entry (da-msm dev mode) loads from that folder without the browser cache. Every Run, Continue and Retry loads it again, so a rebuild applies on the next run.
-- Every egress is posted to `<gateway>/egress` as `{ connector: { id, version }, scope: { org, site, locations }, request }`. The egress headers field is hidden.
+- Every egress is posted to `<gateway>/egress` as `{ connector: { id, version }, scope: { org, site, locations }, request }`, without credentials. The egress headers field is hidden.
 - The DA token goes as `Authorization` to an `https` gateway and to `http://localhost`, `127.0.0.1` and `[::1]`. The gateway uses it to check your access to the site.
-- The **Config** stage adds a `connectors` row for the connector to `/.da/loc/config/translation.json` and a `locations` row per target folder to `/.da/loc/config/locations.json`, when they are missing.
-- Credentials: the gateway adds them from its own store; the tester does not send any. The tester cannot store them yet: store each one with `POST <gateway>/credentials` and add the returned id as a `{ connector, field, id }` row to the `credentials` sheet of `translation.json`.
-- A gateway error (`{ error, message }`) is returned to the connector with that code, for example `scope-invalid` or `secret-missing`. An unreachable gateway is a `vendor-error` with a hint in the log.
-- The browser must allow an `https://da.live` page to call `http://localhost` (Chrome and Firefox do).
+- The **Config** stage adds, when missing, a `connectors` row `{ id }` to `/.da/loc/config/translation.json` and a `locations` row `{ path, source }` per target folder to `/.da/loc/config/locations.json`. It only appends rows; it creates a file that does not exist. A `use` row in `translation.json` makes it edit that other site's `translation.json` instead. Use a test site: these are the site's real translation configs.
+- A gateway error (`{ error, message }`) is returned to the connector with that code, for example `scope-invalid` or `secret-missing`, and shown with a hint. An unreachable gateway is a `vendor-error` with a hint in the log.
+- The browser must allow an `https://da.live` page to call `http://localhost` (Chrome and Firefox do; Chrome may ask for local network access once).
+
+### Credentials
+
+With a gateway, **Credentials** (in 2 · Connector) lists each `auth.credentials` field of the manifest with its status from `GET <gateway>/credential-health`: stored, not stored, or invalid for this gateway.
+
+- **Store** sends the value once with `POST <gateway>/credentials` (with `replaces` when one is stored) and writes the returned id as a `{ connector, field, id }` row to the `credentials` sheet of `translation.json`. The value is not kept in the tester and never logged.
+- **Remove** deletes it with `DELETE <gateway>/credentials/{id}` and drops the row.
+- Storing and removing need write access on `translation.json` of the site (or of its `use` site).
+- Config fails with `secret-missing` or `secret-invalid` while a required credential is not stored.
+
+Credential ids belong to one gateway. Dev, Preview and Prod each have their own store, but they share the site's `translation.json`. An id stored through Dev reads as invalid through Prod. Store the credential again after you change the gateway (the tester then stores a new one without `replaces`), or use a separate test site per gateway.
+
+### Testing an unpublished connector (Dev)
+
+1. In da-sites/da-msm: `npm run dev`. The gateway runs at `http://localhost:8787/gateway`.
+2. In adobe/aem-translation-connectors: `npm run build -w connectors/<id>`, then serve the build: `npx serve --cors -l 3000 connectors/<id>/dist`.
+3. In da-msm, create the gitignored `connectors.dev.json` and restart `npm run dev`:
+
+   ```json
+   { "<id>": { "version": "1.0.0", "url": "http://localhost:3000/" } }
+   ```
+
+4. In the tester, choose Gateway **Dev**, pick the connector, store its credentials, and press **Run**.
+
+Build again after each change; the next Run uses it. With the static server down, the gateway answers `502 backend-error`.
 
 ## Merge bundle
 
