@@ -72,6 +72,12 @@ test('toJSON returns a copy that later calls do not change', async () => {
   ['submissions but no connector', (r) => ({ ...r, connector: undefined })],
   ['submissions sent with another connector', (r) => ({ ...r, connector: { id: 'other', version: '1.0.0' } })],
   ['a null intent item', (r) => ({ ...r, intent: { ...r.intent, items: [null] } })],
+  ['submitted items but no submissions', (r) => ({ ...r, submissions: [] })],
+  ['a submission for a source it did not plan', (r) => ({ ...r, submissions: r.submissions.map((s, i) => (i ? s : { ...s, sources: ['/en/x.html'] })) })],
+  ['a submission for a language it did not plan', (r) => ({ ...r, submissions: r.submissions.map((s) => ({ ...s, targets: ['fr'] })) })],
+  ['one source in two submissions', (r) => ({ ...r, submissions: [...r.submissions, { ...r.submissions[0], key: 'again' }] })],
+  ['a plan that does not match its intent', (r) => ({ ...r, intent: { ...r.intent, items: [...r.intent.items].reverse() } })],
+  ['a job state its items do not have', (r) => ({ ...r, state: 'done' })],
 ].forEach(([name, change]) => {
   test(`getJob refuses a record with ${name} as invalid-job`, async () => {
     const { env, record } = await saved();
