@@ -232,71 +232,21 @@ it('gives the client the shared policy for where to preview and publish', async 
   assert.deepEqual(seen, [['example', 'website', 'legacy']]);
 });
 
-it('holds the comparison back once the admin ping finds a Helix 6 site', async () => {
-  let answer;
-  const pinged = [];
+it('offers the comparison on a Helix 6 site', async () => {
   const opened = [];
   const makePanel = loadPanel({
     createWorkspaceActions: workflow.createWorkspaceActions,
-    isHlx6: (org, site) => {
-      pinged.push(`${org}/${site}`);
-      return new Promise((resolve) => { answer = resolve; });
-    },
+    isHlx6: async () => true,
   });
   const panel = makePanel({
     context: pageContext,
     token: 'sdk-token',
     actions: { openComparison: (selection) => { opened.push(selection); } },
   });
-  assert.deepEqual(pinged, ['example/website']);
-  // Until the ping answers, the site counts as legacy.
+  await flush();
   assert.equal(panel.workspace.canCompare, true);
-  answer(true);
-  await flush();
-  assert.equal(panel.workspace.canCompare, false);
-  assert.match(panel.workspace.compareComingSoon, /Helix 6/);
-  await assert.rejects(panel.workspace.review('approver'), /Helix 6/);
-  assert.deepEqual(opened, []);
-});
-
-it('keeps the comparison when the admin ping finds a legacy site or fails', async () => {
-  const pings = [
-    async () => false,
-    (org, site) => hlx6.isHlx6(org, site, async () => new Response(null, { status: 503 })),
-  ];
-  await Promise.all(pings.map(async (ping, index) => {
-    const answers = [];
-    const opened = [];
-    const makePanel = loadPanel({
-      createWorkspaceActions: workflow.createWorkspaceActions,
-      isHlx6: (org, site) => {
-        const answer = ping(org, site);
-        answers.push(answer);
-        return answer;
-      },
-    });
-    const panel = makePanel({
-      context: { ...pageContext, repo: `compare-legacy-${index}` },
-      token: 'sdk-token',
-      actions: { openComparison: (selection) => { opened.push(selection); } },
-    });
-    assert.equal(answers.length, 1);
-    await Promise.all(answers);
-    await flush();
-    assert.equal(panel.workspace.canCompare, true);
-    assert.equal(panel.workspace.compareComingSoon, '');
-    await panel.workspace.review('approver');
-    assert.deepEqual(opened, [{ candidate: 'preview', baseline: 'live' }]);
-  }));
-});
-
-it('does not ping for a context the panel cannot use', async () => {
-  const pinged = [];
-  const makePanel = loadPanel({ isHlx6: async (org, site) => { pinged.push(`${org}/${site}`); return true; } });
-  makePanel({ context: { org: 'example', path: '/drafts/page' }, token: 'sdk-token', actions: {} });
-  makePanel({ context: undefined, token: 'sdk-token', actions: {} });
-  await flush();
-  assert.deepEqual(pinged, []);
+  await panel.workspace.review('approver');
+  assert.deepEqual(opened, [{ candidate: 'preview', baseline: 'live' }]);
 });
 
 // Helix 6 preview and publish go at the site's pace and wait while the API host

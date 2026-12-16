@@ -16,7 +16,7 @@
 /* eslint-disable no-underscore-dangle, import/no-unresolved */
 import { LitElement, html, nothing } from 'da-lit';
 import {
-  normalizeContext, deriveView, pageLinks, sameRequest, setupUrl, emailWarning, pageStatusDiffUrl,
+  normalizeContext, deriveView, pageLinks, sameRequest, setupUrl, emailWarning,
   deliveryContext,
 } from './workflow.js';
 
@@ -116,6 +116,10 @@ class RequestForPublish extends LitElement {
 
   get state() { return deriveView(this.page, this._data); }
 
+  get notificationsOff() { return this._data?.settings?.notificationsDisabled === true; }
+
+  get ccLabel() { return this.notificationsOff ? 'CC' : 'Also notified'; }
+
   get disabled() { return !!this._busy || !!this._loading || !!this._reviewing; }
 
   async reviewChanges() {
@@ -156,8 +160,6 @@ class RequestForPublish extends LitElement {
       const previous = this.state.request;
       this._data = data;
       if (data?.backend) this._backend = data.backend;
-      // A site the worker names Helix 6 compares through Page Status, whatever the page's ping.
-      if (this.workspace?.forBackend) this.workspace = this.workspace.forBackend(data?.backend);
       if (previous && !this.state.request && !this._notice && !this._receipt) {
         this._notice = { text: 'This request is no longer pending. It has been approved, rejected or withdrawn.' };
       }
@@ -222,7 +224,7 @@ class RequestForPublish extends LitElement {
       reject: 'Request rejected.',
       approve: final
         ? 'Published. The publish request is complete.'
-        : `Step approved. The reviewers for ${next?.title || 'the next step'} have been notified.`,
+        : `Step approved. The reviewers for ${next?.title || 'the next step'} ${this.notificationsOff ? 'can now review this page' : 'have been notified'}.`,
       complete: 'The publish request is now complete.',
     };
     this._busy = 'Working…';
@@ -279,7 +281,9 @@ class RequestForPublish extends LitElement {
         <textarea id="reason" rows="3" required .value=${this._reason}
           aria-describedby="reason-hint field-error" aria-invalid=${this._fieldError ? 'true' : 'false'}
           ?disabled=${this.disabled} @input=${(e) => { this._reason = e.target.value; }}></textarea>
-        <p id="reason-hint" class="hint">The requester will receive this reason.</p>
+        <p id="reason-hint" class="hint">${this.notificationsOff
+    ? "Email notifications are off for this site, so the requester won't see this reason. Let them know directly."
+    : 'The requester will receive this reason.'}</p>
       ` : html`<p>This removes your pending request. You can request approval again later.</p>`}
       ${this.renderFieldError()}
       <div class="actions">
@@ -296,7 +300,9 @@ class RequestForPublish extends LitElement {
   renderReceipt() {
     const links = pageLinks(this.linkPage);
     const canRetry = sameRequest(this.state.request, this._receipt);
-    let nextStep = 'The request is no longer pending. Notification delivery could not be confirmed.';
+    let nextStep = this.notificationsOff
+      ? 'The request is no longer pending.'
+      : 'The request is no longer pending. Notification delivery could not be confirmed.';
     if (this._error) nextStep = 'Request status could not be checked. Refresh before taking another action.';
     if (canRetry) nextStep = 'The page was published. Retry only the request update; this will not publish again.';
     return html`<section class="receipt" role="status">
@@ -311,28 +317,15 @@ class RequestForPublish extends LitElement {
     const links = pageLinks(this.linkPage, new URLSearchParams(window.location.search).get('env'));
     const { view } = this.state;
     const native = this.workspace?.canCompare && !this.page.file;
-    // The editor could compare, but this site can't yet (comparisonComingSoon): until it can,
-    // Review changes is a plain link to the Page Status diff of the preview with live.
-    const pageStatus = !this.page.file && !!this.workspace?.compareComingSoon;
     let hint = 'Comparison is not available in this editor. Open the preview and live page to compare.';
     if (native) hint = `Compare the current ${view === 'approver' ? 'preview' : 'document'} with the live page.`;
-    if (pageStatus) {
-      // Page Status reads through admin.hlx.page: AEM Sidekick sign-in, no IMS group roles.
-      const caveat = 'It signs in with the AEM Sidekick extension and may refuse access when your role on this site comes only from a group.';
-      const compares = 'Optional. Opens AEM Page Status in a new tab, which compares the last preview with the live page';
-      // Before submission, the preview can lag the document.
-      hint = view === 'request'
-        ? `${compares}, so unsaved or unpreviewed edits aren't included. ${caveat}`
-        : `${compares}. ${caveat}`;
-    }
     if (this.page.file) hint = 'Open the preview and live file to compare.';
     return html`<div class="review-links">
       ${native ? html`<button class="review-link" ?disabled=${this.disabled}
         @click=${this.reviewChanges}>${this._reviewing ? 'Opening comparison…' : 'Review changes'}</button>` : nothing}
-      ${pageStatus ? html`<a class="review-link" href=${pageStatusDiffUrl(this.page)} target="_blank" rel="noopener noreferrer" aria-describedby="review-hint">Compare last preview with live <span aria-hidden="true">↗</span></a>` : nothing}
       <a href=${links.preview} target="_blank" rel="noopener noreferrer">Open preview <span aria-hidden="true">↗</span></a>
       ${!native ? html`<a href=${links.live} target="_blank" rel="noopener noreferrer">Open live page</a>` : nothing}
-      <p class="hint" id="review-hint">${hint}</p>
+      <p class="hint">${hint}</p>
     </div>`;
   }
 
@@ -379,20 +372,20 @@ class RequestForPublish extends LitElement {
     }
     if (step.state === 'upcoming' || !state.request) {
       return html`${peopleList('Approvers', step.approvers)}
-        ${peopleList('Also notified', step.cc)}`;
+        ${peopleList(this.ccLabel, step.cc)}`;
     }
     if (this._confirmation) return this.renderConfirmation();
     const approveInline = state.canApprove;
     const actionable = approveInline || state.canApprove || state.canWithdraw;
     return html`
       ${peopleList('Approvers', step.approvers)}
-      ${peopleList('Also notified', step.cc)}
+      ${peopleList(this.ccLabel, step.cc)}
       ${state.request.comment ? html`<div class="detail"><span class="label">Request note</span><p class="note">${state.request.comment}</p></div>` : nothing}
       ${this.renderLinks()}
       ${actionable ? html`<div class="decision-actions">
         ${approveInline ? html`<button class="primary" ?disabled=${this.disabled} @click=${() => this.act('approve')}>${state.request?.isFinal === true ? 'Approve & publish' : 'Approve'}</button>` : nothing}
         ${state.canApprove ? html`<button class="quiet" data-action="reject" ?disabled=${this.disabled} @click=${() => this.confirm('reject')}>Reject…</button>` : nothing}
-        ${state.canWithdraw ? html`<button class="quiet" ?disabled=${this.disabled} @click=${() => this.act('resend')}>Resend notification</button>
+        ${state.canWithdraw ? html`${this.notificationsOff ? nothing : html`<button class="quiet" ?disabled=${this.disabled} @click=${() => this.act('resend')}>Resend notification</button>`}
           <button class="quiet" data-action="withdraw" ?disabled=${this.disabled} @click=${() => this.confirm('withdraw')}>Withdraw…</button>` : nothing}
       </div>` : nothing}`;
   }

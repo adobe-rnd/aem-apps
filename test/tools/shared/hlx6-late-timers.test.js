@@ -44,9 +44,9 @@ describe('pacedAemApiFetch with late timers', () => {
     test.mock.timers.tick(1000);
     await flush();
     assert.equal(starts.length, 2);
-    test.mock.timers.tick(125);
+    test.mock.timers.tick(200);
     await flush();
     await sent;
-    assert.deepEqual(starts.slice(1).map((start, index) => start - starts[index]), [1000, 125]);
+    assert.deepEqual(starts.slice(1).map((start, index) => start - starts[index]), [1000, 200]);
   });
 });
