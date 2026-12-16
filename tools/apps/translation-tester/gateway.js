@@ -23,11 +23,21 @@ function toBody(request) {
   return request.body;
 }
 
+const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
+
+export function sendsToken(url) {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === 'https:' || (protocol === 'http:' && LOOPBACK.includes(hostname));
+  } catch {
+    return false;
+  }
+}
+
 export default function createGateway({
   fetch,
   getExtraHeaders,
   getGatewayUrl = () => '',
-  getCredentials = () => ({}),
   getToken = () => '',
   stub,
   isStubEnabled,
@@ -36,15 +46,13 @@ export default function createGateway({
   async function viaGateway(base, { connector, scope, request }, durationMs) {
     const url = `${base.replace(/\/+$/, '')}/egress`;
     const headers = { 'content-type': 'application/json' };
-    if (url.startsWith('https://')) headers.authorization = `Bearer ${getToken()}`;
+    if (sendsToken(url)) headers.authorization = `Bearer ${getToken()}`;
     let resp;
     try {
       resp = await fetch(url, {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-          connector, scope, request, credentials: getCredentials(),
-        }),
+        body: JSON.stringify({ connector, scope, request }),
       });
     } catch (e) {
       log('egress-failed', {
@@ -52,7 +60,7 @@ export default function createGateway({
         url: request.url,
         message: e.message,
         durationMs: durationMs(),
-        hint: 'the gateway could not be reached: check the gateway URL and that the dev gateway is running',
+        hint: 'the gateway could not be reached: check the gateway URL and, for Dev, that `npm run dev` runs in da-msm',
       });
       return { error: { code: 'vendor-error', message: e.message } };
     }

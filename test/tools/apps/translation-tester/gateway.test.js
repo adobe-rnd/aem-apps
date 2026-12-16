@@ -25,7 +25,7 @@ const msg = {
   },
 };
 
-function make({ url = 'http://localhost:8787', respond, credentials = { userSecret: 's3cret' } } = {}) {
+function make({ url = 'http://localhost:8787/gateway', respond } = {}) {
   const calls = [];
   const logs = [];
   const gateway = createGateway({
@@ -35,7 +35,6 @@ function make({ url = 'http://localhost:8787', respond, credentials = { userSecr
     },
     getExtraHeaders: () => ({ 'x-direct': 'no' }),
     getGatewayUrl: () => url,
-    getCredentials: () => credentials,
     getToken: () => 'ims-token',
     stub: { matches: () => false },
     isStubEnabled: () => false,
@@ -44,23 +43,31 @@ function make({ url = 'http://localhost:8787', respond, credentials = { userSecr
   return { gateway, calls, logs };
 }
 
-test('gateway mode posts the egress envelope with the credentials to <gateway>/egress', async () => {
-  const { gateway, calls } = make({ url: 'http://localhost:8787/' });
+test('gateway mode posts the egress envelope without credentials to <gateway>/egress', async () => {
+  const { gateway, calls } = make({ url: 'http://localhost:8787/gateway/' });
   const res = await gateway.egress(msg);
   assert.deepEqual(res, { status: 201, headers: { x: 'y' }, body: 'ok' });
-  assert.equal(calls[0].url, 'http://localhost:8787/egress');
+  assert.equal(calls[0].url, 'http://localhost:8787/gateway/egress');
   assert.equal(calls[0].init.method, 'POST');
   assert.equal(calls[0].init.headers['content-type'], 'application/json');
-  assert.deepEqual(JSON.parse(calls[0].init.body), { ...msg, credentials: { userSecret: 's3cret' } });
+  assert.deepEqual(JSON.parse(calls[0].init.body), msg);
 });
 
-test('gateway mode sends the DA token only to an https gateway', async () => {
-  const local = make();
-  await local.gateway.egress(msg);
-  assert.equal(local.calls[0].init.headers.authorization, undefined);
-  const stage = make({ url: 'https://da-msm-stage.example.workers.dev' });
-  await stage.gateway.egress(msg);
-  assert.equal(stage.calls[0].init.headers.authorization, 'Bearer ims-token');
+test('gateway mode sends the DA token to https and loopback gateways only', async () => {
+  const urls = [
+    'https://da-msm.adobeaem.workers.dev/gateway',
+    'http://localhost:8787/gateway',
+    'http://127.0.0.1:8787/gateway',
+    'http://[::1]:8787/gateway',
+  ];
+  await Promise.all(urls.map(async (url) => {
+    const { gateway, calls } = make({ url });
+    await gateway.egress(msg);
+    assert.equal(calls[0].init.headers.authorization, 'Bearer ims-token', url);
+  }));
+  const other = make({ url: 'http://gateway.example.com/gateway' });
+  await other.gateway.egress(msg);
+  assert.equal(other.calls[0].init.headers.authorization, undefined);
 });
 
 test('gateway mode does not add the direct-mode headers', async () => {
@@ -92,12 +99,11 @@ test('a gateway answer that is not the gateway shape is a vendor-error', async (
   assert.match(res.error.message, /502/);
 });
 
-test('an unreachable gateway is a vendor-error with a hint, and credentials are never logged', async () => {
+test('an unreachable gateway is a vendor-error with a hint', async () => {
   const { gateway, logs } = make({ respond: () => { throw new TypeError('Failed to fetch'); } });
   const res = await gateway.egress(msg);
   assert.equal(res.error.code, 'vendor-error');
   assert.ok(logs.some(([kind, d]) => kind === 'egress-failed' && /gateway/.test(d.hint)));
-  assert.doesNotMatch(JSON.stringify(logs), /s3cret/);
 });
 
 test('without a gateway URL the direct mode is used', async () => {
