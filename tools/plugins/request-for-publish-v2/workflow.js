@@ -604,10 +604,10 @@ export function withoutRequest(data, path) {
 }
 
 /**
- * The page data after a clean withdraw, resend or reject, without reading it again: a
- * withdraw or reject removed the page's pending row, a resend changed nothing. `null` when
- * the page must be re-read: any other action, an unconfirmed result, or `emailErrors`, since
- * an email can fail after the row was written or deleted.
+ * The page data after a clean withdraw, resend or reject, shown at once while the panel
+ * re-reads the page: a withdraw or reject removed the page's pending row, a resend changed
+ * nothing. `null` when the view waits for that re-read: any other action, an unconfirmed
+ * result, or `emailErrors`, since an email can fail after the row was written or deleted.
  */
 export function settledLocally(action, data, path, result) {
   if (!data || result?.success !== true) return null;

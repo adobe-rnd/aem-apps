@@ -299,13 +299,9 @@ class RequestForPublish extends LitElement {
       if (epoch === this._epoch) {
         this._busy = undefined;
         loader.invalidate(context);
-        // A clean withdraw, resend or reject is known without reading the page again.
-        if (settled) {
-          this._data = settled;
-          this._loadedAt = Date.now();
-        } else {
-          await this.refresh({ force: true });
-        }
+        // A clean withdraw, resend or reject shows at once; the re-read below confirms it.
+        if (settled) this._data = settled;
+        await this.refresh({ force: true });
       }
     }
   }
