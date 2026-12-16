@@ -25,7 +25,7 @@ const el = (tag, props = {}, ...kids) => {
 };
 
 export default function createRunPanel({
-  onFolder, onRun, onContinue, onStop, onDiscard,
+  onFolder, onGateway, onRun, onContinue, onStop, onDiscard,
 }) {
   const input = el('input', {
     id: 'connector-folder', type: 'file', multiple: true, hidden: true,
@@ -41,6 +41,7 @@ export default function createRunPanel({
     id, type: 'button', textContent: text, onclick: fn, className,
   });
   const choose = button('Choose dist folder…', () => input.click(), 'choose-folder');
+  const fromGateway = button('Load from dev gateway', () => onGateway(), 'load-gateway');
   const run = button('Run', onRun, 'run', 'tt-primary');
   const stop = button('Stop', onStop, 'stop');
   const resume = button('Continue', onContinue, 'continue');
@@ -54,7 +55,7 @@ export default function createRunPanel({
   const folder = el(
     'div',
     { className: 'tt-folder' },
-    el('div', { className: 'tt-controls' }, choose, input, el('small', { textContent: BUILD_HINT })),
+    el('div', { className: 'tt-controls' }, choose, fromGateway, input, el('small', { textContent: BUILD_HINT })),
     note,
   );
 

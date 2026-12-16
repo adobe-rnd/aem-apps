@@ -82,6 +82,7 @@ With a **Gateway URL** set, every egress is posted to `<gateway>/egress` as `{ c
 - The DA token is sent as `Authorization` only to an `https` gateway, never to `http://localhost`.
 - A gateway error (`{ error, message }`) is returned to the connector with that code, for example `egress-denied` or `secret-missing`. An unreachable gateway is a `vendor-error` with a hint in the log.
 - The Gateway URL is kept in localStorage.
+- **Load from dev gateway** loads `connector.json` and `connector.js` from `<gateway>/connector/` instead of a folder. Every Run, Continue, and Retry loads them again, so the latest build the dev gateway made is used without picking a folder after each reload. The browser must allow an `https://da.live` page to call `http://localhost` (Chrome and Firefox do).
 
 ## Merge bundle
 

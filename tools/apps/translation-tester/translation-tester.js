@@ -37,7 +37,7 @@ import {
 } from './flow.js';
 import {
   defaultTargetPath, parseJson, parseList, isCurrentJob, createGeneration,
-  createLocalConnectorSource, findConnectorFiles, LOCAL_BASE,
+  createLocalConnectorSource, findConnectorFiles, LOCAL_BASE, fetchGatewayConnector,
 } from './util.js';
 
 const SETTINGS_KEY = 'translation-tester:settings:v2';
@@ -72,6 +72,7 @@ const state = {
   fetched: {},
   pickedFiles: [],
   folderDirty: true,
+  source: 'folder',
   continuing: false,
   running: false,
   run: null,
@@ -387,6 +388,19 @@ async function doLoadFiles() {
   if (res.error) return res;
   state.folderDirty = false;
   return { ...res, location: found.location };
+}
+
+async function doLoadGateway() {
+  const found = await fetchGatewayConnector((u, init) => window.fetch(u, init), readGatewayUrl());
+  if (found.error) {
+    failStep('load', found.error);
+    return found;
+  }
+  local.set(found);
+  const res = await loadFrom(LOCAL_BASE);
+  if (res.error) return res;
+  state.folderDirty = false;
+  return { ...res, location: `${readGatewayUrl()}/connector` };
 }
 
 async function doLanguages() {
@@ -766,7 +780,7 @@ function build() {
 const noFolder = { code: 'no-folder', message: 'Choose your connector folder' };
 
 const runSteps = {
-  isLoaded: () => Boolean(state.connector) && !state.folderDirty,
+  isLoaded: () => state.source !== 'gateway' && Boolean(state.connector) && !state.folderDirty,
   savedLang: (lang) => savedLang(jobStore.get(jobConnectorId(state.job)), lang),
   savedWrite: ({ id, lang }) => savedWrite(jobStore.get(jobConnectorId(state.job)), lang, id),
   async setup() {
@@ -785,11 +799,11 @@ const runSteps = {
     };
   },
   async load() {
-    if (!state.pickedFiles.length) {
+    if (state.source !== 'gateway' && !state.pickedFiles.length) {
       failStep('load', noFolder);
       return { error: noFolder };
     }
-    const res = await doLoadFiles();
+    const res = await (state.source === 'gateway' ? doLoadGateway() : doLoadFiles());
     if (res.error) return res;
     const { id, version } = state.connector;
     if (state.continuing && state.job && state.job.connector?.id !== id) {
@@ -850,8 +864,30 @@ function onRunState(snap) {
   ['org', 'site'].forEach((id) => { $(id).disabled = state.running; });
 }
 
+async function onGateway() {
+  state.source = 'gateway';
+  state.pickedFiles = [];
+  state.folderDirty = true;
+  runPanel.setFolderNote('Loading…');
+  const res = await doLoadGateway();
+  if (state.source !== 'gateway') return;
+  if (res.error) {
+    state.connector = null;
+    renderSummary();
+    runPanel.setFolderNote(res.error.message, true);
+  } else {
+    runPanel.setFolderNote(`Loaded from ${res.location}; every Run loads the latest build`);
+    if (['load', 'Load'].includes(state.banner?.step)) {
+      state.banner = null;
+      renderBanner();
+    }
+  }
+  renderRun();
+}
+
 async function onFolder(files) {
   state.pickedFiles = files;
+  state.source = 'folder';
   state.folderDirty = true;
   runPanel.setFolderNote('Loading…');
   const res = await doLoadFiles();
@@ -979,6 +1015,7 @@ function start() {
   });
   runPanel = createRunPanel({
     onFolder,
+    onGateway,
     onRun: () => startRun(true),
     onContinue: () => startRun(false),
     onStop: stopRun,

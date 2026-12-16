@@ -124,3 +124,24 @@ export function createLocalConnectorSource() {
     },
   };
 }
+
+export async function fetchGatewayConnector(fetch, gatewayUrl) {
+  const base = String(gatewayUrl ?? '').trim().replace(/\/+$/, '');
+  if (!base) return { error: { code: 'no-gateway', message: 'Set the Gateway URL to load the connector from the dev gateway' } };
+  const read = async (name) => {
+    const url = `${base}/connector/${name}`;
+    let resp;
+    try {
+      resp = await fetch(url, { cache: 'no-store' });
+    } catch (e) {
+      return { error: { code: 'missing-files', message: `Could not reach ${url} (${e.message}). Is the dev gateway running?` } };
+    }
+    if (!resp.ok) return { error: { code: 'missing-files', message: `${url} returned ${resp.status}` } };
+    return { text: await resp.text() };
+  };
+  const manifest = await read('connector.json');
+  if (manifest.error) return manifest;
+  const module = await read('connector.js');
+  if (module.error) return module;
+  return { manifestText: manifest.text, moduleText: module.text };
+}

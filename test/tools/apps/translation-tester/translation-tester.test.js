@@ -23,7 +23,7 @@ import { createStubVendor, translateHtml } from '../../../../tools/apps/translat
 import {
   ROOT, defaultTargetPath, daEditUrl, redactHeaders, isSettled, summarize, isCurrentJob,
   createGeneration,
-  createLocalConnectorSource, findConnectorFiles, LOCAL_BASE,
+  createLocalConnectorSource, findConnectorFiles, LOCAL_BASE, fetchGatewayConnector,
 } from '../../../../tools/apps/translation-tester/util.js';
 
 const SRC = '<body><header></header><main><div><p>Hello <code translate="no">npm i</code></p></div></main><footer></footer></body>';
@@ -329,4 +329,28 @@ test('findConnectorFiles does not match Windows-style separators and handles no 
 test('findConnectorFiles asks for a build when the chosen folder is dist', () => {
   const found = findConnectorFiles(pick('dist/connector.json'));
   assert.match(found.error.message, /build the connector first/);
+});
+
+test('fetchGatewayConnector reads the served bundle without the browser cache', async () => {
+  const seen = [];
+  const fetch = async (url, init) => {
+    seen.push([url, init?.cache]);
+    return new Response(url.endsWith('.json') ? '{"id":"x"}' : 'export default {}', { status: 200 });
+  };
+  const res = await fetchGatewayConnector(fetch, 'http://localhost:8787/');
+  assert.deepEqual(res, { manifestText: '{"id":"x"}', moduleText: 'export default {}' });
+  assert.deepEqual(seen, [
+    ['http://localhost:8787/connector/connector.json', 'no-store'],
+    ['http://localhost:8787/connector/connector.js', 'no-store'],
+  ]);
+});
+
+test('fetchGatewayConnector names a missing gateway, a bad status and a network failure', async () => {
+  assert.equal((await fetchGatewayConnector(async () => {}, '')).error.code, 'no-gateway');
+  const bad = await fetchGatewayConnector(async () => new Response('', { status: 404 }), 'http://localhost:8787');
+  assert.equal(bad.error.code, 'missing-files');
+  assert.match(bad.error.message, /404/);
+  const down = await fetchGatewayConnector(async () => { throw new TypeError('Failed to fetch'); }, 'http://localhost:8787');
+  assert.equal(down.error.code, 'missing-files');
+  assert.match(down.error.message, /dev gateway/);
 });
