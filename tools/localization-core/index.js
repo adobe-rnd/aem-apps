@@ -60,7 +60,7 @@ function inSequence(list, fn) {
     if (done.error) return done;
     const result = await fn(entry, i);
     return result.error
-      ? { ...done, error: result.error }
+      ? { ...done, error: result.error, partial: result.partial }
       : { ...done, results: [...done.results, result] };
   }, Promise.resolve({ results: [] }));
 }
@@ -112,6 +112,69 @@ export default function createLocalizationCore(deps) {
     : fail('vendor-error', `connector ${method} returned items that are not an array`));
 
   const nextState = (batch, result) => ('state' in result ? result.state : batch.state);
+
+  async function reconcileBatch(connector, {
+    options, submitOptions, targets, org, site, batch, entries,
+  }) {
+    const result = await call(connector, 'reconcile', clean({
+      options,
+      submitOptions,
+      submissionKey: batch.submissionKey,
+      items: batch.ids.map((id) => ({ id, path: entries.find((e) => e.id === id)?.path ?? id })),
+      targets,
+    }), org, site);
+    if (result.error) return result;
+    if (result.state !== undefined) return { state: result.state };
+    if (result.notFound === true) return { notFound: true };
+    return fail('vendor-error', 'connector reconcile returned neither state nor notFound');
+  }
+
+  async function submitBatch(connector, input, ctx) {
+    const send = () => call(connector, 'submit', clean(input), ctx.org, ctx.site);
+    const batch = { submissionKey: input.submissionKey, ids: input.items.map((it) => it.id) };
+    const done = (result) => clean({ ...batch, state: result.state, jobs: result.jobs });
+    const unknown = (error) => ({ error, partial: { ...batch, unknown: true } });
+    const first = await send();
+    if (!first.error) return done(first);
+    if (first.error.code !== 'timeout') return first;
+    const found = await reconcileBatch(connector, { ...ctx, batch });
+    if (found.error) return unknown(first.error);
+    if (found.state !== undefined) return done(found);
+    const second = await send();
+    if (!second.error) return done(second);
+    return second.error.code === 'timeout' ? unknown(second.error) : second;
+  }
+
+  async function settle(connector, options, job) {
+    const dropped = [];
+    const run = await inSequence(job.batches, async (batch) => {
+      if (!batch.unknown) return { batch };
+      const found = await reconcileBatch(connector, {
+        options,
+        submitOptions: job.submitOptions,
+        targets: job.targets,
+        org: job.org,
+        site: job.site,
+        batch,
+        entries: job.items,
+      });
+      if (found.error) return found;
+      if (found.notFound) {
+        dropped.push(...batch.ids);
+        return {};
+      }
+      const { unknown, ...known } = batch;
+      return { batch: { ...known, state: found.state } };
+    });
+    const settled = run.results.filter((r) => r.batch).map((r) => r.batch);
+    const rest = job.batches.slice(run.results.length);
+    const next = {
+      ...job,
+      batches: [...settled, ...rest],
+      items: job.items.filter((i) => !dropped.includes(i.id)),
+    };
+    return clean({ error: run.error, job: next, dropped: dropped.length ? dropped : undefined });
+  }
 
   async function eachBatch(job, batches, fn) {
     const updated = [...job.batches];
@@ -224,47 +287,80 @@ export default function createLocalizationCore(deps) {
       const split = toBatches(read.items, connector.manifest?.capabilities);
       if (split.error) return split;
       const submissionKey = crypto.randomUUID();
-      const run = await inSequence(split.batches, async (items, i) => {
-        const batchKey = `${submissionKey}-${i + 1}`;
-        const result = await call(connector, 'submit', clean({
-          options, submitOptions, title, items, targets, dueDate, submissionKey: batchKey,
-        }), org, site);
-        if (result.error) return result;
-        return {
-          submissionKey: batchKey,
-          ids: items.map((it) => it.id),
-          state: result.state,
-          jobs: result.jobs,
-        };
-      });
-      if (!run.results.length) return { error: run.error };
-      const submitted = run.results.flatMap((b) => b.ids);
+      const ctx = {
+        options, submitOptions, targets, org, site, entries: read.entries,
+      };
+      const run = await inSequence(split.batches, (items, i) => submitBatch(connector, {
+        options,
+        submitOptions,
+        title,
+        items,
+        targets,
+        dueDate,
+        submissionKey: `${submissionKey}-${i + 1}`,
+      }, ctx));
+      const batches = run.partial ? [...run.results, run.partial] : run.results;
+      if (!batches.length) return { error: run.error };
+      const submitted = batches.flatMap((b) => b.ids);
       return clean({
         error: run.error,
-        job: {
+        job: clean({
           connector: { id: connector.id, version: connector.version, baseUrl: connector.baseUrl },
           org,
           site,
           sourceLang,
           targets,
+          submitOptions,
           submissionKey,
           items: read.entries.filter((e) => submitted.includes(e.id)),
-          batches: run.results,
-        },
+          batches,
+        }),
       });
     },
 
+    /**
+     * Reconciles batches whose submit outcome is unknown. Batches the vendor does not have
+     * are removed from the job and their ids returned in `dropped`.
+     * @returns {Promise<{ job: object, dropped?: string[] }|{ error: object, job: object }>}
+     */
+    reconcile: ({ connector, options, job }) => settle(connector, options, job),
+
     async status({ connector, options, job }) {
-      const run = await eachBatch(job, job.batches, async (batch) => {
+      const settled = await settle(connector, options, job);
+      if (settled.error) return settled;
+      const run = await eachBatch(settled.job, settled.job.batches, async (batch) => {
         const result = await batchCall(connector, 'status', job, batch, { options });
         return result.error ? result : (badItems('status', result) ?? result);
       });
-      if (run.error) return { error: run.error, job: run.job };
+      if (run.error) return clean({ error: run.error, job: run.job, dropped: settled.dropped });
       return clean({
         job: run.job,
         items: run.results.flatMap((r) => r.items),
-        progress: mergeProgress(job.batches, run.results),
+        progress: mergeProgress(settled.job.batches, run.results),
+        dropped: settled.dropped,
       });
+    },
+
+    /**
+     * Cancels the job, or one language when `lang` is set, in every batch.
+     * @returns {Promise<{ job: object, dropped?: string[] }|{ error: object, job: object }>}
+     */
+    async cancel({
+      connector, options, job, lang,
+    }) {
+      if (connector.manifest?.capabilities?.cancel !== true) {
+        return fail('unsupported-message', 'connector does not support cancel');
+      }
+      const settled = await settle(connector, options, job);
+      if (settled.error) return settled;
+      const run = await eachBatch(settled.job, settled.job.batches, (batch) => batchCall(
+        connector,
+        'cancel',
+        job,
+        batch,
+        clean({ options, lang }),
+      ));
+      return clean({ error: run.error, job: run.job, dropped: settled.dropped });
     },
 
     /**
@@ -274,7 +370,7 @@ export default function createLocalizationCore(deps) {
     async fetch({
       connector, options, job, lang, ids = job.items.map((i) => i.id),
     }) {
-      const wanted = job.batches.filter((b) => b.ids.some((id) => ids.includes(id)));
+      const wanted = job.batches.filter((b) => !b.unknown && b.ids.some((id) => ids.includes(id)));
       const run = await eachBatch(job, wanted, async (batch) => {
         const batchIds = batch.ids.filter((id) => ids.includes(id));
         const result = await batchCall(connector, 'fetch', job, batch, {
