@@ -57,14 +57,29 @@ await Promise.all(items.filter((i) => i.content).map((i) => core.write({
   Batches are submitted in order. If one fails, the call returns `{ error, job }` with only
   the batches already submitted, or `{ error }` when none was. An item over the byte limit is
   `payload-too-large` before anything is sent.
-- `job` is `{ connector, org, site, sourceLang, targets, submissionKey, items, batches }`, and
-  each batch is `{ submissionKey, ids, state, jobs }`.
-- `status({ connector, options, job })` → `{ job, items, progress }` or `{ error, job }`.
-  Polls every batch in order. `progress` is the item-weighted mean of the batch progress, and
+  A batch `submit` that ends in `timeout` may still have reached the vendor. The core then
+  calls the connector's `reconcile` with the batch `submissionKey`, `items` as `{ id, path }`,
+  `targets`, and `submitOptions`. `{ state }` keeps the batch. `{ notFound: true }` submits
+  it once more under the same key. If reconcile fails, is missing, or the second submit also
+  times out, the batch is kept as `{ submissionKey, ids, unknown: true }` and submit stops
+  with `{ error, job }`. Other submit errors are not reconciled.
+- `job` is `{ connector, org, site, sourceLang, targets, submitOptions, submissionKey, items,
+  batches }`, and each batch is `{ submissionKey, ids, state, jobs }` or an unknown batch.
+- `reconcile({ connector, options, job })` → `{ job, dropped? }` or `{ error, job }`.
+  Reconciles every unknown batch: `{ state }` makes it a normal batch, and `notFound` removes
+  it and its items from the job and lists its ids in `dropped`, so the caller can submit them
+  again. On an error the batch stays unknown.
+- `status({ connector, options, job })` → `{ job, items, progress, dropped? }` or
+  `{ error, job }`. Reconciles unknown batches first, then polls every batch in order.
+  `progress` is the item-weighted mean of the batch progress, and
   is left out when a batch reports none. On an error, `job` keeps the states of the batches
   polled before it.
+- `cancel({ connector, options, job, lang })` → `{ job, dropped? }` or `{ error, job }`.
+  Needs `capabilities.cancel: true`, else `unsupported-message`. Reconciles unknown batches
+  first, then calls `cancel` on every batch in order, with `lang` to cancel one language.
+  It stops at the first error; `job` keeps the states of the batches cancelled before it.
 - `fetch({ connector, options, job, lang, ids })` →
-  `{ job, items: [{ id, lang, path, fileType, content }] }` or `{ error, job }`. Only batches
+  `{ job, items: [{ id, lang, path, fileType, content }] }` or `{ error, job }`. Only known batches
   that hold a requested id are called, each with its own ids. Download items
   (`{ url, contentType }`) are returned with `error` instead of `content`, and so are items
   whose `id` was not requested from that batch or whose `lang` differs from `lang`.
@@ -116,7 +131,7 @@ the string, also for base64) with `payload-too-large`. The connector `state` is 
 
 ## Not built yet
 
-- Job engine: persistence, leases, retries, plan/execute.
+- Job engine: persistence, leases, scheduled retries.
 - Config parsing beyond DNT.
 - Assets and external items.
 - Sandboxed iframe host.
