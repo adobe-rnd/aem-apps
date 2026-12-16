@@ -95,8 +95,8 @@ export default function createLocalizationCore(deps) {
   } = deps;
   const source = createSource(deps);
 
-  const call = (connector, method, input, org, site) => callConnector(deps, {
-    connector, method, input, org, site,
+  const call = (connector, method, input, org, site, locations) => callConnector(deps, {
+    connector, method, input, org, site, locations,
   });
 
   const batchCall = (connector, method, job, batch, input) => call(
@@ -105,6 +105,7 @@ export default function createLocalizationCore(deps) {
     clean({ ...input, state: batch.state }),
     job.org,
     job.site,
+    job.locations,
   );
 
   const badItems = (method, result) => (Array.isArray(result.items)
@@ -114,7 +115,7 @@ export default function createLocalizationCore(deps) {
   const nextState = (batch, result) => ('state' in result ? result.state : batch.state);
 
   async function reconcileBatch(connector, {
-    options, submitOptions, targets, org, site, batch, entries,
+    options, submitOptions, targets, org, site, locations, batch, entries,
   }) {
     const result = await call(connector, 'reconcile', clean({
       options,
@@ -122,7 +123,7 @@ export default function createLocalizationCore(deps) {
       submissionKey: batch.submissionKey,
       items: batch.ids.map((id) => ({ id, path: entries.find((e) => e.id === id)?.path ?? id })),
       targets,
-    }), org, site);
+    }), org, site, locations);
     if (result.error) return result;
     if (result.state !== undefined) return { state: result.state };
     if (result.notFound === true) return { notFound: true };
@@ -130,7 +131,7 @@ export default function createLocalizationCore(deps) {
   }
 
   async function submitBatch(connector, input, ctx) {
-    const send = () => call(connector, 'submit', clean(input), ctx.org, ctx.site);
+    const send = () => call(connector, 'submit', clean(input), ctx.org, ctx.site, ctx.locations);
     const batch = { submissionKey: input.submissionKey, ids: input.items.map((it) => it.id) };
     const done = (result) => clean({ ...batch, state: result.state, jobs: result.jobs });
     const unknown = (error) => ({ error, partial: { ...batch, unknown: true } });
@@ -155,6 +156,7 @@ export default function createLocalizationCore(deps) {
         targets: job.targets,
         org: job.org,
         site: job.site,
+        locations: job.locations,
         batch,
         entries: job.items,
       });
@@ -278,8 +280,11 @@ export default function createLocalizationCore(deps) {
      */
     async submit({
       connector, options, org, site, paths, sourceLang, targets, title,
-      dntConfig = {}, submitOptions, dueDate, sourceRoot,
+      dntConfig = {}, submitOptions, dueDate, sourceRoot, locations = [],
     }) {
+      if (!Array.isArray(locations) || !locations.every((l) => typeof l === 'string' && l.startsWith('/'))) {
+        return fail('invalid-path', 'locations must be an array of paths that start with /');
+      }
       const read = await readItems({
         org, site, paths, sourceLang, dntConfig, sourceRoot,
       });
@@ -288,7 +293,7 @@ export default function createLocalizationCore(deps) {
       if (split.error) return split;
       const submissionKey = crypto.randomUUID();
       const ctx = {
-        options, submitOptions, targets, org, site, entries: read.entries,
+        options, submitOptions, targets, org, site, locations, entries: read.entries,
       };
       const run = await inSequence(split.batches, (items, i) => submitBatch(connector, {
         options,
@@ -311,6 +316,7 @@ export default function createLocalizationCore(deps) {
           sourceLang,
           targets,
           submitOptions,
+          locations,
           submissionKey,
           items: read.entries.filter((e) => submitted.includes(e.id)),
           batches,

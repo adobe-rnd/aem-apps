@@ -53,7 +53,7 @@ function parseEgressUrl(url, egressHosts) {
 }
 
 function createHost({
-  deps, connector, org, site,
+  deps, connector, org, site, locations,
 }) {
   const { id, version, manifest } = connector;
 
@@ -76,7 +76,7 @@ function createHost({
     try {
       return await deps.gateway.egress({
         connector: { id, version },
-        scope: { org, site },
+        scope: { org, site, locations },
         request,
       });
     } catch (e) {
@@ -114,15 +114,16 @@ function withTimeout(promise, ms) {
  * @param {object} args.input Method input.
  * @param {string} args.org
  * @param {string} args.site
+ * @param {string[]} [args.locations] Target folders the call writes to; empty for config calls.
  * @returns {Promise<object>} The connector result or `{ error }`.
  */
 export async function callConnector(deps, {
-  connector, method, input, org, site,
+  connector, method, input, org, site, locations = [],
 }) {
   const fn = connector.module[method];
   if (typeof fn !== 'function') return fail('unsupported-message', `connector has no ${method}`);
   const host = createHost({
-    deps, connector, org, site,
+    deps, connector, org, site, locations,
   });
   let result;
   try {

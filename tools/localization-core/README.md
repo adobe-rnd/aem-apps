@@ -48,7 +48,7 @@ await Promise.all(items.filter((i) => i.content).map((i) => core.write({
   `{ items: [{ value, label }], incomplete? }` or `{ error }`. Lists the values of an option
   field marked `x-choices: true`; `scope` is `site` for `options` and `submit` for
   `submitOptions`. A connector without `choices` answers `unsupported-message`.
-- `submit({ connector, options, org, site, paths, sourceLang, targets, title, dntConfig, submitOptions, dueDate })`
+- `submit({ connector, options, org, site, paths, sourceLang, targets, title, dntConfig, submitOptions, dueDate, locations })`
   → `{ job }` or `{ error }`. Paths start with `/` and end in `.html` or `.json`. The items
   are split into batches of at most `capabilities.maxBatchItems` items and
   `capabilities.maxBatchBytes` bytes (the UTF-8 JSON array of the batch items, at most
@@ -63,8 +63,8 @@ await Promise.all(items.filter((i) => i.content).map((i) => core.write({
   it once more under the same key. If reconcile fails, is missing, or the second submit also
   times out, the batch is kept as `{ submissionKey, ids, unknown: true }` and submit stops
   with `{ error, job }`. Other submit errors are not reconciled.
-- `job` is `{ connector, org, site, sourceLang, targets, submitOptions, submissionKey, items,
-  batches }`, and each batch is `{ submissionKey, ids, state, jobs }` or an unknown batch.
+- `job` is `{ connector, org, site, sourceLang, targets, submitOptions, locations,
+  submissionKey, items, batches }`, and each batch is `{ submissionKey, ids, state, jobs }` or an unknown batch.
 - `reconcile({ connector, options, job })` → `{ job, dropped? }` or `{ error, job }`.
   Reconciles every unknown batch: `{ state }` makes it a normal batch, and `notFound` removes
   it and its items from the job and lists its ids in `dropped`, so the caller can submit them
@@ -121,6 +121,13 @@ file, so retrying is safe. After the last retry the call returns `da-error` (wit
 `status: 429` for a 429). Other statuses are not retried. Connector egress is not affected.
 
 Every connector call gets `site: { org, site }` in its input, set by the core.
+
+Every egress reaches the gateway as `{ connector: { id, version }, scope: { org, site, locations },
+request }`. `locations` are the target folders the job writes to, such as `/de`, passed to
+`submit` and kept on the job; `submit`, `status`, `fetch`, `cancel`, and `reconcile` send them.
+`languages` and `choices` send `[]`, a config call. Locations must start with `/`, else
+`invalid-path`. The da-msm gateway checks that the user can write each location, or the
+translation config for a config call.
 
 Errors are `{ error: { code, message } }`. Source failures are `da-error` (with the HTTP
 `status` when there is one) or `backend-unknown`. Connector calls are wrapped: thrown errors and

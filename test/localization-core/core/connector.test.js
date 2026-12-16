@@ -77,7 +77,7 @@ test('egress to an allowed host goes through the gateway with scope', async () =
   assert.equal(result.status, 200);
   assert.deepEqual(calls[0], {
     connector: { id: 'x', version: '1.0.0' },
-    scope: { org: 'o', site: 's' },
+    scope: { org: 'o', site: 's', locations: [] },
     request: { url: 'https://api.vendor.test/x', method: 'POST', body: 'b' },
   });
 });

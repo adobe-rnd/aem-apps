@@ -564,3 +564,45 @@ test('choices is unsupported without the method and rejects non-array items', as
   const bad = { ...connector, module: { ...connector.module, choices: () => ({ items: {} }) } };
   assert.equal((await env.core.choices({ ...args, connector: bad })).error.code, 'vendor-error');
 });
+
+test('job calls send the job locations as the egress scope, config calls send none', async () => {
+  const env = setup({
+    files,
+    vendor: vendorRouter({
+      '/languages': () => json({ pairs: [] }),
+      '/submit': () => json({ id: 'v1' }),
+      '/status': () => json({ items: [] }),
+      '/fetch': () => json({ items: [] }),
+    }),
+  });
+  const { connector } = await env.core.loadConnector(BASE);
+  await env.core.languages({
+    connector, options: {}, org: 'o', site: 's',
+  });
+  const { job } = await env.core.submit({
+    connector, options: {}, org: 'o', site: 's', paths: ['/en/a.html'], sourceLang: 'en', targets: ['de'], title: 'T', locations: ['/de', '/fr'],
+  });
+  assert.deepEqual(job.locations, ['/de', '/fr']);
+  await env.core.status({ connector, options: {}, job });
+  await env.core.fetch({
+    connector, options: {}, job, lang: 'de',
+  });
+  assert.deepEqual(env.egressCalls.map((c) => c.scope.locations), [[], ['/de', '/fr'], ['/de', '/fr'], ['/de', '/fr']]);
+});
+
+test('submit without locations stores and sends none', async () => {
+  const env = setup({ files, vendor: vendorRouter({ '/submit': () => json({ id: 'v1' }) }) });
+  const { job } = await submitted(env);
+  assert.deepEqual(job.locations, []);
+  assert.deepEqual(env.egressCalls[0].scope, { org: 'o', site: 's', locations: [] });
+});
+
+test('submit rejects locations that are not absolute paths', async () => {
+  const env = setup({ files });
+  const { connector } = await env.core.loadConnector(BASE);
+  const results = await Promise.all([['de'], '/de', [1]].map((locations) => env.core.submit({
+    connector, options: {}, org: 'o', site: 's', paths: ['/en/a.html'], sourceLang: 'en', targets: ['de'], title: 'T', locations,
+  })));
+  results.forEach((res) => assert.equal(res.error.code, 'invalid-path'));
+  assert.equal(env.egressCalls.length, 0);
+});
