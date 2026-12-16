@@ -16,7 +16,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { DOMParser } from 'linkedom';
-import { addDnt as addDntNx, removeDnt as removeDntNx } from '../../../tools/localization-core/dnt/dnt.js';
+import { addDnt as addDntNx, removeDnt as removeDntNx } from '../../../../tools/localization-core/translate/dnt/dnt.js';
 
 const ORG = 'org';
 const SITE = 'site';

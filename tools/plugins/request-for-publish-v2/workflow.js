@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
+import notificationsDisabled from '../../shared/notifications.js';
 import { SITE_BUSY_WAITING } from '../../shared/hlx6.js';
 
 const WORKERS = {
@@ -24,8 +25,6 @@ const WORKERS = {
 const INBOX = 'https://da.live/app/adobe-rnd/aem-apps/tools/apps/publish-requests-inbox-v2/publish-requests-inbox-v2';
 const SETUP = 'https://da.live/app/adobe-rnd/aem-apps/tools/apps/publish-requests-setup/publish-requests-setup';
 const SETUP_HINT = 'A config admin for the site can finish setup.';
-// Helix 6 only, until helix-api-service#525 ships: see pageStatusDiffUrl.
-const PAGE_STATUS_DIFF = 'https://tools.aem.live/tools/page-status/diff.html';
 // Multi-step approvals are served by the worker's v2 API only.
 const API = '/api/v2';
 
@@ -200,52 +199,15 @@ export function pageLinks(context, env, moduleUrl = import.meta.url) {
   };
 }
 
-/**
- * Why the native comparison isn't offered on a site yet, or '' when it is. On Helix 6,
- * api.aem.live answers a page's preview or live `.md` with status JSON, so the comparison
- * shows that instead of the page. Meanwhile the panel's Review changes opens the Page Status
- * diff (pageStatusDiffUrl) in a new tab. Return '' here once helix-api-service#525 ships.
- * @param {boolean} hlx6 - whether the site runs on Helix 6 (`isHlx6`)
- * @returns {string}
- */
-export function comparisonComingSoon(hlx6) {
-  return hlx6 ? "Comparing changes isn't available on Helix 6 sites yet." : '';
-}
-
-/**
- * The AEM Page Status diff of a page's preview with its live version, which Review changes
- * opens in a new tab while comparisonComingSoon holds the native comparison back. Page Status
- * reads through admin.hlx.page, which serves Helix 6 sites, and signs in with AEM Sidekick.
- * It takes no content ref: it compares main. Delete it with the Helix 6 condition in
- * comparisonComingSoon.
- * @param {{org: string, site: string, path: string}} context
- * @returns {string}
- */
-export function pageStatusDiffUrl({ org, site, path }) {
-  const url = new URL(PAGE_STATUS_DIFF);
-  url.search = new URLSearchParams({ org, site, path: deliveredPath(path) }).toString();
-  return url.href;
-}
-
-/**
- * The editor's actions for the panel: compare (held back on Helix 6, see
- * comparisonComingSoon), save and close. `hlx6` is the page's admin ping;
- * `forBackend(backend)` adds the worker's answer, so a site the worker names
- * Helix 6 is held back too, while the ping fails or before it answers.
- */
-export function createWorkspaceActions({ actions = {}, hlx6 = false } = {}) {
+export function createWorkspaceActions({ actions = {} } = {}) {
   const available = (action) => typeof actions[action] === 'function';
   const requireAction = (action) => {
     if (!available(action)) throw new Error('The editor could not complete this action.');
   };
-  // Only an editor that can compare has a comparison to hold back.
-  const comingSoon = available('openComparison') ? comparisonComingSoon(hlx6) : '';
   return {
-    canCompare: available('openComparison') && !comingSoon,
-    compareComingSoon: comingSoon,
+    canCompare: available('openComparison'),
     async review(view) {
       requireAction('openComparison');
-      if (comingSoon) throw new Error(comingSoon);
       actions.openComparison({
         candidate: view === 'approver' ? 'preview' : 'document', baseline: 'live',
       });
@@ -258,10 +220,6 @@ export function createWorkspaceActions({ actions = {}, hlx6 = false } = {}) {
     },
     async close() {
       if (available('closeComparison')) actions.closeComparison();
-    },
-    // The same actions for a site the worker names `backend`: Helix 6 if either says so.
-    forBackend(backend) {
-      return backend === 'hlx6' && !hlx6 ? createWorkspaceActions({ actions, hlx6: true }) : this;
     },
   };
 }
@@ -339,6 +297,7 @@ function settingsFrom(config) {
     supportContact: value('request.support.contact'),
     accentColor: value('theme.accent-color'),
     accentColorHover: value('theme.accent-color-hover'),
+    notificationsDisabled: notificationsDisabled(config),
     guidance: guidance.title || guidance.text || items.length ? guidance : null,
   };
 }

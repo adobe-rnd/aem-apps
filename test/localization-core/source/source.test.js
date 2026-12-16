@@ -15,8 +15,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import createSource from '../../../tools/localization-core/da.js';
-import { BASE, setup, json } from './helpers.js';
+import createSource from '../../../tools/localization-core/source/source.js';
+import { setup, json } from '../helpers.js';
 
 function fakeTime() {
   let t = 1000;
@@ -228,7 +228,7 @@ test('the backend ping is retried and goes through the site queue', async () => 
   assert.ok(reads[0] - pings[1] >= 125);
 });
 
-test('submit and write run end to end against helix6', async () => {
+test('a job reads, submits and writes end to end against helix6', async () => {
   const store = new Map([['/en/a.html', '<body><header></header><main><div><p>Hello</p></div></main><footer></footer></body>']]);
   const urls = [];
   const fetch = async (url, init = {}) => {
@@ -240,26 +240,32 @@ test('submit and write run end to end against helix6', async () => {
     }
     return store.has(path) ? new Response(store.get(path)) : new Response('', { status: 404 });
   };
+  const routes = {
+    '/submit': () => json({ id: 'v1' }),
+    '/status': () => json({ items: [{ id: '/en/a.html', lang: 'de', status: 'ready' }] }),
+    '/fetch': () => json({ items: [{ id: '/en/a.html', lang: 'de', html: '<p>Hallo</p>' }] }),
+  };
   const env = setup({
     deps: { fetch, backend: 'helix6' },
-    vendor: (req) => (new URL(req.request.url).pathname === '/submit' ? json({ id: 'v1' }) : json({})),
+    vendor: (req) => routes[new URL(req.request.url).pathname](req),
   });
-  const { connector } = await env.core.loadConnector(BASE);
-  const { job, error } = await env.core.submit({
-    connector, options: {}, org: 'o', site: 's', paths: ['/en/a.html'], sourceLang: 'en', targets: ['de'], title: 'T',
+  const intent = (source) => ({
+    action: 'translate',
+    source: { site: 's', lang: 'en' },
+    target: { site: 's' },
+    items: [{ source, target: '/de/a.html', lang: 'de' }],
+    config: { connector: 'vendor', locations: ['/de'] },
   });
-  assert.equal(error, undefined);
-  assert.equal(job.items[0].path, '/en/a.html');
-  const missing = await env.core.submit({
-    connector, options: {}, org: 'o', site: 's', paths: ['/en/none.html'], sourceLang: 'en', targets: ['de'], title: 'T',
-  });
+  const { job } = await env.core.createJob(intent('/en/a.html'));
+  assert.deepEqual(await job.start(), { ok: true });
+  assert.equal(JSON.parse(env.egressCalls[0].request.body).items[0].path, '/en/a.html');
+  const missing = await env.core.createJob(intent('/en/none.html'));
   assert.equal(missing.error.code, 'da-error');
   assert.equal(missing.error.status, 404);
-  const res = await env.core.write({
-    org: 'o', site: 's', path: '/de/a.html', content: '<p>Hallo</p>', fileType: 'html',
-  });
-  assert.equal(res.written, true);
-  assert.equal(store.get('/de/a.html'), '<p>Hallo</p>');
+  assert.deepEqual(await job.update(), { ok: true });
+  assert.equal(job.getStatus().items[0].state, 'applied');
+  assert.match(store.get('/de/a.html'), /Hallo/);
+  assert.ok(urls.includes(`GET ${H6}/en/a.html`));
   assert.ok(urls.includes(`POST ${H6}/de/a.html`));
-  assert.deepEqual(await env.core.source.backend('o', 's'), { backend: 'helix6' });
+  assert.equal(urls.some((u) => u.includes('admin.da.live')), false);
 });

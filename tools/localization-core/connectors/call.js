@@ -13,10 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { messageOf } from '../result.js';
+
 const STATE_LIMIT_BYTES = 64 * 1024;
 const EGRESS_BODY_LIMIT_BYTES = 10 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 30000;
-const REQUIRED_METHODS = ['languages', 'submit', 'status', 'fetch'];
 
 function isJsonValue(v) {
   if (v === null || typeof v === 'string' || typeof v === 'boolean') return true;
@@ -80,7 +81,7 @@ function createHost({
         request,
       });
     } catch (e) {
-      return fail('vendor-error', `egress failed: ${e.message}`);
+      return fail('vendor-error', `egress failed: ${messageOf(e)}`);
     }
   }
 
@@ -117,7 +118,7 @@ function withTimeout(promise, ms) {
  * @param {string[]} [args.locations] Target folders the call writes to; empty for config calls.
  * @returns {Promise<object>} The connector result or `{ error }`.
  */
-export async function callConnector(deps, {
+export default async function callConnector(deps, {
   connector, method, input, org, site, locations = [],
 }) {
   const fn = connector.module[method];
@@ -132,7 +133,7 @@ export async function callConnector(deps, {
       deps.callTimeoutMs ?? DEFAULT_TIMEOUT_MS,
     );
   } catch (e) {
-    return fail('vendor-error', `connector ${method} threw: ${e.message}`);
+    return fail('vendor-error', `connector ${method} threw: ${messageOf(e)}`);
   }
   if (!result || typeof result !== 'object' || Array.isArray(result)) {
     return fail('vendor-error', `connector ${method} returned an invalid result`);
@@ -145,7 +146,7 @@ export async function callConnector(deps, {
       if (json === undefined) return fail('vendor-error', `connector ${method} returned state that is not JSON`);
       bytes = new TextEncoder().encode(json).length;
     } catch (e) {
-      return fail('vendor-error', `connector ${method} returned state that is not JSON: ${e.message}`);
+      return fail('vendor-error', `connector ${method} returned state that is not JSON: ${messageOf(e)}`);
     }
     if (typeof result.state !== 'object' || result.state === null || Array.isArray(result.state) || !isJsonValue(result.state)) {
       return fail('vendor-error', `connector ${method} returned state that does not survive a JSON round trip`);
@@ -155,67 +156,4 @@ export async function callConnector(deps, {
     }
   }
   return result;
-}
-
-async function sha384(bytes) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-384', bytes));
-  return `sha384-${btoa(String.fromCharCode(...digest))}`;
-}
-
-const dataUrlImport = (text) => import(`data:text/javascript;charset=utf-8,${encodeURIComponent(text)}`);
-
-/**
- * Loads a built connector bundle (connector.json + connector.js).
- * @param {object} deps Core dependencies (publicFetch, importModule, importText).
- * @param {string} baseUrl Directory URL holding the bundle.
- * @param {{ integrity?: string, fresh?: boolean }} [opts] `integrity` must match the manifest
- *   and the sha384 of connector.js; `fresh` skips the browser cache.
- * @returns {Promise<{ connector: object }|{ error: object }>}
- */
-export async function loadConnector(deps, baseUrl, { integrity, fresh = false } = {}) {
-  const base = String(baseUrl).replace(/\/+$/, '');
-  const publicFetch = deps.publicFetch ?? ((url, init) => fetch(url, init));
-  const importModule = deps.importModule ?? ((url) => import(url));
-  const get = (url) => (fresh ? publicFetch(url, { cache: 'no-store' }) : publicFetch(url));
-  let manifest;
-  let module;
-  try {
-    const resp = await get(`${base}/connector.json`);
-    if (!resp.ok) return fail('not-found', `connector.json returned ${resp.status}`);
-    manifest = await resp.json();
-  } catch (e) {
-    return fail('not-found', `could not load connector.json: ${e.message}`);
-  }
-  if (!manifest?.id || !manifest.version || !Array.isArray(manifest.egressHosts)) {
-    return fail('invalid-connector', 'manifest needs id, version and egressHosts');
-  }
-  if (integrity !== undefined && manifest.integrity !== integrity) {
-    return fail('integrity-mismatch', `connector.json of ${manifest.id} does not have integrity ${integrity}`);
-  }
-  const byText = integrity !== undefined || fresh || Boolean(deps.importText);
-  try {
-    if (byText) {
-      const resp = await get(`${base}/connector.js`);
-      if (!resp.ok) return fail('not-found', `connector.js returned ${resp.status}`);
-      const bytes = new Uint8Array(await resp.arrayBuffer());
-      if (integrity !== undefined && await sha384(bytes) !== integrity) {
-        return fail('integrity-mismatch', `connector.js of ${manifest.id} does not match integrity ${integrity}`);
-      }
-      module = await (deps.importText ?? dataUrlImport)(new TextDecoder().decode(bytes));
-    } else {
-      module = await importModule(`${base}/connector.js`);
-    }
-  } catch (e) {
-    return fail('not-found', `could not load connector.js: ${e.message}`);
-  }
-  const impl = module?.default;
-  const missing = REQUIRED_METHODS.filter((m) => typeof impl?.[m] !== 'function');
-  if (missing.length) {
-    return fail('invalid-connector', `connector is missing methods: ${missing.join(', ')}`);
-  }
-  return {
-    connector: {
-      id: manifest.id, version: manifest.version, manifest, baseUrl: base, module: impl,
-    },
-  };
 }

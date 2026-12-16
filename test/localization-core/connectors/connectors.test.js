@@ -15,8 +15,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { callConnector, loadConnector } from '../../../tools/localization-core/connector.js';
-import { BASE, setup, json } from './helpers.js';
+import callConnector from '../../../tools/localization-core/connectors/call.js';
 
 const manifest = { id: 'x', version: '1.0.0', egressHosts: ['api.vendor.test', '*.cdn.vendor.test'] };
 
@@ -35,36 +34,6 @@ function make(method, deps = {}) {
   });
   return { run, calls };
 }
-
-test('loadConnector happy path', async () => {
-  const { core } = setup();
-  const { connector, error } = await core.loadConnector(`${BASE}/`);
-  assert.equal(error, undefined);
-  assert.equal(connector.id, 'vendor');
-  assert.equal(connector.version, '1.0.0');
-  assert.equal(connector.baseUrl, BASE);
-  assert.equal(typeof connector.module.submit, 'function');
-});
-
-test('loadConnector rejects a bad manifest', async () => {
-  const publicFetch = async () => new Response(JSON.stringify({ id: 'x', version: '1.0.0' }));
-  const result = await loadConnector({ publicFetch, importModule: async () => ({}) }, BASE);
-  assert.equal(result.error.code, 'invalid-connector');
-});
-
-test('loadConnector reports a missing manifest', async () => {
-  const publicFetch = async () => new Response('', { status: 404 });
-  const result = await loadConnector({ publicFetch }, BASE);
-  assert.equal(result.error.code, 'not-found');
-});
-
-test('loadConnector rejects a module with missing methods', async () => {
-  const publicFetch = async () => new Response(JSON.stringify(manifest));
-  const importModule = async () => ({ default: { languages() {}, submit() {} } });
-  const result = await loadConnector({ publicFetch, importModule }, BASE);
-  assert.equal(result.error.code, 'invalid-connector');
-  assert.match(result.error.message, /status, fetch/);
-});
 
 test('egress to an allowed host goes through the gateway with scope', async () => {
   const { run, calls } = make({
@@ -168,28 +137,20 @@ test('slow calls time out', async () => {
   assert.equal(res.error.code, 'timeout');
 });
 
-test('a missing method is unsupported', async () => {
-  const { core } = setup();
-  const res = await core.languages({
-    connector: {
-      id: 'x', version: '1', manifest, module: {},
-    },
-    options: {},
-    org: 'o',
-    site: 's',
-  });
-  assert.equal(res.error.code, 'unsupported-message');
-});
-
-test('languages goes through the fixture connector', async () => {
-  const { core } = setup({ vendor: () => json({ pairs: 'any' }) });
-  const { connector } = await core.loadConnector(BASE);
-  assert.deepEqual(await core.languages({
-    connector, options: {}, org: 'o', site: 's',
-  }), { pairs: 'any' });
-});
-
 test('state that cannot be serialized is a vendor-error', async () => {
+  test('a missing method is unsupported', async () => {
+    const res = await callConnector({}, {
+      connector: {
+        id: 'x', version: '1', manifest, module: {},
+      },
+      method: 'languages',
+      input: {},
+      org: 'o',
+      site: 's',
+    });
+    assert.equal(res.error.code, 'unsupported-message');
+  });
+
   const state = {};
   state.self = state;
   const { run } = make({ name: 'status', fn: async () => ({ state, items: [] }) });

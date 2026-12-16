@@ -164,14 +164,14 @@ describe('pacedAemApiFetch', () => {
     return { results: await Promise.all(sent), started, order };
   }
 
-  it('starts at most one request every 125 ms, also after an idle period', async () => {
+  it('starts at most one request every 200 ms, also after an idle period', async () => {
     const { fetchFn, starts } = recorder();
     await Promise.all(Array.from({ length: 6 }, () => shared.pacedAemApiFetch(fetchFn, 'u', {})));
     await new Promise((resolve) => { setTimeout(resolve, 300); });
     await Promise.all(Array.from({ length: 6 }, () => shared.pacedAemApiFetch(fetchFn, 'u', {})));
     const gaps = starts.slice(1).map((start, index) => start - starts[index]);
     assert.equal(starts.length, 12);
-    assert.ok(gaps.every((gap) => gap >= 120), `gaps ${gaps}`);
+    assert.ok(gaps.every((gap) => gap >= 195), `gaps ${gaps}`);
   });
 
   it('retries a 429 and pauses everything queued for Retry-After', async () => {
@@ -270,10 +270,45 @@ describe('pacedAemApiFetch and the rate limit', () => {
     await shared.pacedAemApiFetch(fetchFn, api('pace-a', 'source/y.html'), {});
     assert.deepEqual(starts, [
       [api('pace-a', 'source/x.html'), 0], // a new URL: request and preflight
-      [api('pace-a', 'source/x.html'), 250], // its preflight is cached now
-      [api('pace-b', 'source/x.html'), 250], // another site doesn't wait
-      [api('pace-a', 'source/y.html'), 375],
+      [api('pace-a', 'source/x.html'), 400], // its preflight is cached now
+      [api('pace-b', 'source/x.html'), 400], // another site doesn't wait
+      [api('pace-a', 'source/y.html'), 600],
     ]);
+  });
+
+  it('waits at least 1 s after an answer that puts the site at 70% of its limit, without saying the site is busy', async (test) => {
+    const clock = fakeApiClock(test);
+    const near = { 'x-ratelimit-rate': '7', 'x-ratelimit-limit': '10' };
+    const under = { 'x-ratelimit-rate': '6.9', 'x-ratelimit-limit': '10' };
+    const { fetchFn, starts } = recorder(clock, (url, opts, count) => new Response(null, {
+      status: 200, headers: count === 1 ? near : under,
+    }));
+    const waits = [];
+    const onWait = (ms) => waits.push(ms);
+    await shared.pacedAemApiFetch(fetchFn, api('near-limit', 'source/x.html'), {}, { onWait });
+    await shared.pacedAemApiFetch(fetchFn, api('near-limit', 'source/x.html'), {}, { onWait });
+    await shared.pacedAemApiFetch(fetchFn, api('near-limit', 'source/x.html'), {}, { onWait });
+    // 1 s instead of the pace's 400 ms after the first call, then the pace again.
+    assert.deepEqual(starts, [0, 1000, 1200]);
+    assert.deepEqual(waits, []);
+  });
+
+  it('slows queued calls for the busy site without delaying another site', async (test) => {
+    const clock = fakeApiClock(test);
+    const begin = clock.now();
+    const starts = [];
+    const first = api('near-queued', 'source/first.json');
+    const queued = api('near-queued', 'source/next.json');
+    const other = api('near-other', 'source/first.json');
+    const fetchFn = async (url) => {
+      starts.push([url, clock.now() - begin]);
+      return new Response(null, {
+        status: 200,
+        headers: url === first ? { 'x-ratelimit-rate': '7', 'x-ratelimit-limit': '10' } : {},
+      });
+    };
+    await Promise.all([first, queued, other].map((url) => shared.pacedAemApiFetch(fetchFn, url)));
+    assert.deepEqual(starts, [[first, 0], [other, 0], [queued, 1000]]);
   });
 
   it("waits for a 429's Retry-After, at most 60 s, and retries once within about 2 minutes", async (test) => {
@@ -319,6 +354,21 @@ describe('pacedAemApiFetch and the rate limit', () => {
       : new Response(null, { status: 200 })));
     assert.equal((await shared.pacedAemApiFetch(fetchFn, api('no-header', 'source/x.html'), {})).status, 200);
     assert.deepEqual(starts, [0, 60000]);
+  });
+
+  it('spreads a pause by up to 10%, at most 1 s, so paused pages come back apart', async (test) => {
+    const clock = fakeApiClock(test);
+    const { apiClock } = shared;
+    apiClock.random = () => 1;
+    const answer = (retryAfter) => (url, opts, count) => (count === 1
+      ? new Response(null, { status: 429, headers: { 'retry-after': retryAfter } })
+      : new Response(null, { status: 200 }));
+    const long = recorder(clock, answer('60'));
+    await shared.pacedAemApiFetch(long.fetchFn, api('spread-long', 'source/x.html'), {});
+    const short = recorder(clock, answer('2'));
+    await shared.pacedAemApiFetch(short.fetchFn, api('spread-short', 'source/x.html'), {});
+    const gap = ({ starts }) => starts[1] - starts[0];
+    assert.deepEqual([gap(long), gap(short)], [61000, 2200]);
   });
 
   it('retries a POST after a network error only when the caller says it can run twice', async (test) => {

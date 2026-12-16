@@ -13,49 +13,27 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-const JSDELIVR = 'https://cdn.jsdelivr.net/npm';
+import { messageOf, toResult } from './result.js';
+
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
-const NAME = /^[a-z0-9][a-z0-9-_]*$/i;
 
 function fail(code, message, status) {
   return { error: { code, message, ...(status === undefined ? {} : { status }) } };
 }
 
 /**
- * Whether the DA token may go to this gateway: https, or http on a loopback host.
+ * Whether a gateway URL is allowed: https, or with `dev` also http on a loopback host.
  * @param {string} url
+ * @param {{ dev?: boolean }} [opts]
  * @returns {boolean}
  */
-export function sendsToken(url) {
+export function isGatewayUrl(url, { dev = false } = {}) {
   try {
     const { protocol, hostname } = new URL(url);
-    return protocol === 'https:' || (protocol === 'http:' && LOOPBACK.includes(hostname));
+    return protocol === 'https:' || (dev && protocol === 'http:' && LOOPBACK.includes(hostname));
   } catch {
     return false;
   }
-}
-
-/**
- * The folder that holds connector.json and connector.js for a gateway allow-list entry.
- * @param {string} id Connector id.
- * @param {{ version: string, url?: string, integrity?: string }} entry
- * @returns {string} Folder URL ending in `/`.
- */
-export function connectorBase(id, entry) {
-  if (entry.url) return entry.url.endsWith('/') ? entry.url : `${entry.url}/`;
-  return `${JSDELIVR}/@adobe/aem-translation-connector-${id}@${entry.version}/dist/`;
-}
-
-/**
- * Checks a gateway allow-list entry: `{ version, integrity }` or `{ version, url }`.
- * @returns {null|{ error: object }}
- */
-export function checkEntry(id, entry) {
-  if (!NAME.test(id ?? '') || typeof entry?.version !== 'string'
-    || !(typeof entry.url === 'string' || typeof entry.integrity === 'string')) {
-    return fail('invalid-connector', `the gateway entry for ${id} needs a version and a url or integrity`);
-  }
-  return null;
 }
 
 async function readAnswer(resp) {
@@ -74,14 +52,24 @@ function gatewayError(resp, body, url) {
 }
 
 /**
- * Creates a client for the da-msm translation gateway.
+ * Creates a client for the da-msm translation gateway. Throws when `baseUrl` is not an allowed
+ * gateway URL (`isGatewayUrl`), so the DA token only goes to https, or to loopback http in dev.
  * @param {object} deps
  * @param {Function} deps.fetch Plain fetch (the client adds the DA token itself).
  * @param {string} deps.baseUrl Gateway base URL, including `/gateway`.
  * @param {Function} [deps.getToken] Returns the user's DA (IMS) token.
+ * @param {boolean} [deps.dev] Allows a plain-http gateway on localhost, 127.0.0.1 or [::1].
  */
-export default function createGatewayClient({ fetch, baseUrl, getToken = () => '' }) {
+export default function createGatewayClient({
+  fetch, baseUrl, getToken = () => '', dev = false,
+}) {
   const base = String(baseUrl ?? '').trim().replace(/\/+$/, '');
+  if (typeof fetch !== 'function') throw new TypeError('createGatewayClient needs a fetch');
+  if (!isGatewayUrl(base, { dev })) {
+    throw new TypeError(dev
+      ? `gateway ${base} must be https or http on localhost, 127.0.0.1 or [::1]`
+      : `gateway ${base} must be https; pass dev: true for a loopback http gateway`);
+  }
 
   async function send(path, { method = 'GET', body, cache } = {}) {
     const url = `${base}${path}`;
@@ -89,7 +77,7 @@ export default function createGatewayClient({ fetch, baseUrl, getToken = () => '
     if (body !== undefined) headers['content-type'] = 'application/json';
     let resp;
     try {
-      if (sendsToken(url)) headers.authorization = `Bearer ${await getToken()}`;
+      headers.authorization = `Bearer ${await getToken()}`;
       resp = await fetch(url, {
         method,
         headers,
@@ -97,13 +85,13 @@ export default function createGatewayClient({ fetch, baseUrl, getToken = () => '
         ...(cache ? { cache } : {}),
       });
     } catch (e) {
-      return { unreachable: fail('gateway-unreachable', `could not reach ${url}: ${e.message}`) };
+      return { unreachable: fail('gateway-unreachable', `could not reach ${url}: ${messageOf(e)}`) };
     }
     try {
       const { body: answer } = await readAnswer(resp);
       return { resp, answer, url };
     } catch (e) {
-      return { unreachable: fail('gateway-unreachable', `could not read the answer of ${url}: ${e.message}`) };
+      return { unreachable: fail('gateway-unreachable', `could not read the answer of ${url}: ${messageOf(e)}`) };
     }
   }
 
@@ -111,12 +99,12 @@ export default function createGatewayClient({ fetch, baseUrl, getToken = () => '
     const {
       unreachable, resp, answer, url,
     } = await send(path, init);
-    if (unreachable) return unreachable;
+    if (unreachable) return toResult(unreachable);
     if (resp.ok) {
       const result = accept(answer);
-      if (result) return result;
+      if (result) return toResult(result);
     }
-    return gatewayError(resp, answer, url);
+    return toResult(gatewayError(resp, answer, url));
   }
 
   const query = (org, site) => `org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}`;
@@ -125,7 +113,8 @@ export default function createGatewayClient({ fetch, baseUrl, getToken = () => '
     baseUrl: base,
 
     /**
-     * Sends one connector request through POST /egress.
+     * Sends one connector request through POST /egress. The connector host calls it, so it
+     * returns the vendor response itself, not an `{ ok }` result.
      * @returns {Promise<{ status, headers, body, bodyEncoding? }|{ error: object }>}
      */
     async egress({ connector, scope, request }) {
@@ -137,7 +126,7 @@ export default function createGatewayClient({ fetch, baseUrl, getToken = () => '
 
     /**
      * Lists the allowed connectors, bypassing the browser cache.
-     * @returns {Promise<{ connectors: object }|{ error: object }>}
+     * @returns {Promise<{ ok: true, connectors: object }|{ ok: false, error: object }>}
      */
     connectors: () => call('/connectors', { cache: 'no-store' }, (answer) => (
       answer?.connectors && typeof answer.connectors === 'object' && !Array.isArray(answer.connectors)
@@ -145,7 +134,7 @@ export default function createGatewayClient({ fetch, baseUrl, getToken = () => '
 
     /**
      * Stores a vendor credential; record the returned id in translation.json yourself.
-     * @returns {Promise<{ id: string }|{ error: object }>}
+     * @returns {Promise<{ ok: true, id: string }|{ ok: false, error: object }>}
      */
     storeCredential: ({
       org, site, connector, field, value, replaces,
@@ -156,21 +145,24 @@ export default function createGatewayClient({ fetch, baseUrl, getToken = () => '
       },
     }, (answer) => (typeof answer?.id === 'string' ? { id: answer.id } : null)),
 
-    /** @returns {Promise<{ ok: true }|{ error: object }>} */
+    /** @returns {Promise<{ ok: true }|{ ok: false, error: object }>} */
     deleteCredential: ({ org, site, id }) => call(
       `/credentials/${encodeURIComponent(id)}?${query(org, site)}`,
       { method: 'DELETE' },
-      () => ({ ok: true }),
+      () => ({}),
     ),
 
     /**
      * Reports set / not-set / invalid per connector and credential field.
-     * @returns {Promise<{ connectors: object, use?: string }|{ error: object }>}
+     * @returns {Promise<{ ok: true, connectors: object, use?: string }
+     *   |{ ok: false, error: object }>}
      */
     credentialHealth: ({ org, site }) => call(
       `/credential-health?${query(org, site)}`,
       { cache: 'no-store' },
-      (answer) => (answer?.connectors && typeof answer.connectors === 'object' ? answer : null),
+      (answer) => (answer?.connectors && typeof answer.connectors === 'object'
+        ? { connectors: answer.connectors, ...(answer.use ? { use: answer.use } : {}) }
+        : null),
     ),
   };
 }

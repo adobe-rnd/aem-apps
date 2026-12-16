@@ -16,8 +16,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { DOMParser } from 'linkedom';
-import { addDnt, removeDnt } from '../../../tools/localization-core/dnt/dnt.js';
-import { html2json } from '../../../tools/localization-core/dnt/json2html.js';
+import { addDnt, removeDnt } from '../../../../tools/localization-core/translate/dnt/dnt.js';
+import { html2json } from '../../../../tools/localization-core/translate/dnt/json2html.js';
 
 const roundTrip = async (json) => {
   const html = await addDnt(JSON.stringify(json), {}, { fileType: 'json', DOMParser });
