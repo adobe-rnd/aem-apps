@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { messageOf } from './result.js';
+import { messageOf, toResult } from './result.js';
 
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
 
@@ -99,12 +99,12 @@ export default function createGatewayClient({
     const {
       unreachable, resp, answer, url,
     } = await send(path, init);
-    if (unreachable) return unreachable;
+    if (unreachable) return toResult(unreachable);
     if (resp.ok) {
       const result = accept(answer);
-      if (result) return result;
+      if (result) return toResult(result);
     }
-    return gatewayError(resp, answer, url);
+    return toResult(gatewayError(resp, answer, url));
   }
 
   const query = (org, site) => `org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}`;
@@ -113,7 +113,8 @@ export default function createGatewayClient({
     baseUrl: base,
 
     /**
-     * Sends one connector request through POST /egress.
+     * Sends one connector request through POST /egress. The connector host calls it, so it
+     * returns the vendor response itself, not an `{ ok }` result.
      * @returns {Promise<{ status, headers, body, bodyEncoding? }|{ error: object }>}
      */
     async egress({ connector, scope, request }) {
@@ -125,7 +126,7 @@ export default function createGatewayClient({
 
     /**
      * Lists the allowed connectors, bypassing the browser cache.
-     * @returns {Promise<{ connectors: object }|{ error: object }>}
+     * @returns {Promise<{ ok: true, connectors: object }|{ ok: false, error: object }>}
      */
     connectors: () => call('/connectors', { cache: 'no-store' }, (answer) => (
       answer?.connectors && typeof answer.connectors === 'object' && !Array.isArray(answer.connectors)
@@ -133,7 +134,7 @@ export default function createGatewayClient({
 
     /**
      * Stores a vendor credential; record the returned id in translation.json yourself.
-     * @returns {Promise<{ id: string }|{ error: object }>}
+     * @returns {Promise<{ ok: true, id: string }|{ ok: false, error: object }>}
      */
     storeCredential: ({
       org, site, connector, field, value, replaces,
@@ -144,21 +145,24 @@ export default function createGatewayClient({
       },
     }, (answer) => (typeof answer?.id === 'string' ? { id: answer.id } : null)),
 
-    /** @returns {Promise<{ ok: true }|{ error: object }>} */
+    /** @returns {Promise<{ ok: true }|{ ok: false, error: object }>} */
     deleteCredential: ({ org, site, id }) => call(
       `/credentials/${encodeURIComponent(id)}?${query(org, site)}`,
       { method: 'DELETE' },
-      () => ({ ok: true }),
+      () => ({}),
     ),
 
     /**
      * Reports set / not-set / invalid per connector and credential field.
-     * @returns {Promise<{ connectors: object, use?: string }|{ error: object }>}
+     * @returns {Promise<{ ok: true, connectors: object, use?: string }
+     *   |{ ok: false, error: object }>}
      */
     credentialHealth: ({ org, site }) => call(
       `/credential-health?${query(org, site)}`,
       { cache: 'no-store' },
-      (answer) => (answer?.connectors && typeof answer.connectors === 'object' ? answer : null),
+      (answer) => (answer?.connectors && typeof answer.connectors === 'object'
+        ? { connectors: answer.connectors, ...(answer.use ? { use: answer.use } : {}) }
+        : null),
     ),
   };
 }

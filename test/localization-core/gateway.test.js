@@ -95,10 +95,13 @@ test('a gateway URL that is not allowed throws at construction', () => {
 test('connectors reads the list without the browser cache', async () => {
   const list = { vendor: { version: '1.0.0', url: 'http://localhost:3000/' } };
   const { gw, calls } = client(() => answer({ connectors: list }));
-  assert.deepEqual(await gw.connectors(), { connectors: list });
+  assert.deepEqual(await gw.connectors(), { ok: true, connectors: list });
   assert.equal(calls[0].url, 'http://localhost:8787/gateway/connectors');
   assert.equal(calls[0].init.cache, 'no-store');
-  assert.equal((await client(() => answer({ nope: 1 })).gw.connectors()).error.code, 'gateway-error');
+  assert.deepEqual(
+    await client(() => answer({ nope: 1 })).gw.connectors(),
+    { ok: false, error: { code: 'gateway-error', message: 'http://localhost:8787/gateway/connectors answered 200 without a gateway result', status: 200 } },
+  );
   const down = client(() => { throw new TypeError('Failed to fetch'); });
   assert.equal((await down.gw.connectors()).error.code, 'gateway-unreachable');
 });
@@ -111,15 +114,20 @@ test('storeCredential, deleteCredential and credentialHealth use the gateway rou
   });
   assert.deepEqual(await gw.storeCredential({
     org: 'o', site: 's', connector: 'vendor', field: 'apiKey', value: 'secret', replaces: 'cred_old',
-  }), { id: 'cred_new' });
+  }), { ok: true, id: 'cred_new' });
   assert.deepEqual(JSON.parse(calls[0].init.body), {
     org: 'o', target: { site: 's' }, connector: 'vendor', field: 'apiKey', value: 'secret', replaces: 'cred_old',
   });
   assert.deepEqual(await gw.deleteCredential({ org: 'o', site: 's', id: 'cred_old' }), { ok: true });
   assert.equal(calls[1].url, 'http://localhost:8787/gateway/credentials/cred_old?org=o&site=s');
-  const health = await gw.credentialHealth({ org: 'o', site: 's' });
-  assert.equal(health.connectors.vendor.apiKey.status, 'set');
+  assert.deepEqual(await gw.credentialHealth({ org: 'o', site: 's' }), {
+    ok: true, connectors: { vendor: { apiKey: { status: 'set' } } },
+  });
   assert.equal(calls[2].url, 'http://localhost:8787/gateway/credential-health?org=o&site=s');
   const missing = client(() => answer({ error: 'translation-config-not-found', message: 'x' }, 404));
-  assert.equal((await missing.gw.credentialHealth({ org: 'o', site: 's' })).error.code, 'translation-config-not-found');
+  assert.deepEqual(await missing.gw.credentialHealth({ org: 'o', site: 's' }), {
+    ok: false, error: { code: 'translation-config-not-found', message: 'x', status: 404 },
+  });
+  const pointer = client(() => answer({ use: 'other', connectors: {} }));
+  assert.deepEqual(await pointer.gw.credentialHealth({ org: 'o', site: 's' }), { ok: true, connectors: {}, use: 'other' });
 });
