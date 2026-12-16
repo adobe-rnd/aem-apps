@@ -20,6 +20,7 @@ import {
   pacedAemApiFetch, readWorkerBusy, SITE_BUSY, v1Backend, watchAemApiJob,
 } from '../../shared/hlx6.js';
 import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
+import notificationsDisabled from '../../shared/notifications.js';
 
 const WORKER_URL = 'https://publish-requests.aem-poc-lab.workers.dev';
 const CI_WORKER_URL = 'https://publish-requests-ci.aem-poc-lab.workers.dev';
@@ -137,13 +138,15 @@ export function getLiveHostFromConfig(org, site, config) {
 }
 
 /**
- * Fetch per-customer accent color overrides from the workflow config (display).
+ * Fetch the display settings from the workflow config: accent color overrides, and whether
+ * email notifications are off.
  * @param {string} org - Organization
  * @param {string} site - Site
  * @param {string} token - Authorization token
- * @returns {Promise<{accentColor: string|null, accentColorHover: string|null}>}
+ * @returns {Promise<{accentColor: string|null, accentColorHover: string|null,
+ *   notificationsDisabled?: boolean}>}
  */
-export async function fetchAccentSettings(org, site, token) {
+export async function fetchDisplaySettings(org, site, token) {
   try {
     const url = `${getWorkerUrl()}/api/config?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}`;
     const resp = await fetch(url, getOpts(token, 'GET'));
@@ -153,6 +156,7 @@ export async function fetchAccentSettings(org, site, token) {
     return {
       accentColor: extractSetting(config, 'theme.accent-color'),
       accentColorHover: extractSetting(config, 'theme.accent-color-hover'),
+      notificationsDisabled: notificationsDisabled(config),
     };
   } catch (error) {
     console.warn('Failed to fetch accent settings:', error);

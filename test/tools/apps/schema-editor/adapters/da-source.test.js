@@ -13,12 +13,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { describe, it } from 'node:test';
+import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
 import { createDaSource } from '../../../../../tools/apps/schema-editor/adapters/da-source.js';
 import { createSourceBus } from '../../../../../tools/apps/schema-editor/adapters/source-bus.js';
 import { createFakeSdk, json, status } from './helpers/fake-sdk.js';
+import fakeApiClock from '../../../../fixtures/api-clock.js';
+
+beforeEach(fakeApiClock);
 
 const BUS = 'https://api.aem.live/acme/sites/web';
 const SCHEMAS = '/acme/web/.da/forms/schemas';
@@ -29,6 +32,9 @@ function setup(options) {
   const fake = createFakeSdk({ hlx6: true, ...options });
   return { ...fake, store: createDaSource(createDaApi(fake.sdk).request, createSourceBus()) };
 }
+
+const OFFLINE = 'Couldn\'t reach the site. Check your connection and try again.';
+const UNKNOWN_SAVE = 'The connection failed, so the change may or may not have been saved. Reload to check before trying again.';
 
 describe('createSourceBus', () => {
   it('locates a path of a site on the source bus', () => {
@@ -97,7 +103,7 @@ describe('createDaSource list', () => {
     });
     assert.deepEqual(await store.list({ path: '/acme/web/missing' }), { error: 'Request failed.', status: 404 });
     assert.deepEqual(await store.list({ path: '/acme/web/forbidden' }), { error: 'Request failed.', status: 403 });
-    assert.deepEqual(await store.list({ path: '/acme/web/broken' }), { error: 'Request failed.', status: undefined });
+    assert.deepEqual(await store.list({ path: '/acme/web/broken' }), { error: OFFLINE, status: undefined });
     assert.deepEqual(await store.list({ path: '/acme/web/odd' }), { error: 'Request failed.', status: 200 });
   });
 });
@@ -129,6 +135,12 @@ describe('createDaSource read, write and remove', () => {
     const { store } = setup({ routes: { [`POST ${BUS_DOC}`]: status(403) } });
     assert.deepEqual(await store.write({ path: DOC, text: '' }), { error: 'Request failed.', status: 403 });
     assert.deepEqual(await store.remove({ path: DOC }), { error: 'Request failed.', status: 404 });
+  });
+
+  it('says a write without a response may have been saved, and to check before trying again', async () => {
+    const { store } = setup({ routes: { [`POST ${BUS_DOC}`]: () => { throw new Error('IMS'); } } });
+    assert.deepEqual(await store.write({ path: DOC, text: '' }), { error: UNKNOWN_SAVE, status: undefined });
+    assert.deepEqual(await store.read({ path: `${SCHEMAS}/gone.json` }), { error: 'Request failed.', status: 404 });
   });
 
   it('removes a document', async () => {

@@ -16,22 +16,47 @@
 import { AEM_API } from './hosts.js';
 import { NOT_FOUND } from './http-status.js';
 import { memoRetry } from './memo.js';
+import { pacedAemApiFetch } from '../../../shared/hlx6.js';
 
 const HLX_ADMIN = 'https://admin.hlx.page';
 
-// eslint-disable-next-line import/prefer-default-export
-export function createDaApi(sdk) {
-  const connection = Promise.resolve(sdk).then(({ actions }) => ({ daFetch: actions.daFetch }));
+// daFetch answers a failed fetch with a 500 it makes itself (type 'default');
+// a real answer from the server has type 'cors' or 'basic'.
+const isNetworkError = (resp) => resp.status === 500 && resp.type === 'default';
 
-  // Resolves to the response, or undefined when the request fails before one.
+// eslint-disable-next-line import/prefer-default-export
+export function createDaApi(sdk, { onPause } = {}) {
+  const connection = Promise.resolve(sdk).then(({ actions }) => ({ daFetch: actions.daFetch }));
+  const waiting = new Set();
+
+  // Resolves to the response, or undefined when the request fails before one (on Helix 6,
+  // daFetch's own 500 for a failed fetch too). A failed write may still have been saved, so it
+  // stays a failure without a response.
   async function request(url, opts = {}) {
     const { daFetch } = await connection;
     // As nx2 does, the AEM admin APIs get the full referrer.
-    const privileged = [HLX_ADMIN, AEM_API].includes(new URL(url).origin);
+    const { origin, pathname } = new URL(url);
+    const privileged = [HLX_ADMIN, AEM_API].includes(origin);
+    const options = privileged ? { ...opts, referrerPolicy: 'unsafe-url' } : opts;
+    const sourceBus = origin === AEM_API && /^\/[^/]+\/sites\/[^/]+\//.test(pathname);
+    const pending = {};
+    const onWait = (ms) => {
+      if (!ms) {
+        waiting.delete(pending);
+      } else {
+        const notify = waiting.size === 0;
+        waiting.add(pending);
+        if (notify) onPause?.();
+      }
+    };
     try {
-      return await daFetch(url, privileged ? { ...opts, referrerPolicy: 'unsafe-url' } : opts);
+      if (!sourceBus) return await daFetch(url, options);
+      const response = await pacedAemApiFetch(daFetch, url, options, { onWait });
+      return isNetworkError(response) ? undefined : response;
     } catch {
       return undefined;
+    } finally {
+      waiting.delete(pending);
     }
   }
 
