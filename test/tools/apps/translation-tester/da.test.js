@@ -20,7 +20,7 @@ import { addDnt } from '../../../../tools/localization-core/dnt/dnt.js';
 import samples, { buildDntConfig } from '../../../../tools/apps/translation-tester/samples.js';
 import {
   checkSetup, readOrgConfig, applySetup, samplesPlan, dntPlan, effectiveDntConfig, copySources,
-  sourcePath, sourceRoot, copyPath,
+  sourcePath, sourceRoot, copyPath, targetLocations,
 } from '../../../../tools/apps/translation-tester/da.js';
 import createLocalizationCore from '../../../../tools/localization-core/index.js';
 import { hintFor, DA_ACCESS_HINT } from '../../../../tools/apps/translation-tester/hints.js';
@@ -300,4 +300,9 @@ test('built-in page gets translate="no" on code and token through the core DNT',
   assert.equal(document.querySelector('.da-metadata'), null);
   assert.ok(document.querySelector('span.icon-adobe'));
   assert.ok(document.querySelector('a[href="/drafts/translation-tester/other"]'));
+});
+
+test('targetLocations are the language folders the job writes to', () => {
+  assert.deepEqual(targetLocations('sample', ['de', 'fr']), [`${ROOT}/sample/de`, `${ROOT}/sample/fr`]);
+  assert.deepEqual(targetLocations('sample', []), []);
 });

@@ -22,6 +22,7 @@ import { createStubVendor } from './stub-vendor.js';
 import samples from './samples.js';
 import {
   checkSetup, readOrgConfig, applySetup, samplesPlan, dntPlan, effectiveDntConfig, copySources,
+  targetLocations,
 } from './da.js';
 import createLogPanel from './log-panel.js';
 import createRunPanel from './run-panel.js';
@@ -580,6 +581,7 @@ async function doSubmit(isActive = () => true) {
     targets: i.targets,
     title: TITLE,
     dntConfig: state.dntConfig,
+    locations: targetLocations(state.connector.id, i.targets),
   }), { ...i, dntConfig: Object.keys(state.dntConfig) });
   if (res.error && !res.job) return res;
   if (!submitGeneration.isCurrent(generation) || !isActive()) {

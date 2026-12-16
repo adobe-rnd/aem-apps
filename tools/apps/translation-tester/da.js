@@ -28,6 +28,7 @@ const fail = (message, status) => ({
 export const sourcePath = (file) => `${ROOT}/source/${file}`;
 export const sourceRoot = (id, lang) => `${ROOT}/${id}/${lang}`;
 export const copyPath = (id, lang, file) => `${sourceRoot(id, lang)}/${file}`;
+export const targetLocations = (id, targets) => targets.map((lang) => sourceRoot(id, lang));
 
 export async function readOrgConfig({ fetch, org }) {
   const resp = await fetch(`${ORG_ORIGIN}/source/${org}${SITE_DNT}`);

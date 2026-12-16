@@ -56,7 +56,7 @@ Only the two built-in samples are translated. Submit never creates files; a miss
 
 ## Resuming a job
 
-Vendor jobs can take hours or days. After each step the app saves the job in localStorage under `translation-tester:jobs:v2`, one job per connector id: `{ [connectorId]: { job, startedAt, org, site, sourceLang, targets, stub, progress } }`. `progress` records, per language, the last known status and whether it was fetched and written, and per item the last write result. The old keys `translation-tester:job` and `translation-tester:jobs:v1` (jobs from before the core submitted in batches) are ignored and removed.
+Vendor jobs can take hours or days. After each step the app saves the job in localStorage under `translation-tester:jobs:v2` (the job includes the target folders it writes to as `locations`), one job per connector id: `{ [connectorId]: { job, startedAt, org, site, sourceLang, targets, stub, progress } }`. `progress` records, per language, the last known status and whether it was fetched and written, and per item the last write result. The old keys `translation-tester:job` and `translation-tester:jobs:v1` (jobs from before the core submitted in batches) are ignored and removed.
 
 - On open, with no connector loaded, 2 · Connector shows: "Saved jobs: <id> (<date>) · … Choose that connector's folder to continue."
 - Once the loaded connector has a saved job, 3 · Run shows "Saved job for <id> from <date> · <per-language status>" with **Continue** and **Discard**.
