@@ -27,6 +27,7 @@ import { samplesPlan } from '../../../../tools/apps/translation-tester/da.js';
 import {
   siteStatusModel, connectorSummaryLine, STEPS, authHelp, requiredOptions, manifestWarnings,
   summarizeManifest, isPlaceholder, usesStub, headersPrefill, optionsPrefill, optionDescriptions,
+  credentialFields, gatewayAuthHelp,
   prefillText, nextPrefill, placeholderWarnings, pathLinks, resultsTable,
 } from '../../../../tools/apps/translation-tester/flow.js';
 
@@ -416,4 +417,41 @@ test('connectorSummaryLine is one line with id, version, egress and auth', () =>
     'sample 1.0.0 · vendor API simulated in the browser',
   );
   assert.equal(connectorSummaryLine({ id: 'x' }), 'x · egress: none · auth: none');
+});
+
+const SMARTLING = {
+  auth: {
+    profile: 'token-exchange',
+    credentials: [{ name: 'userIdentifier', required: true }, { name: 'userSecret', required: true }, { name: 'extra' }],
+  },
+};
+
+test('credentialFields lists the manifest credentials with required flags', () => {
+  assert.deepEqual(credentialFields(SMARTLING), [
+    { name: 'userIdentifier', required: true },
+    { name: 'userSecret', required: true },
+    { name: 'extra', required: false },
+  ]);
+  assert.deepEqual(credentialFields({}), []);
+});
+
+test('gatewayAuthHelp supports token-exchange and names unsupported profiles', () => {
+  ['api-key-header', 'bearer-static', 'basic', 'token-exchange'].forEach((profile) => {
+    assert.equal(gatewayAuthHelp({ auth: { profile } }).supported, true);
+  });
+  const oauth = gatewayAuthHelp({ auth: { profile: 'oauth-client-credentials' } });
+  assert.equal(oauth.supported, false);
+  assert.match(oauth.text, /oauth-client-credentials/);
+});
+
+test('manifestWarnings in gateway mode checks credentials instead of headers', () => {
+  const missing = manifestWarnings({
+    manifest: SMARTLING, options: {}, gateway: true, credentials: { userIdentifier: 'u' },
+  });
+  assert.deepEqual(missing, ['Credentials missing: userSecret.']);
+  assert.deepEqual(manifestWarnings({
+    manifest: SMARTLING, options: {}, gateway: true, credentials: { userIdentifier: 'u', userSecret: 's' },
+  }), []);
+  const oauth = manifestWarnings({ manifest: { auth: { profile: 'oauth-password' } }, options: {}, gateway: true });
+  assert.match(oauth[0], /not supported by the gateway/);
 });

@@ -73,7 +73,15 @@ Choose `connectors/sample/dist` as above. There is no switch: when the loaded co
 
 ## Real vendors
 
-Egress goes directly from the browser (`fetch` with the connector's request plus the extra headers), so the vendor must allow CORS from `https://da.live`. A network/CORS failure is logged with a hint and returned to the connector as `vendor-error`. This is a stand-in until the real gateway exists.
+With **Gateway URL** empty, egress goes directly from the browser (`fetch` with the connector's request plus the extra headers), so the vendor must allow CORS from `https://da.live`. A network/CORS failure is logged with a hint and returned to the connector as `vendor-error`.
+
+With a **Gateway URL** set, every egress is posted to `<gateway>/egress` as `{ connector: { id, version }, scope: { org, site, locations }, request, credentials }`, and the egress headers field is hidden. Use the connector SDK's local dev gateway to test an unreleased connector against a vendor that blocks CORS, such as Smartling:
+
+- The gateway signs calls with the manifest's auth profile (`api-key-header`, `bearer-static`, `basic`, or `token-exchange`).
+- **Credentials** shows one password field per `auth.credentials` entry. Values are kept per connector in sessionStorage (this tab only), sent with each egress call, and never logged.
+- The DA token is sent as `Authorization` only to an `https` gateway, never to `http://localhost`.
+- A gateway error (`{ error, message }`) is returned to the connector with that code, for example `egress-denied` or `secret-missing`. An unreachable gateway is a `vendor-error` with a hint in the log.
+- The Gateway URL is kept in localStorage.
 
 ## Merge bundle
 

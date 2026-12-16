@@ -26,24 +26,81 @@ function toBody(request) {
 export default function createGateway({
   fetch,
   getExtraHeaders,
+  getGatewayUrl = () => '',
+  getCredentials = () => ({}),
+  getToken = () => '',
   stub,
   isStubEnabled,
   log,
 }) {
+  async function viaGateway(base, { connector, scope, request }, durationMs) {
+    const url = `${base.replace(/\/+$/, '')}/egress`;
+    const headers = { 'content-type': 'application/json' };
+    if (url.startsWith('https://')) headers.authorization = `Bearer ${getToken()}`;
+    let resp;
+    try {
+      resp = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          connector, scope, request, credentials: getCredentials(),
+        }),
+      });
+    } catch (e) {
+      log('egress-failed', {
+        gateway: url,
+        url: request.url,
+        message: e.message,
+        durationMs: durationMs(),
+        hint: 'the gateway could not be reached: check the gateway URL and that the dev gateway is running',
+      });
+      return { error: { code: 'vendor-error', message: e.message } };
+    }
+    const text = await resp.text();
+    let body;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = null;
+    }
+    if (resp.ok && Number.isInteger(body?.status)) {
+      log('egress-response', {
+        gateway: url,
+        url: request.url,
+        status: body.status,
+        durationMs: durationMs(),
+        body: body.body,
+      });
+      return body;
+    }
+    const error = typeof body?.error === 'string'
+      ? { code: body.error, message: body.message ?? body.error, status: resp.status }
+      : { code: 'vendor-error', message: `gateway answered ${resp.status} with no gateway result` };
+    log('egress-gateway-error', {
+      gateway: url, url: request.url, durationMs: durationMs(), error,
+    });
+    return { error };
+  }
+
   async function egress({ connector, scope, request }) {
     const method = request.method ?? 'GET';
     const started = Date.now();
     const durationMs = () => Date.now() - started;
+    const gatewayUrl = getGatewayUrl();
+    const stubbed = isStubEnabled() && stub.matches(request.url);
     log('egress', {
       connector: connector.id,
       scope,
       method,
       url: request.url,
-      headers: redactHeaders({ ...request.headers, ...getExtraHeaders() }),
+      gateway: !stubbed && gatewayUrl ? gatewayUrl : undefined,
+      headers: redactHeaders(gatewayUrl
+        ? { ...request.headers }
+        : { ...request.headers, ...getExtraHeaders() }),
       body: request.body,
-      stub: isStubEnabled() && stub.matches(request.url),
+      stub: stubbed,
     });
-    if (isStubEnabled() && stub.matches(request.url)) {
+    if (stubbed) {
       const res = stub.handle({ url: request.url, method, body: request.body });
       log('egress-response', {
         method,
@@ -55,6 +112,7 @@ export default function createGateway({
       });
       return res;
     }
+    if (gatewayUrl) return viaGateway(gatewayUrl, { connector, scope, request }, durationMs);
     try {
       const resp = await fetch(request.url, {
         method,

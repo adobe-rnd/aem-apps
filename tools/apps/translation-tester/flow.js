@@ -196,13 +196,41 @@ export function placeholderWarnings({ headers = {}, options = {} }) {
   return [...collect(headers, 'Egress headers'), ...collect(options, 'Connector options')];
 }
 
+const GATEWAY_PROFILES = ['api-key-header', 'bearer-static', 'basic', 'token-exchange'];
+
+export function credentialFields(manifest = {}) {
+  const list = manifest.auth?.credentials;
+  return Array.isArray(list)
+    ? list.filter((c) => typeof c?.name === 'string').map((c) => ({ name: c.name, required: c.required === true }))
+    : [];
+}
+
+export function gatewayAuthHelp(manifest = {}) {
+  const profile = manifest.auth?.profile;
+  if (!profile || ['platform-credential', 'user-session'].includes(profile)) {
+    return { profile, supported: true, text: 'No credentials needed.' };
+  }
+  if (GATEWAY_PROFILES.includes(profile)) {
+    return { profile, supported: true, text: `The gateway signs calls with ${profile}, using the credentials below.` };
+  }
+  return { profile, supported: false, text: `Auth profile ${profile} is not supported by the gateway.` };
+}
+
 export function manifestWarnings({
-  manifest, options, headers = {}, stubbed = false,
+  manifest, options, headers = {}, stubbed = false, gateway = false, credentials = {},
 }) {
   const warnings = [];
   const missing = requiredOptions(manifest).filter((k) => options?.[k] === undefined || options[k] === '');
   if (missing.length) warnings.push(`Required options missing from the options JSON: ${missing.join(', ')}.`);
   if (stubbed) return warnings;
+  if (gateway) {
+    const help = gatewayAuthHelp(manifest);
+    if (!help.supported) warnings.push(help.text);
+    const unset = credentialFields(manifest).filter((c) => c.required && !credentials[c.name]);
+    if (help.supported && unset.length) warnings.push(`Credentials missing: ${unset.map((c) => c.name).join(', ')}.`);
+    warnings.push(...placeholderWarnings({ headers: {}, options }));
+    return warnings;
+  }
   const help = authHelp(manifest);
   if (!help.supported) warnings.push(`Auth profile ${help.profile} is not supported in direct mode.`);
   else if (help.needsHeaders && Object.keys(headers).length === 0) {

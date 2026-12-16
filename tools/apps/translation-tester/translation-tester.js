@@ -31,7 +31,8 @@ import createJobStore, { savedLang, savedWrite } from './jobs-store.js';
 import { connectorSavedNote, runSavedNote, resumeStatusError } from './saved-jobs.js';
 import { describeError } from './hints.js';
 import {
-  siteStatusModel, manifestWarnings, connectorSummaryLine, usesStub, authHelp, pathLinks,
+  siteStatusModel, manifestWarnings, connectorSummaryLine, usesStub, authHelp, gatewayAuthHelp,
+  credentialFields, pathLinks,
   resultsTable, headersPrefill, optionsPrefill, optionDescriptions, prefillText, nextPrefill,
 } from './flow.js';
 import {
@@ -41,6 +42,8 @@ import {
 
 const SETTINGS_KEY = 'translation-tester:settings:v2';
 const HEADERS_KEY = 'translation-tester:egress-headers';
+const GATEWAY_KEY = 'translation-tester:gateway';
+const CREDENTIALS_KEY = 'translation-tester:credentials';
 const FIELDS = ['org', 'site', 'options', 'sourceLang', 'targets'];
 const TITLE = 'Translation test';
 const SITE_ACTIONS = {
@@ -106,6 +109,25 @@ function readHeaders() {
   } catch {
     return {};
   }
+}
+
+const readGatewayUrl = () => (localStorage.getItem(GATEWAY_KEY) ?? '').trim();
+
+function readAllCredentials() {
+  try {
+    return JSON.parse(sessionStorage.getItem(CREDENTIALS_KEY) ?? '{}');
+  } catch {
+    return {};
+  }
+}
+
+const readCredentials = (id = state.connector?.id) => readAllCredentials()[id] ?? {};
+
+function saveCredential(id, name, value) {
+  const all = readAllCredentials();
+  all[id] = { ...all[id], [name]: value };
+  if (!value) delete all[id][name];
+  sessionStorage.setItem(CREDENTIALS_KEY, JSON.stringify(all));
 }
 
 function log(kind, data, extra) {
@@ -202,6 +224,8 @@ function loadWarnings() {
     options,
     headers: readHeaders(),
     stubbed: stubActive(),
+    gateway: Boolean(readGatewayUrl()),
+    credentials: readCredentials(),
   });
 }
 
@@ -261,15 +285,45 @@ function renderOptionHelp() {
   list.forEach(({ name, description }) => box.append(el('div', { textContent: `${name}: ${description}` })));
 }
 
+function renderCredentials(show) {
+  const box = $('credentials-field');
+  const fields = state.connector ? credentialFields(state.connector.manifest) : [];
+  box.hidden = !show || !fields.length;
+  const list = $('credentials-inputs');
+  list.textContent = '';
+  if (box.hidden) return;
+  const { id } = state.connector;
+  const values = readCredentials(id);
+  fields.forEach(({ name, required }) => {
+    const input = el('input', {
+      type: 'password', autocomplete: 'off', value: values[name] ?? '',
+    });
+    input.addEventListener('input', () => {
+      saveCredential(id, name, input.value);
+      renderLoadWarnings();
+    });
+    list.append(el(
+      'label',
+      { className: 'tt-field' },
+      el('span', { textContent: required ? name : `${name} (optional)` }),
+      input,
+    ));
+  });
+}
+
 function renderSummary() {
   const stubbed = stubActive();
   const box = $('load-summary');
   box.hidden = !state.connector;
   box.textContent = state.connector ? connectorSummaryLine(state.connector.manifest, stubbed) : '';
-  $('headers-field').hidden = stubbed;
+  const gateway = Boolean(readGatewayUrl());
+  $('headers-field').hidden = stubbed || gateway;
+  renderCredentials(!stubbed && gateway);
   const authBox = $('auth-help');
   authBox.hidden = !state.connector;
-  if (state.connector) authBox.textContent = authHelp(state.connector.manifest).text;
+  if (state.connector) {
+    authBox.textContent = (gateway ? gatewayAuthHelp : authHelp)(state.connector.manifest).text;
+  }
   renderOptionHelp();
 }
 
@@ -603,6 +657,33 @@ function field(id, label, multiline) {
   return el('label', { className: `tt-field tt-field-${id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}` }, el('span', { textContent: label }), input, ...extra);
 }
 
+function gatewayField() {
+  const input = el('input', {
+    id: 'gateway', type: 'text', placeholder: 'http://localhost:8787', value: readGatewayUrl(),
+  });
+  input.addEventListener('input', () => {
+    localStorage.setItem(GATEWAY_KEY, input.value.trim());
+    if (state.connector) renderSummary();
+    renderLoadWarnings();
+  });
+  return el(
+    'label',
+    { className: 'tt-field tt-field-gateway' },
+    el('span', { textContent: 'Gateway URL (empty: requests go straight from your browser)' }),
+    input,
+    el('small', { textContent: 'Use the local dev gateway from the connector SDK to test an unreleased connector against the vendor.' }),
+  );
+}
+
+function credentialsField() {
+  return el(
+    'div',
+    { id: 'credentials-field', className: 'tt-field tt-field-credentials', hidden: true },
+    el('span', { textContent: 'Credentials (this tab only, never logged, sent to the gateway with each call)' }),
+    el('div', { id: 'credentials-inputs', className: 'tt-stack' }),
+  );
+}
+
 function headersField() {
   const input = el('textarea', { id: 'headers', rows: 2 });
   const error = el('small', { className: 'tt-field-error', hidden: true });
@@ -656,7 +737,8 @@ function connectorCard() {
     runPanel.folder,
     el('p', { id: 'load-summary', className: 'tt-summary', hidden: true }),
     el('div', { id: 'load-warnings', className: 'tt-note', hidden: true }),
-    el('div', { className: 'tt-stack' }, field('options', 'Options (connector options JSON)', true), headersField()),
+    gatewayField(),
+    el('div', { className: 'tt-stack' }, field('options', 'Options (connector options JSON)', true), headersField(), credentialsField()),
   );
 }
 
@@ -846,7 +928,11 @@ function start() {
       site: orgSite().split('/')[1],
       userAgent: navigator.userAgent,
     }),
-    getSecrets: () => [token, ...Object.values(readHeaders()).map(String)],
+    getSecrets: () => [
+      token,
+      ...Object.values(readHeaders()).map(String),
+      ...Object.values(readAllCredentials()).flatMap((c) => Object.values(c ?? {})).map(String),
+    ],
   });
   $('log-root').append(logPanel.element);
   window.addEventListener('error', (e) => onWindowProblem(e.message, { source: e.filename, line: e.lineno }));
@@ -865,6 +951,9 @@ function start() {
   const gateway = createGateway({
     fetch: (url, init) => window.fetch(url, init),
     getExtraHeaders: readHeaders,
+    getGatewayUrl: readGatewayUrl,
+    getCredentials: () => readCredentials(),
+    getToken: () => token,
     stub,
     isStubEnabled: stubActive,
     log,
