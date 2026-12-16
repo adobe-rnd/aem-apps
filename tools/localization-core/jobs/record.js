@@ -61,6 +61,31 @@ export function jobState(record) {
   return 'done';
 }
 
+const SENT = ['submitted', 'translating', 'ready'];
+
+function checkLinks(saved, bad) {
+  const { items: wanted } = saved.intent;
+  const planned = saved.plan.items;
+  const sameAsIntent = (p, i) => p.key === wanted[i]?.target && p.target.path === wanted[i].target
+    && p.source.path === wanted[i].source && p.lang === wanted[i].lang;
+  if (planned.length !== wanted.length || !planned.every(sameAsIntent)) {
+    return bad('has a plan that does not match its intent');
+  }
+  if (saved.state !== jobState(saved)) return bad(`has state ${saved.state}, but its items say ${jobState(saved)}`);
+  const pairs = new Set(planned.map((p) => `${p.source.path}|${p.lang}`));
+  const owners = new Map();
+  const stray = saved.submissions.find((s) => s.sources.some((path) => {
+    if (owners.has(path)) return true;
+    owners.set(path, s);
+    return !s.targets.every((lang) => pairs.has(`${path}|${lang}`));
+  }));
+  if (stray) return bad(`has submission ${stray.key} that does not match its plan`);
+  const lost = planned.find((p, i) => SENT.includes(saved.items[i].state)
+    && !owners.get(p.source.path)?.targets.includes(p.lang));
+  if (lost) return bad(`has item ${lost.key} that is ${saved.items[planned.indexOf(lost)].state} without a submission`);
+  return null;
+}
+
 /**
  * Checks a saved record before it is used again. It is caller-held state, so this guards
  * against mistakes, not tampering.
@@ -92,7 +117,7 @@ export function checkRecord(saved, org) {
   if (saved.submissions.length && saved.connector?.id !== saved.intent.config.connector) {
     return bad('has submissions but not the connector they were sent with');
   }
-  return null;
+  return checkLinks(saved, bad);
 }
 
 /** The status view of a record: one row per plan item. */

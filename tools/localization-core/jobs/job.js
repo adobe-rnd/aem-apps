@@ -106,10 +106,13 @@ export default function createJobHandle(ctx, initial) {
     });
   }
 
+  const weightOf = (submission) => record.plan.items.filter((p) => submission.sources
+    .includes(p.source.path) && (submission.targets ?? []).includes(p.lang)).length;
+
   function progressOf(polled) {
-    const total = polled.reduce((sum, p) => sum + p.submission.sources.length, 0);
-    if (!polled.length || !polled.every((p) => typeof p.progress === 'number')) return undefined;
-    return polled.reduce((sum, p) => sum + p.progress * p.submission.sources.length, 0) / total;
+    const total = polled.reduce((sum, p) => sum + weightOf(p.submission), 0);
+    if (!total || !polled.every((p) => typeof p.progress === 'number')) return undefined;
+    return polled.reduce((sum, p) => sum + p.progress * weightOf(p.submission), 0) / total;
   }
 
   async function poll(bound) {
@@ -140,12 +143,14 @@ export default function createJobHandle(ctx, initial) {
 
   async function applyFetched(submission, lang, fetched) {
     const waiting = open(submission, lang).filter(({ item }) => item.state === 'ready');
+    const seen = new Set();
     return eachInOrder(fetched, async (vendor) => {
       const targets = waiting.filter(({ planned }) => planned.source.path === vendor?.id);
-      if (!targets.length || vendor.lang !== lang) {
-        ctx.log?.warn?.(`connector fetch returned ${vendor?.id} (${vendor?.lang}), which was not requested`);
+      if (!targets.length || vendor.lang !== lang || seen.has(vendor.id)) {
+        ctx.log?.warn?.(`connector fetch returned ${vendor?.id} (${vendor?.lang}), which was not requested or came twice`);
         return {};
       }
+      seen.add(vendor.id);
       if (typeof vendor.html !== 'string') {
         targets.forEach((row) => setItem(row, {
           state: 'failed', error: fail('unsupported-message', `item ${vendor.id} is a download, which is not supported`).error,

@@ -425,3 +425,28 @@ test('update leaves progress out when reconcile drops every submission', async (
   assert.equal('progress' in view, false);
   assert.deepEqual([view.state, view.items[0].error.code], ['done-with-issues', 'not-submitted']);
 });
+
+test('update weights progress by planned items, so languages per source count', async () => {
+  const status = {
+    v1: { items: [busy('/en/a.html'), busy('/en/a.html', 'fr')], progress: 0 },
+    v2: { items: [busy('/en/b.html')], progress: 1 },
+  };
+  const { job } = await run({ status }, [item('a'), item('a', 'fr'), item('b')]);
+  await job.update();
+  assert.equal(job.getStatus().progress, 1 / 3);
+});
+
+test('update writes a target once when the vendor returns the same item twice', async () => {
+  const twice = (asked) => [asked.ids[0], asked.ids[0]]
+    .map((id) => ({ id, lang: asked.lang, html: TRANSLATED }));
+  const status = { v1: { items: [ready('/en/a.html')] } };
+  const create = await run({ status, fetch: twice }, [item('a')]);
+  await create.job.update();
+  assert.deepEqual(states(create.job), [['/de/a.html', 'applied']]);
+  assert.equal(create.env.da.calls.filter((c) => c.method === 'PUT').length, 1);
+  const files = { ...pages('a'), '/o/s/de/a.html': { body: '<body></body>' } };
+  const merge = await run({ status, fetch: twice, files }, [item('a')]);
+  await merge.job.update();
+  assert.deepEqual(states(merge.job), [['/de/a.html', 'applied']]);
+  assert.equal(merge.env.mergeCalls.length, 1);
+});
