@@ -109,17 +109,28 @@ await Promise.all(items.filter((i) => i.content).map((i) => core.write({
 ### Gateway client
 
 ```js
-import { createGatewayClient } from './index.js';
+import createLocalizationCore, { createGatewayClient } from './index.js';
 
-const gateway = createGatewayClient({ fetch, baseUrl: 'http://localhost:8787/gateway', getToken });
+const gateway = createGatewayClient({ fetch, baseUrl: 'https://da-msm.example/gateway', getToken });
 const core = createLocalizationCore({ gateway, /* … */ });
+
+// local gateway and unpublished connectors
+const devGateway = createGatewayClient({
+  fetch, baseUrl: 'http://localhost:8787/gateway', getToken, dev: true,
+});
+const devCore = createLocalizationCore({ gateway: devGateway, dev: true, /* … */ });
 ```
 
-The client talks to the da-msm translation gateway. `baseUrl` includes `/gateway`. The DA
-token goes as `Authorization: Bearer` to https gateways and to http on `localhost`,
-`127.0.0.1` and `[::1]` only (`sendsToken(url)`). Every method returns a result and never
+The client talks to the da-msm translation gateway. `baseUrl` includes `/gateway` and must be
+https. With `dev: true` it may also be http on `localhost`, `127.0.0.1` or `[::1]`. Any other
+URL throws at construction; `isGatewayUrl(url, { dev })` checks one first. The DA token goes
+as `Authorization: Bearer` to the gateway. Every method returns a result and never
 throws. A gateway error `{ error, message }` becomes `{ error: { code, message, status } }`.
 An answer without the expected shape is `gateway-error`.
+
+The core's `dev: true` allows gateway `url` entries (bundles outside jsDelivr, without an
+integrity check) and reads the allow list on every load. Without it, a `url` entry is
+`dev-only`.
 
 - `egress({ connector, scope, request })` → the vendor response `{ status, headers, body,
   bodyEncoding? }`. It posts to `/egress` without credentials: the gateway adds them from its
