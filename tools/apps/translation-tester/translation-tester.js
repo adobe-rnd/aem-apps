@@ -82,6 +82,7 @@ const state = {
 const jobStore = createJobStore({ storage: localStorage });
 const sessionKeys = new Set();
 const siteGeneration = createGeneration();
+const loadGeneration = createGeneration();
 const sampleFiles = Object.keys(samples);
 let runPanel;
 let runner;
@@ -354,8 +355,9 @@ function applyPrefill() {
   prefilled.options = optionsNext;
 }
 
-async function loadFrom(url) {
+async function loadFrom(url, generation) {
   const { result } = await runCall('load', 'loadConnector', () => core.loadConnector(url), { source: 'files' });
+  if (!loadGeneration.isCurrent(generation)) return { stale: true };
   if (result.error) {
     state.connector = null;
     renderSummary();
@@ -371,6 +373,7 @@ async function loadFrom(url) {
 }
 
 async function doLoadFiles() {
+  const generation = loadGeneration.next();
   const found = findConnectorFiles(state.pickedFiles);
   if (found.error) {
     failStep('load', found.error);
@@ -384,22 +387,25 @@ async function doLoadFiles() {
     failStep('load', error);
     return { error };
   }
+  if (!loadGeneration.isCurrent(generation)) return { stale: true };
   local.set({ manifestText: texts[0], moduleText: texts[1] });
-  const res = await loadFrom(LOCAL_BASE);
-  if (res.error) return res;
+  const res = await loadFrom(LOCAL_BASE, generation);
+  if (res.error || res.stale) return res;
   state.folderDirty = false;
   return { ...res, location: found.location };
 }
 
 async function doLoadGateway() {
+  const generation = loadGeneration.next();
   const found = await fetchGatewayConnector((u, init) => window.fetch(u, init), readGatewayUrl());
+  if (!loadGeneration.isCurrent(generation)) return { stale: true };
   if (found.error) {
     failStep('load', found.error);
     return found;
   }
   local.set(found);
-  const res = await loadFrom(LOCAL_BASE);
-  if (res.error) return res;
+  const res = await loadFrom(LOCAL_BASE, generation);
+  if (res.error || res.stale) return res;
   state.folderDirty = false;
   return { ...res, location: `${readGatewayUrl()}/connector` };
 }
@@ -806,7 +812,7 @@ const runSteps = {
       return { error: noFolder };
     }
     const res = await (state.source === 'gateway' ? doLoadGateway() : doLoadFiles());
-    if (res.error) return res;
+    if (res.error || res.stale) return res;
     const { id, version } = state.connector;
     if (state.continuing && state.job && state.job.connector?.id !== id) {
       const error = { code: 'connector-mismatch', message: `The saved job belongs to connector ${state.job.connector?.id}, not ${id}` };
@@ -867,12 +873,13 @@ function onRunState(snap) {
 }
 
 async function onGateway() {
+  if (state.running) return;
   state.source = 'gateway';
   state.pickedFiles = [];
   state.folderDirty = true;
   runPanel.setFolderNote('Loading…');
   const res = await doLoadGateway();
-  if (state.source !== 'gateway') return;
+  if (res.stale || state.source !== 'gateway') return;
   if (res.error) {
     state.connector = null;
     renderSummary();
@@ -893,7 +900,7 @@ async function onFolder(files) {
   state.folderDirty = true;
   runPanel.setFolderNote('Loading…');
   const res = await doLoadFiles();
-  if (state.pickedFiles !== files) return;
+  if (res.stale || state.pickedFiles !== files) return;
   if (res.error) {
     state.connector = null;
     renderSummary();

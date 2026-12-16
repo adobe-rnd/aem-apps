@@ -129,6 +129,7 @@ export default function createRunPanel({
       resume.disabled = running;
       discard.disabled = running;
       choose.disabled = running;
+      fromGateway.disabled = running;
       run.disabled = running;
       stop.disabled = !running;
       message.hidden = snap.phase !== 'stopped';
