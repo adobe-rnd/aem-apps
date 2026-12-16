@@ -115,20 +115,36 @@ test('getConnector keeps the allow list for 5 minutes and checked bundles per ve
   assert.deepEqual([lists.length, seen.length], [2, 2]);
 });
 
-test('getConnector loads a url entry without the browser cache every time', async () => {
+test('getConnector loads a url entry without the browser cache every time in dev mode', async () => {
   const { js, manifest } = await bundle();
   const files = { 'connector.json': JSON.stringify(manifest), 'connector.js': js };
   const entries = { vendor: { version: '1.0.0', url: 'http://localhost:3000/' }, other: { version: '1.0.0', url: 'http://localhost:3000/' } };
-  const { core, seen } = make({ files, entries });
+  const { core, seen } = make({ files, entries, deps: { dev: true } });
   assert.equal((await core.getConnector({ site: 's', connector: 'vendor' })).ok, true);
   await core.getConnector({ site: 's', connector: 'vendor' });
   assert.deepEqual(seen.slice(0, 2), [['http://localhost:3000/connector.json', 'no-store'], ['http://localhost:3000/connector.js', 'no-store']]);
   assert.equal(seen.length, 4);
   const other = await core.getConnector({ site: 's', connector: 'other' });
   assert.match(other.error.message, /connector id vendor/);
-  const gone = await make({ files: { 'connector.json': files['connector.json'] }, entries })
+  const gone = await make({ files: { 'connector.json': files['connector.json'] }, entries, deps: { dev: true } })
     .core.getConnector({ site: 's', connector: 'vendor' });
   assert.equal(gone.error.code, 'not-found');
+});
+
+test('getConnector refuses url entries outside dev mode without fetching them', async () => {
+  const { core, seen } = make({ entries: { vendor: { version: '1.0.0', url: 'http://localhost:3000/' } } });
+  const res = await core.getConnector({ site: 's', connector: 'vendor' });
+  assert.deepEqual([res.ok, res.error.code], [false, 'dev-only']);
+  assert.equal(seen.length, 0);
+});
+
+test('getConnector reads the allow list on every load in dev mode', async () => {
+  const { js, manifest, integrity } = await bundle();
+  const files = { 'connector.json': JSON.stringify(manifest), 'connector.js': js };
+  const { core, seen, lists } = make({ files, entries: { vendor: { version: '1.0.0', integrity } }, deps: { dev: true } });
+  await core.getConnector({ site: 's', connector: 'vendor' });
+  await core.getConnector({ site: 's', connector: 'vendor' });
+  assert.deepEqual([lists.length, seen.length], [2, 2]);
 });
 
 test('getConnector refuses connectors the gateway does not allow and bad entries', async () => {

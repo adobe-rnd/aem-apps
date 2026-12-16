@@ -19,7 +19,7 @@ import createConnectors from './connectors/resolve.js';
 import createSource from './source/source.js';
 import { fail, toResult } from './result.js';
 
-export { default as createGatewayClient, sendsToken } from './gateway.js';
+export { default as createGatewayClient, isGatewayUrl } from './gateway.js';
 
 const PATH_PATTERN = /^\/.*\.(html|json)$/;
 const MAX_BATCH_BYTES = 7 * 1024 * 1024;
@@ -95,6 +95,8 @@ function mergeProgress(batches, results) {
  * @param {{ info: Function, warn: Function, error: Function }} [deps.log]
  * @param {string} [deps.daOrigin] Defaults to https://admin.da.live.
  * @param {number} [deps.callTimeoutMs] Connector call timeout. Defaults to 30 s.
+ * @param {boolean} [deps.dev] Allows gateway `url` entries (bundles outside jsDelivr, without an
+ *   integrity check) and reads the allow list on every load.
  */
 export default function createLocalizationCore(deps = {}) {
   if (typeof deps.org !== 'string' || !deps.org) throw new TypeError('createLocalizationCore needs an org');

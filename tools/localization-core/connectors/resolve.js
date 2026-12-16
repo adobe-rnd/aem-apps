@@ -21,8 +21,9 @@ const ALLOW_LIST_TTL_MS = 5 * 60 * 1000;
 
 /**
  * Resolves connectors by id. With `deps.loadConnector` the caller supplies the bundle;
- * otherwise it comes from the gateway allow list. The allow list is kept for 5 minutes and
- * checked bundles per id, version and integrity; `url` (dev) entries load fresh every time.
+ * otherwise it comes from the gateway allow list. The allow list is kept for 5 minutes (not in
+ * dev mode) and checked bundles per id, version and integrity. `url` entries need dev mode and
+ * load fresh every time.
  * @param {object} deps Core dependencies.
  * @returns {{ load: Function, bind: Function }}
  */
@@ -32,7 +33,8 @@ export default function createConnectors(deps) {
   let allowList;
 
   function entries() {
-    if (allowList && now() - allowList.at < ALLOW_LIST_TTL_MS) return allowList.promise;
+    const ttl = deps.dev ? 0 : ALLOW_LIST_TTL_MS;
+    if (allowList && now() - allowList.at < ttl) return allowList.promise;
     const current = { at: now() };
     current.promise = Promise.resolve()
       .then(() => deps.gateway.connectors())
@@ -62,7 +64,11 @@ export default function createConnectors(deps) {
     if (list.error) return list;
     const entry = Object.hasOwn(list.connectors, id) ? list.connectors[id] : undefined;
     if (!entry) return fail('not-allowed', `the gateway does not allow connector ${id}`);
-    if (entry.url) return loadEntry(deps, id, entry);
+    if (entry.url) {
+      return deps.dev
+        ? loadEntry(deps, id, entry)
+        : fail('dev-only', `connector ${id} loads from ${entry.url}, which needs dev mode`);
+    }
     const key = `${id}@${entry.version}#${entry.integrity}`;
     if (!bundles.has(key)) {
       bundles.set(key, loadEntry(deps, id, entry).then((result) => {

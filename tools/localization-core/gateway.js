@@ -20,14 +20,15 @@ function fail(code, message, status) {
 }
 
 /**
- * Whether the DA token may go to this gateway: https, or http on a loopback host.
+ * Whether a gateway URL is allowed: https, or with `dev` also http on a loopback host.
  * @param {string} url
+ * @param {{ dev?: boolean }} [opts]
  * @returns {boolean}
  */
-export function sendsToken(url) {
+export function isGatewayUrl(url, { dev = false } = {}) {
   try {
     const { protocol, hostname } = new URL(url);
-    return protocol === 'https:' || (protocol === 'http:' && LOOPBACK.includes(hostname));
+    return protocol === 'https:' || (dev && protocol === 'http:' && LOOPBACK.includes(hostname));
   } catch {
     return false;
   }
@@ -49,14 +50,24 @@ function gatewayError(resp, body, url) {
 }
 
 /**
- * Creates a client for the da-msm translation gateway.
+ * Creates a client for the da-msm translation gateway. Throws when `baseUrl` is not an allowed
+ * gateway URL (`isGatewayUrl`), so the DA token only goes to https, or to loopback http in dev.
  * @param {object} deps
  * @param {Function} deps.fetch Plain fetch (the client adds the DA token itself).
  * @param {string} deps.baseUrl Gateway base URL, including `/gateway`.
  * @param {Function} [deps.getToken] Returns the user's DA (IMS) token.
+ * @param {boolean} [deps.dev] Allows a plain-http gateway on localhost, 127.0.0.1 or [::1].
  */
-export default function createGatewayClient({ fetch, baseUrl, getToken = () => '' }) {
+export default function createGatewayClient({
+  fetch, baseUrl, getToken = () => '', dev = false,
+}) {
   const base = String(baseUrl ?? '').trim().replace(/\/+$/, '');
+  if (typeof fetch !== 'function') throw new TypeError('createGatewayClient needs a fetch');
+  if (!isGatewayUrl(base, { dev })) {
+    throw new TypeError(dev
+      ? `gateway ${base} must be https or http on localhost, 127.0.0.1 or [::1]`
+      : `gateway ${base} must be https; pass dev: true for a loopback http gateway`);
+  }
 
   async function send(path, { method = 'GET', body, cache } = {}) {
     const url = `${base}${path}`;
@@ -64,7 +75,7 @@ export default function createGatewayClient({ fetch, baseUrl, getToken = () => '
     if (body !== undefined) headers['content-type'] = 'application/json';
     let resp;
     try {
-      if (sendsToken(url)) headers.authorization = `Bearer ${await getToken()}`;
+      headers.authorization = `Bearer ${await getToken()}`;
       resp = await fetch(url, {
         method,
         headers,

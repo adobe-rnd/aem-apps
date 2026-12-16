@@ -16,7 +16,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createGatewayClient, sendsToken,
+  createGatewayClient, isGatewayUrl,
 } from '../../tools/localization-core/index.js';
 
 const msg = {
@@ -34,16 +34,20 @@ function client(respond, baseUrl = 'http://localhost:8787/gateway/') {
     },
     baseUrl,
     getToken: () => 'ims-token',
+    dev: true,
   });
   return { gw, calls };
 }
 
 const answer = (body, status = 200) => new Response(JSON.stringify(body), { status });
 
-test('sendsToken allows https and loopback http only', () => {
-  ['https://da-msm.adobeaem.workers.dev/gateway', 'http://localhost:8787', 'http://127.0.0.1:1', 'http://[::1]:8787/x']
-    .forEach((url) => assert.equal(sendsToken(url), true, url));
-  ['http://gateway.example.com', 'ftp://localhost', 'not a url'].forEach((url) => assert.equal(sendsToken(url), false, url));
+test('isGatewayUrl allows https, and loopback http only in dev', () => {
+  const loopback = ['http://localhost:8787', 'http://127.0.0.1:1', 'http://[::1]:8787/x'];
+  assert.equal(isGatewayUrl('https://da-msm.adobeaem.workers.dev/gateway'), true);
+  loopback.forEach((url) => assert.equal(isGatewayUrl(url), false, url));
+  loopback.forEach((url) => assert.equal(isGatewayUrl(url, { dev: true }), true, url));
+  ['http://gateway.example.com', 'ftp://localhost', 'not a url']
+    .forEach((url) => assert.equal(isGatewayUrl(url, { dev: true }), false, url));
 });
 
 test('egress posts the envelope with the token and returns the vendor response', async () => {
@@ -80,10 +84,12 @@ test('a token provider that throws is a result, not a rejection', async () => {
   assert.equal((await gw.egress(msg)).error.code, 'vendor-error');
 });
 
-test('no token goes to a plain http gateway that is not loopback', async () => {
-  const { gw, calls } = client(() => answer({ connectors: {} }), 'http://gateway.example.com/gateway');
-  await gw.connectors();
-  assert.equal(calls[0].init.headers.authorization, undefined);
+test('a gateway URL that is not allowed throws at construction', () => {
+  const fetch = async () => answer({});
+  assert.throws(() => createGatewayClient({ fetch, baseUrl: 'http://localhost:8787/gateway' }), /dev: true/);
+  assert.throws(() => createGatewayClient({ fetch, baseUrl: 'http://gateway.example.com/gateway', dev: true }), /https/);
+  assert.throws(() => createGatewayClient({ baseUrl: 'https://gw.test/gateway' }), /fetch/);
+  assert.equal(typeof createGatewayClient({ fetch, baseUrl: 'https://gw.test/gateway' }).egress, 'function');
 });
 
 test('connectors reads the list without the browser cache', async () => {

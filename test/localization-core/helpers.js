@@ -47,9 +47,9 @@ export const fixtureManifest = async () => JSON.parse(await readFile(new URL('co
 export const fixtureModule = async () => (await import(new URL('connector.js', FIXTURES).href)).default;
 
 /**
- * A core for org `o` backed by a fake DA, a fake gateway and the fixture connector. The gateway
- * allows `vendor` as a dev url entry, so getConnector loads the real fixture bundle. `module`
- * and `manifest` replace parts of the fixture through `loadConnector` instead.
+ * A core for org `o` in dev mode, backed by a fake DA, a fake gateway and the fixture connector.
+ * The gateway allows `vendor` as a url entry, so getConnector loads the real fixture bundle.
+ * `module` and `manifest` replace parts of the fixture through `loadConnector` instead.
  */
 export function setup({
   files, vendor, deps, module, manifest,
@@ -75,6 +75,7 @@ export function setup({
   const core = createLocalizationCore({
     ...fakeTime(),
     org: 'o',
+    dev: true,
     fetch: da.fetch,
     publicFetch: async (url) => {
       const name = url.slice(BASE.length + 1);
