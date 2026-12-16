@@ -24,14 +24,16 @@ import {
   checkSetup, readOrgConfig, applySetup, samplesPlan, dntPlan, effectiveDntConfig, copySources,
   targetLocations,
 } from './da.js';
-import { ensureGatewayConfig } from './gateway-config.js';
+import {
+  ensureGatewayConfig, saveCredential, removeCredential, credentialStatus, missingCredentials,
+} from './gateway-config.js';
 import createLogPanel from './log-panel.js';
 import createRunPanel from './run-panel.js';
 import createRunner from './runner.js';
 import { checkLanguages, languageStatus, shortKey } from './run-summary.js';
 import createJobStore, { savedLang, savedWrite } from './jobs-store.js';
 import { connectorSavedNote, runSavedNote, resumeStatusError } from './saved-jobs.js';
-import { describeError } from './hints.js';
+import { describeError, HINTS } from './hints.js';
 import {
   siteStatusModel, manifestWarnings, connectorSummaryLine, usesStub, authHelp, gatewayAuthHelp,
   credentialFields, pathLinks, GATEWAY_PRESETS, gatewayPreset, gatewayWarning, isPlaceholder,
@@ -78,9 +80,12 @@ const state = {
   running: false,
   run: null,
   banner: null,
+  credentials: null,
+  credentialBusy: false,
 };
 const jobStore = createJobStore({ storage: localStorage });
 const sessionKeys = new Set();
+const enteredSecrets = new Set();
 const siteGeneration = createGeneration();
 const loadGeneration = createGeneration();
 const sampleFiles = Object.keys(samples);
@@ -211,7 +216,9 @@ function loadWarnings() {
     headers: readHeaders(),
     stubbed: stubActive(),
     gateway: Boolean(readGatewayUrl()),
-    credentials: {},
+    credentials: Object.fromEntries(Object.entries(state.credentials?.fields ?? {})
+      .filter(([, status]) => status === 'set')
+      .map(([name]) => [name, true])),
   });
 }
 
@@ -271,10 +278,57 @@ function renderOptionHelp() {
   list.forEach(({ name, description }) => box.append(el('div', { textContent: `${name}: ${description}` })));
 }
 
+const CREDENTIAL_TEXT = { set: 'stored', 'not-set': 'not stored', invalid: 'invalid for this gateway' };
+
 function renderCredentials(show) {
   const box = $('credentials-field');
   const fields = state.connector ? credentialFields(state.connector.manifest) : [];
   box.hidden = !show || !fields.length;
+  const list = $('credentials-inputs');
+  list.textContent = '';
+  if (box.hidden) return;
+  const statuses = state.credentials?.fields;
+  const where = state.credentials?.configSite;
+  $('credentials-where').textContent = where
+    ? `Stored in the gateway for ${where}. Ids are in its /.da/loc/config/translation.json.`
+    : 'Checking…';
+  const busy = state.running || state.credentialBusy || !statuses;
+  fields.forEach(({ name, required }) => {
+    const status = statuses?.[name];
+    const level = { set: 'ok', invalid: 'error' }[status] ?? (required ? 'warning' : 'info');
+    const input = el('input', {
+      type: 'password', autocomplete: 'off', placeholder: status === 'set' ? 'new value to replace it' : 'value',
+    });
+    input.setAttribute('aria-label', name);
+    // eslint-disable-next-line no-use-before-define
+    const save = () => onSaveCredential(name, input);
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+    const row = el(
+      'div',
+      { className: `tt-status tt-status-${level}` },
+      el('span', { className: 'tt-status-icon', textContent: STATUS_ICONS[level] }),
+      el('strong', { textContent: required ? name : `${name} (optional)` }),
+      el('span', { textContent: CREDENTIAL_TEXT[status] ?? '' }),
+      input,
+      el('button', {
+        type: 'button', textContent: 'Store', disabled: busy, onclick: save,
+      }),
+    );
+    if (status === 'set' || status === 'invalid') {
+      row.append(el('button', {
+        type: 'button',
+        className: 'tt-link',
+        textContent: 'Remove',
+        disabled: busy,
+        // eslint-disable-next-line no-use-before-define
+        onclick: () => onRemoveCredential(name),
+      }));
+    }
+    if (status === 'invalid') {
+      row.append(el('small', { className: 'tt-hint', textContent: HINTS['secret-invalid'] }));
+    }
+    list.append(row);
+  });
 }
 
 function renderSummary() {
@@ -399,11 +453,14 @@ async function doLoadGateway(pick) {
     return { error: result.error };
   }
   state.connector = result.connector;
+  state.credentials = null;
   applyPrefill();
   renderSummary();
   renderLoadWarnings();
   renderRun();
   state.folderDirty = false;
+  // eslint-disable-next-line no-use-before-define
+  refreshCredentials();
   return { connector: result.connector, location: result.connector.baseUrl };
 }
 
@@ -420,6 +477,64 @@ async function doLanguages() {
   });
   if (check.error) failStep('languages', check.error);
   return check;
+}
+
+function setupInputs() {
+  const s = settings();
+  return { org: s.org.trim(), site: s.site.trim() };
+}
+
+const credentialsActive = () => gatewayMode() && Boolean(state.connector) && !stubActive()
+  && credentialFields(state.connector.manifest).length > 0;
+
+const credentialArgs = () => {
+  const { org, site } = setupInputs();
+  return {
+    source: core.source, client: gatewayClient(), org, site, connector: state.connector.id, log,
+  };
+};
+
+async function refreshCredentials() {
+  if (!credentialsActive()) {
+    state.credentials = null;
+    return null;
+  }
+  const { connector } = state;
+  const fields = credentialFields(connector.manifest).map((f) => f.name);
+  const res = await credentialStatus({ ...credentialArgs(), fields });
+  if (state.connector !== connector) return null;
+  if (res.error) {
+    state.credentials = null;
+    report('credentials', res.error);
+  } else {
+    state.credentials = res;
+  }
+  renderCredentials(true);
+  renderLoadWarnings();
+  return res;
+}
+
+async function onCredentialChange(action, name, fn) {
+  state.credentialBusy = true;
+  renderCredentials(true);
+  const { result } = await runCall('credentials', action, fn, { connector: state.connector.id, field: name });
+  state.credentialBusy = false;
+  if (!result.error) await refreshCredentials();
+  else renderCredentials(true);
+}
+
+function onSaveCredential(name, input) {
+  const { value } = input;
+  if (!value || !credentialsActive()) return;
+  enteredSecrets.add(value);
+  // eslint-disable-next-line no-param-reassign
+  input.value = '';
+  onCredentialChange('storeCredential', name, () => saveCredential({ ...credentialArgs(), field: name, value }));
+}
+
+function onRemoveCredential(name) {
+  if (!credentialsActive()) return;
+  onCredentialChange('removeCredential', name, () => removeCredential({ ...credentialArgs(), field: name }));
 }
 
 async function doConfig() {
@@ -440,6 +555,22 @@ async function doConfig() {
     org, site, connector: state.connector.id, targets: i.targets,
   });
   if (result.error) return result;
+  const fields = credentialFields(state.connector.manifest);
+  if (fields.length) {
+    const health = await refreshCredentials();
+    if (!health) return { stale: true };
+    if (health.error) return health;
+    const missing = missingCredentials(fields, health.fields);
+    if (missing.length) {
+      const invalid = missing.some((name) => health.fields[name] === 'invalid');
+      const error = {
+        code: invalid ? 'secret-invalid' : 'secret-missing',
+        message: `${state.connector.id} needs ${missing.join(', ')} stored in the gateway for ${health.configSite}`,
+      };
+      failStep('config', error);
+      return { error };
+    }
+  }
   const where = result.use ? ` (config from ${result.use})` : '';
   return {
     summary: result.added.length
@@ -447,11 +578,6 @@ async function doConfig() {
       : `connector and locations already set${where}`,
     details: result.added,
   };
-}
-
-function setupInputs() {
-  const s = settings();
-  return { org: s.org.trim(), site: s.site.trim() };
 }
 
 function renderSite() {
@@ -702,7 +828,12 @@ function field(id, label, multiline) {
     if (id === 'options') renderLoadWarnings();
     if (['org', 'site'].includes(id)) resetSetup();
   });
-  if (['org', 'site'].includes(id)) input.addEventListener('change', () => doSetup());
+  if (['org', 'site'].includes(id)) {
+    input.addEventListener('change', () => {
+      doSetup();
+      refreshCredentials();
+    });
+  }
   const extra = id === 'options' ? [el('small', { id: 'options-help', hidden: true })] : [];
   return el('label', { className: `tt-field tt-field-${id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}` }, el('span', { textContent: label }), input, ...extra);
 }
@@ -765,8 +896,9 @@ function credentialsField() {
   return el(
     'div',
     { id: 'credentials-field', className: 'tt-field tt-field-credentials', hidden: true },
-    el('span', { textContent: 'Credentials' }),
-    el('small', { textContent: 'The gateway adds the credentials from its own store. Store them through the gateway for this site.' }),
+    el('span', { textContent: 'Credentials (sent once to the gateway store, never kept here or logged)' }),
+    el('small', { id: 'credentials-where' }),
+    el('div', { id: 'credentials-inputs', className: 'tt-status-list' }),
   );
 }
 
@@ -934,6 +1066,7 @@ function onRunState(snap) {
   renderBanner();
   renderRun();
   renderSite();
+  if (credentialsActive()) renderCredentials(true);
   ['org', 'site', 'gateway', 'gateway-preset'].forEach((id) => { $(id).disabled = state.running; });
 }
 
@@ -1052,6 +1185,7 @@ function start() {
     getSecrets: () => [
       token,
       ...Object.values(readHeaders()).map(String),
+      ...enteredSecrets,
     ],
   });
   $('log-root').append(logPanel.element);

@@ -18,6 +18,8 @@ import assert from 'node:assert/strict';
 import {
   TRANSLATION_CONFIG, LOCATIONS_CONFIG, sheetRows, withRows, useSite, normalizePath,
   resolveConfigSite, locationRows, planConfig, ensureGatewayConfig,
+  credentialId, withCredential, saveCredential, removeCredential, credentialStatus,
+  missingCredentials,
 } from '../../../../tools/apps/translation-tester/gateway-config.js';
 import { ROOT } from '../../../../tools/apps/translation-tester/util.js';
 
@@ -159,4 +161,115 @@ test('ensureGatewayConfig reports read and write failures as da-error', async ()
     write: async () => ({}),
   };
   assert.equal((await ensureGatewayConfig({ source: unreadable, ...args })).error.status, 401);
+});
+
+function fakeClient({ store = {}, del = {}, health = {} } = {}) {
+  const calls = [];
+  return {
+    calls,
+    storeCredential: async (body) => {
+      calls.push(['store', body]);
+      if (typeof store === 'function') return store(body);
+      return store.error ? store : { id: 'cred_new' };
+    },
+    deleteCredential: async (body) => {
+      calls.push(['delete', body]);
+      return del.error ? del : { ok: true };
+    },
+    credentialHealth: async (body) => {
+      calls.push(['health', body]);
+      return health.error ? health : { connectors: health };
+    },
+  };
+}
+
+const cred = { connector: 'sample', field: 'apiKey' };
+
+test('credentialId and withCredential replace or drop one row and keep the others', () => {
+  const json = multi({ credentials: [{ ...cred, id: 'cred_a' }, { connector: 'x', field: 'k', id: 'cred_x' }] });
+  assert.equal(credentialId(json, 'sample', 'apiKey'), 'cred_a');
+  assert.equal(credentialId(json, 'sample', 'other'), null);
+  const next = withCredential(json, { ...cred, id: 'cred_b' });
+  assert.deepEqual(sheetRows(next, 'credentials'), [{ connector: 'x', field: 'k', id: 'cred_x' }, { ...cred, id: 'cred_b' }]);
+  assert.deepEqual(sheetRows(withCredential(json, cred), 'credentials'), [{ connector: 'x', field: 'k', id: 'cred_x' }]);
+});
+
+test('saveCredential stores through the gateway with replaces and records the new id', async () => {
+  const da = fakeDa({ [`s${TRANSLATION_CONFIG}`]: multi({ credentials: [{ ...cred, id: 'cred_old' }] }) });
+  const client = fakeClient();
+  const res = await saveCredential({
+    source: da.source, client, org: 'o', site: 's', ...cred, value: 'secret',
+  });
+  assert.deepEqual(res, { configSite: 's', id: 'cred_new', replaced: 'cred_old' });
+  assert.deepEqual(client.calls[0], ['store', {
+    org: 'o', site: 's', ...cred, value: 'secret', replaces: 'cred_old',
+  }]);
+  assert.deepEqual(sheetRows(da.json(`s${TRANSLATION_CONFIG}`), 'credentials'), [{ ...cred, id: 'cred_new' }]);
+  assert.doesNotMatch(da.store.get(`s${TRANSLATION_CONFIG}`), /secret/);
+});
+
+test('saveCredential stores again without replaces when the old id belongs to another gateway', async () => {
+  const da = fakeDa({ [`s${TRANSLATION_CONFIG}`]: multi({ credentials: [{ ...cred, id: 'cred_dev' }] }) });
+  const client = fakeClient({
+    store: (body) => (body.replaces ? { error: { code: 'invalid-request', message: 'replaces must be…' } } : { id: 'cred_prod' }),
+  });
+  const res = await saveCredential({
+    source: da.source, client, org: 'o', site: 's', ...cred, value: 'v',
+  });
+  assert.equal(res.id, 'cred_prod');
+  assert.equal(client.calls.length, 2);
+  assert.equal(client.calls[1][1].replaces, undefined);
+});
+
+test('saveCredential uses the use site and returns gateway errors', async () => {
+  const da = fakeDa({ [`s${TRANSLATION_CONFIG}`]: multi({ use: [{ site: 'base' }] }), [`base${TRANSLATION_CONFIG}`]: multi({}) });
+  const client = fakeClient();
+  const res = await saveCredential({
+    source: da.source, client, org: 'o', site: 's', ...cred, value: 'v',
+  });
+  assert.equal(res.configSite, 'base');
+  assert.equal(client.calls[0][1].site, 'base');
+  assert.deepEqual(da.writes.map(([k]) => k), [`base${TRANSLATION_CONFIG}`]);
+  const denied = await saveCredential({
+    source: fakeDa().source, client: fakeClient({ store: { error: { code: 'forbidden-config', message: 'x', status: 403 } } }), org: 'o', site: 's', ...cred, value: 'v',
+  });
+  assert.equal(denied.error.code, 'forbidden-config');
+});
+
+test('removeCredential deletes through the gateway and drops the row, also when the gateway lost it', async () => {
+  const start = () => fakeDa({ [`s${TRANSLATION_CONFIG}`]: multi({ credentials: [{ ...cred, id: 'cred_a' }] }) });
+  const da = start();
+  const client = fakeClient();
+  assert.deepEqual(await removeCredential({
+    source: da.source, client, org: 'o', site: 's', ...cred,
+  }), { configSite: 's', removed: true });
+  assert.deepEqual(client.calls[0], ['delete', { org: 'o', site: 's', id: 'cred_a' }]);
+  assert.deepEqual(sheetRows(da.json(`s${TRANSLATION_CONFIG}`), 'credentials'), []);
+  const lost = start();
+  const gone = fakeClient({ del: { error: { code: 'credential-not-found', message: 'x', status: 404 } } });
+  assert.equal((await removeCredential({
+    source: lost.source, client: gone, org: 'o', site: 's', ...cred,
+  })).removed, true);
+  const denied = fakeClient({ del: { error: { code: 'forbidden-config', message: 'x', status: 403 } } });
+  assert.equal((await removeCredential({
+    source: start().source, client: denied, org: 'o', site: 's', ...cred,
+  })).error.code, 'forbidden-config');
+  assert.equal((await removeCredential({
+    source: fakeDa().source, client, org: 'o', site: 's', ...cred,
+  })).removed, false);
+});
+
+test('credentialStatus reads the health of the config site and treats a missing config as not set', async () => {
+  const da = fakeDa({ [`s${TRANSLATION_CONFIG}`]: multi({ use: [{ site: 'base' }] }), [`base${TRANSLATION_CONFIG}`]: multi({}) });
+  const client = fakeClient({ health: { sample: { apiKey: { status: 'invalid' } } } });
+  const res = await credentialStatus({
+    source: da.source, client, org: 'o', site: 's', connector: 'sample', fields: ['apiKey', 'extra'],
+  });
+  assert.deepEqual(res, { configSite: 'base', fields: { apiKey: 'invalid', extra: 'not-set' } });
+  assert.deepEqual(client.calls[0], ['health', { org: 'o', site: 'base' }]);
+  const none = fakeClient({ health: { error: { code: 'translation-config-not-found', message: 'x', status: 404 } } });
+  assert.deepEqual((await credentialStatus({
+    source: fakeDa().source, client: none, org: 'o', site: 's', connector: 'sample', fields: ['apiKey'],
+  })).fields, { apiKey: 'not-set' });
+  assert.deepEqual(missingCredentials([{ name: 'apiKey', required: true }, { name: 'extra' }], { apiKey: 'invalid' }), ['apiKey']);
 });

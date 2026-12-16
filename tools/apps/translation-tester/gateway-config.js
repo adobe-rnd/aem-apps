@@ -176,3 +176,83 @@ export async function ensureGatewayConfig({
   }
   return { configSite: config.site, use: config.use, added: plan.added };
 }
+
+const sameField = (connector, field) => (row) => trim(row.connector) === connector
+  && trim(row.field) === field;
+
+export function credentialId(json, connector, field) {
+  return trim(sheetRows(json, 'credentials').find(sameField(connector, field))?.id) || null;
+}
+
+export function withCredential(json, { connector, field, id }) {
+  const rows = sheetRows(json, 'credentials');
+  const others = rows.filter((row) => !sameField(connector, field)(row));
+  const kept = id ? [...others, { connector, field, id }] : others;
+  return withRows(json, 'credentials', kept);
+}
+
+export async function saveCredential({
+  source, client, org, site, connector, field, value, log = () => {},
+}) {
+  const config = await resolveConfigSite({ source, org, site });
+  if (config.error) return config;
+  const replaces = credentialId(config.json, connector, field);
+  const store = (extra) => client.storeCredential({
+    org, site: config.site, connector, field, value, ...extra,
+  });
+  let stored = await store(replaces ? { replaces } : {});
+  if (stored.error?.code === 'invalid-request' && replaces) {
+    log('credential-replace-skipped', { connector, field, message: stored.error.message });
+    stored = await store({});
+  }
+  if (stored.error) return stored;
+  const written = await writeJson({
+    source,
+    org,
+    site: config.site,
+    path: TRANSLATION_CONFIG,
+    json: withCredential(config.json, { connector, field, id: stored.id }),
+    log,
+  });
+  if (written.error) return written;
+  return { configSite: config.site, id: stored.id, replaced: replaces };
+}
+
+export async function removeCredential({
+  source, client, org, site, connector, field, log = () => {},
+}) {
+  const config = await resolveConfigSite({ source, org, site });
+  if (config.error) return config;
+  const id = credentialId(config.json, connector, field);
+  if (!id) return { configSite: config.site, removed: false };
+  const deleted = await client.deleteCredential({ org, site: config.site, id });
+  if (deleted.error && deleted.error.code !== 'credential-not-found') return deleted;
+  const written = await writeJson({
+    source,
+    org,
+    site: config.site,
+    path: TRANSLATION_CONFIG,
+    json: withCredential(config.json, { connector, field }),
+    log,
+  });
+  if (written.error) return written;
+  return { configSite: config.site, removed: true };
+}
+
+export async function credentialStatus({
+  source, client, org, site, connector, fields,
+}) {
+  const config = await resolveConfigSite({ source, org, site });
+  if (config.error) return config;
+  const health = await client.credentialHealth({ org, site: config.site });
+  if (health.error && health.error.code !== 'translation-config-not-found') return health;
+  const own = health.connectors?.[connector] ?? {};
+  return {
+    configSite: config.site,
+    fields: Object.fromEntries(fields.map((name) => [name, own[name]?.status ?? 'not-set'])),
+  };
+}
+
+export function missingCredentials(fields, statuses) {
+  return fields.filter((f) => f.required && statuses?.[f.name] !== 'set').map((f) => f.name);
+}
