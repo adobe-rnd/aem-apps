@@ -46,7 +46,6 @@ const SETTINGS_KEY = 'translation-tester:settings:v2';
 const HEADERS_KEY = 'translation-tester:egress-headers';
 const GATEWAY_KEY = 'translation-tester:gateway';
 const GATEWAY_CONNECTOR_KEY = 'translation-tester:gateway-connector';
-const CREDENTIALS_KEY = 'translation-tester:credentials';
 const FIELDS = ['org', 'site', 'options', 'sourceLang', 'targets'];
 const TITLE = 'Translation test';
 const SITE_ACTIONS = {
@@ -116,23 +115,6 @@ function readHeaders() {
 }
 
 const readGatewayUrl = () => (localStorage.getItem(GATEWAY_KEY) ?? '').trim();
-
-function readAllCredentials() {
-  try {
-    return JSON.parse(sessionStorage.getItem(CREDENTIALS_KEY) ?? '{}');
-  } catch {
-    return {};
-  }
-}
-
-const readCredentials = (id = state.connector?.id) => readAllCredentials()[id] ?? {};
-
-function saveCredential(id, name, value) {
-  const all = readAllCredentials();
-  all[id] = { ...all[id], [name]: value };
-  if (!value) delete all[id][name];
-  sessionStorage.setItem(CREDENTIALS_KEY, JSON.stringify(all));
-}
 
 function log(kind, data, extra) {
   return logPanel.add(kind, data, extra);
@@ -229,7 +211,7 @@ function loadWarnings() {
     headers: readHeaders(),
     stubbed: stubActive(),
     gateway: Boolean(readGatewayUrl()),
-    credentials: readCredentials(),
+    credentials: {},
   });
 }
 
@@ -293,26 +275,6 @@ function renderCredentials(show) {
   const box = $('credentials-field');
   const fields = state.connector ? credentialFields(state.connector.manifest) : [];
   box.hidden = !show || !fields.length;
-  const list = $('credentials-inputs');
-  list.textContent = '';
-  if (box.hidden) return;
-  const { id } = state.connector;
-  const values = readCredentials(id);
-  fields.forEach(({ name, required }) => {
-    const input = el('input', {
-      type: 'password', autocomplete: 'off', value: values[name] ?? '',
-    });
-    input.addEventListener('input', () => {
-      saveCredential(id, name, input.value);
-      renderLoadWarnings();
-    });
-    list.append(el(
-      'label',
-      { className: 'tt-field' },
-      el('span', { textContent: required ? name : `${name} (optional)` }),
-      input,
-    ));
-  });
 }
 
 function renderSummary() {
@@ -638,6 +600,10 @@ async function doSubmit(isActive = () => true) {
     log: logStep,
   }), { org, site, files });
   if (prepared.error) return prepared;
+  if (!submitGeneration.isCurrent(generation) || !isActive()) {
+    log('stale-response', { call: 'prepare' });
+    return { stale: true };
+  }
   const { result: res } = await runCall('submit', 'submit', () => core.submit({
     connector: state.connector,
     options: i.options,
@@ -799,8 +765,8 @@ function credentialsField() {
   return el(
     'div',
     { id: 'credentials-field', className: 'tt-field tt-field-credentials', hidden: true },
-    el('span', { textContent: 'Credentials (this tab only, never logged, sent to the gateway with each call)' }),
-    el('div', { id: 'credentials-inputs', className: 'tt-stack' }),
+    el('span', { textContent: 'Credentials' }),
+    el('small', { textContent: 'The gateway adds the credentials from its own store. Store them through the gateway for this site.' }),
   );
 }
 
@@ -1086,7 +1052,6 @@ function start() {
     getSecrets: () => [
       token,
       ...Object.values(readHeaders()).map(String),
-      ...Object.values(readAllCredentials()).flatMap((c) => Object.values(c ?? {})).map(String),
     ],
   });
   $('log-root').append(logPanel.element);
