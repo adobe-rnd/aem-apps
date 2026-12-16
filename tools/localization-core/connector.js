@@ -157,20 +157,30 @@ export async function callConnector(deps, {
   return result;
 }
 
+async function sha384(bytes) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-384', bytes));
+  return `sha384-${btoa(String.fromCharCode(...digest))}`;
+}
+
+const dataUrlImport = (text) => import(`data:text/javascript;charset=utf-8,${encodeURIComponent(text)}`);
+
 /**
  * Loads a built connector bundle (connector.json + connector.js).
- * @param {object} deps Core dependencies (publicFetch, importModule).
+ * @param {object} deps Core dependencies (publicFetch, importModule, importText).
  * @param {string} baseUrl Directory URL holding the bundle.
+ * @param {{ integrity?: string, fresh?: boolean }} [opts] `integrity` must match the manifest
+ *   and the sha384 of connector.js; `fresh` skips the browser cache.
  * @returns {Promise<{ connector: object }|{ error: object }>}
  */
-export async function loadConnector(deps, baseUrl) {
+export async function loadConnector(deps, baseUrl, { integrity, fresh = false } = {}) {
   const base = String(baseUrl).replace(/\/+$/, '');
-  const publicFetch = deps.publicFetch ?? ((url) => fetch(url));
+  const publicFetch = deps.publicFetch ?? ((url, init) => fetch(url, init));
   const importModule = deps.importModule ?? ((url) => import(url));
+  const get = (url) => (fresh ? publicFetch(url, { cache: 'no-store' }) : publicFetch(url));
   let manifest;
   let module;
   try {
-    const resp = await publicFetch(`${base}/connector.json`);
+    const resp = await get(`${base}/connector.json`);
     if (!resp.ok) return fail('not-found', `connector.json returned ${resp.status}`);
     manifest = await resp.json();
   } catch (e) {
@@ -179,8 +189,22 @@ export async function loadConnector(deps, baseUrl) {
   if (!manifest?.id || !manifest.version || !Array.isArray(manifest.egressHosts)) {
     return fail('invalid-connector', 'manifest needs id, version and egressHosts');
   }
+  if (integrity !== undefined && manifest.integrity !== integrity) {
+    return fail('integrity-mismatch', `connector.json of ${manifest.id} does not have integrity ${integrity}`);
+  }
+  const byText = integrity !== undefined || fresh || Boolean(deps.importText);
   try {
-    module = await importModule(`${base}/connector.js`);
+    if (byText) {
+      const resp = await get(`${base}/connector.js`);
+      if (!resp.ok) return fail('not-found', `connector.js returned ${resp.status}`);
+      const bytes = new Uint8Array(await resp.arrayBuffer());
+      if (integrity !== undefined && await sha384(bytes) !== integrity) {
+        return fail('integrity-mismatch', `connector.js of ${manifest.id} does not match integrity ${integrity}`);
+      }
+      module = await (deps.importText ?? dataUrlImport)(new TextDecoder().decode(bytes));
+    } else {
+      module = await importModule(`${base}/connector.js`);
+    }
   } catch (e) {
     return fail('not-found', `could not load connector.js: ${e.message}`);
   }

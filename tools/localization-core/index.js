@@ -16,6 +16,9 @@
 import { addDnt, removeDnt } from './dnt/dnt.js';
 import { callConnector, loadConnector } from './connector.js';
 import createSource from './da.js';
+import { checkEntry, connectorBase } from './gateway.js';
+
+export { default as createGatewayClient, sendsToken, connectorBase } from './gateway.js';
 
 const PATH_PATTERN = /^\/.*\.(html|json)$/;
 const MAX_BATCH_BYTES = 7 * 1024 * 1024;
@@ -82,6 +85,8 @@ function mergeProgress(batches, results) {
  * @param {Function} [deps.sleep] Waits ms for throttling and retries. Defaults to setTimeout.
  * @param {{ now: Function }} [deps.clock] Defaults to Date.now.
  * @param {Function} [deps.importModule] Loads connector.js. Defaults to dynamic import.
+ * @param {Function} [deps.importText] Imports connector.js from its source text (for
+ *   checked or uncached bundles). Defaults to a data: URL import.
  * @param {{ egress: Function }} deps.gateway Performs connector egress.
  * @param {Function} deps.DOMParser Passed to DNT.
  * @param {{ applyCopy: Function }} deps.merge MergeEngine-like page merger.
@@ -254,6 +259,25 @@ export default function createLocalizationCore(deps) {
     source,
 
     loadConnector: (baseUrl) => loadConnector(deps, baseUrl),
+
+    /**
+     * Loads a connector from a gateway allow-list entry: an `integrity` entry from jsDelivr at
+     * that exact version, checked against the integrity; a `url` entry from that folder,
+     * without the browser cache.
+     * @returns {Promise<{ connector: object }|{ error: object }>}
+     */
+    async loadGatewayConnector({ id, entry }) {
+      const bad = checkEntry(id, entry);
+      if (bad) return bad;
+      const result = await loadConnector(deps, connectorBase(id, entry), entry.url
+        ? { fresh: true }
+        : { integrity: entry.integrity });
+      if (result.error) return result;
+      if (result.connector.id !== id) {
+        return fail('invalid-connector', `the bundle for ${id} has connector id ${result.connector.id}`);
+      }
+      return result;
+    },
 
     languages: ({
       connector, options, org, site,

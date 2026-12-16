@@ -17,6 +17,7 @@ const core = createLocalizationCore({
   fetch: daFetch,       // DA-authenticated fetch, admin.da.live and api.aem.live
   publicFetch,          // optional, default globalThis.fetch (connector.json, backend ping)
   importModule,         // optional, default (url) => import(url) (connector.js)
+  importText,           // optional, (text) => module; default a data: URL import (checked or uncached connector.js)
   gateway,              // { egress({ connector, scope, request }) }
   DOMParser,            // passed to DNT
   merge,                // { applyCopy({ source, target, path }) => { html } }
@@ -42,7 +43,16 @@ await Promise.all(items.filter((i) => i.content).map((i) => core.write({
 ```
 
 - `loadConnector(baseUrl)` → `{ connector }` or `{ error }`. `connector` is
-  `{ id, version, manifest, baseUrl, module }`.
+  `{ id, version, manifest, baseUrl, module }`. With `importText`, connector.js is fetched
+  through `publicFetch` and imported from its text instead of by URL.
+- `loadGatewayConnector({ id, entry })` → `{ connector }` or `{ error }`. `entry` is one value
+  of the gateway's `GET /connectors` list:
+  - `{ version, integrity }` loads `https://cdn.jsdelivr.net/npm/@adobe/aem-translation-connector-{id}@{version}/dist/`.
+    The manifest `integrity` and the sha384 of connector.js must both equal `integrity`, else
+    `integrity-mismatch`. The checked bytes are imported through `importText`.
+  - `{ version, url }` (da-msm dev mode) loads `{url}connector.json` and `{url}connector.js`
+    with `cache: 'no-store'`, so a rebuild applies on the next load.
+  - The manifest `id` must equal `id`, else `invalid-connector`. So must the entry shape.
 - `languages({ connector, options, org, site })` → connector result or `{ error }`.
 - `choices({ connector, options, submitOptions, scope, field, org, site })` →
   `{ items: [{ value, label }], incomplete? }` or `{ error }`. Lists the values of an option
@@ -95,6 +105,36 @@ await Promise.all(items.filter((i) => i.content).map((i) => core.write({
   - `source.write(org, site, path, content, fileType)` → `{ ok, status }` or `{ error }`.
     `fileType` is `html` or `json`.
   - `source.backend(org, site)` → `{ backend: 'helix5' | 'helix6' }` or `{ error }`.
+
+### Gateway client
+
+```js
+import { createGatewayClient } from './index.js';
+
+const gateway = createGatewayClient({ fetch, baseUrl: 'http://localhost:8787/gateway', getToken });
+const core = createLocalizationCore({ gateway, /* … */ });
+```
+
+The client talks to the da-msm translation gateway. `baseUrl` includes `/gateway`. The DA
+token goes as `Authorization: Bearer` to https gateways and to http on `localhost`,
+`127.0.0.1` and `[::1]` only (`sendsToken(url)`). Every method returns a result and never
+throws. A gateway error `{ error, message }` becomes `{ error: { code, message, status } }`.
+An answer without the expected shape is `gateway-error`.
+
+- `egress({ connector, scope, request })` → the vendor response `{ status, headers, body,
+  bodyEncoding? }`. It posts to `/egress` without credentials: the gateway adds them from its
+  own store. An unreachable gateway is `vendor-error`, because the result goes to the connector.
+- `connectors()` → `{ connectors: { [id]: { version, integrity } | { version, url } } }`, read
+  with `cache: 'no-store'` (the gateway sends `max-age=300`).
+- `storeCredential({ org, site, connector, field, value, replaces? })` → `{ id }`. The caller
+  writes `{ connector, field, id }` to the `credentials` sheet of
+  `/.da/loc/config/translation.json`.
+- `deleteCredential({ org, site, id })` → `{ ok: true }`.
+- `credentialHealth({ org, site })` → `{ connectors: { [id]: { [field]: { status } } }, use? }`,
+  where `status` is `set`, `not-set` or `invalid`.
+
+The other methods report an unreachable gateway as `gateway-unreachable`. Credential ids belong
+to one gateway's store: an id stored through dev reads as `invalid` through preview or prod.
 
 ### Backends
 
