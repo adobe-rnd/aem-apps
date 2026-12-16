@@ -249,3 +249,12 @@ test('cancel reconciles unknown batches first', async () => {
   const res = await t.env.core.cancel({ connector, options: {}, job });
   assert.deepEqual(res.job.batches.map((b) => b.state.cancelled), [true, true]);
 });
+
+test('status leaves progress out when reconcile drops every batch', async () => {
+  const t = make({ module: { submit: hang, reconcile: () => ({ notFound: true }) } });
+  const { connector, job } = await submit(t);
+  const res = await t.env.core.status({ connector, options: {}, job });
+  assert.deepEqual(res.job.batches, []);
+  assert.deepEqual(res.dropped, ['/en/a.html']);
+  assert.equal('progress' in res, false);
+});

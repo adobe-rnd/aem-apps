@@ -66,7 +66,7 @@ function inSequence(list, fn) {
 }
 
 function mergeProgress(batches, results) {
-  if (!results.every((r) => typeof r.progress === 'number')) return undefined;
+  if (!results.length || !results.every((r) => typeof r.progress === 'number')) return undefined;
   const total = batches.reduce((sum, b) => sum + b.ids.length, 0);
   return results.reduce((sum, r, i) => sum + r.progress * batches[i].ids.length, 0) / total;
 }
