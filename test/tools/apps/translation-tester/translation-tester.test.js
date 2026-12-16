@@ -23,7 +23,8 @@ import { createStubVendor, translateHtml } from '../../../../tools/apps/translat
 import {
   ROOT, defaultTargetPath, daEditUrl, redactHeaders, isSettled, summarize, isCurrentJob,
   createGeneration,
-  createLocalConnectorSource, findConnectorFiles, LOCAL_BASE, fetchGatewayConnector,
+  createLocalConnectorSource, findConnectorFiles, LOCAL_BASE,
+  fetchGatewayConnectors, fetchConnectorBundle, bundleBase, sha384,
 } from '../../../../tools/apps/translation-tester/util.js';
 
 const SRC = '<body><header></header><main><div><p>Hello <code translate="no">npm i</code></p></div></main><footer></footer></body>';
@@ -331,26 +332,77 @@ test('findConnectorFiles asks for a build when the chosen folder is dist', () =>
   assert.match(found.error.message, /build the connector first/);
 });
 
-test('fetchGatewayConnector reads the served bundle without the browser cache', async () => {
+test('fetchGatewayConnectors reads the list without the browser cache', async () => {
   const seen = [];
+  const list = { sample: { version: '1.0.0', url: 'http://localhost:3000/' } };
   const fetch = async (url, init) => {
     seen.push([url, init?.cache]);
-    return new Response(url.endsWith('.json') ? '{"id":"x"}' : 'export default {}', { status: 200 });
+    return Response.json({ connectors: list });
   };
-  const res = await fetchGatewayConnector(fetch, 'http://localhost:8787/');
-  assert.deepEqual(res, { manifestText: '{"id":"x"}', moduleText: 'export default {}' });
+  assert.deepEqual(await fetchGatewayConnectors(fetch, 'http://localhost:8787/gateway/'), { connectors: list });
+  assert.deepEqual(seen, [['http://localhost:8787/gateway/connectors', 'no-store']]);
+});
+
+test('fetchGatewayConnectors names a missing gateway, a bad answer and a network failure', async () => {
+  assert.equal((await fetchGatewayConnectors(async () => {}, '')).error.code, 'no-gateway');
+  const bad = await fetchGatewayConnectors(async () => new Response('nope', { status: 404 }), 'http://localhost:8787/gateway');
+  assert.equal(bad.error.code, 'gateway-error');
+  assert.equal(bad.error.status, 404);
+  const down = await fetchGatewayConnectors(async () => { throw new TypeError('Failed to fetch'); }, 'http://localhost:8787/gateway');
+  assert.equal(down.error.code, 'gateway-unreachable');
+});
+
+test('bundleBase uses the url entry or the exact jsDelivr version', () => {
+  assert.equal(bundleBase('x', { version: '1.0.0', url: 'http://localhost:3000' }), 'http://localhost:3000/');
+  assert.equal(
+    bundleBase('smartling', { version: '1.2.3', integrity: 'sha384-a' }),
+    'https://cdn.jsdelivr.net/npm/@adobe/aem-translation-connector-smartling@1.2.3/dist/',
+  );
+});
+
+function bundleFetch(files, seen = []) {
+  return async (url, init) => {
+    seen.push([url, init?.cache]);
+    const name = url.split('/').pop();
+    return name in files ? new Response(files[name]) : new Response('', { status: 404 });
+  };
+}
+
+test('fetchConnectorBundle loads a url entry without the browser cache', async () => {
+  const seen = [];
+  const fetch = bundleFetch({ 'connector.json': '{"id":"x"}', 'connector.js': 'export default {}' }, seen);
+  const res = await fetchConnectorBundle(fetch, 'x', { version: '1.0.0', url: 'http://localhost:3000/' });
+  assert.deepEqual(res, { manifestText: '{"id":"x"}', moduleText: 'export default {}', location: 'http://localhost:3000' });
   assert.deepEqual(seen, [
-    ['http://localhost:8787/connector/connector.json', 'no-store'],
-    ['http://localhost:8787/connector/connector.js', 'no-store'],
+    ['http://localhost:3000/connector.json', 'no-store'],
+    ['http://localhost:3000/connector.js', 'no-store'],
   ]);
 });
 
-test('fetchGatewayConnector names a missing gateway, a bad status and a network failure', async () => {
-  assert.equal((await fetchGatewayConnector(async () => {}, '')).error.code, 'no-gateway');
-  const bad = await fetchGatewayConnector(async () => new Response('', { status: 404 }), 'http://localhost:8787');
-  assert.equal(bad.error.code, 'missing-files');
-  assert.match(bad.error.message, /404/);
-  const down = await fetchGatewayConnector(async () => { throw new TypeError('Failed to fetch'); }, 'http://localhost:8787');
+test('fetchConnectorBundle checks the jsDelivr bundle against the allow list integrity', async () => {
+  const code = 'export default {}';
+  const integrity = await sha384(new TextEncoder().encode(code));
+  assert.match(integrity, /^sha384-[A-Za-z0-9+/]{64}$/);
+  const entry = { version: '1.0.0', integrity };
+  const manifest = JSON.stringify({ id: 'x', integrity });
+  const ok = await fetchConnectorBundle(bundleFetch({ 'connector.json': manifest, 'connector.js': code }), 'x', entry);
+  assert.equal(ok.moduleText, code);
+  const tampered = await fetchConnectorBundle(bundleFetch({ 'connector.json': manifest, 'connector.js': `${code};` }), 'x', entry);
+  assert.equal(tampered.error.code, 'integrity-mismatch');
+  const otherManifest = JSON.stringify({ id: 'x', integrity: 'sha384-other' });
+  const stale = await fetchConnectorBundle(bundleFetch({ 'connector.json': otherManifest, 'connector.js': code }), 'x', entry);
+  assert.equal(stale.error.code, 'integrity-mismatch');
+});
+
+test('fetchConnectorBundle rejects a bad entry, a missing file, bad JSON and another id', async () => {
+  const files = { 'connector.json': '{"id":"y"}', 'connector.js': '' };
+  const url = { version: '1.0.0', url: 'http://localhost:3000/' };
+  assert.equal((await fetchConnectorBundle(bundleFetch(files), 'x', { version: '1' })).error.code, 'invalid-connector');
+  assert.equal((await fetchConnectorBundle(bundleFetch({}), 'x', url)).error.code, 'missing-files');
+  const broken = await fetchConnectorBundle(bundleFetch({ ...files, 'connector.json': '{' }), 'x', url);
+  assert.equal(broken.error.code, 'invalid-connector');
+  const other = await fetchConnectorBundle(bundleFetch(files), 'x', url);
+  assert.match(other.error.message, /has id y/);
+  const down = await fetchConnectorBundle(async () => { throw new TypeError('Failed to fetch'); }, 'x', url);
   assert.equal(down.error.code, 'missing-files');
-  assert.match(down.error.message, /dev gateway/);
 });

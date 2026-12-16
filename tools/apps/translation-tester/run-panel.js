@@ -25,7 +25,7 @@ const el = (tag, props = {}, ...kids) => {
 };
 
 export default function createRunPanel({
-  onFolder, onGateway, onRun, onContinue, onStop, onDiscard,
+  onFolder, onGateway, onGatewayConnector, onRun, onContinue, onStop, onDiscard,
 }) {
   const input = el('input', {
     id: 'connector-folder', type: 'file', multiple: true, hidden: true,
@@ -41,7 +41,10 @@ export default function createRunPanel({
     id, type: 'button', textContent: text, onclick: fn, className,
   });
   const choose = button('Choose dist folder…', () => input.click(), 'choose-folder');
-  const fromGateway = button('Load from dev gateway', () => onGateway(), 'load-gateway');
+  const fromGateway = button('Load from gateway', () => onGateway(), 'load-gateway');
+  const picker = el('select', { id: 'gateway-connector', hidden: true });
+  picker.addEventListener('change', () => onGatewayConnector(picker.value));
+  const buildHint = el('small', { textContent: BUILD_HINT });
   const run = button('Run', onRun, 'run', 'tt-primary');
   const stop = button('Stop', onStop, 'stop');
   const resume = button('Continue', onContinue, 'continue');
@@ -55,7 +58,7 @@ export default function createRunPanel({
   const folder = el(
     'div',
     { className: 'tt-folder' },
-    el('div', { className: 'tt-controls' }, choose, fromGateway, input, el('small', { textContent: BUILD_HINT })),
+    el('div', { className: 'tt-controls' }, choose, fromGateway, picker, input, buildHint),
     note,
   );
 
@@ -113,6 +116,18 @@ export default function createRunPanel({
     jobNote,
     controls: el('div', { className: 'tt-controls tt-run-controls' }, run, stop),
     progress: el('div', {}, message, list, results),
+    setMode(gateway) {
+      choose.hidden = gateway;
+      buildHint.hidden = gateway;
+      fromGateway.hidden = !gateway;
+      if (!gateway) picker.hidden = true;
+    },
+    setConnectors(ids, selected) {
+      picker.textContent = '';
+      ids.forEach((id) => picker.append(el('option', { value: id, textContent: id })));
+      picker.value = selected;
+      picker.hidden = ids.length < 2;
+    },
     setFolderNote(text, isError = false) {
       note.textContent = text;
       note.classList.toggle('tt-field-error', isError);
@@ -130,6 +145,7 @@ export default function createRunPanel({
       discard.disabled = running;
       choose.disabled = running;
       fromGateway.disabled = running;
+      picker.disabled = running;
       run.disabled = running;
       stop.disabled = !running;
       message.hidden = snap.phase !== 'stopped';

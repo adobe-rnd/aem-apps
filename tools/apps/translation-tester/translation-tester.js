@@ -38,12 +38,14 @@ import {
 } from './flow.js';
 import {
   defaultTargetPath, parseJson, parseList, isCurrentJob, createGeneration,
-  createLocalConnectorSource, findConnectorFiles, LOCAL_BASE, fetchGatewayConnector,
+  createLocalConnectorSource, findConnectorFiles, LOCAL_BASE, fetchGatewayConnectors,
+  fetchConnectorBundle,
 } from './util.js';
 
 const SETTINGS_KEY = 'translation-tester:settings:v2';
 const HEADERS_KEY = 'translation-tester:egress-headers';
 const GATEWAY_KEY = 'translation-tester:gateway';
+const GATEWAY_CONNECTOR_KEY = 'translation-tester:gateway-connector';
 const CREDENTIALS_KEY = 'translation-tester:credentials';
 const FIELDS = ['org', 'site', 'options', 'sourceLang', 'targets'];
 const TITLE = 'Translation test';
@@ -73,7 +75,6 @@ const state = {
   fetched: {},
   pickedFiles: [],
   folderDirty: true,
-  source: 'folder',
   continuing: false,
   running: false,
   run: null,
@@ -395,9 +396,28 @@ async function doLoadFiles() {
   return { ...res, location: found.location };
 }
 
-async function doLoadGateway() {
+const gatewayMode = () => Boolean(readGatewayUrl());
+
+async function doLoadGateway(pick) {
   const generation = loadGeneration.next();
-  const found = await fetchGatewayConnector((u, init) => window.fetch(u, init), readGatewayUrl());
+  const fetch = (u, init) => window.fetch(u, init);
+  const list = await fetchGatewayConnectors(fetch, readGatewayUrl());
+  if (!loadGeneration.isCurrent(generation)) return { stale: true };
+  if (list.error) {
+    failStep('load', list.error);
+    return list;
+  }
+  const ids = Object.keys(list.connectors).sort();
+  if (!ids.length) {
+    const error = { code: 'no-connectors', message: `${readGatewayUrl()}/connectors lists no connectors` };
+    failStep('load', error);
+    return { error };
+  }
+  const wanted = pick ?? localStorage.getItem(GATEWAY_CONNECTOR_KEY);
+  const id = ids.includes(wanted) ? wanted : ids[0];
+  localStorage.setItem(GATEWAY_CONNECTOR_KEY, id);
+  runPanel.setConnectors(ids, id);
+  const found = await fetchConnectorBundle(fetch, id, list.connectors[id]);
   if (!loadGeneration.isCurrent(generation)) return { stale: true };
   if (found.error) {
     failStep('load', found.error);
@@ -407,7 +427,7 @@ async function doLoadGateway() {
   const res = await loadFrom(LOCAL_BASE, generation);
   if (res.error || res.stale) return res;
   state.folderDirty = false;
-  return { ...res, location: `${readGatewayUrl()}/connector` };
+  return { ...res, location: found.location };
 }
 
 async function doLanguages() {
@@ -685,9 +705,11 @@ function gatewayField() {
   });
   input.addEventListener('input', () => {
     localStorage.setItem(GATEWAY_KEY, input.value.trim());
-    if (state.connector) renderSummary();
-    renderLoadWarnings();
+    // eslint-disable-next-line no-use-before-define
+    resetConnector();
   });
+  // eslint-disable-next-line no-use-before-define
+  input.addEventListener('change', () => onGateway());
   return el(
     'label',
     { className: 'tt-field tt-field-gateway' },
@@ -788,7 +810,7 @@ function build() {
 const noFolder = { code: 'no-folder', message: 'Choose your connector folder' };
 
 const runSteps = {
-  isLoaded: () => state.source !== 'gateway' && Boolean(state.connector) && !state.folderDirty,
+  isLoaded: () => !gatewayMode() && Boolean(state.connector) && !state.folderDirty,
   savedLang: (lang) => savedLang(jobStore.get(jobConnectorId(state.job)), lang),
   savedWrite: ({ id, lang }) => savedWrite(jobStore.get(jobConnectorId(state.job)), lang, id),
   async setup() {
@@ -807,11 +829,11 @@ const runSteps = {
     };
   },
   async load() {
-    if (state.source !== 'gateway' && !state.pickedFiles.length) {
+    if (!gatewayMode() && !state.pickedFiles.length) {
       failStep('load', noFolder);
       return { error: noFolder };
     }
-    const res = await (state.source === 'gateway' ? doLoadGateway() : doLoadFiles());
+    const res = await (gatewayMode() ? doLoadGateway() : doLoadFiles());
     if (res.error || res.stale) return res;
     const { id, version } = state.connector;
     if (state.continuing && state.job && state.job.connector?.id !== id) {
@@ -869,23 +891,35 @@ function onRunState(snap) {
   renderBanner();
   renderRun();
   renderSite();
-  ['org', 'site'].forEach((id) => { $(id).disabled = state.running; });
+  ['org', 'site', 'gateway'].forEach((id) => { $(id).disabled = state.running; });
 }
 
-async function onGateway() {
-  if (state.running) return;
-  state.source = 'gateway';
+function resetConnector() {
+  loadGeneration.next();
+  state.connector = null;
+  state.pickedFiles = [];
+  state.folderDirty = true;
+  runPanel.setMode(gatewayMode());
+  runPanel.setConnectors([], '');
+  runPanel.setFolderNote('');
+  renderSummary();
+  renderLoadWarnings();
+  renderRun();
+}
+
+async function onGateway(pick) {
+  if (state.running || !gatewayMode()) return;
   state.pickedFiles = [];
   state.folderDirty = true;
   runPanel.setFolderNote('Loading…');
-  const res = await doLoadGateway();
-  if (res.stale || state.source !== 'gateway') return;
+  const res = await doLoadGateway(pick);
+  if (res.stale || !gatewayMode()) return;
   if (res.error) {
     state.connector = null;
     renderSummary();
     runPanel.setFolderNote(res.error.message, true);
   } else {
-    runPanel.setFolderNote(`Loaded from ${res.location}; every Run loads the latest build`);
+    runPanel.setFolderNote(`Loaded ${state.connector.id} from ${res.location}/; every Run loads it again`);
     if (['load', 'Load'].includes(state.banner?.step)) {
       state.banner = null;
       renderBanner();
@@ -896,7 +930,6 @@ async function onGateway() {
 
 async function onFolder(files) {
   state.pickedFiles = files;
-  state.source = 'folder';
   state.folderDirty = true;
   runPanel.setFolderNote('Loading…');
   const res = await doLoadFiles();
@@ -1024,7 +1057,8 @@ function start() {
   });
   runPanel = createRunPanel({
     onFolder,
-    onGateway,
+    onGateway: () => onGateway(),
+    onGatewayConnector: (id) => onGateway(id),
     onRun: () => startRun(true),
     onContinue: () => startRun(false),
     onStop: stopRun,
@@ -1035,8 +1069,10 @@ function start() {
   });
   state.run = runner.state;
   build();
+  runPanel.setMode(gatewayMode());
   renderRun();
   doSetup();
+  if (gatewayMode()) onGateway();
 }
 
 const sdk = await Promise.race([
