@@ -17,6 +17,7 @@ import decorateTable from './decorate-table.js';
 import parseQuery from './parse-query.js';
 import { processAltText, resetAltText } from './process-alt-text.js';
 import { parseSheetRef } from './sheet-rules.js';
+import { html2json, json2html } from './json2html.js';
 
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
@@ -242,7 +243,6 @@ export async function removeDnt({
   resetHrefs(document, org, site);
   removeDntAttributes(document);
   if (ext === 'json') {
-    const { html2json } = await import('./json2html.js');
     return html2json(document.documentElement.outerHTML, DOMParser);
   }
   return document.documentElement.outerHTML;
@@ -264,7 +264,6 @@ export async function addDnt(inputText, config, { fileType = 'html', path, DOMPa
 
   if (fileType === 'json') {
     const json = JSON.parse(inputText);
-    const { json2html } = await import('./json2html.js');
     const document = new DOMParser().parseFromString('<html><body></body></html>', 'text/html');
     html = json2html(json, rules, path, document);
   }
