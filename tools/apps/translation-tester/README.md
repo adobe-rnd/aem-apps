@@ -70,6 +70,7 @@ Vendor jobs can take hours or days. After `start` and after every `update` (also
 - **Run** asks before replacing the connector's saved job with a new one.
 - If a later submit batch fails, Submit fails but the job is saved with the batches already sent; the rest are `failed`. **Continue** updates those; **Run** submits all samples again as a new job.
 - The stub vendor keeps jobs in memory, so a stub job cannot be resumed after a reload: Continue then fails at Status with a hint to discard it and press Run.
+- **Stop** ends the run but not a `start` or `update` that is still running: that call finishes and its result is saved. Continue waits for it, and one job never runs two calls at once. Every request the app makes, reading its body included, is aborted after 2 minutes (`timed-fetch.js`), so a stalled request cannot block Continue.
 
 ## Sample connector with the stub vendor
 

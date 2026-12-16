@@ -47,7 +47,9 @@ import {
   defaultTargetPath, parseJson, parseList, isCurrentJob, createGeneration,
   createBlobImporter, summarize,
 } from './util.js';
+import timedFetch from './timed-fetch.js';
 
+const netFetch = timedFetch((url, init) => window.fetch(url, init));
 const SETTINGS_KEY = 'translation-tester:settings:v2';
 const GATEWAY_KEY = 'translation-tester:gateway';
 const GATEWAY_CONNECTOR_KEY = 'translation-tester:gateway-connector';
@@ -388,7 +390,7 @@ function wire() {
   if (wiring?.key === key) return wiring;
   try {
     const gateway = createGateway({
-      fetch: (u, init) => window.fetch(u, init),
+      fetch: netFetch,
       baseUrl: url,
       getToken: () => token,
       stub: stubVendor,
@@ -398,7 +400,7 @@ function wire() {
     const core = createLocalizationCore({
       org,
       fetch: daFetch,
-      publicFetch: (u, init) => window.fetch(u, init),
+      publicFetch: netFetch,
       importText,
       gateway,
       dom: { DOMParser: window.DOMParser },
@@ -1174,11 +1176,11 @@ function start() {
   $('log-root').append(logPanel.element);
   window.addEventListener('error', (e) => onWindowProblem(e.message, { source: e.filename, line: e.lineno }));
   window.addEventListener('unhandledrejection', (e) => onWindowProblem(String(e.reason?.message ?? e.reason)));
-  daFetch = (url, init = {}) => window.fetch(url, {
+  daFetch = (url, init = {}) => netFetch(url, {
     ...init,
     headers: { ...init.headers, Authorization: `Bearer ${token}` },
   });
-  source = createSource({ fetch: daFetch, publicFetch: (url, init) => window.fetch(url, init) });
+  source = createSource({ fetch: daFetch, publicFetch: netFetch });
   stubVendor = createStubVendor({ DOMParser: window.DOMParser });
   runner = createRunner({
     steps: runSteps,
