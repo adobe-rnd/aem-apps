@@ -17,7 +17,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DOMParser, parseHTML } from 'linkedom';
 import createLocalizationCore from '../../../../tools/localization-core/index.js';
-import { createMerge } from '../../../../tools/deps/translation-tester/merge-entry.js';
+import { createMerge } from '../../../../tools/deps/da-merge/src/index.js';
 import createGateway from '../../../../tools/apps/translation-tester/gateway.js';
 import { createStubVendor, translateHtml } from '../../../../tools/apps/translation-tester/stub-vendor.js';
 import { resultsTable } from '../../../../tools/apps/translation-tester/flow.js';

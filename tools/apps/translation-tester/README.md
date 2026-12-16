@@ -141,10 +141,10 @@ Preview and Prod gateways are not on localhost, so they are not affected.
 
 ## Merge bundle
 
-The core merges HTML into the existing target through `@adobe/da-merge` (the `merge` option of the core). The bundle is `tools/deps/translation-tester/merge.js` (committed, minified ESM; the folder is ignored by eslint and the license check). Rebuild after changing `tools/deps/translation-tester/merge-entry.js` or the pinned dependencies:
+The core merges HTML into the existing target through `@adobe/da-merge` (the `merge` option of the core). The bundle is `tools/deps/da-merge/dist/index.js` (committed, minified ESM; `tools/deps/` is ignored by eslint and the license check). Rebuild after changing `tools/deps/da-merge/src/index.js` or the pinned dependencies:
 
 ```bash
-npm run build:translation-tester
+npm run build:da-merge
 ```
 
 If the merge has nothing to save (for example the target already matches), the core saves nothing and the item is `unchanged`, with the merge `report` in its status.

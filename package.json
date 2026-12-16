@@ -17,7 +17,7 @@
     "license:add": "license-check-and-add add -f license-check-and-add-config.json",
     "license:remove": "license-check-and-add remove -f license-check-and-add-config.json",
     "prepare": "husky",
-    "build:translation-tester": "esbuild --format=esm --minify ./tools/deps/translation-tester/merge-entry.js --bundle --outfile=./tools/deps/translation-tester/merge.js"
+    "build:da-merge": "esbuild --format=esm --minify ./tools/deps/da-merge/src/index.js --bundle --outfile=./tools/deps/da-merge/dist/index.js"
   },
   "repository": {
     "type": "git",
@@ -30,7 +30,7 @@
   },
   "homepage": "https://github.com/adobe/aem-boilerplate#readme",
   "devDependencies": {
-    "@adobe/da-merge": "1.0.0",
+    "@adobe/da-merge": "1.0.1",
     "@adobe/da-parser": "2.4.0",
     "@adobe/da-sc-sdk": "0.9.0",
     "@babel/eslint-parser": "7.29.7",

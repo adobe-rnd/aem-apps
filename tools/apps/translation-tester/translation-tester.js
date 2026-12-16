@@ -16,7 +16,7 @@
 /* eslint-disable import/no-unresolved */
 import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import createLocalizationCore from '../../localization-core/index.js';
-import { createMerge } from '../../deps/translation-tester/merge.js';
+import { createMerge } from '../../deps/da-merge/dist/index.js';
 import createGateway, { gatewayUrlError } from './gateway.js';
 import createSource from './source.js';
 import { createStubVendor } from './stub-vendor.js';
