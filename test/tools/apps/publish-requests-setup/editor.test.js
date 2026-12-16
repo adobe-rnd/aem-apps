@@ -18,6 +18,7 @@ import assert from 'node:assert/strict';
 import {
   isEmailAddress, rulesDraftErrors, settingsFields, commentsLengthDefault, tabsToConfig,
   rulesUsingWorkflow, workflowRemovalProblem, stepRemovalProblem, renameWorkflow,
+  settingsToRows, settingsValues, settingsDraftErrors,
 } from '../../../../tools/apps/publish-requests-setup/model.js';
 
 const rule = (fields) => ({
@@ -111,13 +112,24 @@ test('rulesDraftErrors checks distribution lists, including fully blank rows', (
 test('settingsFields lists only the settings each version reads', () => {
   const inline = tabsToConfig({ 'publish-workflow-config': [{ pattern: '/*', approvers: 'a@x.com' }] });
   const workflowOnly = tabsToConfig({ 'publish-workflow-config': [{ pattern: '/*', workflow: 'legal' }] });
-  const common = ['commentsRequired', 'commentsLength', 'supportContact', 'accentColor', 'accentColorHover'];
+  const common = [
+    'notificationsDisabled', 'commentsRequired', 'commentsLength', 'supportContact', 'accentColor', 'accentColorHover',
+  ];
   assert.deepEqual(settingsFields('v1', workflowOnly, {}).sort(), [...common, 'ccCanApprove'].sort());
   assert.deepEqual(settingsFields('v2', inline, {}).sort(), [...common, 'ccCanApprove', 'guidance'].sort());
   // In Multi Step, CC approval only applies to rules without a workflow.
   assert.deepEqual(settingsFields('v2', workflowOnly, {}).sort(), [...common, 'guidance'].sort());
   // A value that is already set stays visible, so it can be cleared.
   assert.ok(settingsFields('v2', workflowOnly, { ccCanApprove: 'true' }).includes('ccCanApprove'));
+});
+
+test('notifications.disabled round-trips as a setting and is checked like the worker does', () => {
+  const rows = settingsToRows([], { notificationsDisabled: 'true' }, []);
+  assert.deepEqual(rows, [{ key: 'notifications.disabled', value: 'true' }]);
+  assert.equal(settingsValues(rows).notificationsDisabled, 'true');
+  // Unticked removes the row.
+  assert.deepEqual(settingsToRows(rows, { notificationsDisabled: '' }, []), []);
+  assert.ok(settingsDraftErrors({ values: { notificationsDisabled: 'off' } })['notifications-disabled']);
 });
 
 test('commentsLengthDefault follows each version\'s plugin', () => {

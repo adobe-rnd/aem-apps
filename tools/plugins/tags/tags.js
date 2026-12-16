@@ -21,6 +21,7 @@ import 'https://da.live/nx2/public/sl/components.js';
 // taxonomy.json against the same canonical resolve/fetch/parse logic.
 import {
   resolveTaxonomyLocation, fetchTaxonomySheet, parseTaxonomyTree, flattenTaxonomyTags,
+  INVALID_TAXONOMY_LOCATION,
 } from '../../apps/tags/taxonomy.js';
 
 /**
@@ -167,6 +168,13 @@ function renderTagList(
   });
 }
 
+function showError(message) {
+  const errorDiv = document.createElement('div');
+  errorDiv.className = 'error-message';
+  errorDiv.textContent = message;
+  document.body.appendChild(errorDiv);
+}
+
 /**
  * Builds the multi-select, searchable tag picker UI and wires it to
  * `actions.sendText`.
@@ -175,10 +183,7 @@ function renderTagList(
  */
 function displayTaxonomy(taxonomyData, actions) {
   if (!taxonomyData) {
-    const errorDiv = document.createElement('div');
-    errorDiv.className = 'error-message';
-    errorDiv.textContent = '❌ Failed to load taxonomy';
-    document.body.appendChild(errorDiv);
+    showError('❌ Failed to load taxonomy');
     return;
   }
 
@@ -428,20 +433,21 @@ async function init() {
   try {
     const { context, actions } = await DA_SDK;
     const taxonomyParam = new URLSearchParams(window.location.search).get('taxonomy');
-    const { sourceUrl } = resolveTaxonomyLocation(context.org, context.repo, taxonomyParam);
+    const location = resolveTaxonomyLocation(context.org, context.repo, taxonomyParam);
+    if (!location) {
+      showError(INVALID_TAXONOMY_LOCATION);
+      return;
+    }
     // The plugin runs in a cross-origin editor iframe, so it must fetch via
     // the SDK's `actions.daFetch` (relays the auth token from the parent
     // frame) rather than a directly-imported `daFetch`.
-    const { ok, status, sheet } = await fetchTaxonomySheet(actions.daFetch, sourceUrl);
+    const { ok, status, sheet } = await fetchTaxonomySheet(actions.daFetch, location.sourceUrl);
     if (!ok) console.error(`Failed to fetch taxonomy: ${status || 'network error'}`);
     displayTaxonomy(ok ? sheet : null, actions);
   } catch (error) {
     console.error('Error initializing tags tool:', error);
 
-    const errorDiv = document.createElement('div');
-    errorDiv.className = 'error-message';
-    errorDiv.textContent = '❌ Error initializing tags tool';
-    document.body.appendChild(errorDiv);
+    showError('❌ Error initializing tags tool');
   }
 }
 

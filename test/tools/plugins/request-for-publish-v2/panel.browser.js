@@ -158,6 +158,74 @@ await test('missing comparison method omits native review and offers preview and
   await check({ ...base, approvable: [row] }, true);
   await check({ ...base, steps: twoSteps, page: [row] }, true);
 });
+// On Helix 6, Review changes opens the Page Status diff in a new tab.
+// It never saves, previews or opens the native comparison.
+const pageStatusReview = async (data, hint, pending = false) => {
+  const selections = [];
+  let saves = 0;
+  await show(data);
+  current.workspace = createWorkspaceActions({
+    actions: {
+      openComparison: (selection) => { selections.push(selection); },
+      saveDocument: async () => { saves += 1; return { ok: true }; },
+    },
+    hlx6: true,
+  });
+  if (pending) await open();
+  else await tick();
+  const link = current.shadowRoot.querySelector('a.review-link');
+  assert(link?.textContent.replace('↗', '').trim() === 'Compare last preview with live', 'Review changes is not labelled as the last-preview comparison');
+  const url = new URL(link.href);
+  assert(`${url.origin}${url.pathname}` === 'https://tools.aem.live/tools/page-status/diff.html', 'Review changes does not open Page Status');
+  assert(url.searchParams.get('org') === ctx.org && url.searchParams.get('site') === ctx.site
+    && url.searchParams.get('path') === ctx.path, 'Page Status compares the wrong page');
+  assert(link.target === '_blank' && link.relList.contains('noopener'), 'Page Status replaces the editor');
+  assert(current.shadowRoot.getElementById(link.getAttribute('aria-describedby'))?.textContent === hint, 'wrong Review changes hint');
+  assert(![...current.shadowRoot.querySelectorAll('button')].some((item) => item.textContent.includes('Review changes')), 'a Review changes button is shown beside the link');
+  assert(!current.shadowRoot.querySelector('.badge') && !text().includes('Coming soon'), 'Review changes is still coming soon');
+  link.addEventListener('click', (event) => event.preventDefault(), { once: true });
+  link.click();
+  await tick();
+  assert(selections.length === 0 && saves === 0, 'Review changes compared natively or saved');
+  assert(!current.shadowRoot.querySelector('.notice'), 'Review changes reported an outcome');
+  assert(current.shadowRoot.querySelector('a[href*=".aem.page/"]') && current.shadowRoot.querySelector('a[href*=".aem.live/"]'), 'preview or live link missing');
+};
+await test('Helix 6 links Review changes to Page Status before submission and says it shows the last preview', async () => {
+  await pageStatusReview(base, "Optional. Opens AEM Page Status in a new tab, which compares the last preview with the live page, so unsaved or unpreviewed edits aren't included. It signs in with the AEM Sidekick extension and may refuse access when your role on this site comes only from a group.");
+});
+await test('Helix 6 links Review changes to Page Status for pending authors and approvers, but not observers', async () => {
+  const hint = 'Optional. Opens AEM Page Status in a new tab, which compares the last preview with the live page. It signs in with the AEM Sidekick extension and may refuse access when your role on this site comes only from a group.';
+  await pageStatusReview({ ...base, own: [row] }, hint, true);
+  await pageStatusReview({ ...base, approvable: [row] }, hint, true);
+  await show({ ...base, steps: twoSteps, page: [row] });
+  current.workspace = createWorkspaceActions({ actions: { openComparison: () => {} }, hlx6: true });
+  await tick();
+  assert(noExternalComparison() && !current.shadowRoot.querySelector('.review-links'), 'Page Status offered to an observer');
+});
+// The panel's load names the worker's backend: a site the worker names Helix 6 links
+// Review changes to Page Status even while the page's own ping hasn't answered or failed.
+const reviewWith = async (backend, workspace) => {
+  current = document.createElement('request-for-publish');
+  current.context = ctx;
+  current.workspace = workspace;
+  current.client = { load: async () => normalize({ ...structuredClone(base), backend }) };
+  mount.replaceChildren(current);
+  await tick();
+  return {
+    pageStatus: !!current.shadowRoot.querySelector('a.review-link[href*="tools.aem.live/tools/page-status/diff.html"]'),
+    native: !!button('Review changes'),
+  };
+};
+await test('a site the worker names Helix 6 links Review changes to Page Status, whatever the ping', async () => {
+  const shown = await reviewWith('hlx6', createWorkspaceActions({ actions: { openComparison: () => {} } }));
+  assert(shown.pageStatus && !shown.native, `Review changes is not the Page Status link: ${JSON.stringify(shown)}`);
+});
+await test("the worker's legacy keeps the ping's Helix 6 Page Status link, and a legacy site its comparison", async () => {
+  const pinged = await reviewWith('legacy', createWorkspaceActions({ actions: { openComparison: () => {} }, hlx6: true }));
+  assert(pinged.pageStatus && !pinged.native, `the ping's Helix 6 answer was dropped: ${JSON.stringify(pinged)}`);
+  const legacy = await reviewWith('legacy', createWorkspaceActions({ actions: { openComparison: () => {} } }));
+  assert(legacy.native && !legacy.pageStatus, `a legacy site lost its comparison: ${JSON.stringify(legacy)}`);
+});
 await test('late comparison failure cannot overwrite a new page context', async () => {
   await show();
   let fail;
@@ -710,6 +778,29 @@ await test('local integration: approving a step someone else advanced is refused
   await tick();
   assert(!calls.some((call) => call.route === 'publish'), 'stale approval published');
   assert(/changed|no longer pending|advanced/.test(text()), 'stale approval was not reported');
+});
+await test('local integration: nothing is previewed or sent while the worker cannot say where the site is', async () => {
+  const { client, calls } = fixture({ role: 'requester', rows: [], backend: 'unknown' });
+  await show(base, client);
+  button('Request publish').click();
+  await tick();
+  assert(/try again/i.test(text()), 'an unknown backend was not reported');
+  assert(!calls.some((call) => call.route === 'preview'), 'previewed without a backend');
+  assert(!calls.some((call) => call.route === '/api/v2/requests' && call.body), 'request sent without a preview');
+});
+await test('links a Helix 6 page on main, where api.aem.live previews and publishes it', async () => {
+  const page = { ...ctx, ref: 'release-42' };
+  const previewLink = async (backend) => {
+    const { client } = fixture({ role: 'requester', rows: [], backend });
+    current = document.createElement('request-for-publish');
+    current.context = page;
+    current.client = { ...client, load: async (...args) => normalize(await client.load(...args)) };
+    mount.replaceChildren(current);
+    await tick();
+    return [...current.shadowRoot.querySelectorAll('a')].find((link) => link.textContent.includes('Open preview'))?.href || '';
+  };
+  assert((await previewLink('hlx6')).startsWith('https://main--website--example.aem.page/'), 'Helix 6 preview link is not on main');
+  assert((await previewLink('legacy')).startsWith('https://release-42--website--example.aem.page/'), 'legacy preview link lost its content ref');
 });
 await test('shows configured submission guidance only while requesting approval', async () => {
   const guidance = {

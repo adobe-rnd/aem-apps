@@ -8,6 +8,7 @@
   "license": "license.txt",
   "ignore": [
     "node_modules/**",
+    "**/legacy/fixtures/**",
     "tools/deps/**",
     ".thinkrail/**",
     "**/*.css",

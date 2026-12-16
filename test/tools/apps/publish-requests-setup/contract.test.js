@@ -146,6 +146,32 @@ test('saveErrorText explains the new save codes instead of showing them raw', ()
   assert.equal(saveErrorText({ status: 400, data: { error: 'Bad', code: 'something-else' } }, 'rules'), null);
 });
 
+// publish-requests-worker#42 refuses a Multi Step install on a site that
+// inherits org rules the installer can't read, on Helix 6 and legacy sites
+// alike, as it refuses Single Step: the app shows its own words for it, as for
+// Single Step, and nothing names a role.
+[true, false].forEach((hlx6) => {
+  test(`saveErrorText explains a refused ${hlx6 ? 'Helix 6' : 'legacy'} Multi Step install over org rules it can't read`, () => {
+    const denied = saveErrorText({
+      status: 403,
+      data: {
+        error: 'You need read access to the org config of example to install Multi Step: its rules would apply.',
+        code: 'org-config-unreadable',
+      },
+    }, 'install', { hlx6 });
+    assert.match(denied, /read access to the org config.*Nothing was saved.*Ask an org config admin/i);
+    const unavailable = saveErrorText({
+      status: 503,
+      data: {
+        error: 'The org rules of example could not be read, so it is not safe to install Multi Step now. Please try again.',
+        code: 'org-config-unreadable',
+      },
+    }, 'install', { hlx6 });
+    assert.match(unavailable, /org's rules couldn't be read right now.*Nothing was saved.*try again/i);
+    [denied, unavailable].forEach((text) => assert.doesNotMatch(text, /basic_author|config_admin/));
+  });
+});
+
 test('saveErrorText lists validation errors, with the org rules called out', () => {
   const unstaffed = saveErrorText({
     status: 400,

@@ -1,0 +1,83 @@
+.panel > .hint {
+  font-size: var(--s2-component-m-regular-font-size);
+  line-height: var(--s2-component-m-regular-line-height);
+}
+
+.palette-section {
+  display: grid;
+  gap: 4px;
+}
+
+.palette-section h3 {
+  margin: 0;
+}
+
+.element-rows {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Rows look like tiles that can be picked up: a resting edge, a grip, and a lift on hover. */
+.element-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 8px 4px 4px;
+  border: 1px solid var(--s2-gray-200);
+  border-radius: 8px;
+  font: inherit;
+  text-align: start;
+  color: var(--s2-gray-900);
+  background: var(--s2-gray-25, #fff);
+  cursor: grab;
+  transition: border-color 0.13s, box-shadow 0.13s, translate 0.13s;
+}
+
+.element-row:focus-visible {
+  outline: 2px solid var(--s2-blue-800);
+  outline-offset: 1px;
+}
+
+.element-row:hover {
+  border-color: var(--s2-gray-400);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 12%);
+  translate: 0 -1px;
+}
+
+.element-row:active {
+  cursor: grabbing;
+  box-shadow: none;
+  translate: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .element-row {
+    transition: none;
+  }
+
+  .element-row:hover {
+    translate: none;
+  }
+}
+
+.element-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Always shown, so the rows read as draggable before they are hovered. */
+.grip {
+  display: grid;
+  color: var(--s2-gray-400);
+}
+
+.element-row:is(:hover, :focus-visible) .grip {
+  color: var(--s2-gray-800);
+}

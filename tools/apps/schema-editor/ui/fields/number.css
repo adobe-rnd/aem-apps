@@ -1,0 +1,147 @@
+/* A number input with a stacked stepper (Spectrum 2 number field). The input is an nx2
+   `.nx-input` that drops its inline-end border and squares those corners; the stepper
+   column, in the same 2px gray-300 border, carries the seam and rounds the end corners. */
+
+.form-number-wrap {
+  position: relative;
+  display: flex;
+  flex-flow: row;
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  border-radius: var(--s2-corner-radius-500);
+}
+
+.form-number-wrap input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border-inline-end-width: 0;
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+  transition: border-color 0.13s cubic-bezier(0.45, 0, 0.4, 1);
+
+  &::placeholder {
+    color: var(--s2-gray-600);
+    opacity: 1;
+  }
+
+  /* Hide the native spinners; the stacked stepper replaces them. */
+  &::-webkit-outer-spin-button,
+  &::-webkit-inner-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+}
+
+/* Stacked stepper column at the inline-end (increase on top, decrease below).
+   Carries the seam (inline-start) and the outer border; end corners rounded. */
+.form-number-buttons {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  width: 28px;
+  height: 100%;
+  border: 2px solid var(--s2-gray-300);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  border-start-end-radius: var(--s2-corner-radius-500);
+  border-end-end-radius: var(--s2-corner-radius-500);
+
+  /* Clip the button hover/active fills to the rounded end corners. */
+  overflow: hidden;
+  background: var(--s2-gray-100);
+  transition: border-color 0.13s cubic-bezier(0.45, 0, 0.4, 1);
+}
+
+.form-number-step {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--s2-gray-800);
+  cursor: pointer;
+  transition: background-color 0.13s cubic-bezier(0.45, 0, 0.4, 1);
+
+  &:hover {
+    background: var(--s2-gray-200);
+  }
+
+  &:active {
+    background: var(--s2-gray-300);
+  }
+
+  &:disabled {
+    background: transparent;
+    color: var(--s2-gray-400);
+    cursor: not-allowed;
+  }
+}
+
+/* 1px divider between the two stacked buttons (stepper button-border-width). */
+.form-number-step-up {
+  border-block-end: 1px solid var(--s2-gray-300);
+}
+
+.form-number-chevron {
+  width: 9px;
+  height: 9px;
+  pointer-events: none;
+}
+
+/* State border-color rules below are kept at equal specificity (0,3,0) and
+   ordered focus -> invalid -> disabled so source order governs the
+   cascade (invalid stays red on focus; disabled wins last). */
+
+/* Focus follows the inner input: border to gray-900. */
+.form-number-wrap:focus-within input,
+.form-number-wrap:focus-within .form-number-buttons,
+.form-number-wrap:focus-within .form-number-step-up {
+  border-color: var(--s2-gray-900);
+}
+
+/* Invalid: negative border on the box, seam, and divider (holds through focus). */
+.form-field.has-error .form-number-buttons,
+.form-field.has-error .form-number-step-up,
+.form-field.has-error .form-number-wrap input {
+  border-color: var(--s2-red-800);
+}
+
+/* Warning: the same, in notice orange. */
+.form-field.has-warning .form-number-buttons,
+.form-field.has-warning .form-number-step-up,
+.form-field.has-warning .form-number-wrap input {
+  border-color: var(--s2-orange-800);
+}
+
+/* Disabled. */
+:host([disabled]) .form-number-buttons,
+:host([disabled]) .form-number-step-up,
+:host([disabled]) .form-number-wrap input {
+  border-color: var(--s2-gray-300);
+}
+
+:host([disabled]) .form-number-wrap input {
+  color: var(--s2-gray-400);
+  cursor: not-allowed;
+}
+
+:host([disabled]) .form-number-buttons {
+  background: var(--s2-gray-50);
+}
+
+.form-field:is(.has-error, .has-warning) .form-number-wrap input {
+  padding-right: 30px;
+}
+
+.form-field:is(.has-error, .has-warning) .form-field-icon {
+  inset-inline-end: 34px;
+}

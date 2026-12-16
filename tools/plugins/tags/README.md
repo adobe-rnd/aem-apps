@@ -44,6 +44,9 @@ elsewhere with a `taxonomy` query param on the plugin URL, set in the
   sites/orgs, e.g.
   `/tools/plugins/tags/tags.html?taxonomy=https://admin.da.live/source/{org}/{repo}/taxonomy.json`
 
+The override must be a site-relative path or an HTTPS `admin.da.live` source
+URL. The picker reports invalid overrides without fetching a sheet.
+
 ## Registration
 
 DA discovers plugins via a row in the site's DA config sheet (Site
@@ -52,7 +55,7 @@ access needs to add:
 
 | title  | path                                                                                                    | icon                                                                                                    | experience |
 | ------ | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------- |
-| `Tags` | `https://tags--aem-apps--adobe-rnd.aem.live/tools/plugins/tags/tags.html`                                | `https://tags--aem-apps--adobe-rnd.aem.live/tools/plugins/tags/classification.svg`                         | `dialog`?  |
+| `Tags` | `https://main--aem-apps--adobe-rnd.aem.live/tools/plugins/tags/tags.html`                                | `https://main--aem-apps--adobe-rnd.aem.live/tools/plugins/tags/classification.svg`                         | `dialog`?  |
 
 Append `?taxonomy=...` to the `path` for sites that keep `taxonomy.json`
 somewhere other than the default location (see **Taxonomy location**

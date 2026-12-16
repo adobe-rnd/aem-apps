@@ -20,6 +20,7 @@ import {
   serializeTaxonomyTree,
   flattenTaxonomyTags,
   buildTaxonomySheet,
+  fetchTaxonomySheet,
   parseDaSourceUrl,
   resolveTaxonomyLocation,
 } from '../../../../tools/apps/tags/taxonomy.js';
@@ -376,6 +377,7 @@ describe('parseDaSourceUrl', () => {
 
   it('returns null for URLs that are not DA source URLs, or not URLs', () => {
     assert.equal(parseDaSourceUrl('https://example.com/taxonomy.json'), null);
+    assert.equal(parseDaSourceUrl('https://example.invalid/source/org/site/taxonomy.json'), null);
     assert.equal(parseDaSourceUrl('https://admin.da.live/source/org/site'), null);
     assert.equal(parseDaSourceUrl('/taxonomy.json'), null);
     assert.equal(parseDaSourceUrl(undefined), null);
@@ -402,12 +404,37 @@ describe('resolveTaxonomyLocation', () => {
     });
   });
 
-  it('does not fall back to the current site for a URL outside DA source', () => {
-    // Regression: preview/publish used to target the current site's
-    // /taxonomy.json while load/save used the given URL.
-    const url = 'https://example.com/taxonomy.json';
-    assert.deepEqual(resolveTaxonomyLocation('org', 'site', url), {
-      org: null, repo: null, path: url, sourceUrl: url,
+  it('rejects unsupported destinations without falling back to the default', () => {
+    const invalid = [
+      'https://example.invalid/taxonomy.json',
+      'https://example.invalid/source/org/site/taxonomy.json',
+      'http://admin.da.live/source/org/site/taxonomy.json',
+      'https://admin.da.live/list/org/site',
+      '//admin.da.live/source/org/site/taxonomy.json',
+      '../other/taxonomy.json',
+    ];
+    invalid.forEach((input) => assert.equal(resolveTaxonomyLocation('org', 'site', input), null));
+  });
+});
+
+describe('fetchTaxonomySheet', () => {
+  it('does not call the authenticated client for a non-DA source', async () => {
+    const daFetch = () => {
+      assert.fail('should not call the authenticated client for an unsupported destination');
+    };
+    assert.deepEqual(await fetchTaxonomySheet(daFetch, 'https://example.invalid/taxonomy.json'), {
+      ok: false, status: 400, sheet: null,
     });
+  });
+
+  it('loads a valid DA source without following redirects', async () => {
+    const url = 'https://admin.da.live/source/org/site/taxonomy.json';
+    const sheet = { data: [] };
+    const daFetch = async (target, opts) => {
+      assert.equal(target, url);
+      assert.equal(opts.redirect, 'error');
+      return Response.json(sheet);
+    };
+    assert.deepEqual(await fetchTaxonomySheet(daFetch, url), { ok: true, status: 200, sheet });
   });
 });

@@ -17,6 +17,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { readWorkerBusy } from '../../../../tools/shared/hlx6.js';
+import notificationsDisabled from '../../../../tools/shared/notifications.js';
 
 // utils.js imports from da.live at load time, so the tests run the config resolution in a VM.
 const utils = readFileSync(new URL('../../../../tools/plugins/request-for-publish/utils.js', import.meta.url), 'utf8');
@@ -38,6 +40,8 @@ function resolve(answers) {
     parseInt,
     JSON,
     Array,
+    readWorkerBusy,
+    notificationsDisabled,
     fetch: async (href) => {
       const url = new URL(href);
       calls.push(url.pathname);
@@ -95,5 +99,35 @@ describe('v1 plugin setup detection', () => {
     const { result, calls } = resolve({ '/api/config': { status: 503, body: { error: 'later' } } });
     assert.equal((await result).source, 'error');
     assert.deepEqual(calls, ['/api/config']);
+  });
+
+  // A Helix 6 site the API host rate-limited: the worker says so in its own words.
+  it("shows the worker's message when the site is busy", async () => {
+    const busy = { error: 'The site is busy right now. Try again in about a minute.', code: 'rate-limited', retryAfter: 60 };
+    const { result, calls } = resolve({ '/api/config': { status: 503, body: busy } });
+    const resolved = await result;
+    assert.equal(resolved.source, 'error');
+    assert.equal(resolved.error, busy.error);
+    assert.deepEqual(calls, ['/api/config']);
+    const approvers = resolve({
+      '/api/config': { status: 200, body: { config: { 'publish-workflow-config': { data: [] } } } },
+      '/api/approvers': { status: 503, body: busy },
+    });
+    assert.equal((await approvers.result).error, busy.error);
+  });
+});
+
+describe('v1 plugin with email notifications off', () => {
+  const answers = (value) => ({
+    '/api/config': { status: 200, body: { config: { 'publish-workflow-settings': { data: value ? [{ key: 'notifications.disabled', value }] : [] } } } },
+    '/api/approvers': { status: 200, body: { approvers: ['a@example.com'], cc: [] } },
+  });
+
+  it('reads notifications.disabled from the site settings, and is false without it', async () => {
+    assert.equal((await resolve(answers('true')).result).notificationsDisabled, true);
+    // As the worker reads it: a padded string and a raw JSON boolean both count.
+    assert.equal((await resolve(answers(' TRUE ')).result).notificationsDisabled, true);
+    assert.equal((await resolve(answers(true)).result).notificationsDisabled, true);
+    assert.equal((await resolve(answers()).result).notificationsDisabled, false);
   });
 });
