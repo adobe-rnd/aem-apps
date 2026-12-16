@@ -15,8 +15,9 @@
  */
 import { LitElement, html, nothing } from 'da-lit';
 import {
-  repository, chat, shellUrl, rum,
+  repository, chat, shellUrl, rum, requestPause, titles,
 } from './adapters/index.js';
+import { SITE_BUSY_WAITING } from '../../shared/hlx6.js';
 import { SchemaStore } from './core/session/store.js';
 import { upgradeOutline } from './core/model/document.js';
 import {
@@ -71,12 +72,16 @@ class SeApp extends LitElement {
     super.connectedCallback();
     this.shadowRoot.adoptedStyleSheets = [buttons, shared, style];
     this._unsubscribeHash = hashChange.subscribe((state) => this._onRoute(parseRoute(state)));
+    this._unsubscribePause = requestPause.subscribe(() => {
+      toast({ message: SITE_BUSY_WAITING, variant: 'warning' });
+    });
     window.addEventListener('beforeunload', this._onBeforeUnload);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     this._unsubscribeHash?.();
+    this._unsubscribePause?.();
     window.removeEventListener('beforeunload', this._onBeforeUnload);
     this._closeSession();
   }
@@ -244,7 +249,8 @@ class SeApp extends LitElement {
     if (screen === SCREENS.NONE) return this._renderNoSite();
     if (screen === SCREENS.BROWSE) {
       return html`
-        <se-browse .org=${org} .site=${site} .repository=${repository} .chat=${chat} .rum=${rum}
+        <se-browse .org=${org} .site=${site} .repository=${repository} .titles=${titles}
+          .chat=${chat} .rum=${rum}
           @change-site=${this._changeSite} @open-issues=${this._openIssues}></se-browse>
       `;
     }

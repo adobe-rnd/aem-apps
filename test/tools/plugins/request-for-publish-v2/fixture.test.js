@@ -41,6 +41,8 @@ describe('panel workflow fixture', () => {
     const { client, calls } = fixture({ role: 'both', steps });
     const panelContext = normalizeContext(context);
     const prepareContext = normalizeContext({ ...context, path: `${context.path}.html` });
+    // The panel submits only after its load, which names the site's backend.
+    await client.load(panelContext);
     await client.submit(panelContext, 'Review this page');
     const view = deriveView(prepareContext, await client.load(prepareContext));
     assert.equal(view.view, 'approver');

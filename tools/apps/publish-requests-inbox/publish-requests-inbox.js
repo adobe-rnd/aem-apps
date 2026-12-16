@@ -33,11 +33,13 @@ import {
   resendPublishRequest,
   fetchSiteConfig,
   getLiveHostFromConfig,
-  fetchAccentSettings,
+  fetchDisplaySettings,
   fetchDaConfigs,
   checkSiteExists,
   checkSiteRegistration,
 } from './api.js';
+import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
+import { isAemApiUrl, SITE_BUSY_WAITING } from '../../shared/hlx6.js';
 
 const INFO_ICON = html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm0 15a1 1 0 1 1 1-1 1 1 0 0 1-1 1Zm1-4.5a1 1 0 0 1-2 0v-4a1 1 0 0 1 2 0Z" fill="currentColor"/></svg>`;
 
@@ -117,6 +119,7 @@ class PublishRequestsApp extends LitElement {
     // Inline reject error
     _rejectError: { state: true },
     _setupReason: { state: true },
+    _notificationsOff: { state: true },
   };
 
   constructor() {
@@ -140,6 +143,7 @@ class PublishRequestsApp extends LitElement {
     this._myRequestActions = new Map();
     this._orgSiteValue = '';
     this._setupReason = '';
+    this._notificationsOff = false;
   }
 
   connectedCallback() {
@@ -204,17 +208,18 @@ class PublishRequestsApp extends LitElement {
 
   async loadSiteSettings(org, site) {
     try {
-      const [siteConfig, accentSettings] = await Promise.all([
+      const [siteConfig, displaySettings] = await Promise.all([
         fetchSiteConfig(org, site),
-        fetchAccentSettings(org, site, this.token),
+        fetchDisplaySettings(org, site, this.token),
       ]);
       this._liveHost = getLiveHostFromConfig(org, site, siteConfig);
-      if (accentSettings.accentColor) {
-        this.style.setProperty('--pw-accent', accentSettings.accentColor);
+      if (displaySettings.accentColor) {
+        this.style.setProperty('--pw-accent', displaySettings.accentColor);
       }
-      if (accentSettings.accentColorHover) {
-        this.style.setProperty('--pw-accent-hover', accentSettings.accentColorHover);
+      if (displaySettings.accentColorHover) {
+        this.style.setProperty('--pw-accent-hover', displaySettings.accentColorHover);
       }
+      this._notificationsOff = displaySettings.notificationsDisabled === true;
     } catch {
       this._liveHost = null;
     }
@@ -265,9 +270,9 @@ class PublishRequestsApp extends LitElement {
   /** Returns false when the site still needs onboarding; `_state` then shows that step. */
   async checkOnboarding() {
     const [exists, registration, { siteConfig, orgConfig }] = await Promise.all([
-      checkSiteExists(this._org, this._site),
+      checkSiteExists(this._org, this._site, this.token),
       checkSiteRegistration(this._org, this._site, this.token),
-      fetchDaConfigs(this._org, this._site),
+      fetchDaConfigs(this._org, this._site, this.token),
     ]);
     if (!exists) {
       this._state = 'site-not-found';
@@ -352,7 +357,15 @@ class PublishRequestsApp extends LitElement {
    */
   async initReview() {
     // Check if this path has a pending publish request in the requests sheet
-    const pendingRequest = await checkPublishRequest(this._org, this._site, this._path, this.token);
+    let pendingRequest;
+    try {
+      pendingRequest = await checkPublishRequest(this._org, this._site, this._path, this.token);
+    } catch (error) {
+      // The worker says the site is busy, or can't read its requests right now.
+      this._state = 'error';
+      this._message = { type: 'error', text: error.message };
+      return;
+    }
     if (!pendingRequest) {
       this._state = 'no-request';
       this._message = { type: 'error', text: 'No pending publish request found for this content path.' };
@@ -499,6 +512,12 @@ class PublishRequestsApp extends LitElement {
 
   // ======== Single-request action handlers ========
 
+  // Shown while a Helix 6 publish waits for the busy site (`onWait`).
+  showSiteBusyWait() {
+    this._message = { type: 'info', text: SITE_BUSY_WAITING };
+    this.requestUpdate();
+  }
+
   async handleApprove() {
     // guard against re-entry before Lit re-render disables the button
     if (this._isProcessing) return;
@@ -513,7 +532,7 @@ class PublishRequestsApp extends LitElement {
     try {
       // Publish the content via Helix Admin API (under the user's session)
       const path = this._path;
-      const result = await publishContent(this._org, this._site, path);
+      const result = await publishContent(this._org, this._site, path, this.token);
 
       if (result.success) {
         // Record the approval server-side: removes the pending row + emails the author.
@@ -566,25 +585,27 @@ class PublishRequestsApp extends LitElement {
   // ======== Inbox action handlers ========
 
   /**
-   * Create DA versions for confirmed published paths.
+   * Create DA versions for confirmed published paths, stopping at the first
+   * batch the busy site refused.
    * @returns {Promise<string>} Warning text (leading space) or '' when all succeeded.
    */
   async versionPublishedPaths(paths) {
     const versions = [];
     const batchSize = 6;
-    for (let i = 0; i < paths.length; i += batchSize) {
+    for (let i = 0; i < paths.length && !versions.some((v) => v.busy); i += batchSize) {
       const batchPaths = paths.slice(i, i + batchSize);
       // eslint-disable-next-line no-await-in-loop
       const batch = await Promise.all(batchPaths.map((path) => createVersion(
-        this._org, this._site, path,
+        this._org, this._site, path, this.token,
       )));
       versions.push(...batch);
     }
-    const failed = paths.filter((path, i) => !versions[i].success);
-    if (!failed.length) return '';
-    return failed.length === 1 && paths.length === 1
-      ? ` DA version not created (${versions[0].error}).`
-      : ` DA version not created for: ${failed.join(', ')}.`;
+    if (paths.length === 1 && !versions[0].success) return ` DA version not created (${versions[0].error}).`;
+    const busy = paths.filter((path, i) => !versions[i] || versions[i].busy);
+    const failed = paths.filter((path, i) => !busy.includes(path) && !versions[i].success);
+    const failedText = failed.length ? ` DA version not created for: ${failed.join(', ')}.` : '';
+    const busyText = busy.length ? ` The site was busy, so no DA version was created for: ${busy.join(', ')}.` : '';
+    return `${failedText}${busyText}`;
   }
 
   async handleInboxApprove(request) {
@@ -592,7 +613,7 @@ class PublishRequestsApp extends LitElement {
     this._processingPaths = new Set([...this._processingPaths, request.path]);
     this.requestUpdate();
 
-    const result = await publishContent(this._org, this._site, request.path);
+    const result = await publishContent(this._org, this._site, request.path, this.token);
 
     if (result.success) {
       this._pendingRequests = this._pendingRequests.filter((r) => r.path !== request.path);
@@ -611,13 +632,46 @@ class PublishRequestsApp extends LitElement {
     this._processingPaths = updated;
   }
 
+  /**
+   * What the worker didn't record of the published `paths` (its answer is
+   * `bookkeep`), as text with a leading space, or '' when it recorded them all:
+   * a failed call, requests no longer pending, requests the caller may not
+   * approve, and any the answer leaves out.
+   */
+  notRecordedText(paths, bookkeep) {
+    if (!paths.length) return '';
+    if (!bookkeep.success) {
+      return ` Published, but the approval wasn't recorded for: ${paths.join(', ')} (${bookkeep.error}). Refresh to check them.`;
+    }
+    const notFound = paths.filter((path) => bookkeep.notFound?.includes(path));
+    const unauthorized = paths.filter((path) => bookkeep.unauthorized?.includes(path));
+    const other = paths.filter((path) => !notFound.includes(path) && !unauthorized.includes(path));
+    return [
+      notFound.length && ` Published, but no longer pending, so not recorded: ${notFound.join(', ')}.`,
+      unauthorized.length && ` Published, but not recorded: you can't approve ${unauthorized.join(', ')}.`,
+      other.length && ` Published, but the approval wasn't recorded for: ${other.join(', ')}. Refresh to check them.`,
+    ].filter(Boolean).join('');
+  }
+
   async handleApproveAll() {
     if (this._pendingRequests.length === 0) return;
 
     this._approveAllProcessing = true;
     this._message = null;
 
-    const allPaths = this._pendingRequests.map((r) => r.path);
+    // A .da folder holds site config and request data: such requests are never published.
+    const refusedPaths = this._pendingRequests.map((r) => r.path).filter(isDaFolderPath);
+    const refused = refusedPaths.length ? `Not published: ${refusedPaths.join(', ')}. ${DA_FOLDER_REFUSAL}` : '';
+    const report = (message) => {
+      this._message = refused ? { type: 'error', text: `${message.text} ${refused}` } : message;
+    };
+    const allPaths = this._pendingRequests.map((r) => r.path)
+      .filter((path) => !isDaFolderPath(path));
+    if (!allPaths.length) {
+      this._approveAllProcessing = false;
+      this._message = { type: 'error', text: refused };
+      return;
+    }
     const totalCount = allPaths.length;
 
     // Use bulk publish API for all paths in a single request
@@ -625,31 +679,35 @@ class PublishRequestsApp extends LitElement {
     this._message = { type: 'info', text: `Starting bulk publish of ${totalCount} pages...` };
     this.requestUpdate();
 
-    const bulkResult = await bulkPublishContent(this._org, this._site, allPaths);
+    const bulkResult = await bulkPublishContent(this._org, this._site, allPaths, this.token);
 
     if (!bulkResult.success) {
       this._approveAllProcessing = false;
-      this._message = { type: 'error', text: `Bulk publish failed: ${bulkResult.error}` };
+      report({ type: 'error', text: `Bulk publish failed: ${bulkResult.error}` });
       return;
     }
 
     const jobSelfUrl = bulkResult.links?.self;
     if (!jobSelfUrl) {
       this._approveAllProcessing = false;
-      this._message = { type: 'error', text: 'Bulk publication could not be confirmed. No job link was returned. Check the live pages before retrying.' };
+      report({ type: 'error', text: 'Bulk publication could not be confirmed. No job link was returned. Check the live pages before retrying.' });
       return;
     }
 
     this._message = { type: 'info', text: 'Bulk publish job started. Waiting for completion...' };
     this.requestUpdate();
 
-    const jobResult = await pollJobStatus(jobSelfUrl);
-    if (!jobResult.success) {
+    const jobResult = await pollJobStatus(jobSelfUrl, { onWait: () => this.showSiteBusyWait() });
+    // A failed Helix 6 watch (the job was cancelled or expired, the time ran out, or
+    // its status read was refused) still says which pages went live by its last read:
+    // they are recorded below, as in the v2 inbox. A failed legacy watch records
+    // nothing, as before.
+    if (!jobResult.success && !jobResult.partial) {
       this._approveAllProcessing = false;
-      this._message = {
+      report({
         type: 'error',
         text: `Bulk publish job did not complete in time. Some pages may still be publishing. ${jobResult.error || ''}`,
-      };
+      });
       return;
     }
 
@@ -664,32 +722,54 @@ class PublishRequestsApp extends LitElement {
       ? await approveRequests(this._org, this._site, succeededPaths, this.token)
       : { success: true };
     const versionWarning = await this.versionPublishedPaths(succeededPaths);
+    // Why a failed Helix 6 watch left pages unconfirmed, in the v2 inbox's words.
+    const watch = jobResult.partial
+      ? ` ${jobResult.error.replace(/([^.!?])$/, '$1.')} Check the live pages before retrying.` : '';
+
+    // On Helix 6 (a job on api.aem.live) only the requests the worker recorded
+    // leave the list; the others were published but not updated, and say why.
+    if (isAemApiUrl(jobSelfUrl)) {
+      const recorded = new Set(bookkeep.success ? bookkeep.approved || [] : []);
+      this._pendingRequests = this._pendingRequests.filter((r) => !recorded.has(r.path));
+      this._approveAllProcessing = false;
+      const unrecorded = succeededPaths.filter((path) => !recorded.has(path));
+      const notRecorded = this.notRecordedText(unrecorded, bookkeep);
+      if (!unconfirmedPaths.length && !notRecorded) {
+        report({ type: versionWarning ? 'info' : 'success', text: `All ${totalCount} requests published successfully!${versionWarning}` });
+        return;
+      }
+      const published = unconfirmedPaths.length
+        ? `Published ${succeededPaths.length} of ${totalCount}. Publication not confirmed for: ${unconfirmedPaths.join(', ')}.${watch}`
+        : `All ${totalCount} requests published.`;
+      report({ type: 'error', text: `${published}${notRecorded}${versionWarning}` });
+      return;
+    }
 
     this._pendingRequests = this._pendingRequests.filter((r) => !confirmed.has(r.path));
     this._approveAllProcessing = false;
 
     if (unconfirmedPaths.length) {
-      this._message = {
+      report({
         type: 'error',
-        text: `Published ${succeededPaths.length} of ${totalCount}. Publication not confirmed for: ${unconfirmedPaths.join(', ')}.${bookkeep.success ? '' : ` Author notification failed: ${bookkeep.error}`}${versionWarning}`,
-      };
+        text: `Published ${succeededPaths.length} of ${totalCount}. Publication not confirmed for: ${unconfirmedPaths.join(', ')}.${watch}${bookkeep.success ? '' : ` Author notification failed: ${bookkeep.error}`}${versionWarning}`,
+      });
       return;
     }
 
     const bulkNotifyError = bookkeep.success ? null : bookkeep.error;
 
-    this._message = bulkNotifyError
+    report(bulkNotifyError
       ? { type: 'info', text: `All ${totalCount} requests published. Author notification failed: ${bulkNotifyError}${versionWarning}` }
       : {
         type: versionWarning ? 'info' : 'success',
         text: `All ${totalCount} requests published successfully!${versionWarning}`,
-      };
+      });
   }
 
   // ======== My-requests action handlers ========
 
   async handleMyRequestResend(request) {
-    if (this._myRequestActions.has(request.path)) return;
+    if (this._notificationsOff || this._myRequestActions.has(request.path)) return;
     this._myRequestActions = new Map([...this._myRequestActions, [request.path, 'resending']]);
     this._message = null;
 
@@ -992,13 +1072,13 @@ class PublishRequestsApp extends LitElement {
               <svg class="action-icon" viewBox="0 0 18 18"><path d="M15.5 1h-13A1.5 1.5 0 0 0 1 2.5v13A1.5 1.5 0 0 0 2.5 17h13a1.5 1.5 0 0 0 1.5-1.5v-13A1.5 1.5 0 0 0 15.5 1Zm.5 14.5a.5.5 0 0 1-.5.5h-13a.5.5 0 0 1-.5-.5v-13a.5.5 0 0 1 .5-.5h13a.5.5 0 0 1 .5.5v13ZM13 4.5a.5.5 0 0 0-.5-.5h-4a.5.5 0 0 0-.354.854L9.793 6.5 5.146 11.146a.5.5 0 0 0 .708.708L10.5 7.207l1.646 1.647A.5.5 0 0 0 13 8.5v-4Z"/></svg>
               Preview
             </a>
-            <sl-button
+            ${this._notificationsOff ? nothing : html`<sl-button
               class="pw-quiet-secondary pw-action-sm"
               @click=${(e) => { e.stopPropagation(); this.handleMyRequestResend(request); }}
               ?disabled=${isBusy}
             >
               ${action === 'resending' ? 'Resending...' : 'Resend'}
-            </sl-button>
+            </sl-button>`}
             <sl-button
               class="pw-fill-negative pw-action-sm"
               @click=${(e) => { e.stopPropagation(); this.handleMyRequestWithdraw(request); }}
@@ -1140,7 +1220,9 @@ class PublishRequestsApp extends LitElement {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.36 5.64a1 1 0 0 0-1.41 0L12 10.59 7.05 5.64a1 1 0 0 0-1.41 1.41L10.59 12l-4.95 4.95a1 1 0 1 0 1.41 1.41L12 13.41l4.95 4.95a1 1 0 0 0 1.41-1.41L13.41 12l4.95-4.95a1 1 0 0 0 0-1.41Z" fill="currentColor"/></svg>
         </div>
         <h2 class="status-heading status-heading--error">Request Rejected</h2>
-        <p class="status-body">The author has been notified about the rejection.</p>
+        <p class="status-body">${this._notificationsOff
+    ? "Email notifications are off for this site, so the author hasn't been told. Let them know directly."
+    : 'The author has been notified about the rejection.'}</p>
 
         <section class="review-card">
           <dl class="detail-list">

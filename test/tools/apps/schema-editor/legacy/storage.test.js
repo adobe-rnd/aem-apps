@@ -73,6 +73,19 @@ describe('createStorage (legacy)', () => {
     ]);
   });
 
+  it('checks stored and missing names on the legacy DA backend', async () => {
+    const { storage, requests } = setup({
+      ping: status(404),
+      routes: { [`GET ${DA}/source/acme/web${DOC}`]: () => new Response(wrapSchemaHtml(ARTICLE)) },
+    });
+    assert.deepEqual(await storage.exists({ ...SITE, name: 'article' }), { exists: true });
+    assert.deepEqual(await storage.exists({ ...SITE, name: 'missing' }), { exists: false });
+    assert.deepEqual(requests().map(({ method, url }) => `${method} ${url}`), [
+      `GET ${DA}/source/acme/web${DOC}`,
+      `GET ${DA}/source/acme/web/.da/forms/schemas/missing.html`,
+    ]);
+  });
+
   it('gives the DA config docs of a legacy site', async () => {
     assert.deepEqual(await setup({ ping: status(404) }).storage.configUrls(SITE), [
       `${DA}/config/acme/`, `${DA}/config/acme/web/`,

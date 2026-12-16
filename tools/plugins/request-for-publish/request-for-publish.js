@@ -26,6 +26,7 @@ import {
   getUserEmail,
   checkExistingRequest,
 } from './utils.js';
+import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
 
 // Super Lite (sl-*) — Spectrum-aligned controls for DA; pairs with S2 tokens in CSS.
 // NX style pipeline matches other da.live shell apps: nx.js loadStyle + getStyle.
@@ -90,6 +91,7 @@ class RequestForPublishPlugin extends LitElement {
     _submitted: { state: true },
     _existingRequest: { state: true },
     _isResending: { state: true },
+    _notificationsOff: { state: true },
     _isWithdrawing: { state: true },
     _withdrawn: { state: true },
     _commentsRequired: { state: true },
@@ -109,6 +111,7 @@ class RequestForPublishPlugin extends LitElement {
     this._submitted = false;
     this._existingRequest = null;
     this._isResending = false;
+    this._notificationsOff = false;
     this._isWithdrawing = false;
     this._withdrawn = false;
     this._commentsRequired = false;
@@ -144,6 +147,7 @@ class RequestForPublishPlugin extends LitElement {
 
   get _submitButtonLabel() {
     if (this._submitPhase === 'previewing') return 'Previewing content...';
+    if (this._submitPhase === 'waiting') return 'Site is busy, waiting...';
     if (this._submitPhase === 'submitting') return 'Submitting request...';
     return 'Request Publish';
   }
@@ -173,6 +177,7 @@ class RequestForPublishPlugin extends LitElement {
     this._commentsRequired = result.commentsRequired || false;
     this._commentsMinLength = result.commentsMinLength ?? 10;
     this._supportContact = result.supportContact || '';
+    this._notificationsOff = result.notificationsDisabled === true;
 
     if (result.accentColor) {
       this.style.setProperty('--pw-accent', result.accentColor);
@@ -194,9 +199,14 @@ class RequestForPublishPlugin extends LitElement {
 
     // Check if there's already a pending request for this path by this user
     if (this._userEmail) {
-      this._existingRequest = await checkExistingRequest(
-        org, site, this.contentPath, this._userEmail, this.token,
-      );
+      try {
+        this._existingRequest = await checkExistingRequest(
+          org, site, this.contentPath, this._userEmail, this.token,
+        );
+      } catch (error) {
+        // The worker says the site is busy.
+        this._message = { type: 'error', text: error.message };
+      }
     }
 
     // Sample RUM enhancer if the RUM script is loaded
@@ -210,6 +220,13 @@ class RequestForPublishPlugin extends LitElement {
     if (this._isSubmitting) return;
     this._isSubmitting = true;
     this._message = null;
+
+    // A .da folder holds site config and request data: never previewed or requested.
+    if (isDaFolderPath(this.contentPath)) {
+      this._isSubmitting = false;
+      this._message = { type: 'error', text: DA_FOLDER_REFUSAL };
+      return;
+    }
 
     const textarea = this.shadowRoot.querySelector('#comment');
     const comment = (textarea?.value ?? '').trim();
@@ -229,9 +246,20 @@ class RequestForPublishPlugin extends LitElement {
 
     const { org, site } = getContextOrgSite(this.context);
 
-    // Preview content first so .aem.page is up to date for approvers
+    // Preview content first so .aem.page is up to date for approvers. On Helix 6
+    // a failed preview stops the request; legacy sites send it anyway, as before.
     this._submitPhase = 'previewing';
-    await previewContent(org, site, this.contentPath);
+    const preview = await previewContent(org, site, this.contentPath, this.token, {
+      onWait: (ms) => { this._submitPhase = ms ? 'waiting' : 'previewing'; },
+    });
+    if (!preview.success && preview.backend === 'hlx6') {
+      this._isSubmitting = false;
+      this._submitPhase = '';
+      const text = preview.busy ? `The request was not sent. ${preview.error}`
+        : `${preview.error}. The request was not sent.`;
+      this._message = { type: 'error', text };
+      return;
+    }
 
     this._submitPhase = 'submitting';
     const result = await submitPublishRequest(
@@ -253,7 +281,8 @@ class RequestForPublishPlugin extends LitElement {
 
     if (result.success) {
       this._submitted = true;
-      this._message = { type: 'success', text: 'Publish request sent! Approvers have been notified.' };
+      const next = this._notificationsOff ? 'Approvers will find it in their inbox.' : 'Approvers have been notified.';
+      this._message = { type: 'success', text: `Publish request sent! ${next}` };
     } else {
       this._message = { type: 'error', text: result.message };
     }
@@ -353,13 +382,13 @@ class RequestForPublishPlugin extends LitElement {
         ${this.renderMessage()}
 
         <div class="status-actions">
-          <sl-button
+          ${this._notificationsOff ? nothing : html`<sl-button
             class="pw-fill-accent"
             @click=${this.handleResend}
             ?disabled=${actionDisabled}
           >
             ${this._isResending ? 'Resending...' : 'Resend Publish Request'}
-          </sl-button>
+          </sl-button>`}
           <sl-button
             class="pw-fill-negative"
             @click=${this.handleWithdraw}
@@ -430,7 +459,9 @@ class RequestForPublishPlugin extends LitElement {
         </section>
 
         ${this.renderMessage()}
-        <p class="status-note">You will receive an email when your request is approved or rejected.</p>
+        <p class="status-note">${this._notificationsOff
+    ? 'The list below only shows pending requests. Ask your approver for the outcome.'
+    : 'You will receive an email when your request is approved or rejected.'}</p>
         <p class="status-note">
           <a target="_blank" rel="noopener" href="${this.requesterPendingRequestsUrl}" class="action-link">
             <svg class="action-icon" viewBox="0 0 18 18"><path d="M15.5 1h-13A1.5 1.5 0 0 0 1 2.5v13A1.5 1.5 0 0 0 2.5 17h13a1.5 1.5 0 0 0 1.5-1.5v-13A1.5 1.5 0 0 0 15.5 1Zm.5 14.5a.5.5 0 0 1-.5.5h-13a.5.5 0 0 1-.5-.5v-13a.5.5 0 0 1 .5-.5h13a.5.5 0 0 1 .5.5v13ZM13 4.5a.5.5 0 0 0-.5-.5h-4a.5.5 0 0 0-.354.854L9.793 6.5 5.146 11.146a.5.5 0 0 0 .708.708L10.5 7.207l1.646 1.647A.5.5 0 0 0 13 8.5v-4Z"/></svg>
