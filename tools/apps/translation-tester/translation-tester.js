@@ -823,14 +823,16 @@ async function doSubmit(isActive = () => true) {
   };
 }
 
-async function activeJob(w) {
+async function activeJob(w, isActive) {
   if (state.job && state.jobCore === w.core) return { job: state.job };
   const inFlight = pending.get(jobStore.get(state.connector.id)?.job?.id);
   if (inFlight) await inFlight.catch(() => {});
+  if (!isActive()) return { stale: true };
   const entry = jobStore.get(state.connector.id);
   if (!entry) return { error: { code: 'setup-required', message: 'There is no job to check: press Run to start one' } };
   const { result } = await runCall('status', 'getJob', () => w.core.getJob(entry.job), { jobId: entry.job?.id });
   if (result.error) return result;
+  if (!isActive()) return { stale: true };
   setJob(result.job, w.core);
   return { job: result.job };
 }
@@ -841,9 +843,10 @@ async function doStatus(isActive = () => true) {
     failStep('status', w.error);
     return { error: w.error };
   }
-  const found = await activeJob(w);
-  if (found.error) return found;
+  const found = await activeJob(w, isActive);
+  if (found.error || found.stale) return found;
   const { job } = found;
+  if (!isActive()) return { stale: true };
   const method = job.getStatus().state === 'planned' ? 'start' : 'update';
   const { result } = await runCall('status', method, () => tracked(job, method), { jobId: job.id });
   if (!isCurrentJob(state.job, job) || !isActive()) {
