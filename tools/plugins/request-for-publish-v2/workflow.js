@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
+import notificationsDisabled from '../../shared/notifications.js';
 import { SITE_BUSY_WAITING } from '../../shared/hlx6.js';
 
 const WORKERS = {
@@ -296,6 +297,7 @@ function settingsFrom(config) {
     supportContact: value('request.support.contact'),
     accentColor: value('theme.accent-color'),
     accentColorHover: value('theme.accent-color-hover'),
+    notificationsDisabled: notificationsDisabled(config),
     guidance: guidance.title || guidance.text || items.length ? guidance : null,
   };
 }

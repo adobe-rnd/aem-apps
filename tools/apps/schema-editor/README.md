@@ -128,6 +128,29 @@ unknown: nothing is read or written, the app shows "The storage of this site is
 not known. Try again later. Your changes are not saved." and disables New
 until a retry succeeds; the editor doesn't open the schema, so it can't save.
 
+Helix 6 requests use the repository's shared per-site pacer
+(`tools/shared/hlx6.js`): 5 requests per second, where a method and URL the tab
+hasn't had an answer for yet counts twice. When the reported site usage reaches
+70% of its limit, the next request waits at least a second, leaving room for
+other callers.
+Pacing is per browser tab; the near-limit slowdown is what keeps several tabs
+of one site apart. Pauses get a random spread of up to 10% (at most a second)
+so paused tabs don't come back at the same moment.
+The list appears before schema details are loaded in the background, three at a
+time. Rows on or near the screen load first; the rest still load so search and
+title sorting cover every schema. Titles are remembered in the browser's local
+storage per schema version (`lastModified`), so a return visit shows them at
+once; issue counts and upgrade notices are always read fresh. A row whose
+details fail to load keeps its remembered title, and titles of schemas the site
+no longer lists are forgotten when the list loads.
+A 429 pauses the site for its Retry-After, and the request is retried, read or
+write. A notification explains when a busy site delays a request, and exhausted
+retries show a busy error. A request that fails without an answer (the SDK
+reports a failed fetch as a 500 of its own) ends with a connection error, not
+the busy error: a read says the site couldn't be reached; a write says the
+change may or may not have been saved and to reload before trying again.
+Legacy DA requests and backend-detection pings are not paced.
+
 On a Helix 6 site, the editor shows the stored file as it is: the canvas has
 the two fixed top fields `metadata` and `data` (`core/model/document.js`).
 `metadata` is defined by the specification and read-only: a reference to the SDK's shared

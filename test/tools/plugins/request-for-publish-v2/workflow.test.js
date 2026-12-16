@@ -160,7 +160,7 @@ describe('worker-authoritative view', () => {
 function fixture({
   own = [], approvable = [], page = [], fail, publishFail = false, backend, ping = 'legacy',
   resolveBackend = async (_, named) => (['hlx6', 'legacy'].includes(named) ? named : ping),
-  panel = 'together', content,
+  panel = 'together', content, settings = [],
 } = {}) {
   const calls = [];
   const named = (url) => (typeof backend === 'function' ? backend(url) : backend);
@@ -175,7 +175,7 @@ function fixture({
       if (failed) return failed;
     }
     if (url.pathname === '/api/v2/panel' && !opts.method) return answerPanel(url);
-    if (url.pathname === '/api/v2/config') return worker(url, { config: { 'publish-workflow-settings': { data: [] } } });
+    if (url.pathname === '/api/v2/config') return worker(url, { config: { 'publish-workflow-settings': { data: settings } } });
     if (url.pathname === '/api/v2/approvers') return worker(url, { approvers: ['reviewer@example.com'], cc: [], steps: oneStep });
     if (url.pathname === '/api/v2/requests' && !opts.method) {
       const role = url.searchParams.get('role');
@@ -251,6 +251,15 @@ function fixture({
   });
   return { client, calls };
 }
+
+describe('email notifications off', () => {
+  it('reads notifications.disabled from the site settings', async () => {
+    const settings = [{ key: 'notifications.disabled', value: 'TRUE' }];
+    const off = await fixture({ settings }).client.load(context);
+    assert.equal(off.settings.notificationsDisabled, true);
+    assert.equal((await fixture().client.load(context)).settings.notificationsDisabled, false);
+  });
+});
 
 describe('context-derived views', () => {
   it('uses the same page identity for side-panel and Prepare HTML contexts', () => {

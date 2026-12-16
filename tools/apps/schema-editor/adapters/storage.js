@@ -138,6 +138,7 @@ export function createStorage(sdk, api, {
     read: routed('read'),
     save: routed('save', { ok: false }),
     remove: routed('remove', { ok: false }),
+    exists: routed('exists'),
     layout: routed('layout'),
     configUrls,
   };
