@@ -69,20 +69,37 @@ Vendor jobs can take hours or days. After each step the app saves the job in loc
 
 ## Sample connector with the stub vendor
 
-Choose `connectors/sample/dist` as above. There is no switch: when the loaded connector's id is `sample` and the stub answers every host in its `egressHosts`, the gateway answers `https://api.sample.example.com/v1/...` itself (`stub-vendor.js`). The connector summary then reads "vendor API simulated in the browser", the Credentials field and the credential and placeholder warnings are hidden, and options prefill as `{"project":"demo"}`. Jobs are kept in memory, status reports `done` on the second poll, and "translation" upper-cases the text nodes (tags, attributes and `translate="no"` elements are untouched). Reloading the page loses stub jobs. Any other connector always uses its real vendor.
+Choose `connectors/sample/dist` as above. There is no switch: when the loaded connector's id is `sample` and the stub answers every host in its `egressHosts`, the gateway answers `https://api.sample.example.com/v1/...` itself (`stub-vendor.js`). The connector summary then reads "vendor API simulated in the browser", the Credentials field and the credential and placeholder warnings are hidden, and the Config stage is skipped, and options prefill as `{"project":"demo"}`. Jobs are kept in memory, status reports `done` on the second poll, and "translation" upper-cases the text nodes (tags, attributes and `translate="no"` elements are untouched). Reloading the page loses stub jobs. Any other connector always uses its real vendor.
 
 ## Real vendors
 
-With **Gateway URL** empty, egress goes directly from the browser (`fetch` with the connector's request plus the extra headers), so the vendor must allow CORS from `https://da.live`. A network/CORS failure is logged with a hint and returned to the connector as `vendor-error`.
+**Gateway** picks where egress goes:
 
-With a **Gateway URL** set, every egress is posted to `<gateway>/egress` as `{ connector: { id, version }, scope: { org, site, locations }, request, credentials }`, and the egress headers field is hidden. Use the connector SDK's local dev gateway to test an unreleased connector against a vendor that blocks CORS, such as Smartling:
+| Preset | URL |
+|---|---|
+| None | egress goes straight from the browser |
+| Dev | `http://localhost:8787/gateway` (`npm run dev` in da-sites/da-msm) |
+| Preview | `https://<branch>-da-msm.adobeaem.workers.dev/gateway` |
+| Prod | `https://da-msm.adobeaem.workers.dev/gateway` |
+| Custom | any URL; it should end in `/gateway` |
 
-- The gateway signs calls with the manifest's auth profile (`api-key-header`, `bearer-static`, `basic`, or `token-exchange`).
-- **Credentials** shows one password field per `auth.credentials` entry. Values are kept per connector in sessionStorage (this tab only), sent with each egress call, and never logged.
-- The DA token is sent as `Authorization` only to an `https` gateway, never to `http://localhost`.
-- A gateway error (`{ error, message }`) is returned to the connector with that code, for example `egress-denied` or `secret-missing`. An unreachable gateway is a `vendor-error` with a hint in the log.
-- The Gateway URL is kept in localStorage.
-- **Load from dev gateway** loads `connector.json` and `connector.js` from `<gateway>/connector/` instead of a folder. Every Run, Continue, and Retry loads them again, so the latest build the dev gateway made is used without picking a folder after each reload. The browser must allow an `https://da.live` page to call `http://localhost` (Chrome and Firefox do).
+The URL is kept in localStorage.
+
+### Without a gateway
+
+Egress goes directly from the browser (`fetch` with the connector's request plus the extra headers), so the vendor must allow CORS from `https://da.live`. A network/CORS failure is logged with a hint and returned to the connector as `vendor-error`.
+
+### With a gateway
+
+The tester uses the core's gateway client (`createGatewayClient` in `tools/localization-core`):
+
+- The connector comes from the gateway's `GET <gateway>/connectors` list, not from a folder. **Load from gateway** reads the list; with two or more connectors a picker shows them. An `{ version, integrity }` entry loads from jsDelivr at that version and must match the integrity. A `{ version, url }` entry (da-msm dev mode) loads from that folder without the browser cache. Every Run, Continue and Retry loads it again, so a rebuild applies on the next run.
+- Every egress is posted to `<gateway>/egress` as `{ connector: { id, version }, scope: { org, site, locations }, request }`. The egress headers field is hidden.
+- The DA token goes as `Authorization` to an `https` gateway and to `http://localhost`, `127.0.0.1` and `[::1]`. The gateway uses it to check your access to the site.
+- The **Config** stage adds a `connectors` row for the connector to `/.da/loc/config/translation.json` and a `locations` row per target folder to `/.da/loc/config/locations.json`, when they are missing.
+- Credentials: the gateway adds them from its own store; the tester does not send any. The tester cannot store them yet: store each one with `POST <gateway>/credentials` and add the returned id as a `{ connector, field, id }` row to the `credentials` sheet of `translation.json`.
+- A gateway error (`{ error, message }`) is returned to the connector with that code, for example `scope-invalid` or `secret-missing`. An unreachable gateway is a `vendor-error` with a hint in the log.
+- The browser must allow an `https://da.live` page to call `http://localhost` (Chrome and Firefox do).
 
 ## Merge bundle
 
