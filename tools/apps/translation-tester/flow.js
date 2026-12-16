@@ -20,6 +20,7 @@ import { hintFor } from './hints.js';
 export const STEPS = [
   { id: 'setup', title: 'Setup' },
   { id: 'load', title: 'Load' },
+  { id: 'config', title: 'Config' },
   { id: 'languages', title: 'Languages' },
   { id: 'submit', title: 'Submit' },
   { id: 'status', title: 'Status' },

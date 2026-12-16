@@ -341,7 +341,7 @@ const model = (files, dntEntries, backend = 'helix5') => siteStatusModel({
 });
 
 test('step order starts with setup and has no dnt step', () => {
-  assert.deepEqual(STEPS.map((s) => s.id), ['setup', 'load', 'languages', 'submit', 'status', 'fetch', 'write']);
+  assert.deepEqual(STEPS.map((s) => s.id), ['setup', 'load', 'config', 'languages', 'submit', 'status', 'fetch', 'write']);
 });
 
 test('siteStatusModel shows backend, samples and DNT rules without buttons', () => {

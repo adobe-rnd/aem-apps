@@ -24,6 +24,7 @@ import {
   checkSetup, readOrgConfig, applySetup, samplesPlan, dntPlan, effectiveDntConfig, copySources,
   targetLocations,
 } from './da.js';
+import { ensureGatewayConfig } from './gateway-config.js';
 import createLogPanel from './log-panel.js';
 import createRunPanel from './run-panel.js';
 import createRunner from './runner.js';
@@ -448,6 +449,33 @@ async function doLanguages() {
   });
   if (check.error) failStep('languages', check.error);
   return check;
+}
+
+async function doConfig() {
+  if (!gatewayMode()) return { summary: 'not needed without a gateway', details: [] };
+  if (stubActive()) return { summary: 'not needed: the vendor is simulated in the browser', details: [] };
+  const i = inputs('config');
+  if (i.error) return i;
+  const { org, site } = i;
+  const { result } = await runCall('config', 'gatewayConfig', () => ensureGatewayConfig({
+    source: core.source,
+    org,
+    site,
+    connectorId: state.connector.id,
+    sourceLang: i.sourceLang,
+    targets: i.targets,
+    log,
+  }), {
+    org, site, connector: state.connector.id, targets: i.targets,
+  });
+  if (result.error) return result;
+  const where = result.use ? ` (config from ${result.use})` : '';
+  return {
+    summary: result.added.length
+      ? `added ${result.added.length} row${result.added.length === 1 ? '' : 's'}${where}`
+      : `connector and locations already set${where}`,
+    details: result.added,
+  };
 }
 
 function setupInputs() {
@@ -887,6 +915,7 @@ const runSteps = {
       details: warnings,
     };
   },
+  config: () => doConfig(),
   languages: () => doLanguages(),
   submit: ({ isActive }) => doSubmit(isActive),
   async status({ isActive }) {

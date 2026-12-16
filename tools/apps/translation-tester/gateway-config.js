@@ -1,0 +1,178 @@
+/*
+ * Copyright 2026 Adobe Systems Incorporated
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+/* eslint-disable no-restricted-syntax, no-await-in-loop */
+import { sourceRoot } from './da.js';
+
+export const TRANSLATION_CONFIG = '/.da/loc/config/translation.json';
+export const LOCATIONS_CONFIG = '/.da/loc/config/locations.json';
+
+const fail = (code, message, status) => ({
+  error: { code, message, ...(status === undefined ? {} : { status }) },
+});
+
+const trim = (value) => (typeof value === 'string' ? value.trim() : '');
+
+export function normalizePath(path) {
+  return trim(path).replace(/\/+$/, '') || '/';
+}
+
+export function sheetRows(json, name) {
+  if (json?.[':type'] === 'sheet') {
+    return name === (json[':sheetname'] ?? 'data') && Array.isArray(json.data) ? json.data : [];
+  }
+  const data = json?.[name]?.data;
+  return Array.isArray(data) ? data : [];
+}
+
+function sheet(data, previous = {}) {
+  return {
+    ...previous, total: data.length, limit: data.length, offset: 0, data,
+  };
+}
+
+export function withRows(json, name, data) {
+  let multi;
+  if (!json) {
+    multi = { ':names': [], ':version': 3, ':type': 'multi-sheet' };
+  } else if (json[':type'] === 'sheet') {
+    const own = json[':sheetname'] ?? 'data';
+    const { data: rows, ...rest } = json;
+    const previous = Object.fromEntries(Object.entries(rest).filter(([k]) => !k.startsWith(':')));
+    multi = {
+      [own]: sheet(Array.isArray(rows) ? rows : [], previous),
+      ':names': [own],
+      ':version': 3,
+      ':type': 'multi-sheet',
+    };
+  } else {
+    multi = { ...json };
+  }
+  const names = Array.isArray(multi[':names']) ? multi[':names'] : Object.keys(multi).filter((k) => !k.startsWith(':'));
+  return {
+    ...multi,
+    [name]: sheet(data, multi[name]),
+    ':names': names.includes(name) ? names : [...names, name],
+    ':type': 'multi-sheet',
+  };
+}
+
+export function useSite(json) {
+  return trim(sheetRows(json, 'use')[0]?.site) || null;
+}
+
+export async function readJson({
+  source, org, site, path,
+}) {
+  const res = await source.read(org, site, path);
+  if (res.error) {
+    return fail('da-error', `could not read ${site}${path} (${res.error.status ?? res.error.message})`, res.error.status);
+  }
+  if (res.text === null) return { json: null };
+  try {
+    return { json: JSON.parse(res.text) };
+  } catch (e) {
+    return fail('translation-config-invalid', `${site}${path} is not valid JSON (${e.message})`);
+  }
+}
+
+export async function resolveConfigSite({ source, org, site }) {
+  const own = await readJson({
+    source, org, site, path: TRANSLATION_CONFIG,
+  });
+  if (own.error) return own;
+  const use = useSite(own.json);
+  if (!use || use === site) return { site, json: own.json };
+  const target = await readJson({
+    source, org, site: use, path: TRANSLATION_CONFIG,
+  });
+  if (target.error) return target;
+  if (!target.json) {
+    return fail('translation-config-invalid', `${org}/${site} points at ${use}, which has no translation config`);
+  }
+  if (useSite(target.json)) {
+    return fail('translation-config-invalid', `${org}/${site} points at ${use}, which points at another site`);
+  }
+  return { site: use, json: target.json, use };
+}
+
+export function locationRows({ connectorId, sourceLang, targets }) {
+  return targets.map((lang) => ({
+    path: sourceRoot(connectorId, lang),
+    source: sourceRoot(connectorId, sourceLang),
+  }));
+}
+
+export function planConfig({
+  translation, locations, connectorId, wanted,
+}) {
+  const connectors = sheetRows(translation, 'connectors');
+  const listed = connectors.some((row) => trim(row.id) === connectorId);
+  const current = sheetRows(locations, 'locations');
+  const blocked = wanted.find((w) => current.some((row) => normalizePath(row.path) === w.path
+    && !trim(row.source)));
+  if (blocked) {
+    return fail('scope-invalid', `${LOCATIONS_CONFIG} has a row for ${blocked.path} without a source; add a source to it`);
+  }
+  const missing = wanted.filter((w) => !current.some((row) => normalizePath(row.path) === w.path));
+  return {
+    translation: listed ? null : withRows(translation, 'connectors', [...connectors, { id: connectorId }]),
+    locations: missing.length ? withRows(locations, 'locations', [...current, ...missing]) : null,
+    added: [
+      ...(listed ? [] : [`connectors: ${connectorId}`]),
+      ...missing.map((w) => `locations: ${w.path} (source ${w.source})`),
+    ],
+  };
+}
+
+async function writeJson({
+  source, org, site, path, json, log,
+}) {
+  const res = await source.write(org, site, path, JSON.stringify(json), 'json');
+  if (res.error) {
+    return fail('da-error', `could not write ${site}${path} (${res.error.status ?? res.error.message})`, res.error.status);
+  }
+  log('gateway-config', { site, path, status: res.status });
+  return {};
+}
+
+export async function ensureGatewayConfig({
+  source, org, site, connectorId, sourceLang, targets, log = () => {},
+}) {
+  const config = await resolveConfigSite({ source, org, site });
+  if (config.error) return config;
+  const locations = await readJson({
+    source, org, site, path: LOCATIONS_CONFIG,
+  });
+  if (locations.error) return locations;
+  const plan = planConfig({
+    translation: config.json,
+    locations: locations.json,
+    connectorId,
+    wanted: locationRows({ connectorId, sourceLang, targets }),
+  });
+  if (plan.error) return plan;
+  const writes = [
+    plan.translation && { site: config.site, path: TRANSLATION_CONFIG, json: plan.translation },
+    plan.locations && { site, path: LOCATIONS_CONFIG, json: plan.locations },
+  ].filter(Boolean);
+  for (const w of writes) {
+    const res = await writeJson({
+      source, org, log, ...w,
+    });
+    if (res.error) return res;
+  }
+  return { configSite: config.site, use: config.use, added: plan.added };
+}
