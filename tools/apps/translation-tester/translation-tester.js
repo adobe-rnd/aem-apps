@@ -401,6 +401,11 @@ const gatewayMode = () => Boolean(readGatewayUrl());
 async function doLoadGateway(pick) {
   const generation = loadGeneration.next();
   const fetch = (u, init) => window.fetch(u, init);
+  if (isPlaceholder(readGatewayUrl())) {
+    const error = { code: 'no-gateway', message: gatewayWarning(readGatewayUrl()) };
+    failStep('load', error);
+    return { error };
+  }
   const list = await fetchGatewayConnectors(fetch, readGatewayUrl());
   if (!loadGeneration.isCurrent(generation)) return { stale: true };
   if (list.error) {
@@ -703,6 +708,7 @@ function gatewayField() {
   const input = el('input', {
     id: 'gateway', type: 'text', placeholder: 'http://localhost:8787/gateway', value: readGatewayUrl(),
   });
+  input.setAttribute('aria-label', 'Gateway URL');
   const preset = el('select', { id: 'gateway-preset' });
   GATEWAY_PRESETS.forEach((p) => preset.append(el('option', { value: p.id, textContent: p.label })));
   const warning = el('small', { className: 'tt-field-error', hidden: true });
@@ -745,7 +751,7 @@ function gatewayField() {
   return el(
     'div',
     { className: 'tt-field tt-field-gateway' },
-    el('span', { textContent: 'Gateway' }),
+    el('label', { htmlFor: 'gateway-preset', textContent: 'Gateway' }),
     el('div', { className: 'tt-row' }, preset, input),
     warning,
     el('small', { textContent: 'Dev: run `npm run dev` in da-msm. With a gateway, connectors come from its list and credentials from its store.' }),

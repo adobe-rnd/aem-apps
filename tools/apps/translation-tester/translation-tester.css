@@ -117,7 +117,8 @@
   margin: 8px 0;
 }
 
-.tt-field > span {
+.tt-field > span,
+.tt-field-gateway > label {
   display: block;
   margin-bottom: 2px;
   font-weight: bold;
