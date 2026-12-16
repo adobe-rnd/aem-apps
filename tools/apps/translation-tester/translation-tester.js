@@ -300,6 +300,7 @@ function renderCredentials(show) {
       type: 'password', autocomplete: 'off', placeholder: status === 'set' ? 'new value to replace it' : 'value',
     });
     input.setAttribute('aria-label', name);
+    input.disabled = busy;
     // eslint-disable-next-line no-use-before-define
     const save = () => onSaveCredential(name, input);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
@@ -487,6 +488,8 @@ function setupInputs() {
 const credentialsActive = () => gatewayMode() && Boolean(state.connector) && !stubActive()
   && credentialFields(state.connector.manifest).length > 0;
 
+const credentialGeneration = createGeneration();
+
 const credentialArgs = () => {
   const { org, site } = setupInputs();
   return {
@@ -499,10 +502,11 @@ async function refreshCredentials() {
     state.credentials = null;
     return null;
   }
+  const generation = credentialGeneration.next();
   const { connector } = state;
   const fields = credentialFields(connector.manifest).map((f) => f.name);
   const res = await credentialStatus({ ...credentialArgs(), fields });
-  if (state.connector !== connector) return null;
+  if (!credentialGeneration.isCurrent(generation) || state.connector !== connector) return null;
   if (res.error) {
     state.credentials = null;
     report('credentials', res.error);
@@ -515,6 +519,7 @@ async function refreshCredentials() {
 }
 
 async function onCredentialChange(action, name, fn) {
+  if (state.credentialBusy || state.running) return;
   state.credentialBusy = true;
   renderCredentials(true);
   const { result } = await runCall('credentials', action, fn, { connector: state.connector.id, field: name });
@@ -525,7 +530,7 @@ async function onCredentialChange(action, name, fn) {
 
 function onSaveCredential(name, input) {
   const { value } = input;
-  if (!value || !credentialsActive()) return;
+  if (!value || !credentialsActive() || state.credentialBusy || state.running) return;
   enteredSecrets.add(value);
   // eslint-disable-next-line no-param-reassign
   input.value = '';
@@ -826,7 +831,13 @@ function field(id, label, multiline) {
   input.addEventListener('input', () => {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings()));
     if (id === 'options') renderLoadWarnings();
-    if (['org', 'site'].includes(id)) resetSetup();
+    if (['org', 'site'].includes(id)) {
+      resetSetup();
+      credentialGeneration.next();
+      state.credentials = null;
+      if (credentialsActive()) renderCredentials(true);
+      renderLoadWarnings();
+    }
   });
   if (['org', 'site'].includes(id)) {
     input.addEventListener('change', () => {

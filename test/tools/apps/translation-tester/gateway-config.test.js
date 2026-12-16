@@ -273,3 +273,18 @@ test('credentialStatus reads the health of the config site and treats a missing 
   })).fields, { apiKey: 'not-set' });
   assert.deepEqual(missingCredentials([{ name: 'apiKey', required: true }, { name: 'extra' }], { apiKey: 'invalid' }), ['apiKey']);
 });
+
+test('saveCredential deletes the new credential when the config write fails', async () => {
+  const client = fakeClient();
+  const res = await saveCredential({
+    source: fakeDa({}, { failWrite: 403 }).source, client, org: 'o', site: 's', ...cred, value: 'v',
+  });
+  assert.equal(res.error.code, 'da-error');
+  assert.deepEqual(client.calls.map(([kind]) => kind), ['store', 'delete']);
+  assert.equal(client.calls[1][1].id, 'cred_new');
+  const stuck = fakeClient({ del: { error: { code: 'internal-error', message: 'x' } } });
+  const kept = await saveCredential({
+    source: fakeDa({}, { failWrite: 403 }).source, client: stuck, org: 'o', site: 's', ...cred, value: 'v',
+  });
+  assert.match(kept.error.message, /cred_new is stored in the gateway/);
+});

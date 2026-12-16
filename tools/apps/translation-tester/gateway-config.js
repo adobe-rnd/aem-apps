@@ -214,7 +214,13 @@ export async function saveCredential({
     json: withCredential(config.json, { connector, field, id: stored.id }),
     log,
   });
-  if (written.error) return written;
+  if (written.error) {
+    const cleanup = await client.deleteCredential({ org, site: config.site, id: stored.id });
+    if (cleanup.error) {
+      return fail(written.error.code, `${written.error.message}; credential ${stored.id} is stored in the gateway but not in ${TRANSLATION_CONFIG}: add it as { connector: ${connector}, field: ${field}, id: ${stored.id} } or delete it`, written.error.status);
+    }
+    return written;
+  }
   return { configSite: config.site, id: stored.id, replaced: replaces };
 }
 
