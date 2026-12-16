@@ -58,6 +58,7 @@
 
 export const DA_ORIGIN = 'https://admin.da.live';
 export const INVALID_TAXONOMY_LOCATION = 'Use a site-relative path or an HTTPS DA Admin source URL for the taxonomy.';
+export const INVALID_SITE = 'Enter a valid organization and site.';
 
 const DEFAULT_TAXONOMY_PATH = '/taxonomy.json';
 
@@ -121,6 +122,17 @@ export function resolveTaxonomyLocation(org, repo, customPath) {
 }
 
 /**
+ * The message for a location `resolveTaxonomyLocation` rejected: the org or
+ * site when even the default location fails, otherwise the taxonomy path.
+ * @param {string} org
+ * @param {string} repo
+ * @returns {string}
+ */
+export function invalidLocationMessage(org, repo) {
+  return resolveTaxonomyLocation(org, repo) ? INVALID_TAXONOMY_LOCATION : INVALID_SITE;
+}
+
+/**
  * Fetches the taxonomy sheet's DA source (draft), not the published site, so
  * edits made here are immediately reflected — same as the tags picker reads.
  *
@@ -144,6 +156,27 @@ export async function fetchTaxonomySheet(daFetchFn, sourceUrl) {
     return {
       ok: false, status: 0, sheet: null, error: error.message,
     };
+  }
+}
+
+/**
+ * Saves a taxonomy sheet to its DA source, after the same check as
+ * `fetchTaxonomySheet`, and to the URL that check returns.
+ * @param {Function} daFetchFn
+ * @param {string} sourceUrl
+ * @param {Object} sheet `{ total, limit, offset, data }` envelope
+ * @returns {Promise<{success: boolean, status?: number, error?: string}>}
+ */
+export async function saveTaxonomySheet(daFetchFn, sourceUrl, sheet) {
+  const location = parseSourceLocation(sourceUrl);
+  if (!location) return { success: false, status: 400 };
+  try {
+    const formData = new FormData();
+    formData.append('data', new Blob([JSON.stringify(sheet)], { type: 'application/json' }));
+    const response = await daFetchFn(location.sourceUrl, { method: 'PUT', body: formData, redirect: 'error' });
+    return { success: response.ok, status: response.status };
+  } catch (error) {
+    return { success: false, error: error.message };
   }
 }
 
