@@ -16,7 +16,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import createSource from '../../../tools/localization-core/source/source.js';
-import { BASE, setup, json } from '../helpers.js';
+import { setup, json } from '../helpers.js';
 
 function fakeTime() {
   let t = 1000;
@@ -244,7 +244,7 @@ test('submit and write run end to end against helix6', async () => {
     deps: { fetch, backend: 'helix6' },
     vendor: (req) => (new URL(req.request.url).pathname === '/submit' ? json({ id: 'v1' }) : json({})),
   });
-  const { connector } = await env.core.loadConnector(BASE);
+  const { connector } = await env.load();
   const { job, error } = await env.core.submit({
     connector, options: {}, org: 'o', site: 's', paths: ['/en/a.html'], sourceLang: 'en', targets: ['de'], title: 'T',
   });

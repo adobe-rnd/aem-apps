@@ -15,18 +15,14 @@
  */
 import { addDnt, removeDnt } from './translate/dnt/dnt.js';
 import callConnector from './connectors/call.js';
-import { checkEntry, connectorBase, loadConnector } from './connectors/load.js';
+import createConnectors from './connectors/resolve.js';
 import createSource from './source/source.js';
+import { fail, toResult } from './result.js';
 
 export { default as createGatewayClient, sendsToken } from './gateway.js';
-export { connectorBase } from './connectors/load.js';
 
 const PATH_PATTERN = /^\/.*\.(html|json)$/;
 const MAX_BATCH_BYTES = 7 * 1024 * 1024;
-
-function fail(code, message) {
-  return { error: { code, message } };
-}
 
 function clean(obj) {
   return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined));
@@ -76,33 +72,44 @@ function mergeProgress(batches, results) {
 }
 
 /**
- * Creates a stateless localization core. The caller persists the `job` objects.
+ * Creates a localization core for one org. Missing required dependencies throw; everything
+ * else returns `{ ok, ... }` results.
  * @param {object} deps
+ * @param {string} deps.org
  * @param {Function} deps.fetch DA-authenticated fetch for admin.da.live and api.aem.live.
- * @param {Function} [deps.publicFetch] Unauthenticated fetch for connector.json and the
+ * @param {object} [deps.gateway] A gateway client (`createGatewayClient`): egress and the
+ *   connector allow list. Needed for connector work.
+ * @param {{ DOMParser: Function }} [deps.dom] Defaults to globalThis.DOMParser.
+ * @param {{ applyCopy: Function }} [deps.merge] MergeEngine-like page merger. Needed to write
+ *   HTML.
+ * @param {Function} [deps.loadConnector] `({ org, site, id }) => { manifest, module }`, used
+ *   instead of the gateway allow list (bundled connectors, tests).
+ * @param {Function} [deps.publicFetch] Unauthenticated fetch for connector bundles and the
  *   backend ping. Defaults to globalThis.fetch.
+ * @param {Function} [deps.importText] Imports connector.js from its source text. Defaults to a
+ *   data: URL import.
  * @param {string|Function} [deps.backend] 'helix5' | 'helix6' | (org, site) => backend.
  *   Skips the ping.
  * @param {Function} [deps.sleep] Waits ms for throttling and retries. Defaults to setTimeout.
  * @param {{ now: Function }} [deps.clock] Defaults to Date.now.
- * @param {Function} [deps.importModule] Loads connector.js. Defaults to dynamic import.
- * @param {Function} [deps.importText] Imports connector.js from its source text (for
- *   checked or uncached bundles). Defaults to a data: URL import.
- * @param {{ egress: Function }} deps.gateway Performs connector egress.
- * @param {Function} deps.DOMParser Passed to DNT.
- * @param {{ applyCopy: Function }} deps.merge MergeEngine-like page merger.
  * @param {{ info: Function, warn: Function, error: Function }} [deps.log]
  * @param {string} [deps.daOrigin] Defaults to https://admin.da.live.
  * @param {number} [deps.callTimeoutMs] Connector call timeout. Defaults to 30 s.
  */
-export default function createLocalizationCore(deps) {
-  const {
-    DOMParser, merge,
-  } = deps;
+export default function createLocalizationCore(deps = {}) {
+  if (typeof deps.org !== 'string' || !deps.org) throw new TypeError('createLocalizationCore needs an org');
+  if (typeof deps.fetch !== 'function') throw new TypeError('createLocalizationCore needs a DA-authenticated fetch');
+  const DOMParser = deps.dom?.DOMParser ?? globalThis.DOMParser;
+  if (typeof DOMParser !== 'function') {
+    throw new TypeError('createLocalizationCore needs dom.DOMParser when globalThis.DOMParser is missing');
+  }
+  const { merge } = deps;
   const source = createSource(deps);
+  const connectors = createConnectors(deps);
+  const handles = new WeakMap();
 
-  const call = (connector, method, input, org, site, locations) => callConnector(deps, {
-    connector, method, input, org, site, locations,
+  const call = (connector, method, input, callOrg, site, locations) => callConnector(deps, {
+    connector: handles.get(connector) ?? connector, method, input, org: callOrg, site, locations,
   });
 
   const batchCall = (connector, method, job, batch, input) => call(
@@ -259,43 +266,42 @@ export default function createLocalizationCore(deps) {
   return {
     source,
 
-    loadConnector: (baseUrl) => loadConnector(deps, baseUrl),
-
     /**
-     * Loads a connector from a gateway allow-list entry: an `integrity` entry from jsDelivr at
-     * that exact version, checked against the integrity; a `url` entry from that folder,
-     * without the browser cache.
-     * @returns {Promise<{ connector: object }|{ error: object }>}
+     * Loads a connector for a site and binds the site and options to it.
+     * @returns {Promise<{ ok: true, connector: object }|{ ok: false, error: object }>}
      */
-    async loadGatewayConnector({ id, entry }) {
-      const bad = checkEntry(id, entry);
-      if (bad) return bad;
-      const result = await loadConnector(deps, connectorBase(id, entry), entry.url
-        ? { fresh: true }
-        : { integrity: entry.integrity });
-      if (result.error) return result;
-      if (result.connector.id !== id) {
-        return fail('invalid-connector', `the bundle for ${id} has connector id ${result.connector.id}`);
-      }
-      return result;
-    },
+    async getConnector({ site, connector: id, options } = {}) {
+      if (typeof site !== 'string' || !site) return toResult(fail('invalid-input', 'a site is needed'));
+      const loaded = await connectors.load(deps.org, site, id);
+      if (loaded.error) return toResult(loaded);
+      const bound = connectors.bind(loaded.connector, { org: deps.org, site, options });
+      const handle = {
+        id: loaded.connector.id,
+        version: loaded.connector.version,
+        manifest: loaded.connector.manifest,
 
-    languages: ({
-      connector, options, org, site,
-    }) => call(connector, 'languages', { options }, org, site),
+        /** @returns {Promise<{ ok: true, languages: object[]|'any' }|{ ok: false, error }>} */
+        async getLanguages() {
+          const result = await bound.call('languages', {});
+          return toResult(result.error ? result : { languages: result.pairs });
+        },
 
-    /**
-     * Lists the values for an option field marked `x-choices: true`.
-     * @returns {Promise<{ items: object[], incomplete?: boolean }|{ error: object }>}
-     */
-    async choices({
-      connector, options, submitOptions, scope, field, org, site,
-    }) {
-      const result = await call(connector, 'choices', clean({
-        options, submitOptions, scope, field,
-      }), org, site);
-      if (result.error) return result;
-      return badItems('choices', result) ?? result;
+        /**
+         * Lists the values of an option field marked `x-choices: true`. `scope` is `site` for
+         * `options` and `submit` for `submitOptions`.
+         * @returns {Promise<{ ok: true, choices: object[], incomplete?: boolean }
+         *   |{ ok: false, error }>}
+         */
+        async getChoices({ field, scope, submitOptions } = {}) {
+          const result = await bound.call('choices', clean({ submitOptions, scope, field }));
+          if (result.error) return toResult(result);
+          const invalid = badItems('choices', result);
+          if (invalid) return toResult(invalid);
+          return toResult(clean({ choices: result.items, incomplete: result.incomplete }));
+        },
+      };
+      handles.set(handle, loaded.connector);
+      return { ok: true, connector: handle };
     },
 
     /**

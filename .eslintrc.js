@@ -78,7 +78,7 @@ module.exports = {
     },
     {
       files: ['tools/localization-core/**/*.js'],
-      env: { browser: false, 'shared-node-browser': true },
+      env: { browser: false, 'shared-node-browser': true, es2020: true },
       rules: {
         'import/no-restricted-paths': ['error', {
           basePath: __dirname,

@@ -15,7 +15,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BASE, setup, json } from '../helpers.js';
+import { setup, json } from '../helpers.js';
 
 const SRC = '<body><header></header><main><div><p>Hello <code>npm i</code></p></div></main><footer></footer></body>';
 const files = {
@@ -31,7 +31,7 @@ function vendorRouter(routes) {
 }
 
 async function submitted(env, paths = ['/en/a.html']) {
-  const { connector } = await env.core.loadConnector(BASE);
+  const { connector } = await env.load();
   const res = await env.core.submit({
     connector, options: { k: 1 }, org: 'o', site: 's', paths, sourceLang: 'en', targets: ['de'], title: 'T',
   });
@@ -43,7 +43,6 @@ test('submit reads sources, applies DNT and builds the job', async () => {
   const { job, error } = await submitted(env);
   assert.equal(error, undefined);
   assert.equal(job.connector.id, 'vendor');
-  assert.equal(job.connector.baseUrl, BASE);
   assert.deepEqual(job.items, [{ id: '/en/a.html', path: '/en/a.html', fileType: 'html' }]);
   assert.deepEqual(job.batches, [{
     submissionKey: `${job.submissionKey}-1`, ids: ['/en/a.html'], state: { vendorId: 'v1', count: 1 }, jobs: [{ id: 'v1', targets: ['de'] }],
@@ -66,7 +65,7 @@ test('submit handles json sheets as html items', async () => {
 
 test('submit validates paths and DA reads', async () => {
   const env = setup({ files });
-  const { connector } = await env.core.loadConnector(BASE);
+  const { connector } = await env.load();
   const base = {
     connector, options: {}, org: 'o', site: 's', sourceLang: 'en', targets: ['de'], title: 'T',
   };
@@ -92,7 +91,7 @@ const dntConfig = { dnt: { data: [{ 'dnt-sheet': '/data', 'dnt-columns': 'title'
 
 async function submitWithDnt(sourceRoot, paths = ['/en/data.json']) {
   const env = setup({ files: dntFiles, vendor: vendorRouter({ '/submit': () => json({ id: 'v1' }) }) });
-  const { connector } = await env.core.loadConnector(BASE);
+  const { connector } = await env.load();
   const res = await env.core.submit({
     connector, options: {}, org: 'o', site: 's', paths, sourceLang: 'en', targets: ['de'], title: 'T', dntConfig, sourceRoot,
   });
@@ -344,7 +343,7 @@ const threePages = {
 const threePaths = ['/en/a.html', '/en/b.html', '/en/c.html'];
 
 async function batched(env, capabilities, paths = threePaths) {
-  const loaded = await env.core.loadConnector(BASE);
+  const loaded = await env.load();
   const { manifest } = loaded.connector;
   const connector = {
     ...loaded.connector,
@@ -380,7 +379,7 @@ test('submit splits items into batches by maxBatchItems, one submit call each', 
 test('submit gives each batch its own submissionKey and no state', async () => {
   const seen = [];
   const env = setup({ files: threePages, vendor: countingVendor() });
-  const loaded = await env.core.loadConnector(BASE);
+  const loaded = await env.load();
   const submit = (input, host) => {
     seen.push(input);
     return loaded.connector.module.submit(input, host);
@@ -536,35 +535,6 @@ test('fetch rejects an item a batch returns for another batch', async () => {
   assert.equal(res.items[0].error.code, 'vendor-error');
 });
 
-test('choices passes the field, scope and options to the connector', async () => {
-  const env = setup();
-  const loaded = await env.core.loadConnector(BASE);
-  let seen;
-  const choices = (input) => {
-    seen = input;
-    return { items: [{ value: 'p1', label: 'Project 1' }], incomplete: true };
-  };
-  const connector = { ...loaded.connector, module: { ...loaded.connector.module, choices } };
-  const res = await env.core.choices({
-    connector, options: { a: 1 }, submitOptions: { b: 2 }, scope: 'submit', field: 'projectId', org: 'o', site: 's',
-  });
-  assert.deepEqual(res, { items: [{ value: 'p1', label: 'Project 1' }], incomplete: true });
-  assert.deepEqual(seen, {
-    options: { a: 1 }, submitOptions: { b: 2 }, scope: 'submit', field: 'projectId', site: { org: 'o', site: 's' },
-  });
-});
-
-test('choices is unsupported without the method and rejects non-array items', async () => {
-  const env = setup();
-  const { connector } = await env.core.loadConnector(BASE);
-  const args = {
-    connector, options: {}, scope: 'site', field: 'x', org: 'o', site: 's',
-  };
-  assert.equal((await env.core.choices(args)).error.code, 'unsupported-message');
-  const bad = { ...connector, module: { ...connector.module, choices: () => ({ items: {} }) } };
-  assert.equal((await env.core.choices({ ...args, connector: bad })).error.code, 'vendor-error');
-});
-
 test('job calls send the job locations as the egress scope, config calls send none', async () => {
   const env = setup({
     files,
@@ -575,10 +545,9 @@ test('job calls send the job locations as the egress scope, config calls send no
       '/fetch': () => json({ items: [] }),
     }),
   });
-  const { connector } = await env.core.loadConnector(BASE);
-  await env.core.languages({
-    connector, options: {}, org: 'o', site: 's',
-  });
+  const { connector } = await env.load();
+  const handle = await env.core.getConnector({ site: 's', connector: 'vendor' });
+  await handle.connector.getLanguages();
   const { job } = await env.core.submit({
     connector, options: {}, org: 'o', site: 's', paths: ['/en/a.html'], sourceLang: 'en', targets: ['de'], title: 'T', locations: ['/de', '/fr'],
   });
@@ -599,7 +568,7 @@ test('submit without locations stores and sends none', async () => {
 
 test('submit rejects locations that are not absolute paths', async () => {
   const env = setup({ files });
-  const { connector } = await env.core.loadConnector(BASE);
+  const { connector } = await env.load();
   const results = await Promise.all([['de'], '/de', [1]].map((locations) => env.core.submit({
     connector, options: {}, org: 'o', site: 's', paths: ['/en/a.html'], sourceLang: 'en', targets: ['de'], title: 'T', locations,
   })));

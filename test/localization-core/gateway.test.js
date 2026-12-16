@@ -15,13 +15,10 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import createLocalizationCore, {
-  createGatewayClient, sendsToken, connectorBase,
+import {
+  createGatewayClient, sendsToken,
 } from '../../tools/localization-core/index.js';
 
-const FIXTURES = new URL('./fixtures/', import.meta.url);
-const NoDom = class {};
 const msg = {
   connector: { id: 'vendor', version: '1.0.0' },
   scope: { org: 'o', site: 's', locations: ['/de'] },
@@ -119,86 +116,4 @@ test('storeCredential, deleteCredential and credentialHealth use the gateway rou
   assert.equal(calls[2].url, 'http://localhost:8787/gateway/credential-health?org=o&site=s');
   const missing = client(() => answer({ error: 'translation-config-not-found', message: 'x' }, 404));
   assert.equal((await missing.gw.credentialHealth({ org: 'o', site: 's' })).error.code, 'translation-config-not-found');
-});
-
-test('connectorBase uses the url folder or the exact jsDelivr version', () => {
-  assert.equal(connectorBase('x', { version: '1', url: 'http://localhost:3000' }), 'http://localhost:3000/');
-  assert.equal(
-    connectorBase('smartling', { version: '1.2.3', integrity: 'sha384-a' }),
-    'https://cdn.jsdelivr.net/npm/@adobe/aem-translation-connector-smartling@1.2.3/dist/',
-  );
-});
-
-async function sha384(bytes) {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-384', bytes));
-  return `sha384-${btoa(String.fromCharCode(...digest))}`;
-}
-
-async function bundle({ manifestPatch = {}, code } = {}) {
-  const js = code ?? await readFile(new URL('connector.js', FIXTURES), 'utf8');
-  const integrity = await sha384(new TextEncoder().encode(js));
-  const manifest = { ...JSON.parse(await readFile(new URL('connector.json', FIXTURES), 'utf8')), integrity, ...manifestPatch };
-  return { js, manifest, integrity };
-}
-
-function core(files, seen = []) {
-  return createLocalizationCore({
-    fetch: async () => new Response('', { status: 404 }),
-    publicFetch: async (url, init) => {
-      seen.push([url, init?.cache]);
-      const name = url.split('/').pop();
-      return name in files ? new Response(files[name]) : new Response('', { status: 404 });
-    },
-    importText: async (text) => ({ default: Object.fromEntries(['languages', 'submit', 'status', 'fetch'].map((m) => [m, () => text])) }),
-    gateway: { egress: async () => ({}) },
-    DOMParser: NoDom,
-    merge: {},
-  });
-}
-
-test('loadGatewayConnector checks a jsDelivr bundle against the allow-list integrity', async () => {
-  const { js, manifest, integrity } = await bundle();
-  const seen = [];
-  const files = { 'connector.json': JSON.stringify(manifest), 'connector.js': js };
-  const ok = await core(files, seen).loadGatewayConnector({ id: 'vendor', entry: { version: '1.0.0', integrity } });
-  assert.equal(ok.error, undefined);
-  assert.equal(ok.connector.id, 'vendor');
-  assert.equal(ok.connector.module.submit(), js);
-  assert.equal(seen[0][0], 'https://cdn.jsdelivr.net/npm/@adobe/aem-translation-connector-vendor@1.0.0/dist/connector.json');
-  assert.equal(seen[0][1], undefined);
-  const tampered = await core({ ...files, 'connector.js': `${js};` })
-    .loadGatewayConnector({ id: 'vendor', entry: { version: '1.0.0', integrity } });
-  assert.equal(tampered.error.code, 'integrity-mismatch');
-  const stale = await core({ ...files, 'connector.json': JSON.stringify({ ...manifest, integrity: 'sha384-other' }) })
-    .loadGatewayConnector({ id: 'vendor', entry: { version: '1.0.0', integrity } });
-  assert.equal(stale.error.code, 'integrity-mismatch');
-});
-
-test('loadGatewayConnector loads a url entry without the browser cache and checks the id', async () => {
-  const { js, manifest } = await bundle();
-  const seen = [];
-  const files = { 'connector.json': JSON.stringify(manifest), 'connector.js': js };
-  const res = await core(files, seen).loadGatewayConnector({ id: 'vendor', entry: { version: '1.0.0', url: 'http://localhost:3000/' } });
-  assert.equal(res.connector.baseUrl, 'http://localhost:3000');
-  assert.deepEqual(seen, [['http://localhost:3000/connector.json', 'no-store'], ['http://localhost:3000/connector.js', 'no-store']]);
-  const other = await core(files).loadGatewayConnector({ id: 'other', entry: { version: '1.0.0', url: 'http://localhost:3000/' } });
-  assert.match(other.error.message, /connector id vendor/);
-  const bad = await core(files).loadGatewayConnector({ id: 'vendor', entry: { version: '1.0.0' } });
-  assert.equal(bad.error.code, 'invalid-connector');
-  const gone = await core({ 'connector.json': files['connector.json'] })
-    .loadGatewayConnector({ id: 'vendor', entry: { version: '1.0.0', url: 'http://localhost:3000/' } });
-  assert.equal(gone.error.code, 'not-found');
-});
-
-test('loadConnector imports checked bundles through a data: URL by default', async () => {
-  const { js, manifest, integrity } = await bundle({ code: 'export default { languages() {}, submit() {}, status() {}, fetch() {} };' });
-  const plain = createLocalizationCore({
-    fetch: async () => new Response(''),
-    publicFetch: async (url) => new Response(url.endsWith('.json') ? JSON.stringify(manifest) : js),
-    gateway: { egress: async () => ({}) },
-    DOMParser: NoDom,
-    merge: {},
-  });
-  const res = await plain.loadGatewayConnector({ id: 'vendor', entry: { version: '1.0.0', integrity } });
-  assert.equal(typeof res.connector.module.submit, 'function');
 });

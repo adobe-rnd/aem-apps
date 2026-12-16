@@ -1,0 +1,93 @@
+/*
+ * Copyright 2026 Adobe Systems Incorporated
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import callConnector from './call.js';
+import { checkConnector, loadEntry } from './load.js';
+import { fail } from '../result.js';
+
+const ALLOW_LIST_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Resolves connectors by id. With `deps.loadConnector` the caller supplies the bundle;
+ * otherwise it comes from the gateway allow list. The allow list is kept for 5 minutes and
+ * checked bundles per id@version; `url` (dev) entries load fresh every time.
+ * @param {object} deps Core dependencies.
+ * @returns {{ load: Function, bind: Function }}
+ */
+export default function createConnectors(deps) {
+  const now = () => (deps.clock ? deps.clock.now() : Date.now());
+  const bundles = new Map();
+  let allowList;
+
+  function entries() {
+    if (allowList && now() - allowList.at < ALLOW_LIST_TTL_MS) return allowList.promise;
+    const promise = deps.gateway.connectors().then((result) => {
+      if (result.error) allowList = undefined;
+      return result;
+    });
+    allowList = { at: now(), promise };
+    return promise;
+  }
+
+  async function fromCaller(org, site, id) {
+    try {
+      const { manifest, module } = await deps.loadConnector({ org, site, id }) ?? {};
+      return checkConnector(id, manifest, module);
+    } catch (e) {
+      return fail('not-found', `could not load connector ${id}: ${e.message}`);
+    }
+  }
+
+  async function fromGateway(id) {
+    const list = await entries();
+    if (list.error) return list;
+    const entry = Object.hasOwn(list.connectors, id) ? list.connectors[id] : undefined;
+    if (!entry) return fail('not-allowed', `the gateway does not allow connector ${id}`);
+    if (entry.url) return loadEntry(deps, id, entry);
+    const key = `${id}@${entry.version}`;
+    if (!bundles.has(key)) {
+      bundles.set(key, loadEntry(deps, id, entry).then((result) => {
+        if (result.error) bundles.delete(key);
+        return result;
+      }));
+    }
+    return bundles.get(key);
+  }
+
+  return {
+    /**
+     * Loads a connector for a site.
+     * @returns {Promise<{ connector: object }|{ error: object }>}
+     */
+    async load(org, site, id) {
+      if (typeof id !== 'string' || !id) return fail('invalid-input', 'a connector id is needed');
+      if (!deps.gateway) return fail('no-gateway', 'connector work needs a gateway');
+      return deps.loadConnector ? fromCaller(org, site, id) : fromGateway(id);
+    },
+
+    /**
+     * Binds a loaded connector to a site and its options.
+     * @returns {{ call: (method: string, input: object, locations?: string[]) => Promise<object> }}
+     */
+    bind(connector, { org, site, options = {} }) {
+      return {
+        connector,
+        call: (method, input, locations = []) => callConnector(deps, {
+          connector, method, input: { ...input, options }, org, site, locations,
+        }),
+      };
+    },
+  };
+}
