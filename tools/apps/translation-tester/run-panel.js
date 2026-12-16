@@ -132,7 +132,9 @@ export default function createRunPanel({
       note.textContent = text;
       note.classList.toggle('tt-field-error', isError);
     },
-    render(snap, { connectorText, jobSaved, resultsModel }) {
+    render(snap, {
+      connectorText, jobSaved, resultsModel, blocked = false,
+    }) {
       const running = snap.phase === 'running';
       connectorNote.hidden = !connectorText;
       connectorNote.textContent = connectorText;
@@ -141,12 +143,12 @@ export default function createRunPanel({
         jobText.textContent = jobSaved.text;
         discard.dataset.id = jobSaved.id;
       }
-      resume.disabled = running;
+      resume.disabled = running || blocked;
       discard.disabled = running;
       choose.disabled = running;
       fromGateway.disabled = running;
       picker.disabled = running;
-      run.disabled = running;
+      run.disabled = running || blocked;
       stop.disabled = !running;
       message.hidden = snap.phase !== 'stopped';
       list.textContent = '';

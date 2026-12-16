@@ -145,7 +145,10 @@ function renderBanner() {
   const actions = el('span', { className: 'tt-banner-actions' });
   if (b.retry) {
     actions.append(el('button', {
-      type: 'button', textContent: 'Retry from here', onclick: () => runner.retry(),
+      type: 'button',
+      textContent: 'Retry from here',
+      disabled: state.credentialBusy,
+      onclick: () => { if (!state.credentialBusy) runner.retry(); },
     }));
   }
   if (b.logId) {
@@ -177,6 +180,7 @@ function renderRun() {
     connectorText: state.connector ? '' : connectorSavedNote({ jobs: jobStore.list() }),
     jobSaved: entry ? { id, text: runSavedNote({ id, entry }) } : null,
     resultsModel: resultsTable({ entry }),
+    blocked: state.credentialBusy,
   });
 }
 
@@ -522,8 +526,12 @@ async function onCredentialChange(action, name, fn) {
   if (state.credentialBusy || state.running) return;
   state.credentialBusy = true;
   renderCredentials(true);
+  renderRun();
+  renderBanner();
   const { result } = await runCall('credentials', action, fn, { connector: state.connector.id, field: name });
   state.credentialBusy = false;
+  renderRun();
+  renderBanner();
   if (!result.error) await refreshCredentials();
   else renderCredentials(true);
 }
@@ -1153,6 +1161,7 @@ function adoptSaved(id) {
 }
 
 function startRun(fresh) {
+  if (state.credentialBusy) return null;
   const id = loadedId();
   if (fresh && !confirmReplace(id)) return null;
   if (!fresh && !adoptSaved(id)) return null;
