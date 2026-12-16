@@ -38,7 +38,7 @@ const CODES = [
   'unauthenticated', 'forbidden-target', 'forbidden-config', 'scope-invalid', 'connector-not-allowed',
   'translation-config-unreadable', 'translation-config-invalid', 'secret-missing', 'secret-invalid',
   'vendor-sign-in-required', 'backend-error', 'gateway-error', 'gateway-unreachable', 'no-gateway',
-  'no-connectors', 'integrity-mismatch', 'invalid-request',
+  'no-connectors', 'integrity-mismatch', 'invalid-request', 'loopback-blocked',
 ];
 
 test('hintFor has a hint for every known code and none for unknown codes', () => {

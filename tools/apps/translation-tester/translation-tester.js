@@ -27,6 +27,7 @@ import {
 import {
   ensureGatewayConfig, saveCredential, removeCredential, credentialStatus, missingCredentials,
 } from './gateway-config.js';
+import { checkLoopback } from './loopback.js';
 import createLogPanel from './log-panel.js';
 import createRunPanel from './run-panel.js';
 import createRunner from './runner.js';
@@ -365,6 +366,13 @@ async function doLoadGateway(pick) {
     failStep('load', error);
     return { error };
   }
+  const { permissions } = navigator;
+  const blocked = await checkLoopback({ url: readGatewayUrl(), permissions });
+  if (!loadGeneration.isCurrent(generation)) return { stale: true };
+  if (blocked) {
+    failStep('load', blocked.error);
+    return blocked;
+  }
   const list = await gatewayClient().connectors();
   if (!loadGeneration.isCurrent(generation)) return { stale: true };
   if (list.error) {
@@ -382,6 +390,14 @@ async function doLoadGateway(pick) {
   localStorage.setItem(GATEWAY_CONNECTOR_KEY, id);
   runPanel.setConnectors(ids, id);
   const entry = list.connectors[id];
+  const bundleBlocked = entry?.url
+    ? await checkLoopback({ url: entry.url, permissions })
+    : null;
+  if (!loadGeneration.isCurrent(generation)) return { stale: true };
+  if (bundleBlocked) {
+    failStep('load', bundleBlocked.error);
+    return bundleBlocked;
+  }
   const { result } = await runCall('load', 'loadGatewayConnector', () => core.loadGatewayConnector({ id, entry }), { id, entry });
   if (!loadGeneration.isCurrent(generation)) return { stale: true };
   if (result.error) {

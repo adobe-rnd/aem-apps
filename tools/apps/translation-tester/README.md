@@ -96,7 +96,6 @@ The tester uses the core's gateway client (`createGatewayClient` and `loadGatewa
 - The DA token goes as `Authorization` to an `https` gateway and to `http://localhost`, `127.0.0.1` and `[::1]`. The gateway uses it to check your access to the site.
 - The **Config** stage adds, when missing, a `connectors` row `{ id }` to `/.da/loc/config/translation.json` and a `locations` row `{ path, source }` per target folder to `/.da/loc/config/locations.json`. It only appends rows; it creates a file that does not exist. A `use` row in `translation.json` makes it edit that other site's `translation.json` instead. Use a test site: these are the site's real translation configs.
 - A gateway error (`{ error, message }`) is returned to the connector with that code, for example `scope-invalid` or `secret-missing`, and shown with a hint. An unreachable gateway is a `vendor-error` with a hint in the log.
-- The browser must allow an `https://da.live` page to call `http://localhost` (Chrome and Firefox do; Chrome may ask for local network access once).
 
 ### Credentials
 
@@ -111,17 +110,33 @@ Credential ids belong to one gateway. Dev, Preview and Prod each have their own 
 
 ### Testing an unpublished connector (Dev)
 
-1. In da-sites/da-msm: `npm run dev`. The gateway runs at `http://localhost:8787/gateway`.
-2. In adobe/aem-translation-connectors: `npm run build -w connectors/<id>`, then serve the build: `npx serve --cors -l 3000 connectors/<id>/dist`.
-3. In da-msm, create the gitignored `connectors.dev.json` and restart `npm run dev`:
+1. In adobe/aem-translation-connectors, run `npm run dev` (from adobe/aem-translation-connectors#40). It builds the connectors, serves each one at `http://127.0.0.1:7431/<id>/` and prints a `connectors.dev.json`. It rebuilds on every change; `npm run dev -- <id>` serves only that connector and `npm run dev -- --port <port>` uses another port.
+2. In da-sites/da-msm, save the printed JSON as the gitignored `connectors.dev.json` and run `npm run dev`. The gateway runs at `http://localhost:8787/gateway`. Restart it after you change `connectors.dev.json`.
 
    ```json
-   { "<id>": { "version": "1.0.0", "url": "http://localhost:3000/" } }
+   { "<id>": { "version": "1.0.0", "url": "http://127.0.0.1:7431/<id>/" } }
    ```
 
-4. In the tester, choose Gateway **Dev**, pick the connector, store its credentials, and press **Run**.
+3. In the tester, choose Gateway **Dev**, pick the connector, store its credentials, and press **Run**.
 
-Build again after each change; the next Run uses it. With the static server down, the gateway answers `502 backend-error`.
+A rebuild applies on the next Run. With the connector server down, the gateway answers `502 backend-error`.
+
+#### Chrome blocks localhost
+
+Chrome (142 and later) blocks requests from the tester to `localhost` with "Permission was denied for this request to access the `loopback` address space". The tester runs in a cross-origin frame of da.live. Chrome allows such a frame to reach localhost only when da.live delegates the permission, and da.live does not. You get no prompt, and site settings do not help. Load then fails with `loopback-blocked`. The tester checks the `loopback-network` permission before it calls a loopback gateway or connector `url`.
+
+Workarounds:
+
+- Start a separate Chrome profile that treats the dev ports as public. Add any other port you use:
+
+  ```bash
+  open -na "Google Chrome" --args --user-data-dir=/tmp/chrome-lna \
+    --ip-address-space-overrides=127.0.0.1:8787=public,[::1]:8787=public,127.0.0.1:7431=public,[::1]:7431=public
+  ```
+
+- Or run the tester itself locally (`aem up` in aem-apps) and open the app URL with `?ref=local`. The frame is then on localhost too, which Chrome does not restrict.
+
+Preview and Prod gateways are not on localhost, so they are not affected.
 
 ## Merge bundle
 
