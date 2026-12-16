@@ -15,7 +15,7 @@
  */
 import callConnector from './call.js';
 import { checkConnector, loadEntry } from './load.js';
-import { fail } from '../result.js';
+import { fail, messageOf } from '../result.js';
 
 const ALLOW_LIST_TTL_MS = 5 * 60 * 1000;
 
@@ -38,7 +38,7 @@ export default function createConnectors(deps) {
     const current = { at: now() };
     current.promise = Promise.resolve()
       .then(() => deps.gateway.connectors())
-      .catch((e) => fail('gateway-error', `could not read the connector allow list: ${e.message}`))
+      .catch((e) => fail('gateway-error', `could not read the connector allow list: ${messageOf(e)}`))
       .then((answer) => {
         const result = answer?.error || (answer?.connectors && typeof answer.connectors === 'object')
           ? answer
@@ -55,7 +55,7 @@ export default function createConnectors(deps) {
       const { manifest, module } = await deps.loadConnector({ org, site, id }) ?? {};
       return checkConnector(id, manifest, module);
     } catch (e) {
-      return fail('not-found', `could not load connector ${id}: ${e.message}`);
+      return fail('not-found', `could not load connector ${id}: ${messageOf(e)}`);
     }
   }
 

@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { messageOf } from '../result.js';
+
 const PING_ORIGIN = 'https://admin.hlx.page';
 const BACKENDS = ['helix5', 'helix6'];
 
@@ -30,7 +32,7 @@ async function ping(transport, publicFetch, org, site) {
   try {
     resp = await transport.request(org, site, publicFetch, `${PING_ORIGIN}/ping/${org}/${site}`);
   } catch (e) {
-    return fail(`could not detect the backend of ${org}/${site} (${e.message})`);
+    return fail(`could not detect the backend of ${org}/${site} (${messageOf(e)})`);
   }
   if (resp.headers.has('x-api-upgrade-available')) return { backend: 'helix6' };
   if (!resp.ok) return fail(`could not detect the backend of ${org}/${site} (ping ${resp.status})`);
@@ -50,7 +52,7 @@ export default function createBackendDetector({ backend, publicFetch }, transpor
       try {
         return normalize(typeof backend === 'function' ? await backend(org, site) : backend, org, site);
       } catch (e) {
-        return fail(`backend override failed for ${org}/${site} (${e.message})`);
+        return fail(`backend override failed for ${org}/${site} (${messageOf(e)})`);
       }
     }
     const key = `${org}/${site}`;

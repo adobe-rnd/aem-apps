@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { messageOf } from './result.js';
+
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
 
 function fail(code, message, status) {
@@ -83,13 +85,13 @@ export default function createGatewayClient({
         ...(cache ? { cache } : {}),
       });
     } catch (e) {
-      return { unreachable: fail('gateway-unreachable', `could not reach ${url}: ${e.message}`) };
+      return { unreachable: fail('gateway-unreachable', `could not reach ${url}: ${messageOf(e)}`) };
     }
     try {
       const { body: answer } = await readAnswer(resp);
       return { resp, answer, url };
     } catch (e) {
-      return { unreachable: fail('gateway-unreachable', `could not read the answer of ${url}: ${e.message}`) };
+      return { unreachable: fail('gateway-unreachable', `could not read the answer of ${url}: ${messageOf(e)}`) };
     }
   }
 

@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { messageOf } from '../result.js';
+
 const JSDELIVR = 'https://cdn.jsdelivr.net/npm';
 const NAME = /^[a-z0-9][a-z0-9-_]*$/i;
 const REQUIRED_METHODS = ['languages', 'submit', 'status', 'fetch'];
@@ -97,7 +99,7 @@ export async function loadEntry(deps, id, entry) {
     if (!resp.ok) return fail('not-found', `connector.json returned ${resp.status}`);
     manifest = await resp.json();
   } catch (e) {
-    return fail('not-found', `could not load connector.json: ${e.message}`);
+    return fail('not-found', `could not load connector.json: ${messageOf(e)}`);
   }
   if (integrity !== undefined && manifest?.integrity !== integrity) {
     return fail('integrity-mismatch', `connector.json of ${id} does not have integrity ${integrity}`);
@@ -111,7 +113,7 @@ export async function loadEntry(deps, id, entry) {
     }
     module = await (deps.importText ?? dataUrlImport)(new TextDecoder().decode(bytes));
   } catch (e) {
-    return fail('not-found', `could not load connector.js: ${e.message}`);
+    return fail('not-found', `could not load connector.js: ${messageOf(e)}`);
   }
   return checkConnector(id, manifest, module?.default);
 }

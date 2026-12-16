@@ -203,6 +203,10 @@ test('getConnector turns a thrown or malformed allow list into a result and retr
     deps: { gateway: { egress: async () => ({}), connectors: async () => answer() } },
   });
   assert.equal((await core.getConnector({ site: 's', connector: 'vendor' })).error.code, 'gateway-error');
+  const nothing = null;
+  answer = () => Promise.reject(nothing);
+  const rejected = await core.getConnector({ site: 's', connector: 'vendor' });
+  assert.deepEqual([rejected.error.code, rejected.error.message], ['gateway-error', 'could not read the connector allow list: null']);
   answer = () => ({});
   assert.equal((await core.getConnector({ site: 's', connector: 'vendor' })).error.code, 'gateway-error');
   answer = () => ({ connectors: { vendor: { version: '1.0.0', integrity } } });
@@ -285,4 +289,16 @@ test('getChoices is unsupported without the method and rejects non-array items',
   assert.equal((await plain.connector.getChoices({ scope: 'site', field: 'x' })).error.code, 'unsupported-message');
   const bad = await setup({ module: { choices: () => ({ items: {} }) } }).core.getConnector({ site: 's', connector: 'vendor' });
   assert.equal((await bad.connector.getChoices({ scope: 'site', field: 'x' })).error.code, 'vendor-error');
+});
+
+test('thrown values that are not errors become results', async () => {
+  const missing = undefined;
+  const thrown = make({ deps: { loadConnector: async () => { throw missing; } } });
+  const res = await thrown.core.getConnector({ site: 's', connector: 'vendor' });
+  assert.deepEqual([res.error.code, res.error.message], ['not-found', 'could not load connector vendor: undefined']);
+  const nothing = null;
+  const choices = () => { throw nothing; };
+  const env = setup({ module: { choices } });
+  const { connector } = await env.core.getConnector({ site: 's', connector: 'vendor' });
+  assert.equal((await connector.getChoices({ scope: 'site', field: 'x' })).error.message, 'connector choices threw: null');
 });

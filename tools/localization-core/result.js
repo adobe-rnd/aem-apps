@@ -32,3 +32,6 @@ export function toResult(result) {
   }
   return { ok: true, ...result };
 }
+
+/** The message of a thrown value, which may not be an Error. */
+export const messageOf = (e) => (e instanceof Error ? e.message : String(e));

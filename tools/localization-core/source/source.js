@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { messageOf } from '../result.js';
 import createBackendDetector from './backend.js';
 import createTransport from './transport.js';
 
@@ -69,7 +70,7 @@ export default function createSource(deps) {
       const resp = await transport.request(org, site, deps.fetch, url, init);
       return { resp };
     } catch (e) {
-      return daError(what, path, e.message);
+      return daError(what, path, messageOf(e));
     }
   }
 

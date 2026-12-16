@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { messageOf } from '../result.js';
+
 const STATE_LIMIT_BYTES = 64 * 1024;
 const EGRESS_BODY_LIMIT_BYTES = 10 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 30000;
@@ -79,7 +81,7 @@ function createHost({
         request,
       });
     } catch (e) {
-      return fail('vendor-error', `egress failed: ${e.message}`);
+      return fail('vendor-error', `egress failed: ${messageOf(e)}`);
     }
   }
 
@@ -131,7 +133,7 @@ export default async function callConnector(deps, {
       deps.callTimeoutMs ?? DEFAULT_TIMEOUT_MS,
     );
   } catch (e) {
-    return fail('vendor-error', `connector ${method} threw: ${e.message}`);
+    return fail('vendor-error', `connector ${method} threw: ${messageOf(e)}`);
   }
   if (!result || typeof result !== 'object' || Array.isArray(result)) {
     return fail('vendor-error', `connector ${method} returned an invalid result`);
@@ -144,7 +146,7 @@ export default async function callConnector(deps, {
       if (json === undefined) return fail('vendor-error', `connector ${method} returned state that is not JSON`);
       bytes = new TextEncoder().encode(json).length;
     } catch (e) {
-      return fail('vendor-error', `connector ${method} returned state that is not JSON: ${e.message}`);
+      return fail('vendor-error', `connector ${method} returned state that is not JSON: ${messageOf(e)}`);
     }
     if (typeof result.state !== 'object' || result.state === null || Array.isArray(result.state) || !isJsonValue(result.state)) {
       return fail('vendor-error', `connector ${method} returned state that does not survive a JSON round trip`);
