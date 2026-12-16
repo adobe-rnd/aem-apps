@@ -27,7 +27,7 @@ import { samplesPlan } from '../../../../tools/apps/translation-tester/da.js';
 import {
   siteStatusModel, connectorSummaryLine, STEPS, authHelp, requiredOptions, manifestWarnings,
   summarizeManifest, isPlaceholder, usesStub, headersPrefill, optionsPrefill, optionDescriptions,
-  credentialFields, gatewayAuthHelp,
+  credentialFields, gatewayAuthHelp, GATEWAY_PRESETS, gatewayPreset, gatewayWarning,
   prefillText, nextPrefill, placeholderWarnings, pathLinks, resultsTable,
 } from '../../../../tools/apps/translation-tester/flow.js';
 
@@ -454,4 +454,21 @@ test('manifestWarnings in gateway mode checks credentials instead of headers', (
   }), []);
   const oauth = manifestWarnings({ manifest: { auth: { profile: 'oauth-password' } }, options: {}, gateway: true });
   assert.match(oauth[0], /not supported by the gateway/);
+});
+
+test('gatewayPreset recognizes the presets and treats anything else as custom', () => {
+  assert.deepEqual(GATEWAY_PRESETS.map((p) => p.id), ['direct', 'dev', 'preview', 'prod', 'custom']);
+  assert.equal(gatewayPreset(''), 'direct');
+  assert.equal(gatewayPreset('http://localhost:8787/gateway/'), 'dev');
+  assert.equal(gatewayPreset('https://da-msm.adobeaem.workers.dev/gateway'), 'prod');
+  assert.equal(gatewayPreset('https://<branch>-da-msm.adobeaem.workers.dev/gateway'), 'preview');
+  assert.equal(gatewayPreset('https://gateway-local-dev-mode-da-msm.adobeaem.workers.dev/gateway'), 'preview');
+  assert.equal(gatewayPreset('http://localhost:9999/gateway'), 'custom');
+});
+
+test('gatewayWarning flags a placeholder and a URL without /gateway', () => {
+  assert.match(gatewayWarning('https://<branch>-da-msm.adobeaem.workers.dev/gateway'), /Replace <branch>/);
+  assert.match(gatewayWarning('http://localhost:8787'), /ends with \/gateway/);
+  assert.equal(gatewayWarning('http://localhost:8787/gateway'), '');
+  assert.equal(gatewayWarning(''), '');
 });

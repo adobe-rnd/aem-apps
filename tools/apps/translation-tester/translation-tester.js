@@ -33,7 +33,7 @@ import { connectorSavedNote, runSavedNote, resumeStatusError } from './saved-job
 import { describeError } from './hints.js';
 import {
   siteStatusModel, manifestWarnings, connectorSummaryLine, usesStub, authHelp, gatewayAuthHelp,
-  credentialFields, pathLinks,
+  credentialFields, pathLinks, GATEWAY_PRESETS, gatewayPreset, gatewayWarning, isPlaceholder,
   resultsTable, headersPrefill, optionsPrefill, optionDescriptions, prefillText, nextPrefill,
 } from './flow.js';
 import {
@@ -701,21 +701,54 @@ function field(id, label, multiline) {
 
 function gatewayField() {
   const input = el('input', {
-    id: 'gateway', type: 'text', placeholder: 'http://localhost:8787', value: readGatewayUrl(),
+    id: 'gateway', type: 'text', placeholder: 'http://localhost:8787/gateway', value: readGatewayUrl(),
   });
-  input.addEventListener('input', () => {
+  const preset = el('select', { id: 'gateway-preset' });
+  GATEWAY_PRESETS.forEach((p) => preset.append(el('option', { value: p.id, textContent: p.label })));
+  const warning = el('small', { className: 'tt-field-error', hidden: true });
+  const sync = () => {
+    preset.value = gatewayPreset(input.value);
+    warning.textContent = gatewayWarning(input.value);
+    warning.hidden = !warning.textContent;
+    input.hidden = preset.value === 'direct';
+  };
+  const save = () => {
     localStorage.setItem(GATEWAY_KEY, input.value.trim());
     // eslint-disable-next-line no-use-before-define
     resetConnector();
+  };
+  input.addEventListener('input', () => {
+    save();
+    sync();
   });
   // eslint-disable-next-line no-use-before-define
   input.addEventListener('change', () => onGateway());
+  preset.addEventListener('change', () => {
+    const chosen = GATEWAY_PRESETS.find((p) => p.id === preset.value);
+    if (chosen.url !== undefined) {
+      input.value = chosen.url;
+      save();
+    }
+    sync();
+    if (chosen.id === 'custom') {
+      preset.value = 'custom';
+      input.hidden = false;
+      input.focus();
+    } else if (chosen.id === 'preview') {
+      const at = input.value.indexOf('<branch>');
+      input.focus();
+      input.setSelectionRange(at, at + '<branch>'.length);
+    // eslint-disable-next-line no-use-before-define
+    } else if (chosen.url) onGateway();
+  });
+  sync();
   return el(
-    'label',
+    'div',
     { className: 'tt-field tt-field-gateway' },
-    el('span', { textContent: 'Gateway URL (empty: requests go straight from your browser)' }),
-    input,
-    el('small', { textContent: 'Use the local dev gateway from the connector SDK to test an unreleased connector against the vendor.' }),
+    el('span', { textContent: 'Gateway' }),
+    el('div', { className: 'tt-row' }, preset, input),
+    warning,
+    el('small', { textContent: 'Dev: run `npm run dev` in da-msm. With a gateway, connectors come from its list and credentials from its store.' }),
   );
 }
 
@@ -891,7 +924,7 @@ function onRunState(snap) {
   renderBanner();
   renderRun();
   renderSite();
-  ['org', 'site', 'gateway'].forEach((id) => { $(id).disabled = state.running; });
+  ['org', 'site', 'gateway', 'gateway-preset'].forEach((id) => { $(id).disabled = state.running; });
 }
 
 function resetConnector() {
@@ -908,7 +941,7 @@ function resetConnector() {
 }
 
 async function onGateway(pick) {
-  if (state.running || !gatewayMode()) return;
+  if (state.running || !gatewayMode() || isPlaceholder(readGatewayUrl())) return;
   state.pickedFiles = [];
   state.folderDirty = true;
   runPanel.setFolderNote('Loading…');

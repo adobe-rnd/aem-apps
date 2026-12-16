@@ -395,6 +395,11 @@
   gap: 0 12px;
 }
 
+.tt-field-gateway .tt-row input {
+  flex: 1;
+  min-width: 16em;
+}
+
 .tt-stack {
   display: flex;
   flex-direction: column;

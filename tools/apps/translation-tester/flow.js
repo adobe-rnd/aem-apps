@@ -196,6 +196,30 @@ export function placeholderWarnings({ headers = {}, options = {} }) {
   return [...collect(headers, 'Egress headers'), ...collect(options, 'Connector options')];
 }
 
+export const GATEWAY_PRESETS = [
+  { id: 'direct', label: 'None (from the browser)', url: '' },
+  { id: 'dev', label: 'Dev (da-msm npm run dev)', url: 'http://localhost:8787/gateway' },
+  { id: 'preview', label: 'Preview (da-msm branch)', url: 'https://<branch>-da-msm.adobeaem.workers.dev/gateway' },
+  { id: 'prod', label: 'Prod', url: 'https://da-msm.adobeaem.workers.dev/gateway' },
+  { id: 'custom', label: 'Custom URL' },
+];
+
+const PREVIEW_URL = /^https:\/\/[a-z0-9-]+-da-msm\.adobeaem\.workers\.dev\/gateway\/?$/i;
+
+export function gatewayPreset(url = '') {
+  const value = url.trim().replace(/\/+$/, '');
+  const exact = GATEWAY_PRESETS.find((p) => p.url !== undefined && p.url === value);
+  if (exact && exact.id !== 'preview') return exact.id;
+  if (value === GATEWAY_PRESETS.find((p) => p.id === 'preview').url || PREVIEW_URL.test(value)) return 'preview';
+  return 'custom';
+}
+
+export function gatewayWarning(url = '') {
+  if (isPlaceholder(url)) return `Replace ${url.match(PLACEHOLDER)[0]} in the gateway URL`;
+  if (url && !/\/gateway\/?$/.test(url.trim())) return 'The gateway URL usually ends with /gateway';
+  return '';
+}
+
 const GATEWAY_PROFILES = ['api-key-header', 'bearer-static', 'basic', 'token-exchange'];
 
 export function credentialFields(manifest = {}) {
