@@ -26,6 +26,7 @@ import {
   checkPublishRequest,
   approveRequests,
   isFinalStep,
+  isUnchangedApproval,
   rejectRequest,
   withdrawRequest,
   getAllPendingRequestsForUser,
@@ -33,10 +34,12 @@ import {
   resendPublishRequest,
   fetchSiteConfig,
   getLiveHostFromConfig,
-  fetchAccentSettings,
+  fetchDisplaySettings,
   getSetupGap,
   emailWarning,
 } from './api.js';
+import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
+import { SITE_BUSY_WAITING } from '../../shared/hlx6.js';
 
 // Super Lite (sl-*) — Spectrum-aligned controls for DA; pairs with S2 tokens in CSS.
 // NX style pipeline matches other da.live shell apps (e.g. MSM): nx.js loadStyle + getStyle.
@@ -116,6 +119,7 @@ class PublishRequestsApp extends LitElement {
     // Inline reject error
     _rejectError: { state: true },
     _setupReason: { state: true },
+    _notificationsOff: { state: true },
   };
 
   constructor() {
@@ -212,17 +216,18 @@ class PublishRequestsApp extends LitElement {
 
   async loadSiteSettings(org, site) {
     try {
-      const [siteConfig, accentSettings] = await Promise.all([
+      const [siteConfig, displaySettings] = await Promise.all([
         fetchSiteConfig(org, site),
-        fetchAccentSettings(org, site, this.token),
+        fetchDisplaySettings(org, site, this.token),
       ]);
       this._liveHost = getLiveHostFromConfig(org, site, siteConfig);
-      if (accentSettings.accentColor) {
-        this.style.setProperty('--pw-accent', accentSettings.accentColor);
+      if (displaySettings.accentColor) {
+        this.style.setProperty('--pw-accent', displaySettings.accentColor);
       }
-      if (accentSettings.accentColorHover) {
-        this.style.setProperty('--pw-accent-hover', accentSettings.accentColorHover);
+      if (displaySettings.accentColorHover) {
+        this.style.setProperty('--pw-accent-hover', displaySettings.accentColorHover);
       }
+      this._notificationsOff = displaySettings.notificationsDisabled === true;
     } catch {
       this._liveHost = null;
     }
@@ -481,6 +486,12 @@ class PublishRequestsApp extends LitElement {
 
   // ======== Single-request action handlers ========
 
+  // Shown while a Helix 6 publish waits for the busy site (`onWait`).
+  showSiteBusyWait() {
+    this._message = { type: 'info', text: SITE_BUSY_WAITING };
+    this.requestUpdate();
+  }
+
   mutationNotice(result, text) {
     const warning = [emailWarning(result.emailErrors), result.versionWarning]
       .filter(Boolean).join(' ');
@@ -492,17 +503,96 @@ class PublishRequestsApp extends LitElement {
 
   async prepareApproval(request) {
     const fresh = await checkPublishRequest(this._org, this._site, request.path, this.token);
-    if (!fresh || fresh.canApproveNow !== true || typeof fresh.isFinal !== 'boolean'
-      || !Number.isInteger(fresh.stepInfo?.current)
-      || fresh.stepInfo.current !== request.stepInfo?.current
-      || fresh.isFinal !== request.isFinal || fresh.created !== request.created
-      || fresh.requester !== request.requester) {
+    if (!isUnchangedApproval(request, fresh)) {
       throw new Error('This request changed or cannot be approved. Refresh and review its current step.');
     }
     return fresh;
   }
 
+  /**
+   * The worker's current row for each path, in one re-read of the inbox (each
+   * worker read costs Helix 6 several api.aem.live calls against the site's
+   * rate limit): the first pending row, which the worker approves.
+   * @returns {Promise<Map<string, Object>>}
+   */
+  async currentRows() {
+    const current = await getAllPendingRequestsForUser(
+      this._org, this._site, this._userEmail, this.token,
+    );
+    const byPath = new Map();
+    current.forEach((row) => { if (!byPath.has(row.path)) byPath.set(row.path, row); });
+    return byPath;
+  }
+
+  /**
+   * Approve All's freshness check: every selected row against the current
+   * ones (currentRows). Throws when any row changed; returns the fresh rows
+   * otherwise.
+   */
+  async prepareApprovals(requests) {
+    const byPath = await this.currentRows();
+    return requests.map((request) => {
+      const fresh = byPath.get(request.path);
+      if (!isUnchangedApproval(request, fresh)) {
+        throw new Error(`${request.path} changed or cannot be approved. Refresh and review its current step.`);
+      }
+      return fresh;
+    });
+  }
+
+  /**
+   * The final rows still unchanged right before they go live, after the
+   * intermediate steps were recorded (their writes and emails take a while),
+   * read again once; `error` names those that changed. Nothing goes live when
+   * they can't be read.
+   * @returns {Promise<{finals: Object[], error: string|null}>}
+   */
+  async recheckFinals(finals) {
+    let byPath;
+    try {
+      byPath = await this.currentRows();
+    } catch (error) {
+      return { finals: [], error: `Nothing was published: the final requests couldn't be checked again. ${error.message}` };
+    }
+    const fresh = finals
+      .filter((request) => isUnchangedApproval(request, byPath.get(request.path)));
+    const changed = finals.filter((request) => !fresh.includes(request)).map(({ path }) => path);
+    return {
+      finals: fresh.map(({ path }) => byPath.get(path)),
+      error: changed.length ? `Not published: ${changed.join(', ')} changed while the other steps were recorded. Refresh and review their current step.` : null,
+    };
+  }
+
+  /**
+   * Create DA versions for published paths, stopping at the first batch the
+   * busy site refused.
+   * @returns {Promise<string|null>} Warning text, or null when all succeeded.
+   */
+  async versionPublishedPaths(paths) {
+    const versions = [];
+    const batchSize = 6;
+    for (let i = 0; i < paths.length && !versions.some((v) => v.busy); i += batchSize) {
+      const batchPaths = paths.slice(i, i + batchSize);
+      // eslint-disable-next-line no-await-in-loop
+      const batch = await Promise.all(batchPaths.map((path) => createVersion(
+        this._org, this._site, path,
+      )));
+      versions.push(...batch);
+    }
+    const busy = paths.filter((path, i) => !versions[i] || versions[i].busy);
+    const failed = paths.filter((path, i) => !busy.includes(path) && !versions[i].success);
+    const warnings = [
+      failed.length && `DA version not created for: ${failed.join(', ')}.`,
+      busy.length && `The site was busy, so no DA version was created for: ${busy.join(', ')}.`,
+    ].filter(Boolean);
+    return warnings.length ? warnings.join(' ') : null;
+  }
+
   async approveOne(request) {
+    // A .da folder holds site config and request data: never approved or published.
+    if (isDaFolderPath(request?.path)) {
+      return { success: false, published: false, error: DA_FOLDER_REFUSAL };
+    }
     let published = false;
     try {
       const fresh = await this.prepareApproval(request);
@@ -657,13 +747,9 @@ published,
       const successes = paths.filter((path) => accepted.includes(path) && !denied.has(path));
       approved.push(...successes);
       const failed = paths.filter((path) => !successes.includes(path));
+      // A conflict shows in the inbox read that ends Approve All, not a read per path.
       if (failed.length) {
         errors.push(`Not approved: ${failed.join(', ')}. ${result.error || 'Refresh to check conflicts, authorization, or requests not found.'}`);
-      }
-      if (result.status === 409 || result.stale?.length) {
-        await Promise.all(paths.map((path) => checkPublishRequest(
-          this._org, this._site, path, this.token,
-        ).catch(() => {})));
       }
       const emailed = emailWarning(result.emailErrors);
       if (emailed) warnings.push(`Approval recorded. ${emailed}`);
@@ -673,24 +759,36 @@ published,
   }
 
   async handleApproveAll() {
-    const actionable = this._pendingRequests.filter((r) => r.canApproveNow === true);
-    const waiting = this._pendingRequests.length - actionable.length;
-    if (actionable.length === 0) return;
+    const approvable = this._pendingRequests.filter((r) => r.canApproveNow === true);
+    const waiting = this._pendingRequests.length - approvable.length;
+    // A .da folder holds site config and request data: such requests are never approved.
+    const refused = approvable.filter((r) => isDaFolderPath(r.path)).map((r) => r.path);
+    const refusedError = refused.length ? `Not approved: ${refused.join(', ')}. ${DA_FOLDER_REFUSAL}` : null;
+    const listed = approvable.filter((r) => !isDaFolderPath(r.path));
+    if (listed.length === 0) {
+      if (refusedError) this._message = { type: 'error', text: refusedError };
+      return;
+    }
 
     this._approveAllProcessing = true;
     this._message = null;
 
+    let actionable;
     try {
-      await Promise.all(actionable.map((request) => this.prepareApproval(request)));
+      actionable = await this.prepareApprovals(listed);
     } catch (error) {
       this._approveAllProcessing = false;
       this._message = { type: 'error', text: error.message };
       return;
     }
 
-    const finals = actionable.filter((r) => isFinalStep(r));
+    let finals = actionable.filter((r) => isFinalStep(r));
     const intermediates = actionable.filter((r) => !isFinalStep(r));
     const intermediateResult = await this.approveGrouped(intermediates);
+    let changedError = null;
+    if (finals.length && intermediates.length) {
+      ({ finals, error: changedError } = await this.recheckFinals(finals));
+    }
 
     let publishedPaths = [];
     let publishError = null;
@@ -706,7 +804,8 @@ published,
         if (!bulkResult.success) {
           publishError = `Bulk publish failed: ${bulkResult.error}`;
         } else if (bulkResult.links?.self) {
-          const jobResult = await pollJobStatus(bulkResult.links.self);
+          const onWait = () => this.showSiteBusyWait();
+          const jobResult = await pollJobStatus(bulkResult.links.self, { onWait });
           const confirmed = new Set((jobResult.job?.data?.resources || [])
             .filter((resource) => resource.status === 200 || resource.status === 304)
             .map((resource) => resource.path));
@@ -725,21 +824,11 @@ published,
 
     const publishedSet = new Set(publishedPaths);
     const finalResult = await this.approveGrouped(finals.filter((r) => publishedSet.has(r.path)));
-    const versions = [];
-    const batchSize = 6;
-    for (let i = 0; i < publishedPaths.length; i += batchSize) {
-      const batchPaths = publishedPaths.slice(i, i + batchSize);
-      // eslint-disable-next-line no-await-in-loop
-      const batch = await Promise.all(batchPaths.map((path) => createVersion(
-        this._org, this._site, path,
-      )));
-      versions.push(...batch);
-    }
-    const unversioned = publishedPaths.filter((path, i) => !versions[i].success);
-    const versionWarning = unversioned.length ? `DA version not created for: ${unversioned.join(', ')}.` : null;
+    const versionWarning = await this.versionPublishedPaths(publishedPaths);
 
     const approved = [...intermediateResult.approved, ...finalResult.approved];
-    const error = [intermediateResult.error, finalResult.error].filter(Boolean).join(' ');
+    const error = [intermediateResult.error, changedError, finalResult.error, refusedError]
+      .filter(Boolean).join(' ');
     const warning = [intermediateResult.warning, finalResult.warning, versionWarning]
       .filter(Boolean).join(' ');
 
@@ -763,7 +852,7 @@ published,
   // ======== My-requests action handlers ========
 
   async handleMyRequestResend(request) {
-    if (this._myRequestActions.has(request.path)) return;
+    if (this._notificationsOff || this._myRequestActions.has(request.path)) return;
     this._myRequestActions = new Map([...this._myRequestActions, [request.path, 'resending']]);
     this._message = null;
 
@@ -1086,13 +1175,13 @@ published,
               <svg class="action-icon" viewBox="0 0 18 18"><path d="M15.5 1h-13A1.5 1.5 0 0 0 1 2.5v13A1.5 1.5 0 0 0 2.5 17h13a1.5 1.5 0 0 0 1.5-1.5v-13A1.5 1.5 0 0 0 15.5 1Zm.5 14.5a.5.5 0 0 1-.5.5h-13a.5.5 0 0 1-.5-.5v-13a.5.5 0 0 1 .5-.5h13a.5.5 0 0 1 .5.5v13ZM13 4.5a.5.5 0 0 0-.5-.5h-4a.5.5 0 0 0-.354.854L9.793 6.5 5.146 11.146a.5.5 0 0 0 .708.708L10.5 7.207l1.646 1.647A.5.5 0 0 0 13 8.5v-4Z"/></svg>
               Preview
             </a>
-            <sl-button
+            ${this._notificationsOff ? nothing : html`<sl-button
               class="pw-quiet-secondary pw-action-sm"
               @click=${(e) => { e.stopPropagation(); this.handleMyRequestResend(request); }}
               ?disabled=${isBusy}
             >
               ${action === 'resending' ? 'Resending...' : 'Resend'}
-            </sl-button>
+            </sl-button>`}
             <sl-button
               class="pw-fill-negative pw-action-sm"
               @click=${(e) => { e.stopPropagation(); this.handleMyRequestWithdraw(request); }}
@@ -1272,7 +1361,9 @@ published,
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.36 5.64a1 1 0 0 0-1.41 0L12 10.59 7.05 5.64a1 1 0 0 0-1.41 1.41L10.59 12l-4.95 4.95a1 1 0 1 0 1.41 1.41L12 13.41l4.95 4.95a1 1 0 0 0 1.41-1.41L13.41 12l4.95-4.95a1 1 0 0 0 0-1.41Z" fill="currentColor"/></svg>
         </div>
         <h2 class="status-heading status-heading--error">Request Rejected</h2>
-        <p class="status-body">The author has been notified about the rejection.</p>
+        <p class="status-body">${this._notificationsOff
+    ? "Email notifications are off for this site, so the author hasn't been told. Let them know directly."
+    : 'The author has been notified about the rejection.'}</p>
 
         <section class="review-card">
           <dl class="detail-list">

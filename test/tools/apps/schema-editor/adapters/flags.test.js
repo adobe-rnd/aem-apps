@@ -33,6 +33,17 @@ function stubRequest(routes) {
 }
 
 describe('readFlags', () => {
+  it('uses the default fetch cache mode for configuration reads', async () => {
+    const calls = [];
+    const request = async (url, options = {}) => {
+      calls.push({ url, cache: options.cache });
+      return Response.json({ flags: [{ key: 'ew.enabled', value: true }] });
+    };
+    const url = 'https://api.aem.live/acme/sites/web/config/editor/da.json';
+    assert.deepEqual(await readFlags(request, [url]), { 'ew.enabled': 'true' });
+    assert.deepEqual(calls, [{ url, cache: undefined }]);
+  });
+
   it('reads each site\'s configs once for all its readers, and again after a failed read', async () => {
     const routes = { [SITE]: 500 };
     const { request, urls } = stubRequest(routes);

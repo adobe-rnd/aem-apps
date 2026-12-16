@@ -13,13 +13,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { describe, it } from 'node:test';
+import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDaApi } from '../../../../../tools/apps/schema-editor/adapters/da-api.js';
 import { createDaSource } from '../../../../../tools/apps/schema-editor/adapters/da-source.js';
 import { createSchemaRepository } from '../../../../../tools/apps/schema-editor/adapters/schemas.js';
 import { createSourceBus } from '../../../../../tools/apps/schema-editor/adapters/source-bus.js';
 import { createFakeSdk, json, status } from './helpers/fake-sdk.js';
+import fakeApiClock from '../../../../fixtures/api-clock.js';
+
+beforeEach(fakeApiClock);
 
 const BUS = 'https://api.aem.live/acme/sites/web';
 const SCHEMAS = `${BUS}/source/.da/forms/schemas`;
@@ -97,5 +100,20 @@ describe('createSchemaRepository', () => {
   it('removes a schema document', async () => {
     const { repository } = setup({ routes: { [`DELETE ${SCHEMAS}/article.json`]: status(204) } });
     assert.deepEqual(await repository.remove({ ...SITE, name: 'article' }), { ok: true });
+  });
+
+  it('tells whether a schema is stored, and when the site is too busy to tell', async () => {
+    const { repository } = setup({
+      routes: {
+        [`GET ${SCHEMAS}/article.json`]: () => new Response(JSON.stringify(ARTICLE)),
+        [`GET ${SCHEMAS}/busy.json`]: status(429),
+      },
+    });
+    assert.deepEqual(await repository.exists({ ...SITE, name: 'article' }), { exists: true });
+    assert.deepEqual(await repository.exists({ ...SITE, name: 'gone' }), { exists: false });
+    assert.deepEqual(
+      await repository.exists({ ...SITE, name: 'busy' }),
+      { error: 'The site is busy. Try again in a minute.' },
+    );
   });
 });
