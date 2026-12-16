@@ -35,6 +35,10 @@ const CODES = [
   'invalid-connector', 'missing-files', 'not-found', 'egress-denied', 'vendor-error',
   'payload-too-large', 'timeout', 'unsupported-message', 'da-error', 'auth-failed', 'rate-limited', 'setup-required',
   'no-folder', 'backend-unknown', 'unsupported-language', 'connector-mismatch', 'item-failed', 'stub-job-lost',
+  'unauthenticated', 'forbidden-target', 'forbidden-config', 'scope-invalid', 'connector-not-allowed',
+  'translation-config-unreadable', 'translation-config-invalid', 'secret-missing', 'secret-invalid',
+  'vendor-sign-in-required', 'backend-error', 'gateway-error', 'gateway-unreachable', 'no-gateway',
+  'no-connectors', 'integrity-mismatch', 'invalid-request',
 ];
 
 test('hintFor has a hint for every known code and none for unknown codes', () => {
