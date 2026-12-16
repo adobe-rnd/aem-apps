@@ -1,0 +1,76 @@
+{
+  "name": "channel-app",
+  "schema": {
+    "type": "object",
+    "title": "App channel",
+    "properties": {
+      "title": {
+        "type": "string",
+        "title": "Title"
+      },
+      "subtitle": {
+        "type": "string",
+        "title": "Subtitle"
+      },
+      "description": {
+        "type": "string",
+        "title": "Description",
+        "x-semantic-type": "long-text"
+      },
+      "trial-note": {
+        "type": "string",
+        "title": "Trial Note"
+      },
+      "email-field-label": {
+        "type": "string",
+        "title": "Email Field Label"
+      },
+      "email-placeholder": {
+        "type": "string",
+        "title": "Email Placeholder"
+      },
+      "email-help-text": {
+        "type": "string",
+        "title": "Email Help Text"
+      },
+      "cta-button": {
+        "type": "object",
+        "title": "Link",
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "url": {
+            "type": "string",
+            "title": "URL"
+          }
+        }
+      },
+      "consent-text": {
+        "type": "string",
+        "title": "Consent Text",
+        "x-semantic-type": "long-text"
+      },
+      "hero-image": {
+        "type": "string",
+        "title": "Hero Image"
+      },
+      "homepage-screenshot": {
+        "type": "string",
+        "title": "Homepage Screenshot"
+      },
+      "animation-image": {
+        "type": "string",
+        "title": "Animation Image"
+      },
+      "animation-description": {
+        "type": "string",
+        "title": "Animation Description"
+      }
+    },
+    "required": [
+      "title"
+    ]
+  }
+}

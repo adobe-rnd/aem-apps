@@ -1,0 +1,24 @@
+{
+  "name": "hero",
+  "channel": "app",
+  "intent": "The homepage hero banner only. Every other block on the page is ignored.",
+  "site": {
+    "org": "<org>",
+    "repo": "<site>",
+    "origin": "https://main--<site>--<org>.aem.page"
+  },
+  "schema": {
+    "name": "channel-app",
+    "cache": "schema.da.json"
+  },
+  "block": "hp-hero",
+  "output": {
+    "daFolder": "/omnichannel/app"
+  },
+  "governance": {
+    "source": "AEM Governance Agent (Experience Context) via the AEM MCP server",
+    "ruleIdSuffix": "app-output",
+    "segment": "app",
+    "status": "Active"
+  }
+}

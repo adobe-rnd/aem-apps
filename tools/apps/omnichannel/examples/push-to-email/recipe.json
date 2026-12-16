@@ -1,0 +1,62 @@
+{
+  "name": "email",
+  "channel": "email",
+  "site": {
+    "org": "<org>",
+    "repo": "<site>",
+    "origin": "https://main--<site>--<org>.aem.page"
+  },
+  "schema": {
+    "name": "channel-email",
+    "cache": "schema.da.json"
+  },
+  "subject": {
+    "from": "hp-hero",
+    "field": "title"
+  },
+  "preheader": {
+    "from": "hp-hero",
+    "field": "subtitle"
+  },
+  "blocks": [
+    {
+      "block": "hp-hero",
+      "required": true,
+      "fields": [
+        "title",
+        "subtitle",
+        "description",
+        "hero-image",
+        "cta-button"
+      ]
+    },
+    {
+      "block": "hp-stats",
+      "required": false
+    },
+    {
+      "block": "hp-teaser",
+      "required": false,
+      "max": 1
+    },
+    {
+      "block": "hp-quotes",
+      "required": false,
+      "max": 1
+    },
+    {
+      "block": "hp-cta",
+      "variant": "banner",
+      "required": true
+    }
+  ],
+  "output": {
+    "daFolder": "/omnichannel/email"
+  },
+  "governance": {
+    "source": "AEM Governance Agent (Experience Context) via the AEM MCP server",
+    "ruleIdSuffix": "email-output",
+    "segment": "email",
+    "status": "Active"
+  }
+}
