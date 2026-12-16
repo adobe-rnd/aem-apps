@@ -33,7 +33,9 @@ import createRunPanel from './run-panel.js';
 import createRunner from './runner.js';
 import { checkLanguages, languageStatus, shortKey } from './run-summary.js';
 import createJobStore, { savedLang, savedWrite } from './jobs-store.js';
-import { connectorSavedNote, runSavedNote, resumeStatusError } from './saved-jobs.js';
+import {
+  connectorSavedNote, runSavedNote, resumeStatusError, showSavedJob,
+} from './saved-jobs.js';
 import { describeError, HINTS } from './hints.js';
 import {
   siteStatusModel, manifestWarnings, connectorSummaryLine, usesStub, gatewayAuthHelp,
@@ -169,7 +171,8 @@ function renderRun() {
   const entry = id ? jobStore.get(id) : null;
   runPanel.render(state.run, {
     connectorText: state.connector ? '' : connectorSavedNote({ jobs: jobStore.list() }),
-    jobSaved: entry ? { id, text: runSavedNote({ id, entry }) } : null,
+    jobSaved: showSavedJob({ entry, phase: state.run.phase })
+      ? { id, text: runSavedNote({ id, entry }) } : null,
     resultsModel: resultsTable({ entry }),
     blocked: state.credentialBusy,
   });

@@ -20,6 +20,7 @@ import createJobStore, {
 } from '../../../../tools/apps/translation-tester/jobs-store.js';
 import {
   connectorSavedNote, runSavedNote, progressText, resumeStatusError,
+  showSavedJob,
 } from '../../../../tools/apps/translation-tester/saved-jobs.js';
 
 const memoryStorage = (initial = {}) => {
@@ -203,4 +204,11 @@ test('a status error on a stub job after a reload gets a clear hint', () => {
   assert.match(hinted.message, /unknown job\. The stub vendor keeps jobs in memory/);
   assert.equal(resumeStatusError({ error, entry: { stub: true }, sameSession: true }), error);
   assert.equal(resumeStatusError({ error, entry: { stub: false }, sameSession: false }), error);
+});
+
+test('the saved-job note is hidden while a run is in progress', () => {
+  const entry = { startedAt: 0, targets: ['de'] };
+  assert.equal(showSavedJob({ entry, phase: 'running' }), false);
+  ['idle', 'done', 'failed', 'stopped'].forEach((phase) => assert.equal(showSavedJob({ entry, phase }), true, phase));
+  assert.equal(showSavedJob({ entry: null, phase: 'idle' }), false);
 });

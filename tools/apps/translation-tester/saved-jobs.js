@@ -37,6 +37,10 @@ export function runSavedNote({ id, entry, formatTime = defaultFormat }) {
   return `Saved job for ${id} from ${formatTime(entry.startedAt)} · ${progressText(entry)}`;
 }
 
+export function showSavedJob({ entry, phase }) {
+  return Boolean(entry) && phase !== 'running';
+}
+
 export function resumeStatusError({ error, entry, sameSession }) {
   if (!entry?.stub || sameSession) return error;
   return {
