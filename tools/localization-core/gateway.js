@@ -13,9 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-const JSDELIVR = 'https://cdn.jsdelivr.net/npm';
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
-const NAME = /^[a-z0-9][a-z0-9-_]*$/i;
 
 function fail(code, message, status) {
   return { error: { code, message, ...(status === undefined ? {} : { status }) } };
@@ -33,29 +31,6 @@ export function sendsToken(url) {
   } catch {
     return false;
   }
-}
-
-/**
- * The folder that holds connector.json and connector.js for a gateway allow-list entry.
- * @param {string} id Connector id.
- * @param {{ version: string, url?: string, integrity?: string }} entry
- * @returns {string} Folder URL ending in `/`.
- */
-export function connectorBase(id, entry) {
-  if (entry.url) return entry.url.endsWith('/') ? entry.url : `${entry.url}/`;
-  return `${JSDELIVR}/@adobe/aem-translation-connector-${id}@${entry.version}/dist/`;
-}
-
-/**
- * Checks a gateway allow-list entry: `{ version, integrity }` or `{ version, url }`.
- * @returns {null|{ error: object }}
- */
-export function checkEntry(id, entry) {
-  if (!NAME.test(id ?? '') || typeof entry?.version !== 'string'
-    || !(typeof entry.url === 'string' || typeof entry.integrity === 'string')) {
-    return fail('invalid-connector', `the gateway entry for ${id} needs a version and a url or integrity`);
-  }
-  return null;
 }
 
 async function readAnswer(resp) {

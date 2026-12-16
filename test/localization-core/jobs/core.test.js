@@ -15,7 +15,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BASE, setup, json } from './helpers.js';
+import { BASE, setup, json } from '../helpers.js';
 
 const SRC = '<body><header></header><main><div><p>Hello <code>npm i</code></p></div></main><footer></footer></body>';
 const files = {

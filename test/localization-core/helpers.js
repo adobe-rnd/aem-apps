@@ -15,7 +15,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { DOMParser } from 'linkedom';
-import createLocalizationCore from '../../../tools/localization-core/index.js';
+import createLocalizationCore from '../../tools/localization-core/index.js';
 
 const FIXTURES = new URL('./fixtures/', import.meta.url);
 export const BASE = 'https://connectors.test/vendor';

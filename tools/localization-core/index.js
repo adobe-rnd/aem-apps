@@ -13,12 +13,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { addDnt, removeDnt } from './dnt/dnt.js';
-import { callConnector, loadConnector } from './connector.js';
-import createSource from './da.js';
-import { checkEntry, connectorBase } from './gateway.js';
+import { addDnt, removeDnt } from './translate/dnt/dnt.js';
+import callConnector from './connectors/call.js';
+import { checkEntry, connectorBase, loadConnector } from './connectors/load.js';
+import createSource from './source/source.js';
 
-export { default as createGatewayClient, sendsToken, connectorBase } from './gateway.js';
+export { default as createGatewayClient, sendsToken } from './gateway.js';
+export { connectorBase } from './connectors/load.js';
 
 const PATH_PATTERN = /^\/.*\.(html|json)$/;
 const MAX_BATCH_BYTES = 7 * 1024 * 1024;

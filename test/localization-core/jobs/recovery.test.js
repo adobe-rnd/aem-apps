@@ -15,7 +15,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BASE, setup } from './helpers.js';
+import { BASE, setup } from '../helpers.js';
 
 const PAGE = { body: '<body><main><div><p>Hello</p></div></main></body>' };
 const files = { '/o/s/en/a.html': PAGE, '/o/s/en/b.html': PAGE };

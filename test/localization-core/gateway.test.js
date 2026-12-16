@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import createLocalizationCore, {
   createGatewayClient, sendsToken, connectorBase,
-} from '../../../tools/localization-core/index.js';
+} from '../../tools/localization-core/index.js';
 
 const FIXTURES = new URL('./fixtures/', import.meta.url);
 const NoDom = class {};

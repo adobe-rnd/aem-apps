@@ -16,8 +16,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { DOMParser } from 'linkedom';
-import decorateTable from '../../../tools/localization-core/dnt/decorate-table.js';
-import parseQuery from '../../../tools/localization-core/dnt/parse-query.js';
+import decorateTable from '../../../../tools/localization-core/translate/dnt/decorate-table.js';
+import parseQuery from '../../../../tools/localization-core/translate/dnt/parse-query.js';
 
 const document = new DOMParser().parseFromString('<html><body></body></html>', 'text/html');
 
