@@ -718,6 +718,19 @@ function persist(job) {
   jobStore.update(jobConnector(record), record, job.getStatus());
 }
 
+const pending = new Map();
+
+function tracked(job, method) {
+  const done = job[method]().then((result) => {
+    persist(job);
+    return result;
+  }).finally(() => {
+    if (pending.get(job.id) === done) pending.delete(job.id);
+  });
+  pending.set(job.id, done);
+  return done;
+}
+
 function discardJob(id) {
   jobStore.remove(id);
   if (state.job && jobConnector(state.job.toJSON()) === id) setJob(null);
@@ -796,8 +809,7 @@ async function doSubmit(isActive = () => true) {
   jobStore.start(state.connector.id, job.toJSON(), job.getStatus(), {
     org, site, sourceLang: i.sourceLang, targets: i.targets, stub: stubActive(),
   });
-  const { result: started } = await runCall('submit', 'start', () => job.start(), { jobId: job.id });
-  persist(job);
+  const { result: started } = await runCall('submit', 'start', () => tracked(job, 'start'), { jobId: job.id });
   if (!current()) {
     log('stale-response', { call: 'start', jobId: job.id });
     return { stale: true };
@@ -813,6 +825,8 @@ async function doSubmit(isActive = () => true) {
 
 async function activeJob(w) {
   if (state.job && state.jobCore === w.core) return { job: state.job };
+  const inFlight = pending.get(jobStore.get(state.connector.id)?.job?.id);
+  if (inFlight) await inFlight.catch(() => {});
   const entry = jobStore.get(state.connector.id);
   if (!entry) return { error: { code: 'setup-required', message: 'There is no job to check: press Run to start one' } };
   const { result } = await runCall('status', 'getJob', () => w.core.getJob(entry.job), { jobId: entry.job?.id });
@@ -831,8 +845,7 @@ async function doStatus(isActive = () => true) {
   if (found.error) return found;
   const { job } = found;
   const method = job.getStatus().state === 'planned' ? 'start' : 'update';
-  const { result } = await runCall('status', method, () => job[method](), { jobId: job.id });
-  persist(job);
+  const { result } = await runCall('status', method, () => tracked(job, method), { jobId: job.id });
   if (!isCurrentJob(state.job, job) || !isActive()) {
     log('stale-response', { call: method, jobId: job.id });
     return { stale: true };
