@@ -15,10 +15,12 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
 import {
   normalizeContext, deriveView, pageLinks, workerOrigin, createClient, buildStepModel, setupUrl,
   emailWarning, deliveryContext,
 } from '../../../../tools/plugins/request-for-publish-v2/workflow.js';
+import * as workflowModule from '../../../../tools/plugins/request-for-publish-v2/workflow.js';
 import { DA_FOLDER_REFUSAL } from '../../../../tools/shared/da-folder.js';
 
 const context = { org: 'example', site: 'website', path: '/drafts/page' };
@@ -1162,5 +1164,268 @@ describe('a busy Helix 6 site', () => {
       'Publishing page…',
       'Updating request…',
     ]);
+  });
+});
+
+// Fewer worker loads: the panel re-reads only when its data is older than a minute, keeps a
+// per-tab cache, joins a load already running, and settles withdraw, resend and reject locally.
+// Through the module namespace so a missing export fails only these tests.
+describe('panel loads', () => {
+  const {
+    PANEL_FRESH_MS, isFresh, settledLocally, createPanelLoader,
+  } = workflowModule;
+  const other = { ...pending, path: '/drafts/other' };
+  const loaded = () => data({
+    own: [pending, other], approvable: [pending], page: [pending], backend: 'hlx6',
+  });
+  const memoryStorage = () => {
+    const items = new Map();
+    return {
+      items,
+      getItem: (key) => (items.has(key) ? items.get(key) : null),
+      setItem: (key, value) => { items.set(key, String(value)); },
+      removeItem: (key) => { items.delete(key); },
+    };
+  };
+  const held = () => {
+    let release;
+    const promise = new Promise((resolve) => { release = resolve; });
+    return { promise, release };
+  };
+  // A client whose loads are counted, and answer `answers` in order (the last one repeats).
+  const loadingClient = (...answers) => {
+    const client = {
+      loads: 0,
+      backends: [],
+      async load() {
+        const answer = answers[Math.min(client.loads, answers.length - 1)];
+        client.loads += 1;
+        const value = typeof answer === 'function' ? await answer() : answer;
+        if (value instanceof Error) throw value;
+        return structuredClone(value);
+      },
+      useBackend(page, backend) { client.backends.push(backend); },
+    };
+    return client;
+  };
+  const { subtle } = webcrypto;
+  const tokenHash = async (token) => Array.from(
+    new Uint8Array(await subtle.digest('SHA-256', new TextEncoder().encode(token))),
+    (byte) => byte.toString(16).padStart(2, '0'),
+  ).join('');
+
+  it('counts a load as fresh for one minute', () => {
+    assert.equal(PANEL_FRESH_MS, 60000);
+    const now = 1_000_000;
+    assert.equal(isFresh(undefined, now), false);
+    assert.equal(isFresh(now - 59999, now), true);
+    assert.equal(isFresh(now - 60000, now), false);
+    // A clock that went back is not trusted.
+    assert.equal(isFresh(now + 1000, now), false);
+  });
+
+  it('drops the withdrawn request for the page from every queue, without touching its input', () => {
+    const before = loaded();
+    const copy = structuredClone(before);
+    const after = settledLocally('withdraw', before, context.path, { success: true });
+    assert.deepEqual(before, copy);
+    assert.deepEqual(after.own, [other]);
+    assert.deepEqual(after.approvable, []);
+    assert.deepEqual(after.page, []);
+    assert.equal(after.backend, 'hlx6');
+    assert.deepEqual(after.settings, before.settings);
+    assert.equal(deriveView(context, after).view, 'request');
+  });
+
+  it('drops the rejected request and keeps the data of a resend', () => {
+    const before = loaded();
+    const rejected = settledLocally('reject', before, context.path, { success: true });
+    assert.deepEqual(rejected.approvable, []);
+    assert.deepEqual(rejected.page, []);
+    assert.deepEqual(rejected.own, [other]);
+    assert.deepEqual(settledLocally('resend', before, context.path, { success: true, notifiedApprovers: [] }), before);
+  });
+
+  it('asks for a full re-read after an email failure, an unconfirmed result, or another action', () => {
+    const before = loaded();
+    assert.equal(settledLocally('withdraw', before, context.path, { success: true, emailErrors: ['x'] }), null);
+    assert.equal(settledLocally('resend', before, context.path, { success: true, emailErrors: ['x'] }), null);
+    assert.equal(settledLocally('reject', before, context.path, { success: false }), null);
+    assert.equal(settledLocally('withdraw', before, context.path, undefined), null);
+    assert.equal(settledLocally('withdraw', undefined, context.path, { success: true }), null);
+    ['submit', 'approve', 'complete'].forEach((action) => {
+      assert.equal(settledLocally(action, before, context.path, { success: true }), null, action);
+    });
+  });
+
+  it('joins a load of the same page that is already running', async () => {
+    const gate = held();
+    const client = loadingClient(async () => { await gate.promise; return loaded(); });
+    const loader = createPanelLoader({ client });
+    const first = loader.load(context);
+    const second = loader.load(context);
+    gate.release();
+    const [a, b] = await Promise.all([first, second]);
+    assert.equal(client.loads, 1);
+    assert.deepEqual(a.data, b.data);
+    assert.equal(typeof a.at, 'number');
+  });
+
+  it('never joins or caches a load that started before an action', async () => {
+    const gate = held();
+    const storage = memoryStorage();
+    const client = loadingClient(async () => { await gate.promise; return loaded(); }, data());
+    const loader = createPanelLoader({
+      client, token: 'token-a', storage, subtle,
+    });
+    const before = loader.load(context);
+    await loader.invalidate(context);
+    const after = await loader.load(context);
+    assert.equal(client.loads, 2);
+    assert.deepEqual(after.data.own, []);
+    gate.release();
+    await before;
+    // The cache holds the answer read after the action, not the one from before it.
+    const cached = await createPanelLoader({
+      client: loadingClient(new Error('no call expected')), token: 'token-a', storage, subtle,
+    }).load(context);
+    assert.deepEqual(cached.data.own, []);
+  });
+
+  it('serves a remount within a minute from the tab cache, with the worker backend', async () => {
+    const storage = memoryStorage();
+    let now = 5_000_000;
+    const first = loadingClient(loaded());
+    const a = await createPanelLoader({
+      client: first, token: 'token-a', storage, subtle, now: () => now,
+    }).load(context);
+    assert.equal(a.at, 5_000_000);
+    now += 59_000;
+    const second = loadingClient(new Error('no call expected'));
+    const b = await createPanelLoader({
+      client: second, token: 'token-a', storage, subtle, now: () => now,
+    }).load(context);
+    assert.equal(second.loads, 0);
+    assert.equal(b.at, 5_000_000);
+    assert.deepEqual(b.data, a.data);
+    assert.deepEqual(second.backends, ['hlx6']);
+    now += 1000;
+    const third = loadingClient(data());
+    await createPanelLoader({
+      client: third, token: 'token-a', storage, subtle, now: () => now,
+    }).load(context);
+    assert.equal(third.loads, 1, 'a cached answer a minute old is reloaded');
+  });
+
+  it('keys the cache by page and a SHA-256 of the token, never the token itself', async () => {
+    const storage = memoryStorage();
+    const token = 'secret-ims-token';
+    await createPanelLoader({
+      client: loadingClient(loaded()), token, storage, subtle,
+    }).load(context);
+    assert.equal(storage.items.size, 1);
+    const [[key, value]] = [...storage.items];
+    assert.ok(key.includes(await tokenHash(token)), key);
+    assert.ok(key.includes(`${context.org}/${context.site}${context.path}`), key);
+    assert.ok(!key.includes(token) && !value.includes(token));
+    const otherUser = loadingClient(data());
+    await createPanelLoader({
+      client: otherUser, token: 'another-token', storage, subtle,
+    }).load(context);
+    assert.equal(otherUser.loads, 1);
+    const otherPage = loadingClient(data());
+    await createPanelLoader({
+      client: otherPage, token, storage, subtle,
+    }).load({ ...context, path: '/drafts/other' });
+    assert.equal(otherPage.loads, 1);
+  });
+
+  it('forgets the page when an action starts or a read fails, and a forced load skips the cache', async () => {
+    const storage = memoryStorage();
+    const options = { token: 'token-a', storage, subtle };
+    const cachedLoads = async () => {
+      const probe = loadingClient(data());
+      await createPanelLoader({ client: probe, ...options }).load(context);
+      return probe.loads;
+    };
+    const loader = createPanelLoader({ client: loadingClient(loaded()), ...options });
+    await loader.load(context);
+    await loader.invalidate(context);
+    assert.equal(await cachedLoads(), 1, 'an action left the page cached');
+
+    const failing = createPanelLoader({ client: loadingClient(new Error('down')), ...options });
+    await assert.rejects(failing.load(context, { force: true }), /down/);
+    assert.equal(await cachedLoads(), 1, 'a failed read left the page cached');
+
+    const forced = loadingClient(loaded());
+    await createPanelLoader({ client: forced, ...options }).load(context, { force: true });
+    assert.equal(forced.loads, 1, 'a forced load used the cache');
+  });
+
+  it('does not cache a load another panel in the tab started before its action', async () => {
+    const storage = memoryStorage();
+    const options = { token: 'token-a', storage, subtle };
+    const gate = held();
+    let now = 1000;
+    const slow = createPanelLoader({
+      client: loadingClient(async () => { await gate.promise; return loaded(); }),
+      ...options,
+      now: () => now,
+    });
+    const acting = createPanelLoader({
+      client: loadingClient(loaded()), ...options, now: () => now,
+    });
+    const before = slow.load(context);
+    now += 5;
+    await acting.invalidate(context);
+    gate.release();
+    await before;
+    const probe = loadingClient(data());
+    await createPanelLoader({ client: probe, ...options, now: () => now }).load(context);
+    assert.equal(probe.loads, 1, 'a read from before the other panel\'s action was cached');
+  });
+
+  it('works without a cache when storage or crypto.subtle is unavailable', async () => {
+    const throwing = {
+      getItem() { throw new Error('denied'); },
+      setItem() { throw new Error('denied'); },
+      removeItem() { throw new Error('denied'); },
+    };
+    const client = loadingClient(loaded());
+    const loader = createPanelLoader({
+      client, token: 'token-a', storage: throwing, subtle,
+    });
+    await loader.load(context);
+    await loader.invalidate(context);
+    await loader.load(context);
+    assert.equal(client.loads, 2);
+
+    const storage = memoryStorage();
+    const noCrypto = loadingClient(loaded());
+    const plain = createPanelLoader({ client: noCrypto, token: 'token-a', storage });
+    await plain.load(context);
+    await plain.load(context);
+    assert.equal(noCrypto.loads, 2);
+    assert.equal(storage.items.size, 0);
+  });
+
+  it('caches the five separate loads of a worker without /api/v2/panel', async () => {
+    const storage = memoryStorage();
+    const options = { token: 'token-a', storage, subtle };
+    const older = fixture({ own: [pending], panel: 'missing', backend: 'legacy' });
+    const first = await createPanelLoader({ client: older.client, ...options }).load(context);
+    assert.equal(older.calls.length, 6);
+    assert.deepEqual(first.data.own.map((row) => row.path), [context.path]);
+    const again = fixture({ own: [pending], panel: 'missing', backend: 'legacy' });
+    const second = await createPanelLoader({ client: again.client, ...options }).load(context);
+    assert.equal(again.calls.length, 0);
+    assert.deepEqual(second.data, first.data);
+  });
+
+  it('previews on the backend of a cached answer', async () => {
+    const { client, calls } = fixture({ backend: 'hlx6', ping: 'legacy' });
+    client.useBackend(context, 'hlx6');
+    await client.submit(context, 'A note');
+    assert.deepEqual(calls.filter((call) => call.path === 'preview').map((call) => call.backend), ['hlx6']);
   });
 });
