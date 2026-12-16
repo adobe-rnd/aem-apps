@@ -34,9 +34,14 @@ export function loopbackState(permissions) {
   ).then((state) => state ?? 'unknown');
 }
 
+const effectivePort = (url) => {
+  const { port, protocol } = new URL(url);
+  return port || (protocol === 'https:' ? '443' : '80');
+};
+
 export function chromeOverrideCommand(urls = []) {
   const ports = [...new Set([
-    ...urls.filter(isLoopbackUrl).map((u) => new URL(u).port).filter(Boolean),
+    ...urls.filter(isLoopbackUrl).map(effectivePort),
     ...DEFAULT_PORTS,
   ])];
   const overrides = ports.flatMap((p) => [`127.0.0.1:${p}=public`, `[::1]:${p}=public`]).join(',');

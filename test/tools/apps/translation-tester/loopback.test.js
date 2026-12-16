@@ -46,6 +46,13 @@ test('chromeOverrideCommand covers the gateway port and the usual dev ports', ()
   assert.match(cmd, /127\.0\.0\.1:7431=public,\[::1\]:7431=public'$/);
 });
 
+test('chromeOverrideCommand uses the default port when the URL has none', () => {
+  [['http://localhost/gateway', '80'], ['http://localhost:80/gateway', '80'],
+    ['https://localhost/gateway', '443'], ['https://127.0.0.1:443/x', '443']].forEach(([url, port]) => {
+    assert.match(chromeOverrideCommand([url]), new RegExp(`=127\\.0\\.0\\.1:${port}=public,\\[::1\\]:${port}=public,`), url);
+  });
+});
+
 test('checkLoopback fails only for a loopback gateway whose permission is denied', async () => {
   const denied = perms({ 'loopback-network': 'denied' });
   const res = await checkLoopback({ url: 'http://localhost:8787/gateway', permissions: denied });
