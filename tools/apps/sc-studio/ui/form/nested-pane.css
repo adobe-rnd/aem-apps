@@ -1,0 +1,65 @@
+/* Referenced record pane (sc-nested-pane) shadow DOM styles */
+:host {
+  display: flex;
+  unicode-bidi: isolate; /* as the <div> it replaces */
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+:host([hidden]) {
+  display: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 12px 20px 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.crumb {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+    outline: none;
+  }
+}
+
+.crumb-back {
+  font-weight: 600;
+}
+
+.crumb-here {
+  font-weight: 700;
+}
+
+.crumb-sep {
+  color: var(--muted);
+}
+
+.shared-note {
+  margin: 12px 16px;
+  padding: 12px 16px;
+  border: 2px solid var(--s2-blue-900, #3b63fb);
+  border-radius: var(--s2-corner-radius-800, 16px);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 13px;
+}

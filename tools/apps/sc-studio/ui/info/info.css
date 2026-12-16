@@ -1,0 +1,136 @@
+/*
+ * Copyright 2026 Adobe Systems Incorporated
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/*
+ * Experience Workspace's file details (da-live shared/da-file-item/da-file-item.css,
+ * `.da-item-details`), with the copy button a record adds (at the end); its status badge is ui/shared/badge.css.
+ */
+:host {
+  display: block;
+  padding: var(--s2-spacing-200);
+  font-family: var(--s2-font-family);
+  color: var(--s2-gray-900);
+}
+
+nx-segmented-btn {
+  margin-bottom: var(--s2-spacing-300);
+}
+
+.details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2-spacing-100);
+  font-size: var(--s2-component-m-regular-font-size);
+  font-weight: var(--s2-component-m-regular-font-weight);
+  line-height: var(--s2-component-m-regular-line-height);
+}
+
+.details > div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2-spacing-200);
+  min-width: 0;
+}
+
+.details p {
+  margin: 0;
+}
+
+.details > div > :not(.title) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.details .title {
+  flex: 0 0 88px;
+  color: var(--s2-gray-600);
+  font-size: var(--s2-component-s-regular-font-size);
+  font-weight: var(--s2-component-s-regular-font-weight);
+  line-height: var(--s2-component-s-regular-line-height);
+}
+
+a {
+  color: var(--s2-gray-900);
+  text-decoration: none;
+  border-radius: var(--s2-corner-radius-400);
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+a:focus-visible {
+  outline: 2px solid var(--s2-blue-800);
+  outline-offset: 2px;
+}
+
+code,
+.by {
+  color: var(--s2-gray-600);
+  font-size: var(--s2-component-s-regular-font-size);
+}
+
+slot[hidden] {
+  display: none;
+}
+
+::slotted(*) {
+  margin-top: var(--s2-spacing-300);
+}
+
+/* the location's copy button, as EW's Send popover copies a URL (nx2 ew-actions `.deploy-copy`) */
+.location {
+  display: flex;
+  align-items: center;
+  gap: var(--s2-spacing-75);
+}
+
+.path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--s2-corner-radius-200);
+  background: transparent;
+  color: var(--s2-gray-700);
+  cursor: pointer;
+}
+
+.copy:focus-visible {
+  outline: 2px solid var(--s2-blue-800);
+  outline-offset: 2px;
+}
+
+.copy:hover {
+  background: var(--s2-gray-100);
+  color: var(--s2-gray-900);
+}
+
+.copy .icon {
+  width: 18px;
+  height: 18px;
+  fill: currentcolor;
+}

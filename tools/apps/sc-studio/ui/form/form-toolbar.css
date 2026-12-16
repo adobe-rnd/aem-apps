@@ -1,0 +1,39 @@
+/* Form toolbar (sc-form-toolbar) shadow DOM styles */
+:host {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  unicode-bidi: isolate; /* as the <div> it replaces */
+  min-height: 48px;
+  padding: 8px 12px 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+/* page mode's rail header: the status under the record's name and field */
+:host([compact]) {
+  order: -1;
+  padding: 0 20px 8px;
+}
+
+:host([hidden]),
+[hidden] {
+  display: none !important;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+svg.icon {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+::slotted(:is(a, button)),
+.more,
+.menu a {
+  white-space: nowrap;
+}

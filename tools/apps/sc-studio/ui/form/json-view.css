@@ -1,0 +1,29 @@
+/* JSON preview (sc-json-view) shadow DOM styles */
+:host {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+:host([hidden]) {
+  display: none;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+pre {
+  margin: 0;
+  padding: 20px;
+  font: 12px/1.6 consolas, monaco, 'Andale Mono', 'Ubuntu Mono', monospace;
+  white-space: pre;
+  tab-size: 2;
+}
+
+.tok-key { color: rgb(29 62 207); }
+.tok-string { color: rgb(2 93 60); }
+
+.tok-number,
+.tok-literal { color: rgb(144 51 0); }

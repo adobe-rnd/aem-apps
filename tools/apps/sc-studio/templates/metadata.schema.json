@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "title": "Metadata",
+  "description": "Kept beside each record, never delivered: who owns it, where it stands in review, when it expires.",
+  "required": ["owner", "status"],
+  "properties": {
+    "owner": { "type": "string", "title": "Content owner", "description": "The team or person who answers for this content." },
+    "status": {
+      "type": "string",
+      "title": "Review status",
+      "enum": ["Draft", "In review", "Approved", "Retired"]
+    },
+    "approvedOn": { "type": "string", "title": "Approved on", "format": "date" },
+    "reviewBy": { "type": "string", "title": "Review by", "description": "When this content should be checked again.", "format": "date" },
+    "expiresOn": { "type": "string", "title": "Expires on", "format": "date" },
+    "markets": {
+      "type": "array",
+      "title": "Markets",
+      "items": { "type": "string", "title": "Market" }
+    },
+    "reviewers": {
+      "type": "array",
+      "title": "Reviewers",
+      "items": { "type": "string", "title": "Reviewer" }
+    },
+    "notes": { "type": "string", "title": "Internal notes", "x-semantic-type": "long-text" }
+  }
+}

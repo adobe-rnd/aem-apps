@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 960 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="sc-arch-title sc-arch-desc" id="sc-arch">
+  <title id="sc-arch-title">SC Studio architecture</title>
+  <desc id="sc-arch-desc">Lit views call one RecordStore per open record. The store runs the SC SDK engine, broadcasts state on a bus the views listen to, and reaches Experience Workspace and AEM only through adapters. Drafts go to the channel or the app through postMessage; in page mode, bridge.js in the app reports clicks and edits back.</desc>
+  <defs>
+    <style>
+      #sc-arch { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+      #sc-arch .band { fill: #2d3142; fill-opacity: 0.03; stroke: #2d3142; stroke-opacity: 0.12; }
+      #sc-arch .box { fill: #fff; stroke: #4f5d75; stroke-width: 1; }
+      #sc-arch .key { fill: #fff; stroke: #bf4520; stroke-width: 1.5; }
+      #sc-arch .label { font-size: 11px; fill: #5a6580; letter-spacing: 0.04em; }
+      #sc-arch .name { font-size: 13px; font-weight: 600; fill: #2d3142; }
+      #sc-arch .note { font-size: 11px; fill: #4f5d75; }
+      #sc-arch .line { stroke: #4f5d75; stroke-width: 1.2; fill: none; }
+      #sc-arch .accent { stroke: #bf4520; stroke-width: 1.4; fill: none; }
+      #sc-arch .link { stroke: #2e5aa8; stroke-width: 1.2; fill: none; stroke-dasharray: 4 3; }
+    </style>
+    <marker id="sc-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+    <marker id="sc-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+    <marker id="sc-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+  <!-- views -->
+  <rect class="band" x="30" y="30" width="660" height="130" rx="8"/>
+  <text class="label" x="46" y="50">UI/</text>
+  <rect class="box" x="46" y="62" width="200" height="82" rx="6"/>
+  <text class="name" x="58" y="84">EW's form</text>
+  <text class="note" x="58" y="102">ew-form-fields, from da.live</text>
+  <text class="note" x="58" y="118">+ sc-form-fields: references,</text>
+  <text class="note" x="58" y="134">tags, images, fragments</text>
+  <rect class="box" x="258" y="62" width="200" height="82" rx="6"/>
+  <text class="name" x="270" y="84">Tool panel</text>
+  <text class="note" x="270" y="102">sc-tool-panel (controller.js)</text>
+  <text class="note" x="270" y="118">Properties, Outline, Files, Page,</text>
+  <text class="note" x="270" y="134">Info, Versions, Locales, References</text>
+  <rect class="box" x="470" y="62" width="204" height="82" rx="6"/>
+  <text class="name" x="482" y="84">Header and Outline</text>
+  <text class="note" x="482" y="102">sc-canvas-header, sc-outline,</text>
+  <text class="note" x="482" y="118">sc-send, sc-browse</text>
+
+  <!-- store -->
+  <rect class="band" x="30" y="210" width="660" height="140" rx="8"/>
+  <text class="label" x="46" y="230">CORE/</text>
+  <rect class="key" x="46" y="242" width="250" height="92" rx="6"/>
+  <text class="name" x="58" y="264">RecordStore</text>
+  <text class="note" x="58" y="282">core/session/store.js, one per record</text>
+  <text class="note" x="58" y="298">SC SDK engine: state, validation</text>
+  <text class="note" x="58" y="314">autosave, undo, Preview, Publish</text>
+  <rect class="box" x="310" y="242" width="174" height="92" rx="6"/>
+  <text class="name" x="322" y="264">Bus</text>
+  <text class="note" x="322" y="282">core/session/bus.js</text>
+  <text class="note" x="322" y="298">*State: broadcast, replay</text>
+  <text class="note" x="322" y="314">*Event: draft, published</text>
+  <rect class="box" x="498" y="242" width="176" height="92" rx="6"/>
+  <text class="name" x="510" y="264">Rules</text>
+  <text class="note" x="510" y="282">core/model, core/routes.js</text>
+  <text class="note" x="510" y="298">outline, annotations,</text>
+  <text class="note" x="510" y="314">URLs, versions, metadata</text>
+
+  <!-- adapters -->
+  <rect class="band" x="30" y="400" width="660" height="130" rx="8"/>
+  <text class="label" x="46" y="420">ADAPTERS/</text>
+  <rect class="box" x="46" y="432" width="200" height="82" rx="6"/>
+  <text class="name" x="58" y="454">record-repository.js</text>
+  <text class="note" x="58" y="472">record HTML in EW source</text>
+  <text class="note" x="58" y="488">(admin.da.live), its model</text>
+  <rect class="box" x="258" y="432" width="200" height="82" rx="6"/>
+  <text class="name" x="270" y="454">AEM admin API</text>
+  <text class="note" x="270" y="472">status, Preview, Publish</text>
+  <text class="note" x="270" y="488">version-api.js: versions</text>
+  <rect class="box" x="470" y="432" width="204" height="82" rx="6"/>
+  <text class="name" x="482" y="454">shell.js, assets.js, ims.js</text>
+  <text class="note" x="482" y="472">EW's frame and URLs,</text>
+  <text class="note" x="482" y="488">AEM Assets, who is signed in</text>
+
+  <!-- the channel or app -->
+  <rect class="band" x="730" y="30" width="200" height="500" rx="8"/>
+  <text class="label" x="746" y="50">THE CHANNEL OR APP</text>
+  <rect class="box" x="746" y="62" width="168" height="110" rx="6"/>
+  <text class="name" x="758" y="84">Its frame</text>
+  <text class="note" x="758" y="102">record mode: each channel</text>
+  <text class="note" x="758" y="118">page mode: the app</text>
+  <text class="note" x="758" y="134">shows the draft as it's</text>
+  <text class="note" x="758" y="150">typed</text>
+  <rect class="box" x="746" y="242" width="168" height="92" rx="6"/>
+  <text class="name" x="758" y="264">bridge.js</text>
+  <text class="note" x="758" y="282">in the app, v: 1</text>
+  <text class="note" x="758" y="298">clicks, inline edits,</text>
+  <text class="note" x="758" y="314">its records and head</text>
+
+  <!-- flows -->
+  <path class="accent" d="M 170 144 L 170 238" marker-end="url(#sc-arrow-accent)"/>
+  <text class="note" x="176" y="190">setField, undo, publish</text>
+  <path class="line" d="M 397 242 L 397 148" marker-end="url(#sc-arrow)"/>
+  <text class="note" x="403" y="190">state</text>
+  <path class="line" d="M 170 334 L 170 428" marker-end="url(#sc-arrow)"/>
+  <path class="line" d="M 260 334 L 340 428" marker-end="url(#sc-arrow)"/>
+  <path class="link" d="M 484 242 L 742 150" marker-end="url(#sc-arrow-link)"/>
+  <text class="note" x="606" y="190">draft</text>
+  <path class="link" d="M 742 288 L 694 288" marker-end="url(#sc-arrow-link)"/>
+  <text class="note" x="758" y="356">select, edit: to Studio</text>
+</svg>

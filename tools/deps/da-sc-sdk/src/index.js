@@ -1,6 +1,9 @@
-// The apps ship the SDK's validators, shared schemas and document schema helpers; build with
-// `npm run build:da-sc-sdk`.
+// The apps ship the SDK's engine, HTML codecs, validators, shared schemas and document schema
+// helpers; build with `npm run build:da-sc-sdk`.
 export {
+  createEngine,
+  convertHtmlToJson,
+  convertJsonToHtml,
   validateSchema,
   validateData,
   getSharedSchema,

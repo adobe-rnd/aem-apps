@@ -1,0 +1,98 @@
+<!--
+ Copyright 2026 Adobe Systems Incorporated
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+-->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SC Studio</title>
+  <!-- Spectrum 2 tokens and Adobe Clean, as Experience Workspace (da.live) itself uses them -->
+  <link rel="stylesheet" href="https://da.live/nx2/styles/styles.css">
+  <link rel="stylesheet" href="/tools/apps/sc-studio/sc-studio.css">
+  <!-- Lit for Studio's views and Experience Workspace's nx2 components, one copy for both; ProseMirror for
+       EW's rich-text field (ui/form), from da.live as EW itself maps it -->
+  <script type="importmap">{ "imports": { "da-lit": "/tools/deps/lit/dist/index.js", "da-y-wrapper": "https://da.live/deps/da-y-wrapper/dist/index.js" } }</script>
+  <script src="/tools/apps/sc-studio/sc-studio.js" type="module"></script>
+</head>
+<body class="loading">
+  <main class="studio">
+    <section class="pane form-pane" aria-label="Content form">
+      <!-- page mode: the tool panel's views (ui/page/panels.js), moved into it when page mode starts -->
+      <!-- laid out as Experience Workspace's Browse: refresh, then the filter, then the site as the tree's root -->
+      <sc-rail-panel id="panel-browse" role="region" aria-label="Browse" bar refreshable refresh-label="Refresh the file list" hidden>
+        <sc-browse id="browse"></sc-browse>
+      </sc-rail-panel>
+      <sc-rail-panel id="panel-outline" role="region" aria-label="Outline" hidden>
+        <sc-page-outline id="page-outline"></sc-page-outline>
+      </sc-rail-panel>
+      <!-- laid out as Experience Workspace's Versions: refresh, then the history of the open record -->
+      <sc-rail-panel id="panel-versions" role="region" aria-label="Versions" bar refresh-label="Refresh version history" hidden>
+        <div class="versions-body" id="versions-body"></div>
+      </sc-rail-panel>
+      <sc-rail-panel id="panel-page" role="region" aria-label="Page" hidden>
+        <sc-page-metadata id="page-meta"></sc-page-metadata>
+      </sc-rail-panel>
+      <div class="live" id="live" hidden>
+        <sc-empty-state heading="Nothing selected">Select content in the app to edit it in this panel.</sc-empty-state>
+        <!-- record mode: back to the folder, the record's title, the folder's other records (ui/switcher/switcher.js) -->
+        <sc-record-switch id="record-switch" role="navigation" aria-label="Record" hidden></sc-record-switch>
+        <!-- record mode: the record as Experience Workspace's form outline (ui/outline/controller.js) -->
+        <sc-outline class="fields-outline" id="fields-outline" hidden></sc-outline>
+        <!-- the editor's toolbar, as Experience Workspace's page editor: the view switch, where the
+             record stands, then "···" (secondary actions) and Send (Preview, or Preview & Publish) -->
+        <sc-form-toolbar id="live-toolbar">
+          <nx-segmented-btn slot="view" id="live-json-toggle" label="View" hidden></nx-segmented-btn>
+          <span slot="status" id="live-status" class="status" role="status">Loading…</span>
+          <sc-send slot="send" id="live-send" disabled></sc-send>
+        </sc-form-toolbar>
+        <!-- page mode: the record's name, a way to the whole record, and the selected field -->
+        <sc-record-head id="record-head"></sc-record-head>
+        <!-- shown when the record's schema names a governance schema ("x-governance") -->
+        <form class="live-form" id="live-form" novalidate></form>
+        <sc-json-view id="live-json" hidden></sc-json-view>
+        <div class="governance" id="governance" hidden>
+          <p class="governance-note">Kept beside the record, never delivered: not in its JSON, pages or index.</p>
+          <span id="governance-status" class="status" role="status"></span>
+          <form class="live-form" id="governance-form" novalidate></form>
+        </div>
+        <!-- a referenced record, opened from its picker: edited here, over the page's form -->
+        <sc-nested-pane id="nested" hidden>
+          <sc-form-toolbar slot="head">
+            <span slot="status" id="nested-status" class="status" role="status"></span>
+            <button type="button" class="ghost" id="nested-newtab" title="Open this record in a new tab" aria-label="Open this record in a new tab">↗</button>
+            <sc-send slot="send" id="nested-send" disabled></sc-send>
+          </sc-form-toolbar>
+          <form class="live-form" id="nested-form" novalidate></form>
+        </sc-nested-pane>
+      </div>
+    </section>
+    <section class="pane preview-pane" aria-label="Channel preview">
+      <!-- the bar over the app or the channel, as Experience Workspace's canvas header (ui/canvas-header) -->
+      <sc-canvas-header class="preview-head" id="header">
+        <sc-send slot="send" id="publish-btn"></sc-send>
+      </sc-canvas-header>
+      <div class="device-wrap" id="device-wrap">
+        <div class="device" id="device">
+          <iframe id="preview-frame" title="Channel preview"></iframe>
+        </div>
+      </div>
+    </section>
+    <!-- the tool panel, as Experience Workspace's (ui/tool-panel/controller.js): page mode's Properties, Outline, Files,
+         Page and Versions; record mode's Outline, Info, Versions and References -->
+    <sc-tool-panel class="tools" id="tools" hidden></sc-tool-panel>
+  </main>
+</body>
+</html>

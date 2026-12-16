@@ -1,0 +1,79 @@
+/* Record mode's References view shadow DOM styles */
+:host {
+  display: block;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.info-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.ref-head {
+  margin: 24px 0 2px;
+  color: var(--s2-gray-900, #131313);
+  font-size: 16px;
+  font-weight: 800;
+
+  &:first-child {
+    margin-top: 0;
+  }
+}
+
+.ref-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  font-size: 13px;
+  list-style: none;
+
+  li {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--s2-corner-radius-700, 10px);
+    background: var(--panel);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 6%);
+  }
+
+  a {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--s2-gray-900, #131313);
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &:hover {
+      color: var(--accent);
+    }
+  }
+}
+
+.ref-model {
+  flex: none;
+  margin: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--field-line);
+  border-radius: var(--s2-corner-radius-400, 7px);
+  color: var(--s2-gray-800, #292929);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.info-note:last-child,
+.ref-list + .info-note:last-child {
+  margin-top: 16px;
+}
