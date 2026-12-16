@@ -367,13 +367,9 @@ async function doLoadGateway(pick) {
     return { error };
   }
   const { permissions } = navigator;
-  const blocked = await checkLoopback({ url: readGatewayUrl(), permissions });
-  if (!loadGeneration.isCurrent(generation)) return { stale: true };
-  if (blocked) {
-    failStep('load', blocked.error);
-    return blocked;
-  }
-  const list = await gatewayClient().connectors();
+  const explain = async (url, result) => (await checkLoopback({ url, permissions })) ?? result;
+  let list = await gatewayClient().connectors();
+  if (list.error?.code === 'gateway-unreachable') list = await explain(readGatewayUrl(), list);
   if (!loadGeneration.isCurrent(generation)) return { stale: true };
   if (list.error) {
     failStep('load', list.error);
@@ -390,15 +386,10 @@ async function doLoadGateway(pick) {
   localStorage.setItem(GATEWAY_CONNECTOR_KEY, id);
   runPanel.setConnectors(ids, id);
   const entry = list.connectors[id];
-  const bundleBlocked = entry?.url
-    ? await checkLoopback({ url: entry.url, permissions })
-    : null;
-  if (!loadGeneration.isCurrent(generation)) return { stale: true };
-  if (bundleBlocked) {
-    failStep('load', bundleBlocked.error);
-    return bundleBlocked;
-  }
-  const { result } = await runCall('load', 'loadGatewayConnector', () => core.loadGatewayConnector({ id, entry }), { id, entry });
+  const { result } = await runCall('load', 'loadGatewayConnector', async () => {
+    const res = await core.loadGatewayConnector({ id, entry });
+    return res.error?.code === 'not-found' && entry?.url ? explain(entry.url, res) : res;
+  }, { id, entry });
   if (!loadGeneration.isCurrent(generation)) return { stale: true };
   if (result.error) {
     state.connector = null;

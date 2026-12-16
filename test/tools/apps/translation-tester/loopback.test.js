@@ -15,6 +15,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import {
   isLoopbackUrl, loopbackState, chromeOverrideCommand, checkLoopback,
 } from '../../../../tools/apps/translation-tester/loopback.js';
@@ -41,7 +43,7 @@ test('loopbackState asks the new permission name, then the old alias', async () 
 test('chromeOverrideCommand covers the gateway port and the usual dev ports', () => {
   const cmd = chromeOverrideCommand(['http://localhost:9999/gateway']);
   assert.match(cmd, /--ip-address-space-overrides=127\.0\.0\.1:9999=public,\[::1\]:9999=public,127\.0\.0\.1:8787=public/);
-  assert.match(cmd, /127\.0\.0\.1:7431=public,\[::1\]:7431=public$/);
+  assert.match(cmd, /127\.0\.0\.1:7431=public,\[::1\]:7431=public'$/);
 });
 
 test('checkLoopback fails only for a loopback gateway whose permission is denied', async () => {
@@ -52,4 +54,14 @@ test('checkLoopback fails only for a loopback gateway whose permission is denied
   assert.equal(await checkLoopback({ url: 'https://da-msm.adobeaem.workers.dev/gateway', permissions: denied }), null);
   assert.equal(await checkLoopback({ url: 'http://localhost:8787/gateway', permissions: perms({ 'loopback-network': 'granted' }) }), null);
   assert.equal(await checkLoopback({ url: 'http://localhost:8787/gateway', permissions: perms({}) }), null);
+});
+
+test('chromeOverrideCommand survives zsh word splitting and globbing', { skip: !existsSync('/bin/zsh') }, () => {
+  const cmd = chromeOverrideCommand(['http://[::1]:8787/gateway']);
+  const args = execFileSync('/bin/zsh', ['-c', cmd.replace(/^open -na "Google Chrome" --args/, "printf '%s\\n'")], { encoding: 'utf8' })
+    .trim().split('\n');
+  assert.deepEqual(args, [
+    '--user-data-dir=/tmp/chrome-lna',
+    '--ip-address-space-overrides=127.0.0.1:8787=public,[::1]:8787=public,127.0.0.1:7431=public,[::1]:7431=public',
+  ]);
 });

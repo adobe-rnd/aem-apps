@@ -40,7 +40,7 @@ export function chromeOverrideCommand(urls = []) {
     ...DEFAULT_PORTS,
   ])];
   const overrides = ports.flatMap((p) => [`127.0.0.1:${p}=public`, `[::1]:${p}=public`]).join(',');
-  return `open -na "Google Chrome" --args --user-data-dir=/tmp/chrome-lna --ip-address-space-overrides=${overrides}`;
+  return `open -na "Google Chrome" --args --user-data-dir=/tmp/chrome-lna '--ip-address-space-overrides=${overrides}'`;
 }
 
 export async function checkLoopback({ url, permissions }) {

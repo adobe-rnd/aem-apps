@@ -123,7 +123,7 @@ A rebuild applies on the next Run. With the connector server down, the gateway a
 
 #### Chrome blocks localhost
 
-Chrome (142 and later) blocks requests from the tester to `localhost` with "Permission was denied for this request to access the `loopback` address space". The tester runs in a cross-origin frame of da.live. Chrome allows such a frame to reach localhost only when da.live delegates the permission, and da.live does not. You get no prompt, and site settings do not help. Load then fails with `loopback-blocked`. The tester checks the `loopback-network` permission before it calls a loopback gateway or connector `url`.
+Chrome (142 and later) blocks requests from the tester to `localhost` with "Permission was denied for this request to access the `loopback` address space". The tester runs in a cross-origin frame of da.live. Chrome allows such a frame to reach localhost only when da.live delegates the permission, and da.live does not. You get no prompt, and site settings do not help. Load then fails with `loopback-blocked`: when a call to a loopback gateway or connector `url` fails, the tester checks the `loopback-network` permission to tell this apart from a server that is down.
 
 Workarounds:
 
@@ -131,7 +131,7 @@ Workarounds:
 
   ```bash
   open -na "Google Chrome" --args --user-data-dir=/tmp/chrome-lna \
-    --ip-address-space-overrides=127.0.0.1:8787=public,[::1]:8787=public,127.0.0.1:7431=public,[::1]:7431=public
+    '--ip-address-space-overrides=127.0.0.1:8787=public,[::1]:8787=public,127.0.0.1:7431=public,[::1]:7431=public'
   ```
 
 - Or run the tester itself locally (`aem up` in aem-apps) and open the app URL with `?ref=local`. The frame is then on localhost too, which Chrome does not restrict.
