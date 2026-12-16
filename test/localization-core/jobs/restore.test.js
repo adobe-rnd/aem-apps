@@ -69,6 +69,9 @@ test('toJSON returns a copy that later calls do not change', async () => {
   ['a plan item without a source', (r) => ({ ...r, plan: { ...r.plan, items: r.plan.items.map(({ source, ...p }) => p) } })],
   ['a plan item with an unknown op', (r) => ({ ...r, plan: { ...r.plan, items: r.plan.items.map((p) => ({ ...p, op: 'delete' })) } })],
   ['an invalid connector', (r) => ({ ...r, connector: { id: 'vendor' } })],
+  ['submissions but no connector', (r) => ({ ...r, connector: undefined })],
+  ['submissions sent with another connector', (r) => ({ ...r, connector: { id: 'other', version: '1.0.0' } })],
+  ['a null intent item', (r) => ({ ...r, intent: { ...r.intent, items: [null] } })],
 ].forEach(([name, change]) => {
   test(`getJob refuses a record with ${name} as invalid-job`, async () => {
     const { env, record } = await saved();

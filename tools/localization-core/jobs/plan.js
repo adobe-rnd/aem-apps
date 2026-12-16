@@ -34,12 +34,12 @@ export function opFor(fileType, exists) {
 function checkItems(items, root) {
   if (!Array.isArray(items) || !items.length) return fail('invalid-input', 'items must be a non-empty array');
   const targets = new Set();
-  const bad = items.find((item) => {
+  const bad = items.findIndex((item) => {
     if (!isPath(item?.source) || !isPath(item.target)) return true;
     return fileTypeOf(item.source) !== fileTypeOf(item.target) || !isName(item.lang);
   });
-  if (bad) {
-    return fail('invalid-path', `each item needs a lang and source and target paths that start with / and both end in .html or both in .json: ${JSON.stringify(bad)}`);
+  if (bad !== -1) {
+    return fail('invalid-path', `each item needs a lang and source and target paths that start with / and both end in .html or both in .json: ${JSON.stringify(items[bad])}`);
   }
   const outside = root && items.find((item) => !item.source.startsWith(`${root}/`));
   if (outside) return fail('invalid-path', `source must start with ${root}/: ${outside.source}`);

@@ -89,6 +89,9 @@ export function checkRecord(saved, org) {
     && !(isText(saved.connector?.id) && isText(saved.connector.version))) {
     return bad('has an invalid connector');
   }
+  if (saved.submissions.length && saved.connector?.id !== saved.intent.config.connector) {
+    return bad('has submissions but not the connector they were sent with');
+  }
   return null;
 }
 
