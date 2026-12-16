@@ -721,6 +721,9 @@ function persist(job) {
 const pending = new Map();
 
 function tracked(job, method) {
+  if (pending.has(job.id)) {
+    return Promise.resolve({ ok: false, error: { code: 'busy', message: `job ${job.id} is still running a call; try again when it ends` } });
+  }
   const done = job[method]().then((result) => {
     persist(job);
     return result;
@@ -824,10 +827,10 @@ async function doSubmit(isActive = () => true) {
 }
 
 async function activeJob(w, isActive) {
-  if (state.job && state.jobCore === w.core) return { job: state.job };
-  const inFlight = pending.get(jobStore.get(state.connector.id)?.job?.id);
+  const inFlight = pending.get(state.job?.id ?? jobStore.get(state.connector.id)?.job?.id);
   if (inFlight) await inFlight.catch(() => {});
   if (!isActive()) return { stale: true };
+  if (state.job && state.jobCore === w.core) return { job: state.job };
   const entry = jobStore.get(state.connector.id);
   if (!entry) return { error: { code: 'setup-required', message: 'There is no job to check: press Run to start one' } };
   const { result } = await runCall('status', 'getJob', () => w.core.getJob(entry.job), { jobId: entry.job?.id });
