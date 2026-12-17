@@ -263,6 +263,7 @@
       context: panel ? panel.context : {},
       config,
       log,
+      wrappers: window.__aemSourceOverlayLog?.wrappers || [],
       edge: log ? api.lib.edgeSummary(log) : null,
       decisions: [],
       started: startedAt,
@@ -411,6 +412,8 @@
       childList: true, subtree: true, attributes: true,
     });
     window.addEventListener('resize', scheduleRefresh);
+    // sticky and fixed elements move when the page scrolls
+    window.addEventListener('scroll', scheduleRefresh, { passive: true });
     window.addEventListener('popstate', scheduleRefresh);
     if (!historyWrapped) {
       historyWrapped = true;
@@ -426,6 +429,7 @@
     return () => {
       observer.disconnect();
       window.removeEventListener('resize', scheduleRefresh);
+      window.removeEventListener('scroll', scheduleRefresh);
       window.removeEventListener('popstate', scheduleRefresh);
       clearTimeout(refreshTimer);
       refreshTimer = 0;

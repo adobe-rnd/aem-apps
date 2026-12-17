@@ -41,10 +41,15 @@
 
   // Script URLs on the page's own origin are kept as paths. In the browser that origin is
   // the default; elsewhere (tests) pass it in.
-  function initiator(stack, pageOrigin = (window.location || {}).origin) {
-    const frames = frameUrls(stack);
-    const blockFrame = frames.find((u) => /\/blocks\/[^/]+\/[^/]+\.js$/.test(u.pathname));
-    const block = blockFrame ? blockFrame.pathname.match(/\/blocks\/([^/]+)\/[^/]+\.js$/)[1] : '';
+  // `wrappers` are scripts that wrapped fetch after the recorder: their frames are skipped.
+  // A block that loads content with the fragment block's loadFragment() is named instead of
+  // the fragment block.
+  function initiator(stack, pageOrigin = (window.location || {}).origin, wrappers = []) {
+    const frames = frameUrls(stack).filter((u) => !wrappers.includes(u.origin + u.pathname));
+    const blocks = frames
+      .map((u) => (u.pathname.match(/\/blocks\/([^/]+)\/[^/]+\.js$/) || [])[1])
+      .filter(Boolean);
+    const block = blocks.find((name) => name !== 'fragment') || blocks[0] || '';
     const scriptFrame = frames.find((u) => !u.pathname.startsWith(OWN_PATH));
     let script = '';
     if (scriptFrame) {
@@ -205,9 +210,10 @@
   }
 
   // The first frame after the recorder is the overlay itself: its own fetch, not the page's.
+  // The overlay never calls page code, so a request with one of its frames is its own.
   function isOwnRequest(entry) {
-    const first = frameUrls(entry.stack).find((u) => !u.pathname.endsWith('/page/recorder.js'));
-    return !!first && first.pathname.startsWith(OWN_PATH);
+    return frameUrls(entry.stack)
+      .some((u) => u.pathname.startsWith(OWN_PATH) && !u.pathname.endsWith('/page/recorder.js'));
   }
 
   function kindOfRequest(entry, pageOrigin) {
@@ -223,6 +229,13 @@
     return 'api';
   }
 
+  // The outermost sections in main. EDS makes each top-level div of the page a div.section,
+  // but page code can wrap them, for example in tab panels.
+  function topSections(document) {
+    return [...document.querySelectorAll('main div.section')]
+      .filter((section) => !section.parentElement.closest('main div.section'));
+  }
+
   window.aemSourceOverlayLib = {
     initiator,
     isEdgeUrl,
@@ -236,5 +249,6 @@
     fillPattern,
     alignSections,
     kindOfRequest,
+    topSections,
   };
 })();

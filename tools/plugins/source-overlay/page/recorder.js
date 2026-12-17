@@ -24,7 +24,8 @@
   const MAX_BODY = 200 * 1024;
   const MAX_JSON = 2 * 1024 * 1024;
   const EDGE_PATH = /\/ee\/(?:[^/]+\/)?v\d+\/(?:interact|collect)/;
-  const log = { started: Date.now(), entries: [] };
+  const FRAME_URL = /https?:\/\/[^\s()]+?\.js(?=[?#:)\s]|$)/;
+  const log = { started: Date.now(), entries: [], wrappers: [] };
   window.__aemSourceOverlayLog = log;
 
   function safe(fn) {
@@ -81,6 +82,27 @@
     return Promise.resolve('');
   }
 
+  // Monitoring scripts (Dynatrace, New Relic, ...) wrap fetch after us, so their frames sit
+  // between the caller and us on every stack. Note which scripts replace fetch so the
+  // overlay can look past them.
+  function watchWrappers() {
+    let current = window.fetch;
+    safe(() => Object.defineProperty(window, 'fetch', {
+      configurable: true,
+      enumerable: true,
+      get: () => current,
+      set: (fn) => {
+        safe(() => {
+          const href = String(new Error().stack || '').split('\n')
+            .map((line) => (line.match(FRAME_URL) || [])[0])
+            .find((url) => url && !url.endsWith('/page/recorder.js'));
+          if (href && !log.wrappers.includes(href)) log.wrappers.push(href);
+        });
+        current = fn;
+      },
+    }));
+  }
+
   function wrapFetch() {
     const nativeFetch = window.fetch;
     if (typeof nativeFetch !== 'function') return;
@@ -104,6 +126,7 @@
       }
       return promise;
     };
+    watchWrappers();
   }
 
   function wrapXhr() {

@@ -111,6 +111,28 @@ describe('initiator', () => {
     assert.deepEqual(lib.initiator(stack, ORIGIN), { block: 'hero', script: '/blocks/hero/hero.js' });
   });
 
+  it('names the block that called loadFragment, not the fragment block', () => {
+    const stack = [
+      `    at window.fetch (${ORIGIN}/tools/plugins/source-overlay/page/recorder.js:30:9)`,
+      `    at loadFragment (${ORIGIN}/blocks/fragment/fragment.js:20:26)`,
+      `    at decorate (${ORIGIN}/blocks/header/header.js:40:5)`,
+    ].join('\n');
+    assert.equal(lib.initiator(stack, ORIGIN).block, 'header');
+    const own = `    at decorate (${ORIGIN}/blocks/fragment/fragment.js:50:5)`;
+    assert.equal(lib.initiator(own, ORIGIN).block, 'fragment');
+  });
+
+  it('looks past scripts that wrapped fetch after the recorder', () => {
+    const rum = 'https://js-cdn.dynatrace.com/jstag/abc/complete.js';
+    const stack = [
+      `    at window.fetch (${ORIGIN}/tools/plugins/source-overlay/page/recorder.js:30:9)`,
+      `    at x.fetch (${rum}:3:100)`,
+      `    at load (${ORIGIN}/scripts/scripts.js:5:1)`,
+    ].join('\n');
+    assert.equal(lib.initiator(stack, ORIGIN).script, rum);
+    assert.equal(lib.initiator(stack, ORIGIN, [rum]).script, '/scripts/scripts.js');
+  });
+
   it('finds the block on any host', () => {
     const stack = '    at f (https://other.example/blocks/map/map.js:1:1)';
     assert.deepEqual(lib.initiator(stack, ORIGIN), { block: 'map', script: 'https://other.example/blocks/map/map.js' });
@@ -422,6 +444,15 @@ describe('kindOfRequest', () => {
     assert.equal(kind('https://rum.hlx.page/.rum/1', { kind: 'beacon' }), '');
   });
 
+  it('ignores requests of the overlay behind a fetch wrapper', () => {
+    const stack = [
+      `    at window.fetch (${ORIGIN}/tools/plugins/source-overlay/page/recorder.js:30:9)`,
+      '    at x.fetch (https://js-cdn.dynatrace.com/jstag/abc/complete.js:3:100)',
+      '    at fetchPlain (https://source-overlay--aem-apps--adobe-rnd.aem.page/tools/plugins/source-overlay/page/engine.js:80:5)',
+    ].join('\n');
+    assert.equal(kind(`${ORIGIN}/a.plain.html`, { stack }), '');
+  });
+
   it('ignores requests the overlay made itself', () => {
     const stack = [
       'Error',
@@ -438,5 +469,20 @@ describe('kindOfRequest', () => {
       `    at decorate (${ORIGIN}/blocks/cards/cards.js:1:1)`,
     ].join('\n');
     assert.equal(kind(`${ORIGIN}/a.plain.html`, { stack }), 'fragment');
+  });
+});
+
+describe('topSections', () => {
+  it('keeps the outermost sections in main, also when page code wrapped them', () => {
+    const outer = { id: 'outer' };
+    const wrapped = { id: 'wrapped' };
+    const nested = { id: 'nested' };
+    outer.parentElement = { closest: () => null };
+    wrapped.parentElement = { closest: () => null }; // inside a tab panel, not a section
+    nested.parentElement = { closest: () => outer };
+    const document = {
+      querySelectorAll: (selector) => (selector === 'main div.section' ? [outer, wrapped, nested] : []),
+    };
+    assert.deepEqual(lib.topSections(document), [outer, wrapped]);
   });
 });

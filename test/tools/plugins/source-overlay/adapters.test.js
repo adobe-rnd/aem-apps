@@ -62,6 +62,7 @@ function node(tag, props = {}) {
     getAttribute: (name) => (props.attrs || {})[name],
     hasAttribute: (name) => name in (props.attrs || {}),
     getBoundingClientRect: () => element.box,
+    parentElement: { closest: () => null },
   };
   return element;
 }
@@ -493,7 +494,7 @@ describe('page-code adapter', () => {
   function page({ body = [], main = [], sections = [] }) {
     return {
       querySelectorAll: (selector) => ({
-        'body > *': body, 'main > *': main, 'main > .section': sections,
+        'body > *': body, 'main > *': main, 'main div.section': sections,
       })[selector],
     };
   }
@@ -525,9 +526,9 @@ describe('page-code adapter', () => {
     });
     // holder is covered by itself, parent contains the region element `inside`
     assert.deepEqual(adapter.collect(ctx).map((r) => [r.element, r.label, r.details]), [
-      [consent, 'Not in the page source', ['Element: div#consent.banner.dark']],
-      [stray, 'Not in the page source', ['Element: p']],
-      [section, 'Not in the page source', ['Element: div.section']],
+      [consent, 'Page code: #consent', ['Element: div#consent.banner.dark']],
+      [stray, 'Page code: p', ['Element: p']],
+      [section, 'Page code: div.section', ['Element: div.section']],
     ]);
   });
 });

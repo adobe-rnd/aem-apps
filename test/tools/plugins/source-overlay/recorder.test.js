@@ -274,3 +274,24 @@ describe('recorder', () => {
     assert.equal(log.dropped, 3);
   });
 });
+
+describe('fetch wrappers', () => {
+  it('notes scripts that replace fetch after it and keeps their fetch working', async () => {
+    const rum = 'https://js-cdn.dynatrace.com/jstag/abc/complete.js';
+    // the recorder reads the stack of an Error made in the fetch setter
+    const stack = `Error\n    at set (${PAGE}page/recorder.js:1:1)\n    at wrap (${rum}:3:100)`;
+    const win = {
+      location: { href: PAGE },
+      fetch: async () => response(200, '{}'),
+      XMLHttpRequest: makeXhr(),
+      navigator: { sendBeacon: () => true },
+    };
+    loadClassic('page/recorder.js', { window: win, Error: function StackError() { this.stack = stack; } });
+    const recorded = win.fetch;
+    win.fetch = function rumFetch(...args) { return recorded.apply(this, args); };
+    assert.notEqual(win.fetch, recorded);
+    assert.deepEqual(win.__aemSourceOverlayLog.wrappers, [rum]);
+    assert.equal((await win.fetch(`${PAGE}data.json`)).status, 200);
+    assert.equal(win.__aemSourceOverlayLog.entries.length, 1);
+  });
+});

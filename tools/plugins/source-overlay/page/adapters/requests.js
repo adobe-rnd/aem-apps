@@ -44,7 +44,7 @@
     ctx.log.forEach((entry) => {
       const kind = lib.kindOfRequest(entry, ctx.origin);
       if (!kind) return;
-      const { block, script } = lib.initiator(entry.stack, ctx.origin);
+      const { block, script } = lib.initiator(entry.stack, ctx.origin, ctx.wrappers);
       if (!block) {
         const urls = loose.get(script || 'an unknown script') || [];
         loose.set(script || 'an unknown script', [...urls, shortUrl(entry.url, ctx.origin)]);
@@ -104,7 +104,10 @@
     });
     const perBlock = await Promise.all([...blocks].map(async ([name, kinds]) => {
       const elements = elementsOf(ctx.document, name);
-      if (!elements.length) ctx.note(`The ${name} block made requests, but it is not on the page`);
+      // The fragment block replaces itself with the fragment; the content adapter boxes that.
+      if (!elements.length && name !== 'fragment') {
+        ctx.note(`The ${name} block made requests, but it is not on the page`);
+      }
       const perKind = await Promise.all([...kinds].map(async ([kind, requests]) => {
         const list = [...requests.values()];
         const links = await editLinks(ctx, kind, list);

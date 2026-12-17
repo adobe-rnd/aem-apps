@@ -99,7 +99,7 @@
   // The sections the page has. `own` leaves out blocks of nested sections (fragments
   // that older code appends as sections inside a section).
   function actualSections(document) {
-    return [...document.querySelectorAll('main > div.section')].map((element) => {
+    return lib.topSections(document).map((element) => {
       const blocks = [...element.querySelectorAll('.block')];
       const own = blocks.filter((block) => block.closest('.section') === element);
       const nested = [...element.querySelectorAll('.section')]

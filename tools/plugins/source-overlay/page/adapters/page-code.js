@@ -16,7 +16,8 @@
 // Built-in adapter, last: what is on the page but not in its source. Whatever the other
 // adapters did not cover and page code added, such as banners, consent dialogs and widgets.
 (() => {
-  const { aemSourceOverlay: overlay } = window;
+  const { aemSourceOverlay: overlay, aemSourceOverlayLib: lib } = window;
+  const MIN_SIZE = 4;
   const SKIPPED_IN_BODY = ['header', 'main', 'footer', 'script', 'style', 'link', 'meta', 'noscript', 'template'];
 
   function candidates(document) {
@@ -24,7 +25,7 @@
       .filter((element) => !SKIPPED_IN_BODY.includes(element.tagName.toLowerCase()));
     const main = [...document.querySelectorAll('main > *')]
       .filter((element) => !element.classList.contains('section'));
-    const sections = [...document.querySelectorAll('main > .section')];
+    const sections = lib.topSections(document);
     return [...body, ...main, ...sections];
   }
 
@@ -34,6 +35,13 @@
     return `${element.tagName.toLowerCase()}${id}${classes}`;
   }
 
+  // A short name for the label: the id, else the tag and first class.
+  function shortName(element) {
+    if (element.id) return `#${element.id}`;
+    const [first] = element.classList;
+    return `${element.tagName.toLowerCase()}${first ? `.${first}` : ''}`;
+  }
+
   function collect(ctx) {
     const covered = (element) => ctx.regions
       .some((region) => region.element.contains(element) || element.contains(region.element));
@@ -41,11 +49,12 @@
       if (element.tagName.toLowerCase().startsWith('aem-')) return false;
       if (element.hasAttribute('data-aem-source-overlay')) return false;
       const { width, height } = element.getBoundingClientRect();
-      return width > 0 && height > 0 && !covered(element);
+      // visually hidden helpers such as skip links are a pixel or two
+      return width >= MIN_SIZE && height >= MIN_SIZE && !covered(element);
     }).map((element) => ({
       kind: 'pageCode',
       element,
-      label: 'Not in the page source',
+      label: `Page code: ${shortName(element)}`,
       details: [`Element: ${describe(element)}`],
     }));
   }
