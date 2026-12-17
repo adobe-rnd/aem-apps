@@ -515,7 +515,7 @@ describe('page-code adapter', () => {
     const inside = node('div');
     const parent = node('div', { children: [inside] });
     const stray = node('p');
-    const section = node('div', { classes: ['section'] });
+    const section = node('div', { classes: ['section', 'offers-container'] });
     const ctx = makeCtx({
       document: page({
         body: [...skipped, sidekick, overlay, empty, consent, covered, holder, parent],
@@ -528,7 +528,7 @@ describe('page-code adapter', () => {
     assert.deepEqual(adapter.collect(ctx).map((r) => [r.element, r.label, r.details]), [
       [consent, 'Page code: #consent', ['Element: div#consent.banner.dark']],
       [stray, 'Page code: p', ['Element: p']],
-      [section, 'Page code: div.section', ['Element: div.section']],
+      [section, 'Page code: div.offers-container', ['Element: div.section.offers-container']],
     ]);
   });
 });

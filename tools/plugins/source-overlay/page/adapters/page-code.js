@@ -35,10 +35,10 @@
     return `${element.tagName.toLowerCase()}${id}${classes}`;
   }
 
-  // A short name for the label: the id, else the tag and first class.
+  // A short name for the label: the id, else the tag and first class that says more than "section".
   function shortName(element) {
     if (element.id) return `#${element.id}`;
-    const [first] = element.classList;
+    const first = [...element.classList].find((name) => name !== 'section') || element.classList[0];
     return `${element.tagName.toLowerCase()}${first ? `.${first}` : ''}`;
   }
 
