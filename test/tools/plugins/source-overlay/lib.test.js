@@ -308,6 +308,28 @@ describe('edgeSummary', () => {
     assert.equal(summary.propositions[0].items.length, 0);
   });
 
+  it('shows a decision that two responses return under new ids once, displayed if either was', () => {
+    const again = (id) => ({
+      handle: [{ type: 'personalization:decisions', payload: [{ ...targetProposition, id }] }],
+    });
+    const shown = {
+      events: [{
+        xdm: {
+          _experience: {
+            decisioning: { propositions: [{ id: 'TGT-a' }], propositionEventType: { display: 1 } },
+          },
+        },
+      }],
+    };
+    const summary = lib.edgeSummary([
+      { url, json: again('TGT-a') },
+      { url, body: shown },
+      { url, json: again('TGT-b') },
+    ]);
+    assert.deepEqual(summary.propositions.map((p) => p.id), ['TGT-b']);
+    assert.ok(summary.displayed.has('TGT-b'));
+  });
+
   it('copes with no entries', () => {
     const summary = lib.edgeSummary([]);
     assert.deepEqual(summary.propositions, []);

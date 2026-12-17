@@ -133,6 +133,10 @@
     return out;
   }
 
+  function decisionKey(p) {
+    return p.activityId ? [p.provider, p.scope, p.activityId, p.experienceId].join('|') : p.id;
+  }
+
   function edgeSummary(entries) {
     const propositions = new Map();
     const displayed = new Set();
@@ -141,7 +145,14 @@
       if (entry.json) parseEdgeResponse(entry.json).forEach((p) => propositions.set(p.id, p));
       if (entry.body) parseEdgeRequest(entry.body).displayed.forEach((id) => displayed.add(id));
     });
-    return { propositions: [...propositions.values()], displayed, requests: edge.length };
+    // Each Edge call can return the same decision under a new proposition id: keep the latest.
+    const decisions = new Map();
+    propositions.forEach((p) => {
+      const seen = decisions.get(decisionKey(p));
+      if (seen && displayed.has(seen.id)) displayed.add(p.id);
+      decisions.set(decisionKey(p), p);
+    });
+    return { propositions: [...decisions.values()], displayed, requests: edge.length };
   }
 
   // Alloy's selectNodesWithEq: cut after every :eq(n), take the nth match of a part,

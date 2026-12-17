@@ -178,7 +178,7 @@ A region without an `Element`, or with a kind nobody registered, is dropped (the
 | `config` | The merged settings. |
 | `wrappers` | URLs of scripts that replaced `fetch` after the recorder did (monitoring scripts, for example). Their frames are left out when `lib.initiator` reads a stack. `[]` without recording. |
 | `log` | The recorded requests (`window.__aemSourceOverlayLog.entries`), or `null` without recording. |
-| `edge` | `{ propositions, displayed, requests }` from the recorded Web SDK calls, or `null` without recording. |
+| `edge` | `{ propositions, displayed, requests }` from the recorded Web SDK calls, or `null` without recording. A decision that several calls return (same provider, scope, activity and experience) is in `propositions` once, from the latest call. |
 | `started` | When the overlay loaded (`performance.now()`). Requests after it may be the overlay's own. |
 | `fetchPlain(path)` | Promise of the plain HTML of a path as a `Document`, or `null`. Cached for the scan. |
 | `editUrl(path)` | Promise of the edit URL of a document path, or `null`. |
