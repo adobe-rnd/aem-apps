@@ -31,15 +31,33 @@
   --live: #3ecf6e;
   --bar-height: 44px;
 
-  color-scheme: dark;
+  /* Around the kiosk: the transparency grid DA Live uses behind images (canvas editor). */
+  --transparency-grid-size: 8px;
+  --transparency-grid-color-a: light-dark(#fff, #3a3a3a);
+  --transparency-grid-color-b: light-dark(#ccc, #505050);
+
+  /* App chrome (bar, drawer, setup page), light or dark with the system. */
+  --chrome-bg: light-dark(#fff, #1e1e1e);
+  --chrome-text: light-dark(#222, #ebebeb);
+  --chrome-muted: light-dark(#6e6e6e, #a8a8a8);
+  --chrome-line: light-dark(#e1e1e1, #3c3c3c);
+  --chrome-field: light-dark(#f8f8f8, #2a2a2a);
+  --chrome-accent: light-dark(var(--terracotta-deep), var(--amber));
+
+  color-scheme: light dark;
 }
 
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
-  background: var(--charcoal);
-  color: var(--paper);
+  background-color: var(--transparency-grid-color-a);
+  background-image: conic-gradient(
+    var(--transparency-grid-color-b) 90deg, transparent 90deg 180deg,
+    var(--transparency-grid-color-b) 180deg 270deg, transparent 270deg
+  );
+  background-size: var(--transparency-grid-size) var(--transparency-grid-size);
+  color: var(--chrome-text);
   font: 500 0.8125rem/1.3 system-ui, sans-serif;
 }
 
@@ -68,7 +86,7 @@ kiosk-preview-app {
   overflow: hidden auto;
   border-radius: 1.5cqi;
   background: var(--paper);
-  box-shadow: 0 24px 60px rgb(0 0 0 / 45%);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 30%);
   color: var(--ink);
   font-family: 'Hanken Grotesk', system-ui, sans-serif;
   container-type: inline-size;
@@ -286,14 +304,19 @@ kiosk-preview-app {
 
 .setup {
   width: 100%;
-  max-width: 38rem;
+  max-width: 42rem;
+  padding: clamp(20px, 5vw, 40px);
+  border: 1px solid var(--chrome-line);
+  border-radius: 12px;
+  background: var(--chrome-bg);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 12%);
   font: 400 0.9375rem/1.55 'Hanken Grotesk', system-ui, sans-serif;
-  color: #e9e1d6;
+  color: var(--chrome-text);
 }
 
 .setup-kicker {
   margin: 0 0 6px;
-  color: var(--amber);
+  color: var(--chrome-accent);
   font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -302,14 +325,14 @@ kiosk-preview-app {
 
 .setup h1 {
   margin: 0 0 12px;
-  color: var(--paper);
+  color: var(--chrome-text);
   font: 700 clamp(1.75rem, 5vw, 2.5rem)/1.1 'Schibsted Grotesk', system-ui, sans-serif;
   letter-spacing: -0.01em;
 }
 
 .setup h2 {
   margin: 32px 0 8px;
-  color: var(--paper);
+  color: var(--chrome-text);
   font: 600 1.0625rem/1.3 'Schibsted Grotesk', system-ui, sans-serif;
 }
 
@@ -317,15 +340,15 @@ kiosk-preview-app {
 .setup ol { margin: 0 0 12px; }
 
 .setup-lede {
-  color: var(--paper);
+  color: var(--chrome-text);
   font-size: 1.0625rem;
   text-wrap: pretty;
 }
 
 .setup-status {
   padding: 10px 12px;
-  border-left: 3px solid var(--amber);
-  background: rgb(235 173 84 / 8%);
+  border-left: 3px solid var(--chrome-accent);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
 }
 
 .setup-steps { padding-left: 1.25rem; }
@@ -335,17 +358,17 @@ kiosk-preview-app {
 .setup code {
   padding: 1px 4px;
   border-radius: 4px;
-  background: #2f251f;
+  background: var(--chrome-field);
   font: 0.8125rem/1.4 ui-monospace, monospace;
   overflow-wrap: anywhere;
 }
 
-.setup a { color: var(--amber-soft); }
+.setup a { color: var(--chrome-accent); }
 
 .setup-row {
   display: grid;
   margin: 10px 0 4px;
-  border: 1px solid #4a3a2f;
+  border: 1px solid var(--chrome-line);
   border-radius: 8px;
 }
 
@@ -356,9 +379,9 @@ kiosk-preview-app {
   padding: 8px 12px;
 }
 
-.setup-row div + div { border-top: 1px solid #4a3a2f; }
+.setup-row div + div { border-top: 1px solid var(--chrome-line); }
 
-.setup-row dt { color: #b9a999; }
+.setup-row dt { color: var(--chrome-muted); }
 
 .setup-row dd { margin: 0; }
 
@@ -378,21 +401,21 @@ kiosk-preview-app {
 .setup-field {
   display: grid;
   gap: 4px;
-  color: #b9a999;
+  color: var(--chrome-muted);
   font-size: 0.8125rem;
 }
 
 .setup-field input {
   min-width: 0;
   padding: 8px 10px;
-  border: 1px solid #6b5748;
+  border: 1px solid var(--chrome-muted);
   border-radius: 6px;
-  background: #1d1814;
-  color: var(--paper);
+  background: var(--chrome-field);
+  color: var(--chrome-text);
   font: 0.875rem ui-monospace, monospace;
 }
 
-.setup-field input:user-invalid { border-color: var(--amber); }
+.setup-field input:user-invalid { border-color: var(--chrome-accent); }
 
 .setup-submit {
   padding: 9px 14px;
@@ -407,7 +430,7 @@ kiosk-preview-app {
 .setup-submit:hover { background: var(--terracotta-deep); }
 
 .setup-note {
-  color: #b9a999;
+  color: var(--chrome-muted);
   font-size: 0.8125rem;
 }
 
@@ -418,7 +441,8 @@ kiosk-preview-app {
   gap: 8px;
   align-items: center;
   padding: 0 8px 0 12px;
-  border-bottom: 1px solid #4a3a2f;
+  border-bottom: 1px solid var(--chrome-line);
+  background: var(--chrome-bg);
 }
 
 .editor-bar .status {
@@ -458,7 +482,7 @@ kiosk-preview-app {
 
 .bar-action {
   padding: 6px 10px;
-  border: 1px solid #6b5748;
+  border: 1px solid var(--chrome-line);
   border-radius: 6px;
   background: none;
   color: inherit;
@@ -467,10 +491,10 @@ kiosk-preview-app {
   cursor: pointer;
 }
 
-.bar-action:hover { border-color: var(--amber-soft); }
+.bar-action:hover { border-color: var(--chrome-muted); }
 
 :focus-visible {
-  outline: 2px solid var(--amber-soft);
+  outline: 2px solid var(--chrome-accent);
   outline-offset: 2px;
 }
 
@@ -481,8 +505,8 @@ kiosk-preview-app {
   inset: var(--bar-height) 0 0 auto;
   width: min(420px, 100%);
   overflow: auto;
-  border-left: 1px solid #4a3a2f;
-  background: #1d1814;
+  border-left: 1px solid var(--chrome-line);
+  background: var(--chrome-bg);
 }
 
 .record-drawer pre {
