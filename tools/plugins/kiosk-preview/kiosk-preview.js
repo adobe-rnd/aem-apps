@@ -25,16 +25,21 @@
 import { waitForEditor } from './extension/handshake.js';
 import { contextFromSearch } from './content/delivery.js';
 import { createEditorSource, createStandaloneSource, createMissingSource } from './sources.js';
-import './ui/kiosk-app.js';
+
+const appUrl = new URL(window.location.pathname, window.location.origin).toString();
+
+// Listen before loading the UI: the editor sends its handshake once, shortly after framing us.
+const editorReady = waitForEditor();
 
 async function chooseSource() {
-  const appUrl = new URL(window.location.pathname, window.location.origin).toString();
-  const editor = await waitForEditor();
+  const editor = await editorReady;
   if (editor) return createEditorSource(editor, appUrl);
   const context = contextFromSearch(window.location.search);
   return context ? createStandaloneSource(context) : createMissingSource();
 }
 
+await import('./ui/kiosk-app.js');
 const app = document.createElement('kiosk-preview-app');
+app.appUrl = appUrl;
 document.body.append(app);
 app.source = await chooseSource();

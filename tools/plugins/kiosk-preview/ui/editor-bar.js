@@ -27,17 +27,19 @@ const STATUS = {
   fallback: { label: 'Previewed version · this editor sends no live edits', tone: 'warn' },
   standalone: { label: 'Previewed version', tone: 'idle' },
   error: { label: 'Not available', tone: 'warn' },
+  unconnected: { label: 'Not connected to an editor', tone: 'idle' },
 };
 
 /**
  * @param {object} opts
  * @param {keyof STATUS} opts.status
+ * @param {boolean} [opts.showRecordToggle] false when there is no record to show
  * @param {boolean} opts.recordOpen
  * @param {() => void} opts.onToggleRecord
  * @param {string} [opts.openUrl] the standalone kiosk for this record
  */
 export function editorBar({
-  status, recordOpen, onToggleRecord, openUrl,
+  status, showRecordToggle = true, recordOpen, onToggleRecord, openUrl,
 }) {
   const { label, tone } = STATUS[status] ?? STATUS.connecting;
   return html`
@@ -46,9 +48,10 @@ export function editorBar({
         <span class="dot" aria-hidden="true"></span>${label}
       </p>
       <div class="tools">
-        <button type="button" class="bar-action" aria-expanded=${recordOpen} aria-controls="record" @click=${onToggleRecord}>
-          ${recordOpen ? 'Hide record' : 'Show record'}
-        </button>
+        ${showRecordToggle ? html`
+          <button type="button" class="bar-action" aria-expanded=${recordOpen} aria-controls="record" @click=${onToggleRecord}>
+            ${recordOpen ? 'Hide record' : 'Show record'}
+          </button>` : nothing}
         ${openUrl ? html`<a class="bar-action" href=${openUrl} target="_blank" rel="noopener">Open kiosk ↗</a>` : nothing}
       </div>
     </header>`;

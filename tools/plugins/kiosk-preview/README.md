@@ -66,6 +66,7 @@ The UI never touches `postMessage`, and the extension code never touches the DOM
 
 - **Keep the last good render.** When the author clears the name, the kiosk keeps showing the previous product; **Show record** always shows exactly what arrived.
 - **Say where the content comes from.** The bar shows *Live · shows unsaved edits* only when the editor streams data; older editors fall back to the previewed record and say so.
+- **Explain yourself when opened alone.** Without an editor or a record in the URL, the page says what it is, shows the library row to add, and offers a form to preview a published record.
 - **Never keep the token.** This app reads public content only.
 - **Style is the app's.** Everything inside the iframe, background included, comes from `kiosk-preview.css`; the editor only provides the pane.
 

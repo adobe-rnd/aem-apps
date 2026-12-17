@@ -53,13 +53,7 @@ export function createStandaloneSource(context) {
   return { status: 'standalone', context, subscribe: fetchOnce(context) };
 }
 
-/** No editor and no record in the URL. */
+/** No editor and no record in the URL: the UI explains how to connect. */
 export function createMissingSource() {
-  return {
-    status: 'error',
-    subscribe: ({ onError }) => {
-      onError(new Error('Open this page from the DA Live form editor, or add ?org=&site=&path= to the URL.'));
-      return () => {};
-    },
-  };
+  return { status: 'unconnected', subscribe: () => () => {} };
 }

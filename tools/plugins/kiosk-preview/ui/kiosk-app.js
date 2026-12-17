@@ -19,6 +19,7 @@ import { toProduct, isShowable } from '../content/record.js';
 import { editorBar } from './editor-bar.js';
 import { productScreen, emptyScreen } from './product-screen.js';
 import { recordDrawer } from './record-drawer.js';
+import { setupScreen } from './setup-screen.js';
 
 /**
  * The app shell. It knows nothing about the editor or messaging: it gets a `source`, subscribes
@@ -30,6 +31,7 @@ import { recordDrawer } from './record-drawer.js';
 export class KioskPreviewApp extends LitElement {
   static properties = {
     source: { attribute: false },
+    appUrl: { attribute: false },
     _status: { state: true },
     _record: { state: true },
     _product: { state: true },
@@ -88,12 +90,18 @@ export class KioskPreviewApp extends LitElement {
 
   render() {
     const { context, openUrl } = this.source ?? {};
+    const unconnected = this._status === 'unconnected';
     const bar = editorBar({
       status: this._status,
+      showRecordToggle: !unconnected,
       recordOpen: this._recordOpen,
       onToggleRecord: () => { this._recordOpen = !this._recordOpen; },
       openUrl,
     });
+    if (unconnected) {
+      const params = new URLSearchParams(window.location.search);
+      return html`${bar}<main class="stage stage-setup">${setupScreen({ appUrl: this.appUrl, params })}</main>`;
+    }
     const screen = this._product
       ? productScreen({
         product: this._product,
