@@ -728,41 +728,53 @@ kiosk-preview-app {
 
 .page-picker {
   display: flex;
-  flex: none;
-  padding: 2px;
-  border: 1px solid var(--chrome-line);
-  border-radius: 8px;
-  background: var(--chrome-field);
+  gap: 6px;
+  align-items: center;
+  color: var(--chrome-muted);
 }
 
-.page-option {
-  min-block-size: 28px;
-  padding: 0 10px;
-  border: 1px solid transparent;
+.page-select {
+  min-block-size: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--chrome-line);
   border-radius: 6px;
-  background: none;
-  color: var(--chrome-muted);
+  background: var(--chrome-field);
+  color: var(--chrome-text);
   font: inherit;
   cursor: pointer;
 }
 
-.page-option[aria-pressed='true'] {
-  border-color: var(--chrome-line);
-  background: var(--chrome-bg);
-  box-shadow: inset 0 -2px 0 var(--chrome-accent);
-  color: var(--chrome-text);
-  font-weight: 650;
+@supports (appearance: base-select) {
+  .page-select,
+  .page-select::picker(select) {
+    appearance: base-select;
+  }
+
+  .page-select::picker(select) {
+    margin-block-start: 4px;
+    padding: 4px;
+    border: 1px solid var(--chrome-line);
+    border-radius: 8px;
+    background: var(--chrome-bg);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+    color: var(--chrome-text);
+  }
+
+  .page-select::picker-icon { color: var(--chrome-muted); }
+
+  .page-select option {
+    padding: 6px 8px;
+    border-radius: 4px;
+  }
+
+  .page-select option:checked { font-weight: 650; }
+
+  .page-select option::checkmark { color: var(--chrome-accent); }
 }
 
 @media (hover: hover) {
-  .page-option:hover { color: var(--chrome-text); }
-}
-
-@media (forced-colors: active) {
-  .page-option[aria-pressed='true'] {
-    border-color: Highlight;
-    color: Highlight;
-  }
+  .page-select:hover { border-color: var(--chrome-muted); }
+  .page-select option:hover { background: var(--chrome-field); }
 }
 
 .config-note {
@@ -780,6 +792,7 @@ kiosk-preview-app {
 .editor-bar .tools {
   display: flex;
   gap: 6px;
+  align-items: center;
 }
 
 .bar-action {

@@ -31,15 +31,18 @@ const STATUS = {
   unconnected: { label: 'Not connected to an editor', tone: 'idle' },
 };
 
-/** One button per page, pressed for the one on screen. Hidden with a single page. */
+/** A select of the configured pages, set to the one on screen. Hidden with a single page. */
 function pagePicker(pages, selected, onPage) {
   if (!pages || pages.length < 2) return nothing;
   return html`
-    <div class="page-picker" role="group" aria-label="Page">
-      ${pages.map(({ page, label, device }) => html`
-        <button type="button" class="page-option" aria-pressed=${String(page === selected)}
-          title=${`${label} · ${device}`} @click=${() => onPage(page)}>${label}</button>`)}
-    </div>`;
+    <label class="page-picker">
+      <span class="page-picker-label">Page</span>
+      <select class="page-select" name="page" @change=${(e) => onPage(e.target.value)}>
+        <button type="button"><selectedcontent></selectedcontent></button>
+        ${pages.map(({ page, label, device }) => html`
+          <option value=${page} ?selected=${page === selected}>${label} · ${device}</option>`)}
+      </select>
+    </label>`;
 }
 
 /**
@@ -60,9 +63,9 @@ export function editorBar({
       <p class="status" data-tone=${tone} role="status">
         <span class="dot" aria-hidden="true"></span>${label}
       </p>
-      ${pagePicker(pages, page, onPage)}
       ${note ? html`<p class="config-note" data-tone=${note.tone} title=${note.text}>${note.text}</p>` : nothing}
       <div class="tools">
+        ${pagePicker(pages, page, onPage)}
         ${openUrl ? html`<a class="bar-action" href=${openUrl} target="_blank" rel="noopener">Open kiosk ↗</a>` : nothing}
       </div>
     </header>`;
