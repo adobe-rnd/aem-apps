@@ -20,7 +20,6 @@ import { editorBar } from './editor-bar.js';
 import { productScreen } from './product-screen.js';
 import { guidanceFor } from './guidance.js';
 import { guidancePanel } from './guidance-panel.js';
-import { recordDrawer } from './record-drawer.js';
 import { setupScreen } from './setup-screen.js';
 
 /**
@@ -28,7 +27,7 @@ import { setupScreen } from './setup-screen.js';
  * to its records and renders them. See `kiosk-preview.js` for how the source is chosen.
  *
  * Mid-edit records are often incomplete; the screen keeps the last showable product until the
- * record is showable again, while the record drawer always shows what arrived.
+ * record is showable again; the editor's JSON Preview shows exactly what was sent.
  */
 export class KioskPreviewApp extends LitElement {
   static properties = {
@@ -38,14 +37,12 @@ export class KioskPreviewApp extends LitElement {
     _record: { state: true },
     _product: { state: true },
     _error: { state: true },
-    _recordOpen: { state: true },
     _qty: { state: true },
   };
 
   constructor() {
     super();
     this._status = 'connecting';
-    this._recordOpen = false;
     this._qty = 1;
   }
 
@@ -101,9 +98,6 @@ export class KioskPreviewApp extends LitElement {
     const unconnected = this._status === 'unconnected';
     const bar = editorBar({
       status: this._status,
-      showRecordToggle: !unconnected,
-      recordOpen: this._recordOpen,
-      onToggleRecord: () => { this._recordOpen = !this._recordOpen; },
       openUrl,
     });
     if (unconnected) {
@@ -128,8 +122,7 @@ export class KioskPreviewApp extends LitElement {
       }));
     return html`
       ${bar}
-      <main class="stage">${screen}</main>
-      ${recordDrawer({ open: this._recordOpen, record: this._record })}`;
+      <main class="stage">${screen}</main>`;
   }
 }
 

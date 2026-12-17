@@ -124,7 +124,7 @@ export function guidanceFor({
       status === 'live'
         ? 'Type a name in the form: the kiosk appears as you type, before you save.'
         : 'Add a name in the form editor and preview the record again.',
-      'Not a roast? The kiosk shows roasts and stories only. Use Show record to see the data it received.',
+      'Not a roast? The kiosk shows roasts and stories only. Use JSON Preview in the editor to see the data it sends.',
     ],
   };
 }

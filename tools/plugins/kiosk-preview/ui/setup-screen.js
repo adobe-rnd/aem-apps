@@ -66,7 +66,7 @@ export function setupScreen({ appUrl, params }) {
       <p>
         The editor loads this page in a frame and sends it the record over <code>postMessage</code>:
         once when the record opens, then after every change. The kiosk renders whatever arrives;
-        <b>Show record</b> displays the raw data. Nothing is saved or published from here.
+        the editor's <b>JSON Preview</b> shows the same data. Nothing is saved or published from here.
       </p>
 
       <h2>Or preview a published record</h2>

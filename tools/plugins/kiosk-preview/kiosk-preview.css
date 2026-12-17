@@ -541,22 +541,3 @@ kiosk-preview-app {
   outline: 2px solid var(--chrome-accent);
   outline-offset: 2px;
 }
-
-/* Record drawer */
-
-.record-drawer {
-  position: fixed;
-  inset: var(--bar-height) 0 0 auto;
-  width: min(420px, 100%);
-  overflow: auto;
-  border-left: 1px solid var(--chrome-line);
-  background: var(--chrome-bg);
-}
-
-.record-drawer pre {
-  margin: 0;
-  padding: 12px;
-  font: 0.75rem/1.5 ui-monospace, monospace;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}

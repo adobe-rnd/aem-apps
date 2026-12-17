@@ -33,14 +33,9 @@ const STATUS = {
 /**
  * @param {object} opts
  * @param {keyof STATUS} opts.status
- * @param {boolean} [opts.showRecordToggle] false when there is no record to show
- * @param {boolean} opts.recordOpen
- * @param {() => void} opts.onToggleRecord
  * @param {string} [opts.openUrl] the standalone kiosk for this record
  */
-export function editorBar({
-  status, showRecordToggle = true, recordOpen, onToggleRecord, openUrl,
-}) {
+export function editorBar({ status, openUrl }) {
   const { label, tone } = STATUS[status] ?? STATUS.connecting;
   return html`
     <header class="editor-bar">
@@ -48,10 +43,6 @@ export function editorBar({
         <span class="dot" aria-hidden="true"></span>${label}
       </p>
       <div class="tools">
-        ${showRecordToggle ? html`
-          <button type="button" class="bar-action" aria-expanded=${recordOpen} aria-controls="record" @click=${onToggleRecord}>
-            ${recordOpen ? 'Hide record' : 'Show record'}
-          </button>` : nothing}
         ${openUrl ? html`<a class="bar-action" href=${openUrl} target="_blank" rel="noopener">Open kiosk ↗</a>` : nothing}
       </div>
     </header>`;

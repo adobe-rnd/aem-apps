@@ -46,7 +46,7 @@ Read them in this order:
 | `sources.js` | Picks where records come from (editor live data, the previewed record when the editor sends no live data, or the URL when standalone) behind one `subscribe` interface. |
 | `content/record.js` | Maps record data to what the kiosk shows. Pure, tolerant of half-typed data. |
 | `content/delivery.js` | Delivery URLs and the standalone fetch. |
-| `ui/` | Rendering only: `kiosk-app.js` (the shell and its state), `editor-bar.js`, `product-screen.js`, `record-drawer.js`, `setup-screen.js`; `guidance.js` decides what to tell the author in each state and `guidance-panel.js` renders it. |
+| `ui/` | Rendering only: `kiosk-app.js` (the shell and its state), `editor-bar.js`, `product-screen.js`, `setup-screen.js`; `guidance.js` decides what to tell the author in each state and `guidance-panel.js` renders it. |
 | `kiosk-preview.js` | Entry point: waits for the editor, chooses a source, mounts the app. |
 
 The UI never touches `postMessage`, and the extension code never touches the DOM, so either side can be replaced on its own.
@@ -64,7 +64,7 @@ The UI never touches `postMessage`, and the extension code never touches the DOM
 
 ## Behaviour worth copying
 
-- **Keep the last good render.** When the author clears the name, the kiosk keeps showing the previous product; **Show record** always shows exactly what arrived.
+- **Keep the last good render.** When the author clears the name, the kiosk keeps showing the previous product; the editor's **JSON Preview** shows exactly what was sent.
 - **Say where the content comes from.** The bar shows *Live · shows unsaved edits* only when the editor streams data; older editors fall back to the previewed record and say so.
 - **Explain yourself when opened alone.** Without an editor or a record in the URL, the page says what it is, shows the library row to add, and offers a form to preview a published record.
 - **Say what is happening and what's next.** Every state without a product (connecting, no record open, no name yet, blocked by CORS, not previewed, other HTTP errors) shows a short panel: what is going on, the next steps, and the URL it tried. `fetchRecord` throws a `RecordError` with a `reason`, so the guidance never parses messages.
