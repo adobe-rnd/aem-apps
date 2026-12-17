@@ -17,7 +17,9 @@
 import { LitElement, html } from 'da-lit';
 import { toProduct, isShowable } from '../content/record.js';
 import { editorBar } from './editor-bar.js';
-import { productScreen, emptyScreen } from './product-screen.js';
+import { productScreen } from './product-screen.js';
+import { guidanceFor } from './guidance.js';
+import { guidancePanel } from './guidance-panel.js';
 import { recordDrawer } from './record-drawer.js';
 import { setupScreen } from './setup-screen.js';
 
@@ -35,7 +37,7 @@ export class KioskPreviewApp extends LitElement {
     _status: { state: true },
     _record: { state: true },
     _product: { state: true },
-    _message: { state: true },
+    _error: { state: true },
     _recordOpen: { state: true },
     _qty: { state: true },
   };
@@ -43,7 +45,6 @@ export class KioskPreviewApp extends LitElement {
   constructor() {
     super();
     this._status = 'connecting';
-    this._message = 'Waiting for the record…';
     this._recordOpen = false;
     this._qty = 1;
   }
@@ -68,6 +69,9 @@ export class KioskPreviewApp extends LitElement {
 
   _subscribe() {
     this._unsubscribe?.();
+    this._record = undefined;
+    this._product = undefined;
+    this._error = undefined;
     this._unsubscribe = this.source?.subscribe({
       onRecord: (record) => this._onRecord(record),
       onError: (error) => this._onError(error),
@@ -78,14 +82,18 @@ export class KioskPreviewApp extends LitElement {
   _onRecord(record) {
     this._record = record;
     this._status = this.source.status;
+    this._error = undefined;
+    if (record.data === null || record.data === undefined) {
+      this._product = undefined;
+      return;
+    }
     const product = toProduct(record.data);
     if (isShowable(product)) this._product = product;
-    else if (!this._product) this._message = 'Give the record a name to see it in the kiosk.';
   }
 
   _onError(error) {
     this._status = 'error';
-    this._message = error.message;
+    this._error = error;
   }
 
   render() {
@@ -111,7 +119,13 @@ export class KioskPreviewApp extends LitElement {
           ? `${context.org}/${context.site} · ${this._status === 'live' ? 'from the editor' : 'previewed'}`
           : '',
       })
-      : emptyScreen(this._message);
+      : guidancePanel(guidanceFor({
+        status: this.source?.status ?? 'connecting',
+        record: this._record,
+        error: this._error,
+        context,
+        origin: window.location.origin,
+      }));
     return html`
       ${bar}
       <main class="stage">${screen}</main>

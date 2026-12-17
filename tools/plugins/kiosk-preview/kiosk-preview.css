@@ -31,10 +31,11 @@
   --live: #3ecf6e;
   --bar-height: 44px;
 
-  /* Around the kiosk: the transparency grid DA Live uses behind images (canvas editor). */
-  --transparency-grid-size: 8px;
-  --transparency-grid-color-a: light-dark(#fff, #3a3a3a);
-  --transparency-grid-color-b: light-dark(#ccc, #505050);
+  /* Around the kiosk: a transparency grid, like DA Live behind images, but larger and quieter
+     so it reads as background rather than texture. */
+  --transparency-grid-size: 32px;
+  --transparency-grid-color-a: light-dark(#f6f6f6, #2b2b2b);
+  --transparency-grid-color-b: light-dark(#ececec, #323232);
 
   /* App chrome (bar, drawer, setup page), light or dark with the system. */
   --chrome-bg: light-dark(#fff, #1e1e1e);
@@ -91,16 +92,6 @@ kiosk-preview-app {
   font-family: 'Hanken Grotesk', system-ui, sans-serif;
   container-type: inline-size;
   scrollbar-width: none;
-}
-
-.kiosk-empty {
-  place-content: center;
-  padding: 10cqi;
-  color: #6b5748;
-  font-size: 3.6cqi;
-  text-align: center;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
 }
 
 .demo-banner {
@@ -293,24 +284,77 @@ kiosk-preview-app {
   font-size: 2cqi;
 }
 
+/* Guidance: what is happening when there is no product to show, and what to do next */
+
+.guidance {
+  width: min(100%, 28rem);
+  padding: 18px 20px;
+  border: 1px solid var(--chrome-line);
+  border-radius: 10px;
+  background: var(--chrome-bg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 10%);
+  font: 400 0.875rem/1.5 'Hanken Grotesk', system-ui, sans-serif;
+  text-wrap: pretty;
+}
+
+.guidance p,
+.guidance ol { margin: 0 0 10px; }
+
+.guidance > :last-child { margin-bottom: 0; }
+
+.guidance-title {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 6px;
+  font: 600 0.9375rem/1.3 'Schibsted Grotesk', system-ui, sans-serif;
+}
+
+.guidance-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--chrome-muted);
+  border-radius: 50%;
+}
+
+.guidance[data-tone='info'] .guidance-dot { background: var(--chrome-muted); }
+
+.guidance[data-tone='warn'] .guidance-dot {
+  border-color: var(--amber);
+  background: var(--amber);
+}
+
+.guidance-steps {
+  padding-left: 1.25rem;
+  color: var(--chrome-muted);
+}
+
+.guidance-steps li + li { margin-top: 4px; }
+
+.guidance-link a {
+  color: var(--chrome-accent);
+  overflow-wrap: anywhere;
+}
+
 /* Setup: the page opened on its own, without a record */
 
 .stage-setup {
   place-items: start center;
   overflow-y: auto;
-  padding: clamp(24px, 6vh, 64px) 20px 48px;
+  padding: clamp(16px, 4vh, 40px) 16px 40px;
   container-type: normal;
 }
 
 .setup {
   width: 100%;
-  max-width: 42rem;
-  padding: clamp(20px, 5vw, 40px);
+  max-width: 40rem;
+  padding: clamp(18px, 4vw, 28px);
   border: 1px solid var(--chrome-line);
   border-radius: 12px;
   background: var(--chrome-bg);
   box-shadow: 0 8px 32px rgb(0 0 0 / 12%);
-  font: 400 0.9375rem/1.55 'Hanken Grotesk', system-ui, sans-serif;
+  font: 400 0.875rem/1.5 'Hanken Grotesk', system-ui, sans-serif;
   color: var(--chrome-text);
 }
 
@@ -326,14 +370,14 @@ kiosk-preview-app {
 .setup h1 {
   margin: 0 0 12px;
   color: var(--chrome-text);
-  font: 700 clamp(1.75rem, 5vw, 2.5rem)/1.1 'Schibsted Grotesk', system-ui, sans-serif;
+  font: 650 1.375rem/1.2 'Schibsted Grotesk', system-ui, sans-serif;
   letter-spacing: -0.01em;
 }
 
 .setup h2 {
-  margin: 32px 0 8px;
+  margin: 24px 0 6px;
   color: var(--chrome-text);
-  font: 600 1.0625rem/1.3 'Schibsted Grotesk', system-ui, sans-serif;
+  font: 600 0.9375rem/1.3 'Schibsted Grotesk', system-ui, sans-serif;
 }
 
 .setup p,
@@ -341,7 +385,7 @@ kiosk-preview-app {
 
 .setup-lede {
   color: var(--chrome-text);
-  font-size: 1.0625rem;
+  font-size: 0.9375rem;
   text-wrap: pretty;
 }
 

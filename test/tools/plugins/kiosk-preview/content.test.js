@@ -93,7 +93,16 @@ describe('delivery', () => {
     const ctx = { org: 'acme', site: 'kiosk', path: '/a' };
     const ok = async () => ({ ok: true, json: async () => ({ metadata: { schemaName: 'roast' }, data: { name: 'A' } }) });
     assert.deepEqual(await fetchRecord(ctx, ok), { schemaName: 'roast', data: { name: 'A' } });
-    const missing = async () => ({ ok: false, status: 404 });
-    await assert.rejects(fetchRecord(ctx, missing), /404/);
+    const url = 'https://main--kiosk--acme.aem.page/a.json';
+    const fails = (response) => async () => {
+      if (response instanceof Error) throw response;
+      return response;
+    };
+    await assert.rejects(fetchRecord(ctx, fails({ ok: false, status: 404 })), { reason: 'not-found', status: 404, url });
+    await assert.rejects(fetchRecord(ctx, fails({ ok: false, status: 503 })), { reason: 'http', status: 503 });
+    await assert.rejects(fetchRecord(ctx, fails(new TypeError('Failed to fetch'))), { reason: 'blocked', url });
+    const page = { ok: true, json: async () => { throw new SyntaxError('not json'); } };
+    await assert.rejects(fetchRecord(ctx, fails(page)), { reason: 'invalid' });
+    await assert.rejects(fetchRecord(ctx, fails({ ok: true, json: async () => ({ total: 1 }) })), { reason: 'invalid' });
   });
 });

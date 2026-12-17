@@ -78,8 +78,3 @@ export function productScreen({
       <p class="site-pill">${siteLabel} · demo catalogue</p>
     </section>`;
 }
-
-/** Shown before the first record arrives, or when the record has no name yet. */
-export function emptyScreen(message) {
-  return html`<section class="kiosk kiosk-empty" aria-label="Kiosk preview"><p>${message}</p></section>`;
-}

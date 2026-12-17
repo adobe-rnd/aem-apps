@@ -26,7 +26,7 @@ const STATUS = {
   live: { label: 'Live · shows unsaved edits', tone: 'live' },
   fallback: { label: 'Previewed version · this editor sends no live edits', tone: 'warn' },
   standalone: { label: 'Previewed version', tone: 'idle' },
-  error: { label: 'Not available', tone: 'warn' },
+  error: { label: 'Record not loaded', tone: 'warn' },
   unconnected: { label: 'Not connected to an editor', tone: 'idle' },
 };
 

@@ -59,11 +59,40 @@ export function standaloneUrl({ org, site, path }, base) {
 }
 
 /**
+ * Why a record could not be loaded, so the UI can say what to do next.
+ * `reason` is `blocked` (network or CORS), `not-found`, `http` or `invalid`.
+ */
+export class RecordError extends Error {
+  constructor(reason, url, status) {
+    super(`${reason}: ${url}${status ? ` (${status})` : ''}`);
+    this.name = 'RecordError';
+    Object.assign(this, { reason, url, status });
+  }
+}
+
+/**
  * @returns {Promise<{ schemaName: string | null, data: object | null }>}
+ * @throws {RecordError}
  */
 export async function fetchRecord(context, fetchImpl = fetch) {
-  const response = await fetchImpl(recordUrl(context));
-  if (!response.ok) throw new Error(`The record could not be loaded (${response.status}).`);
-  const record = await response.json();
-  return { schemaName: record?.metadata?.schemaName ?? null, data: record?.data ?? null };
+  const url = recordUrl(context);
+  let response;
+  try {
+    response = await fetchImpl(url);
+  } catch {
+    // fetch hides the cause; for a cross-origin read it is almost always CORS.
+    throw new RecordError('blocked', url);
+  }
+  if (response.status === 404) throw new RecordError('not-found', url, 404);
+  if (!response.ok) throw new RecordError('http', url, response.status);
+  let record;
+  try {
+    record = await response.json();
+  } catch {
+    throw new RecordError('invalid', url);
+  }
+  if (!record || typeof record !== 'object' || !('data' in record)) {
+    throw new RecordError('invalid', url);
+  }
+  return { schemaName: record.metadata?.schemaName ?? null, data: record.data ?? null };
 }
