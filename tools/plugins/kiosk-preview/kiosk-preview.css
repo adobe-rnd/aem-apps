@@ -33,7 +33,7 @@
 
   /* Around the kiosk: a transparency grid, like DA Live behind images, but larger and quieter
      so it reads as background rather than texture. */
-  --transparency-grid-size: 32px;
+  --transparency-grid-size: 16px;
   --transparency-grid-color-a: light-dark(#f6f6f6, #2b2b2b);
   --transparency-grid-color-b: light-dark(#ececec, #323232);
 
