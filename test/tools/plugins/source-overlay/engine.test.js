@@ -513,6 +513,14 @@ describe('boxes', () => {
     assert.equal(boxesNow().length, 2);
   });
 
+  it('counts a region as drawn when it has a box to show, even if its kind is hidden', async () => {
+    const { page, host } = await drawn([{ kind: 'a', element: el() }, { kind: 'd', element: el() }]);
+    page.send(page.msg('show', { kinds: [] }));
+    const result = await page.api.scan();
+    assert.deepEqual(result.regions.map((r) => r.drawn), [true, true]);
+    assert.equal(host.shadowRoot.children[1].children.length, 0);
+  });
+
   it('scrolls to a region and flashes its box on focus', async () => {
     const target = el([10, 900, 100, 50]);
     const { page, host } = await drawn([{ kind: 'a', element: el() }, { kind: 'a', element: target }]);

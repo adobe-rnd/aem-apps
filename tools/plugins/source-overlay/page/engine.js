@@ -212,17 +212,19 @@
     const placed = [];
     boxes.replaceChildren(...regions.flatMap((region) => {
       region.drawn = false;
-      if ((shown && !shown.has(region.kind)) || !region.element.isConnected) return [];
+      if (!region.element.isConnected) return [];
       const rect = region.element.getBoundingClientRect();
       const left = Math.max(rect.left + window.scrollX, 0);
       const right = Math.min(rect.right + window.scrollX, maxRight);
       const top = rect.top + window.scrollY;
       if (rect.width <= 0 || rect.height <= 0 || right <= left) return [];
+      // `drawn` says the region has a visible box, whether or not the palette shows its kind.
+      region.drawn = true;
+      if (shown && !shown.has(region.kind)) return [];
       // Labels that start in nearly the same spot stack downwards.
       const near = (p) => Math.abs(p.left - left) < 4 && Math.abs(p.top - top) < 4;
       const stacked = placed.filter(near);
       placed.push({ left, top });
-      region.drawn = true;
       const box = createBox(region, left, top, right - left, rect.height, stacked.length);
       box.dataset.id = region.id;
       return [box];
