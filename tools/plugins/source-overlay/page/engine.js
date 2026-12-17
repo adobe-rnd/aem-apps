@@ -346,6 +346,7 @@
       })),
       notes,
       decisions: ctx.decisions,
+      recorder: recorderState(),
     };
   }
 

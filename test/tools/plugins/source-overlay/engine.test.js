@@ -384,6 +384,7 @@ describe('scan', () => {
     page.api.register(adapter('b', () => []));
     const result = await page.api.scan();
     assert.deepEqual(result.page, { url: PAGE, title: 'Home' });
+    assert.deepEqual(result.recorder, { on: false, entries: 0, dropped: 0 });
     assert.deepEqual(result.kinds.map((k) => [k.id, k.count]), [['a', 2], ['b', 0]]);
   });
 
