@@ -29,6 +29,14 @@ import { createConfigReader } from './da-config.js';
 /** Origins allowed to register this extension. Add your own preview hosts if you embed it. */
 export const EDITOR_ORIGINS = Object.freeze(['https://da.live']);
 
+/** DA Live branch previews (`https://<branch>--da-live--adobe.aem.live`), for testing changes. */
+const EDITOR_BRANCH_ORIGIN = /^https:\/\/[a-z0-9]+--da-live--adobe\.aem\.(live|page)$/;
+
+/** Whether `origin` is an editor this extension trusts. */
+export function isEditorOrigin(origin, origins = EDITOR_ORIGINS) {
+  return origins.includes(origin) || EDITOR_BRANCH_ORIGIN.test(origin);
+}
+
 /** How long to wait for an editor before running standalone. */
 export const HANDSHAKE_TIMEOUT = 5000;
 
@@ -56,7 +64,7 @@ export function toContext(message) {
  *   readConfig: () => Promise<object[]> } | null}
  */
 export function parseHandshake(event, { parent, origins = EDITOR_ORIGINS }) {
-  if (event.source !== parent || !origins.includes(event.origin)) return null;
+  if (event.source !== parent || !isEditorOrigin(event.origin, origins)) return null;
   const message = event.data;
   const [port] = event.ports ?? [];
   if (!isObject(message) || message.ready !== true || !port) return null;

@@ -16,7 +16,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  parseHandshake, toContext, waitForEditor,
+  isEditorOrigin, parseHandshake, toContext, waitForEditor,
 } from '../../../../tools/plugins/kiosk-preview/extension/handshake.js';
 import {
   reportPreviewSupport, subscribeLiveData, toLiveData,
@@ -65,6 +65,18 @@ describe('handshake', () => {
     assert.equal(parseHandshake(readyEvent({ source: {} }).event, { parent }), null);
     assert.equal(parseHandshake(readyEvent({ ports: [] }).event, { parent }), null);
     assert.equal(parseHandshake(readyEvent({ data: { action: 'x' } }).event, { parent }), null);
+  });
+
+  it('trusts da.live and DA Live branch previews, nothing that only looks like them', () => {
+    ['https://da.live', 'https://sclive--da-live--adobe.aem.live', 'https://main--da-live--adobe.aem.page']
+      .forEach((origin) => assert.equal(isEditorOrigin(origin), true, origin));
+    [
+      'http://sclive--da-live--adobe.aem.live',
+      'https://sclive--da-live--evil.aem.live',
+      'https://x.sclive--da-live--adobe.aem.live',
+      'https://sclive--da-live--adobe.aem.live.evil.example',
+      'https://da.live.evil.example',
+    ].forEach((origin) => assert.equal(isEditorOrigin(origin), false, origin));
   });
 
   it('reads the older project/repo names and normalizes the path', () => {

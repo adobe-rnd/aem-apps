@@ -60,7 +60,7 @@ Read them in this order:
 
 | File | Role |
 |---|---|
-| `extension/handshake.js` | **Registration.** The only `window` message listener. Accepts the `ready` message only from `window.parent` on a trusted origin (`EDITOR_ORIGINS`), reads the document context and capabilities, keeps the port and passes the token only into `readConfig`. Resolves `null` after 5 s, or right away when not framed. |
+| `extension/handshake.js` | **Registration.** The only `window` message listener. Accepts the `ready` message only from `window.parent` on a trusted origin (`EDITOR_ORIGINS`, plus DA Live branch previews `https://<branch>--da-live--adobe.aem.live`), reads the document context and capabilities, keeps the port and passes the token only into `readConfig`. Resolves `null` after 5 s, or right away when not framed. |
 | `extension/da-config.js` | **Config.** `createConfigReader` reads the app's `kiosk-preview` sheet from the site config; the only code that uses the token. Rejects with a `ConfigError` `reason`. |
 | `extension/live-data.js` | **Messaging.** `subscribeLiveData` over the port; ignores data for other documents and malformed messages. |
 | `sources.js` | Picks where records come from (editor live data, the previewed record when the editor sends no live data, or the URL when standalone) behind one `subscribe` interface. |
