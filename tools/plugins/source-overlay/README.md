@@ -122,7 +122,7 @@ Without recording, the palette can still box sections, header and footer, Optimi
 
 | Key | Used by | What it does |
 | --- | ------- | ------------ |
-| `editUrl(path)` | all | Returns the edit URL for a document path, or `null`. Without it the overlay reads `editUrlPattern` from the Sidekick config of the project (`https://api.aem.live/{owner}/sites/{repo}/sidekick`, read once, without credentials). For a spreadsheet on `da.live` the link goes to the sheet editor. |
+| `editUrl(path)` | all | Returns the edit URL for a document path, or `null`. When it is missing or returns nothing, the overlay reads `editUrlPattern` from the Sidekick config of the project (`https://api.aem.live/{owner}/sites/{repo}/sidekick`, read once, without credentials). For a spreadsheet on `da.live` the link goes to the sheet editor. |
 | `ajo.tenant`, `ajo.sandbox` | `web-sdk` | With both, AJO boxes link to `https://experience.adobe.com/#/@{tenant}/sname:{sandbox}/journey-optimizer/campaigns/summary/{campaignId}`. With only the tenant they link to the campaigns list ("AJO campaigns"). |
 | `ajo.campaignUrl(proposition)` | `web-sdk` | Returns the link for a campaign (a string, or `null` for none). Replaces the two above. |
 | `ajo.resolveSurface(surface, document, proposition)` | `web-sdk` | Returns an array of elements for an AJO code-based surface. When it returns elements, only those are used. Otherwise the overlay looks for `[data-ajo-surface="#frag"]`, `[data-ajo-surface="<surface>"]` and an element with the id `frag`. |

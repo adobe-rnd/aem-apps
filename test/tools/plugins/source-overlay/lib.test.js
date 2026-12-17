@@ -15,7 +15,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadLib } from './helpers.js';
+import { loadClassic, loadLib } from './helpers.js';
 
 const lib = loadLib();
 const ORIGIN = 'https://main--site--org.aem.page';
@@ -121,6 +121,17 @@ describe('initiator', () => {
     assert.deepEqual(lib.initiator(own, ORIGIN), { block: '', script: '/scripts/scripts.js' });
     const launch = '    at f (https://assets.adobedtm.com/launch-abc.min.js:5:1)';
     assert.deepEqual(lib.initiator(launch, ORIGIN), { block: '', script: 'https://assets.adobedtm.com/launch-abc.min.js' });
+  });
+
+  it('takes the origin of the page when none is given', () => {
+    const inPage = loadClassic('page/lib.js', {
+      window: { location: { origin: ORIGIN } },
+    }).aemSourceOverlayLib;
+    const stack = `    at f (${ORIGIN}/scripts/scripts.js:5:1)\n    at g (https://cdn.example/x.js:1:1)`;
+    assert.deepEqual(inPage.initiator(stack), { block: '', script: '/scripts/scripts.js' });
+    assert.deepEqual(inPage.initiator('    at g (https://cdn.example/x.js:1:1)'), {
+      block: '', script: 'https://cdn.example/x.js',
+    });
   });
 
   it('is empty when nothing is known', () => {

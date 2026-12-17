@@ -39,7 +39,9 @@
       .filter(Boolean);
   }
 
-  function initiator(stack, pageOrigin) {
+  // Script URLs on the page's own origin are kept as paths. In the browser that origin is
+  // the default; elsewhere (tests) pass it in.
+  function initiator(stack, pageOrigin = (window.location || {}).origin) {
     const frames = frameUrls(stack);
     const blockFrame = frames.find((u) => /\/blocks\/[^/]+\/[^/]+\.js$/.test(u.pathname));
     const block = blockFrame ? blockFrame.pathname.match(/\/blocks\/([^/]+)\/[^/]+\.js$/)[1] : '';

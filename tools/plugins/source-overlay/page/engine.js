@@ -136,7 +136,8 @@
   }
 
   async function editUrl(path) {
-    if (typeof config.editUrl === 'function') return config.editUrl(path) || null;
+    const own = typeof config.editUrl === 'function' ? await config.editUrl(path) : null;
+    if (own) return own;
     const context = panel ? panel.context : {};
     const pattern = await sidekickPattern(context);
     if (!pattern) return null;

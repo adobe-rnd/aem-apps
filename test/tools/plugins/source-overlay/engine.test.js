@@ -700,14 +700,16 @@ describe('links to the editor', () => {
     assert.equal(await ctx.editUrl('/data/offers.json'), 'https://cms.example/main/data/offers');
   });
 
-  it('prefers the editUrl of the site config', async () => {
+  it('prefers the editUrl of the site config, and falls back when it has no answer', async () => {
     const fetch = sidekick({ editUrlPattern: 'https://da.live/edit#/{{org}}/{{site}}{{pathname}}' });
     const { page, ctx } = await withFetch(fetch);
     page.api.configure({ editUrl: (path) => `https://cms.example${path}` });
     assert.equal(await ctx.editUrl('/a'), 'https://cms.example/a');
-    page.api.configure({ editUrl: () => undefined });
-    assert.equal(await ctx.editUrl('/a'), null);
     assert.equal(fetch.mock.callCount(), 0);
+    page.api.configure({ editUrl: (path) => (path === '/b' ? 'https://cms.example/b' : null) });
+    assert.equal(await ctx.editUrl('/b'), 'https://cms.example/b');
+    assert.equal(await ctx.editUrl('/a'), 'https://da.live/edit#/org/site/a');
+    assert.equal(fetch.mock.callCount(), 1);
   });
 
   it('is null when the config cannot be read or has no pattern', async () => {
