@@ -28,6 +28,7 @@ const KEY = 'aem-source-overlay';
 const PAGE_PATH = '/tools/plugins/source-overlay/page/';
 const DEFAULT_ORIGINS = [/^https:\/\/main--aem-apps--adobe-rnd\.aem\.(page|live)$/];
 const RECORDER_WAIT_MS = 3000;
+const RECORDING_MAX_AGE_MS = 60 * 60 * 1000;
 
 function readSession() {
   try {
@@ -116,7 +117,9 @@ export default async function sourceOverlay(options = {}) {
   });
 
   const saved = readSession();
-  if (saved && saved.record && trusted(saved.origin)) {
+  // A flag that nobody renewed for an hour is stale; one without `since` is too.
+  const fresh = saved && Date.now() - saved.since <= RECORDING_MAX_AGE_MS;
+  if (saved && saved.record && fresh && trusted(saved.origin)) {
     const recorder = injectScript(`${saved.origin}${PAGE_PATH}recorder.js`).catch(() => {});
     await withTimeout(recorder, RECORDER_WAIT_MS);
   }

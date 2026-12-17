@@ -91,7 +91,7 @@ function setupPage(options = {}) {
   };
   // The engine reads window.location.href; keep `location` a plain object.
   loadClassic('page/engine.js', globals);
-  const panelWindow = { postMessage: mock.fn() };
+  const panelWindow = { postMessage: mock.fn(), parent: win };
   const messages = () => panelWindow.postMessage.mock.calls.map((c) => c.arguments[0]);
   return {
     api: win.aemSourceOverlay,
@@ -632,6 +632,39 @@ describe('boxes', () => {
     assert.equal(page.ofType('navigated').length, 1);
   });
 
+  it('disconnects instead of drawing when the palette window is gone', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const page = setupPage();
+    await page.api.ready;
+    page.api.register(adapter('a', () => [{ kind: 'a', element: el() }]));
+    page.connect();
+    await page.api.scan();
+    const [host] = page.documentElement.children;
+    const mutations = FakeObserver.instances.find((o) => o.target === page.documentElement);
+    page.panelWindow.parent = null; // an iframe that was removed
+    mutations.callback([{ type: 'attributes', addedNodes: [], removedNodes: [] }]);
+    t.mock.timers.tick(300);
+    assert.equal(host.removed, true);
+    assert.equal(mutations.disconnected, true);
+    page.win.location.href = 'https://main--site--org.aem.page/en/other';
+    assert.equal(page.ofType('navigated').length, 0);
+  });
+
+  it('disconnects when the palette window is closed', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const page = setupPage();
+    await page.api.ready;
+    page.api.register(adapter('a', () => [{ kind: 'a', element: el() }]));
+    page.connect();
+    await page.api.scan();
+    const [host] = page.documentElement.children;
+    const mutations = FakeObserver.instances.find((o) => o.target === page.documentElement);
+    page.panelWindow.closed = true;
+    mutations.callback([{ type: 'attributes', addedNodes: [], removedNodes: [] }]);
+    t.mock.timers.tick(300);
+    assert.equal(host.removed, true);
+  });
+
   it('does not treat a hash change as a navigation', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const page = setupPage();
@@ -808,8 +841,38 @@ describe('recording', () => {
     await page.api.ready;
     page.connect();
     page.send(page.msg('record', { on: true }));
-    assert.deepEqual(JSON.parse(page.store['aem-source-overlay']), { record: true, origin: PANEL_ORIGIN });
+    const saved = JSON.parse(page.store['aem-source-overlay']);
+    assert.deepEqual({ ...saved, since: 0 }, { record: true, origin: PANEL_ORIGIN, since: 0 });
+    assert.ok(Math.abs(saved.since - Date.now()) < 5000);
     assert.equal(page.reload.mock.callCount(), 1);
+  });
+
+  it('renews the flag with a new time when a palette connects to a recording page', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 5000 });
+    const page = setupPage();
+    await page.api.ready;
+    page.win.__aemSourceOverlayLog = { entries: [] };
+    page.connect();
+    assert.deepEqual(JSON.parse(page.store['aem-source-overlay']), { record: true, origin: PANEL_ORIGIN, since: 5000 });
+    t.mock.timers.tick(60000);
+    page.send(page.msg('scan'));
+    page.connect();
+    assert.equal(JSON.parse(page.store['aem-source-overlay']).since, 65000);
+    assert.equal(page.reload.mock.callCount(), 0);
+  });
+
+  it('writes no flag when the recorder is off, and connects even if the storage refuses', async () => {
+    const page = setupPage();
+    await page.api.ready;
+    page.connect();
+    assert.equal('aem-source-overlay' in page.store, false);
+    const refusing = setupPage({
+      globals: { sessionStorage: { setItem() { throw new Error('denied'); } } },
+    });
+    await refusing.api.ready;
+    refusing.win.__aemSourceOverlayLog = { entries: [] };
+    refusing.connect();
+    assert.equal(refusing.ofType('ready').length, 1);
   });
 
   it('turns it off and reloads', async () => {

@@ -72,7 +72,7 @@ describe('loader', () => {
   beforeEach(() => setupPage());
 
   describe('recording', () => {
-    const saved = (origin) => JSON.stringify({ record: true, origin });
+    const saved = (origin, since = Date.now()) => JSON.stringify({ record: true, origin, since });
 
     it('does nothing and resolves at once when not recording', async () => {
       await sourceOverlay();
@@ -92,8 +92,21 @@ describe('loader', () => {
       assert.deepEqual(injected, []);
     });
 
+    it('ignores a flag older than an hour or without a time', async () => {
+      const hour = 60 * 60 * 1000;
+      setupPage({ session: saved(PANEL, Date.now() - hour - 1000) });
+      await sourceOverlay();
+      assert.deepEqual(injected, []);
+      setupPage({ session: JSON.stringify({ record: true, origin: PANEL }) });
+      await sourceOverlay();
+      assert.deepEqual(injected, []);
+      setupPage({ session: saved(PANEL, Date.now() - hour + 60000) });
+      await sourceOverlay();
+      assert.equal(injected.length, 1);
+    });
+
     it('does not load it when record is off', async () => {
-      setupPage({ session: JSON.stringify({ record: false, origin: PANEL }) });
+      setupPage({ session: JSON.stringify({ record: false, origin: PANEL, since: Date.now() }) });
       await sourceOverlay();
       assert.deepEqual(injected, []);
     });

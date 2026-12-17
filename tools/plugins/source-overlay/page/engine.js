@@ -379,8 +379,24 @@
     return () => observer.disconnect();
   }
 
+  function disconnect() {
+    if (stopWatching) stopWatching();
+    stopWatching = null;
+    removeLayer();
+    regions = [];
+    scannedPage = '';
+    shown = null;
+    paletteHidden = false;
+    panel = null;
+  }
+
   function refresh() {
     if (!panel) return;
+    // A palette that was closed leaves no bye behind.
+    if (!panel.win || panel.win.closed || !panel.win.parent) {
+      disconnect();
+      return;
+    }
     if (scannedPage && pageKey() !== scannedPage) {
       scannedPage = '';
       regions = [];
@@ -439,15 +455,10 @@
 
   // ---- the connection to the palette ----
 
-  function disconnect() {
-    if (stopWatching) stopWatching();
-    stopWatching = null;
-    removeLayer();
-    regions = [];
-    scannedPage = '';
-    shown = null;
-    paletteHidden = false;
-    panel = null;
+  // `since` lets the loader ignore a flag that nobody renewed for an hour.
+  function saveRecording() {
+    const flag = { record: true, origin: panel.origin, since: Date.now() };
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(flag));
   }
 
   function connect(win, origin, context) {
@@ -463,13 +474,21 @@
         stopPalette();
       };
     }
+    // A palette that is open keeps the recording of this tab alive.
+    if (recorderState().on) {
+      try {
+        saveRecording();
+      } catch (e) {
+        // The recording goes on for this page; only its renewal failed.
+      }
+    }
     post('ready', { version: api.version, kinds: kindList(), recorder: recorderState() });
   }
 
   function setRecording(on) {
     try {
       if (on) {
-        sessionStorage.setItem(SESSION_KEY, JSON.stringify({ record: true, origin: panel.origin }));
+        saveRecording();
       } else {
         sessionStorage.removeItem(SESSION_KEY);
       }
