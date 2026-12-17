@@ -68,7 +68,7 @@ Add this to `plugins` in the site's Sidekick config (see [Extending the Sidekick
 }
 ```
 
-Use `main--aem-apps--adobe-rnd.aem.page` in the URL once the plugin is on `main`.
+Use `main--aem-apps--adobe-rnd.aem.page` in the URL once the plugin is on `main`. Until then the loader has to trust the branch: pass `origins: [/^https:\/\/(main|source-overlay)--aem-apps--adobe-rnd\.aem\.(page|live)$/]` in step 2.
 
 ### 2. Copy the loader into the site and call it before `loadPage()`
 
