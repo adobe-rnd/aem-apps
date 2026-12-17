@@ -1,0 +1,119 @@
+/*
+ * Copyright 2026 Adobe Systems Incorporated
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+// Copy this file into your site's code (for example scripts/source-overlay.js) and call it
+// before loadPage():
+//
+//   import sourceOverlay from './source-overlay.js';
+//   sourceOverlay({ adapters: [], config: {} }).then(loadPage, loadPage);
+//
+// For visitors it does one sessionStorage read and adds one message listener. Scripts
+// are only loaded from `origins`, from a fixed path, and only after a message from the
+// Sources palette or after someone turned on recording in this tab.
+
+const NS = 'aem-source-overlay';
+const KEY = 'aem-source-overlay';
+const PAGE_PATH = '/tools/plugins/source-overlay/page/';
+const DEFAULT_ORIGINS = [/^https:\/\/[a-z0-9-]+--aem-apps--adobe-rnd\.aem\.(page|live)$/];
+const RECORDER_WAIT_MS = 3000;
+
+function readSession() {
+  try {
+    return JSON.parse(sessionStorage.getItem(KEY));
+  } catch (e) {
+    return null;
+  }
+}
+
+function injectScript(src) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = src;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error(`Could not load ${src}`));
+    document.head.append(script);
+  });
+}
+
+function withTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((resolve) => { timer = setTimeout(resolve, ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+async function loadAdapter(api, url, failures) {
+  try {
+    const module = await import(url);
+    if (typeof module.default === 'function') await module.default(api);
+  } catch (e) {
+    failures.push(`Could not load the site adapter ${url}: ${e.message}`);
+  }
+}
+
+export default async function sourceOverlay(options = {}) {
+  const { origins = DEFAULT_ORIGINS, adapters = [], config = {} } = options;
+  const trusted = (origin) => typeof origin === 'string' && origins.some((re) => re.test(origin));
+  let engine = null;
+
+  function loadEngine(origin) {
+    if (engine && engine.origin !== origin) {
+      throw new Error(`This page loaded the Source overlay from ${engine.origin}. Reload it to use this version.`);
+    }
+    if (!engine) {
+      const promise = (async () => {
+        await injectScript(`${origin}${PAGE_PATH}engine.js`);
+        const api = window.aemSourceOverlay;
+        await api.ready;
+        api.configure(config);
+        const failures = [];
+        await Promise.all(adapters.map((url) => loadAdapter(api, url, failures)));
+        if (failures.length) {
+          api.register({
+            id: 'loader',
+            kinds: {},
+            order: 0,
+            collect: (ctx) => { failures.forEach((text) => ctx.note(text)); return []; },
+          });
+        }
+        return api;
+      })();
+      // A failed load is tried again on the next hello.
+      promise.catch(() => { engine = null; });
+      engine = { origin, promise };
+    }
+    return engine.promise;
+  }
+
+  window.addEventListener('message', async (event) => {
+    const message = event.data;
+    if (!message || message.ns !== NS || message.v !== 1 || message.type !== 'hello') return;
+    if (!trusted(event.origin)) return;
+    try {
+      const api = await loadEngine(event.origin);
+      api.connect(event.source, event.origin, message.context);
+    } catch (e) {
+      const { message: text } = e;
+      event.source.postMessage({
+        ns: NS, v: 1, type: 'error', message: text,
+      }, event.origin);
+    }
+  });
+
+  const saved = readSession();
+  if (saved && saved.record && trusted(saved.origin)) {
+    const recorder = injectScript(`${saved.origin}${PAGE_PATH}recorder.js`).catch(() => {});
+    await withTimeout(recorder, RECORDER_WAIT_MS);
+  }
+}
