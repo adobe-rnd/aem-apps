@@ -17,6 +17,7 @@ A collection of Adobe owned apps & plugins for Experience Workspace & Document A
 | **FindReplace Pro** |https://da.live/app/adobe-rnd/aem-apps/tools/apps/findreplace-pro/findreplace-pro | [FindReplace Pro](tools/apps/findreplace-pro/README.md) | Search site content, bulk-replace matches with version backups, and preview, publish, or unpublish selected files | App |
 | **Workfront (PoC)** |https://main--aem-apps--adobe-rnd.aem.page/tools/apps/workfront/workfront.html | [Workfront](tools/apps/workfront/README.md) | Link pages to Workfront tasks and prepare task briefs for chat; tenant configuration required | Plugin |
 | **Schema Editor** |https://da.live/app/adobe-rnd/aem-apps/tools/apps/schema-editor/schema-editor | [Schema Editor](tools/apps/schema-editor/README.md) | Build Structured Content schemas visually, with preview and the DA chat assistant | App |
+| **Source overlay** |https://main--aem-apps--adobe-rnd.aem.page/tools/plugins/source-overlay/source-overlay.html | [`tools/plugins/source-overlay`](tools/plugins/source-overlay/README.md) | Draws boxes over the page, one colour per source: page content, fragments, spreadsheets, APIs, Target, Journey Optimizer, Optimizely and page code | Sidekick plugin |
 
 ## Developing
 
