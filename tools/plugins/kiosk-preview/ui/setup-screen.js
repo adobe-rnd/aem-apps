@@ -37,7 +37,7 @@ export function setupScreen({ appUrl, params }) {
   const row = [
     ['title', 'Kiosk preview'],
     ['path', appUrl],
-    ['experience', 'sc-preview'],
+    ['experience', 'sc-live-preview'],
   ];
   return html`
     <section class="setup" aria-labelledby="setup-title">
