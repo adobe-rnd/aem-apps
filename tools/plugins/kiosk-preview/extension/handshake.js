@@ -20,9 +20,11 @@
  * MessagePort as its transfer. Everything after that travels over the port. This module is the
  * only place that listens to `window` messages, and the only place that decides who to trust.
  *
- * The handshake also carries the user's IMS token. This app reads public content only, so the
- * token is dropped here and never reaches the rest of the app.
+ * The handshake also carries the user's IMS token. The app needs it for one thing: reading its
+ * own sheet from the site config. The token goes straight into that reader (`readConfig`) and
+ * never reaches the rest of the app. Content itself is read without it.
  */
+import { createConfigReader } from './da-config.js';
 
 /** Origins allowed to register this extension. Add your own preview hosts if you embed it. */
 export const EDITOR_ORIGINS = Object.freeze(['https://da.live']);
@@ -50,7 +52,8 @@ export function toContext(message) {
  * Validates one `message` event as an editor handshake.
  * @param {MessageEvent} event
  * @param {{ parent: Window, origins?: readonly string[] }} opts
- * @returns {{ origin: string, port: MessagePort, context: object, capabilities: object } | null}
+ * @returns {{ origin: string, port: MessagePort, context: object, capabilities: object,
+ *   readConfig: () => Promise<object[]> } | null}
  */
 export function parseHandshake(event, { parent, origins = EDITOR_ORIGINS }) {
   if (event.source !== parent || !origins.includes(event.origin)) return null;
@@ -63,8 +66,13 @@ export function parseHandshake(event, { parent, origins = EDITOR_ORIGINS }) {
     return null;
   }
   const capabilities = isObject(message.capabilities) ? { ...message.capabilities } : {};
+  const token = typeof message.token === 'string' ? message.token : undefined;
   return {
-    origin: event.origin, port, context, capabilities,
+    origin: event.origin,
+    port,
+    context,
+    capabilities,
+    readConfig: createConfigReader(context, token),
   };
 }
 

@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-/* eslint-disable import/no-unresolved, import/prefer-default-export, no-underscore-dangle */
+/* eslint-disable import/no-unresolved, no-underscore-dangle */
 /**
  * What the page tells the author when it can't show a product yet: what is happening, and what
  * to do next. Pure, so every state is testable; `guidance-panel.js` renders it.
@@ -129,4 +129,40 @@ export function guidanceFor({
       'Not a roast? The kiosk shows roasts and stories only. Use JSON Preview in the editor to see the data it sends.',
     ],
   };
+}
+
+const BUILT_IN = 'Built-in page';
+
+/**
+ * A one-line note in the bar on where the pages come from, or null when the site config chose
+ * them without issues.
+ * @param {object} state
+ * @param {{ state: 'loading' | 'ready' | 'error', error?: { reason: string, status?: number },
+ *   match?: 'schema' | 'any' | 'none', unknown?: string[] }} state.config
+ * @param {string} [state.schemaName]
+ * @returns {{ tone: 'wait' | 'idle' | 'info' | 'warn', text: string } | null}
+ */
+export function configNoteFor({ config, schemaName }) {
+  if (!config || config.state === 'loading') return { tone: 'wait', text: 'Reading site config…' };
+  if (config.state === 'error') {
+    switch (config.error?.reason) {
+      case 'no-token':
+        return { tone: 'idle', text: `${BUILT_IN} · open it from the editor to use the site's pages` };
+      case 'denied':
+        return { tone: 'warn', text: `${BUILT_IN} · no access to the site config` };
+      case 'no-config':
+      case 'no-sheet':
+        return { tone: 'info', text: `${BUILT_IN} · add a kiosk-preview sheet to the site config` };
+      default:
+        return { tone: 'warn', text: `${BUILT_IN} · site config not read` };
+    }
+  }
+  if (config.match === 'none') {
+    const rows = schemaName ? `${schemaName} or * rows` : '* rows';
+    return { tone: 'info', text: `${BUILT_IN} · the kiosk-preview sheet has no ${rows}` };
+  }
+  if (config.unknown?.length) {
+    return { tone: 'warn', text: `Skipped unknown pages: ${config.unknown.join(', ')}` };
+  }
+  return null;
 }

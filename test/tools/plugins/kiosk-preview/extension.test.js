@@ -48,13 +48,15 @@ const nextMessage = (port) => new Promise((resolve) => {
 });
 
 describe('handshake', () => {
-  it('accepts a ready message from the trusted parent and drops the token', () => {
+  it('accepts a ready message from the trusted parent and keeps the token out of reach', () => {
     const { event, port1, port2 } = readyEvent();
     const editor = parseHandshake(event, { parent });
     assert.deepEqual(editor.context, context);
     assert.equal(editor.capabilities.liveData, 1);
     assert.equal(editor.port, port2);
     assert.equal(JSON.stringify(editor).includes('secret'), false);
+    assert.equal(Object.values(editor).includes('secret'), false);
+    assert.equal(typeof editor.readConfig, 'function');
     port1.close();
   });
 

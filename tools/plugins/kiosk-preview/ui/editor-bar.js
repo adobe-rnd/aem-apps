@@ -17,7 +17,8 @@
 import { html, nothing } from 'da-lit';
 
 /**
- * The thin bar above the kiosk: where the content comes from, and the preview's own tools.
+ * The thin bar above the screen: where the content comes from, which page shows it, and the
+ * preview's own tools.
  * Its look is the app's choice; the editor only provides the pane it sits in.
  */
 
@@ -30,18 +31,37 @@ const STATUS = {
   unconnected: { label: 'Not connected to an editor', tone: 'idle' },
 };
 
+/** One button per page, pressed for the one on screen. Hidden with a single page. */
+function pagePicker(pages, selected, onPage) {
+  if (!pages || pages.length < 2) return nothing;
+  return html`
+    <div class="page-picker" role="group" aria-label="Page">
+      ${pages.map(({ page, label, device }) => html`
+        <button type="button" class="page-option" aria-pressed=${String(page === selected)}
+          title=${`${label} · ${device}`} @click=${() => onPage(page)}>${label}</button>`)}
+    </div>`;
+}
+
 /**
  * @param {object} opts
  * @param {keyof STATUS} opts.status
  * @param {string} [opts.openUrl] the standalone kiosk for this record
+ * @param {{ page: string, label: string, device: string }[]} [opts.pages]
+ * @param {string} [opts.page] the page on screen
+ * @param {(page: string) => void} [opts.onPage]
+ * @param {{ tone: string, text: string } | null} [opts.note] where the pages come from
  */
-export function editorBar({ status, openUrl }) {
+export function editorBar({
+  status, openUrl, pages, page, onPage, note,
+}) {
   const { label, tone } = STATUS[status] ?? STATUS.connecting;
   return html`
     <header class="editor-bar">
       <p class="status" data-tone=${tone} role="status">
         <span class="dot" aria-hidden="true"></span>${label}
       </p>
+      ${pagePicker(pages, page, onPage)}
+      ${note ? html`<p class="config-note" data-tone=${note.tone} title=${note.text}>${note.text}</p>` : nothing}
       <div class="tools">
         ${openUrl ? html`<a class="bar-action" href=${openUrl} target="_blank" rel="noopener">Open kiosk ↗</a>` : nothing}
       </div>
