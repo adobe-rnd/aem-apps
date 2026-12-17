@@ -76,12 +76,13 @@ The UI never touches `postMessage`, and the extension code never touches the DOM
 
 | Direction | Message |
 |---|---|
-| host → app (window) | `{ ready: true, context: { org, site, path, … }, capabilities: { liveData: 1 }, token }` with a `MessagePort` |
+| host → app (window) | `{ ready: true, context: { org, site, path, … }, capabilities: { liveData: 1, previewSupport: 1 }, token }` with a `MessagePort` |
 | app → host (port) | `{ action: 'subscribeLiveData' }` |
 | host → app (port) | `{ action: 'liveData', path, json }`, now and after every change (debounced) |
 | app → host (port) | `{ action: 'unsubscribeLiveData' }` |
+| app → host (port) | `{ action: 'previewSupport', schemaName, supported }`, once per schema, when the editor offers `previewSupport` |
 
-`data` is the edited draft without its metadata, or `null` while no document is loaded. The [DA SDK](https://da.live/nx/utils/sdk.js) wraps the same messages as `actions.subscribeLiveData`; this app speaks them directly to validate the sender itself and to run without an editor. The editor side is documented in da-live's `blocks/form/docs/live-preview.md`.
+`data` is the edited draft without its metadata, or `null` while no document is loaded. The [DA SDK](https://da.live/nx/utils/sdk.js) wraps the same messages as `actions.subscribeLiveData`; this app speaks them directly to validate the sender itself and to run without an editor. `previewSupport` lets several preview apps share one site: the editor loads each app in a hidden frame, and offers in its Preview menu only the apps that answer `supported: true` for the document's schema. This app answers yes when its `kiosk-preview` sheet has pages for the schema or a `*` row, and when it has no sheet. The editor side is documented in da-live's `blocks/form/docs/live-preview.md`.
 
 ## Behaviour worth copying
 

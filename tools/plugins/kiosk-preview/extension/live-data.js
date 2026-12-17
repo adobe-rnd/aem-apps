@@ -19,6 +19,7 @@
  *   extension → host   { action: 'subscribeLiveData' }
  *   host → extension   { action: 'liveData', path, json }   (now, then on each change)
  *   extension → host   { action: 'unsubscribeLiveData' }
+ *   extension → host   { action: 'previewSupport', schemaName, supported }
  *
  * `json` is the edited document, `{ metadata, data }` with unsaved edits included: the same
  * shape as the published `.json`, so one mapping serves both. It is null while no document is
@@ -68,4 +69,22 @@ export function subscribeLiveData(editor, onData) {
       // The editor may already have closed the port.
     }
   };
+}
+
+/** True when the editor asks preview apps which schemas they show. */
+export const supportsPreviewSupport = (editor) => editor?.capabilities?.previewSupport === 1;
+
+/**
+ * Tells the editor whether this app shows documents of `schemaName`, so it offers the app only
+ * for those. Editors without `previewSupport` don't ask.
+ * @param {{ port: MessagePort, capabilities: object }} editor
+ * @param {{ schemaName: string, supported: boolean }} answer
+ */
+export function reportPreviewSupport(editor, { schemaName, supported }) {
+  if (!supportsPreviewSupport(editor) || !schemaName) return;
+  try {
+    editor.port.postMessage({ action: 'previewSupport', schemaName, supported: !!supported });
+  } catch {
+    // The editor may already have closed the port.
+  }
 }

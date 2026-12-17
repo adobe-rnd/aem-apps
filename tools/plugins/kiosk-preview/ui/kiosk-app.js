@@ -21,7 +21,9 @@ import { productScreen } from './product-screen.js';
 import { menuBoard } from './menu-board.js';
 import { mobileCard } from './mobile-card.js';
 import { deviceFrame } from './device-frame.js';
-import { BUILT_IN_PAGES, pagesFor, toPage } from '../content/config.js';
+import {
+  BUILT_IN_PAGES, pagesFor, supportsSchema, toPage,
+} from '../content/config.js';
 import { guidanceFor, configNoteFor } from './guidance.js';
 import { guidancePanel } from './guidance-panel.js';
 import { setupScreen } from './setup-screen.js';
@@ -89,6 +91,7 @@ export class KioskPreviewApp extends LitElement {
     this._status = 'connecting';
     this._qty = 1;
     this._choices = {};
+    this._reported = new Set();
   }
 
   // Light DOM, so the page stylesheet styles it.
@@ -107,10 +110,21 @@ export class KioskPreviewApp extends LitElement {
 
   updated(changed) {
     if (changed.has('source') && this.isConnected) this._subscribe();
+    if (changed.has('_record') || changed.has('_config')) this._reportSupport();
+  }
+
+  /** Tells the editor, once per schema, whether this app shows the record's schema. */
+  _reportSupport() {
+    const schemaName = this._record?.metadata?.schemaName;
+    const supported = supportsSchema(this._config, schemaName);
+    if (!schemaName || supported === undefined || this._reported.has(schemaName)) return;
+    this._reported.add(schemaName);
+    this.source?.reportSupport?.({ schemaName, supported });
   }
 
   _subscribe() {
     this._unsubscribe?.();
+    this._reported = new Set();
     this._record = undefined;
     this._product = undefined;
     this._error = undefined;

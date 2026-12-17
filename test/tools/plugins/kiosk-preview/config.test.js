@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import {
   ConfigError, createConfigReader, sheetRows,
 } from '../../../../tools/plugins/kiosk-preview/extension/da-config.js';
-import { pagesFor, toPage } from '../../../../tools/plugins/kiosk-preview/content/config.js';
+import { pagesFor, supportsSchema, toPage } from '../../../../tools/plugins/kiosk-preview/content/config.js';
 import { configNoteFor } from '../../../../tools/plugins/kiosk-preview/ui/guidance.js';
 
 const context = { org: 'acme', site: 'kiosk' };
@@ -114,5 +114,25 @@ describe('kiosk preview pages', () => {
     assert.match(configNoteFor({ config: { state: 'ready', match: 'none' }, schemaName: 'story' }).text, /story or \*/);
     assert.match(configNoteFor({ config: { state: 'ready', match: 'schema', unknown: ['poster'] } }).text, /poster/);
     assert.equal(configNoteFor({ config: { state: 'ready', match: 'schema', unknown: [] } }), null);
+  });
+});
+
+describe('supportsSchema', () => {
+  const sheet = [
+    { schema: 'roast', page: 'product' },
+    { schema: 'menu', page: 'menu' },
+  ];
+
+  it('shows the schemas the sheet has pages for', () => {
+    const config = { state: 'ready', rows: sheet };
+    assert.equal(supportsSchema(config, 'roast'), true);
+    assert.equal(supportsSchema(config, 'adventure'), false);
+    assert.equal(supportsSchema({ state: 'ready', rows: [...sheet, { schema: '*', page: 'product' }] }, 'adventure'), true);
+  });
+
+  it('shows any schema without a sheet, and waits while the sheet loads', () => {
+    assert.equal(supportsSchema({ state: 'error', error: new Error('404') }, 'adventure'), true);
+    assert.equal(supportsSchema({ state: 'loading' }, 'roast'), undefined);
+    assert.equal(supportsSchema(undefined, 'roast'), undefined);
   });
 });

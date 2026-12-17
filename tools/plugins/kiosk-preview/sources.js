@@ -28,7 +28,7 @@
  * - editor, no liveData:  the previewed record, once (status `fallback`)
  * - standalone:           the previewed record from the URL params, once (status `standalone`)
  */
-import { subscribeLiveData, supportsLiveData } from './extension/live-data.js';
+import { reportPreviewSupport, subscribeLiveData, supportsLiveData } from './extension/live-data.js';
 import { fetchRecord, standaloneUrl } from './content/delivery.js';
 import { ConfigError } from './extension/da-config.js';
 
@@ -52,6 +52,7 @@ export function createEditorSource(editor, appUrl) {
     context,
     openUrl: standaloneUrl(context, appUrl),
     readConfig: editor.readConfig ?? noConfig,
+    reportSupport: (answer) => reportPreviewSupport(editor, answer),
     subscribe: live
       ? ({ onRecord }) => subscribeLiveData(editor, onRecord)
       : fetchOnce(context),
