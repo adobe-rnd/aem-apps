@@ -388,6 +388,13 @@ describe('scan', () => {
     assert.deepEqual(result.kinds.map((k) => [k.id, k.count]), [['a', 2], ['b', 0]]);
   });
 
+  it('gives the palette the page URL without query and fragment', async () => {
+    const page = await ready();
+    page.win.location.href = `${PAGE}?token=abc#top`;
+    const result = await page.api.scan();
+    assert.deepEqual(result.page, { url: PAGE, title: 'Home' });
+  });
+
   it('answers a scan message with a result and ignores a scan that a newer one replaced', async () => {
     const page = await ready();
     let release;

@@ -37,6 +37,12 @@
     return (urlOrigin === origin ? '' : host) + pathname;
   }
 
+  // The palette gets no query strings or fragments: they can carry tokens and ids.
+  function withoutQuery(url) {
+    const { origin, pathname } = new URL(url);
+    return origin + pathname;
+  }
+
   // block -> kind -> request (by method and URL) -> { method, url, status, count }
   function groupByBlock(ctx) {
     const blocks = new Map();
@@ -90,7 +96,7 @@
         ? `${KINDS[kind].label} ${first}`
         : `${requests.length} ${PLURALS[kind]}: ${first}…`,
       details: requests.map((r) => [
-        `${r.method} ${r.url}`, r.status ? r.status : 'failed', r.count > 1 ? `${r.count}×` : '',
+        `${r.method} ${withoutQuery(r.url)}`, r.status ? r.status : 'failed', r.count > 1 ? `${r.count}×` : '',
       ].filter(Boolean).join(' · ')),
     };
   }

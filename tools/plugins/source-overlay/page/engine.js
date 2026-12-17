@@ -341,7 +341,8 @@
     scannedPage = pageKey();
     draw();
     return {
-      page: { url: window.location.href, title: document.title },
+      // no query or fragment: they can carry tokens and ids
+      page: { url: window.location.href.replace(/[?#].*$/, ''), title: document.title },
       kinds: kindList().map((kind) => ({
         ...kind, count: accepted.filter((region) => region.kind === kind.id).length,
       })),

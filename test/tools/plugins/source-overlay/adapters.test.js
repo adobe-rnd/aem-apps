@@ -374,7 +374,7 @@ describe('requests adapter', () => {
     assert.deepEqual(regions[0].details, [`GET ${ORIGIN}/data/offers.json · 200 · 2×`]);
     assert.deepEqual(regions[0].links, [{ label: 'Edit', href: 'https://da.live/edit#/org/site/data/offers.json' }]);
     assert.deepEqual(regions[2].details, [
-      'GET https://api.example.com/prices?id=1 · failed',
+      'GET https://api.example.com/prices · failed',
       'POST https://api.example.com/rates · 200',
     ]);
     assert.deepEqual(regions[2].links, []);
