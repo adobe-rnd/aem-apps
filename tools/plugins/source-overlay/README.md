@@ -1,8 +1,8 @@
 # Source overlay
 
-A Sidekick palette that draws see-through boxes over the page, one colour per source of what you see: authored page content, fragments, spreadsheets and JSON files, APIs, Adobe Target, Adobe Journey Optimizer (AJO), Optimizely, and elements that page code added. Click a box label (or an entry in the palette) to see where it comes from, with a link to edit the source.
+A Sidekick palette. Draws a box over each part of the page and colours it by where it came from: the page's own content, a fragment, a spreadsheet or JSON file, an API, Target, AJO, Optimizely, or page code. Click a box label (or an entry in the palette) to see where it comes from, with a link to edit the source.
 
-It works on any Edge Delivery site. The site adds one small file, the loader. Nothing else is installed besides the AEM Sidekick.
+It works on any Edge Delivery site. The site copies in one file, `loader.js`. You need the AEM Sidekick.
 
 ## What the colours mean
 
@@ -13,7 +13,7 @@ It works on any Edge Delivery site. The site adds one small file, the loader. No
 | Spreadsheet | `#0aa2a2` | The block that loaded a spreadsheet (`.json`) of the site |
 | JSON file | `#57606a` | The block that loaded a `.json` file from the code folders |
 | API | `#e36209` | The block that called another service |
-| Target | `#bf3989` | Elements a Target activity changed |
+| Target | `#bf3989` | Elements a Target activity changed (not the click metrics of an activity) |
 | Journey Optimizer | `#cf222e` | Elements an AJO campaign filled |
 | AJO slot (empty) | `#cf222e`, dashed | A slot AJO answered with no content |
 | Optimizely | `#7d4e00` | Elements an Optimizely experiment changed |
@@ -44,9 +44,9 @@ sequenceDiagram
 ```
 
 - The palette is an iframe from this repository. On a customer page it is cross-origin, so it cannot read the page. It sends messages to the page with `postMessage`.
-- Something in the page has to listen. That is the loader, about 100 lines that the site copies into its own code.
-- The loader loads the engine from the origin of the palette that said hello, so the palette and the engine are always the same version (the same branch).
-- Everything that runs in the page is a classic script (no `import` or `export`). `aem.page` and `aem.live` send no CORS headers for scripts and this site's config can't change that, so a page can't `import()` a module from here, but `<script src>` works across origins. The loader and site adapters are ES modules because they live in the site.
+- Something in the page has to listen. That is the loader, about 120 lines that the site copies into its own code. It accepts a hello only from a frame of the page, which is where the Sidekick puts the palette.
+- The engine comes from the same origin as the palette, so both are always from the same branch.
+- `aem.page` and `aem.live` send no CORS headers for scripts and we can't change that, so a page can't `import()` a module from here. `<script src>` works across origins, so the page-side files are classic scripts (no `import` or `export`). The loader and site adapters are ES modules because they live in the site.
 - Which block made a network call can only be known by wrapping `fetch` before the page's scripts run. The recorder does that, and only when someone turns it on in the palette.
 
 ## Set up a site
@@ -84,13 +84,13 @@ sourceOverlay({
 }).then(loadPage, loadPage);
 ```
 
-`sourceOverlay()` returns a promise. It resolves at once unless recording is on (see below); then it waits up to 3 seconds for the recorder to load. Sites can also `await` it before `loadPage()`.
+`sourceOverlay()` returns a promise. It resolves right away, or when recording is on, after the recorder has loaded (3 s at most).
 
 Options:
 
 | Option | Default | What it does |
 | ------ | ------- | ------------ |
-| `origins` | the `*--aem-apps--adobe-rnd.aem.page` and `.aem.live` hosts | Array of `RegExp`. Scripts are only loaded from origins that match. |
+| `origins` | `main--aem-apps--adobe-rnd.aem.page` and `.aem.live` | Array of `RegExp`. Scripts are only loaded from origins that match. A site that tests a branch passes `origins` itself. |
 | `adapters` | `[]` | URLs of site adapter modules (see below). |
 | `config` | `{}` | Settings for the built-in adapters (see below). |
 
@@ -102,9 +102,11 @@ Open the Sources palette in the Sidekick. If the page doesn't answer within 4 se
 
 ## Recording requests
 
-The palette shows "Recording requests: off". **Record and reload** stores `{ "record": true, "origin": "<palette origin>" }` under `aem-source-overlay` in this tab's `sessionStorage` and reloads the page. On the next load the loader injects `page/recorder.js` before `loadPage()`. **Stop recording** removes the key and reloads. Open the palette again after the reload if the Sidekick closed it.
+The palette shows "Recording requests: off". **Record and reload** stores `{ "record": true, "origin": "<palette origin>", "since": <time in ms> }` under `aem-source-overlay` in this tab's `sessionStorage` and reloads the page. On the next load the loader injects `page/recorder.js` before `loadPage()`. **Stop recording** removes the key and reloads. Open the palette again after the reload if the Sidekick closed it.
 
-The recorder wraps `fetch`, `XMLHttpRequest` and `navigator.sendBeacon`. For each call it keeps the method, absolute URL, status, content type, the first 20 lines of the call stack and the time. For Web SDK calls (`/ee/.../interact` and `/collect`) it also keeps the request body (up to 200 KB) and, for `fetch`, the parsed response (up to 2 MB). That is how Target and AJO decisions are read. It keeps at most 1000 entries, then counts what it dropped. It never changes what the wrapped calls do and never throws into page code.
+The flag expires after an hour. Each time a palette connects to a recording page, the engine writes a new `since`, so a recording you are working with stays on. The loader ignores a flag that is older than an hour or has no `since`.
+
+The recorder wraps `fetch`, `XMLHttpRequest` and `navigator.sendBeacon`. For each call it keeps the method, absolute URL, status, content type, the first 40 lines of the call stack and the time. For Web SDK calls (`/ee/.../interact` and `/collect`) it also keeps the request body (up to 200 KB) and, for `fetch`, the parsed response (up to 2 MB). That is how Target and AJO decisions are read. It keeps at most 1000 entries, then counts what it dropped. It never changes what the wrapped calls do and never throws into page code. A rejected `fetch` that the page doesn't handle stays an unhandled rejection.
 
 Without recording, the palette can still box sections, header and footer, Optimizely changes and page code. It can't say which block made a request or show Target and AJO decisions. It lists the requests the page made before the overlay loaded, without a block.
 
@@ -114,7 +116,7 @@ Without recording, the palette can still box sections, header and footer, Optimi
 | ------- | ----- | ------------ |
 | `content` | 10 | Compares the page's plain HTML (`.plain.html`) with its sections and boxes the ones it can match. Fragments that fill a section, or that are included in one, get their own boxes and the path of the fragment. Without a recording it also boxes the header and footer. |
 | `requests` | 20 | With recording: boxes the blocks that made requests, one box per kind. Requests with no block are listed as notes by script. |
-| `web-sdk` | 30 | With recording: reads Target and AJO decisions from the Web SDK traffic. Boxes the elements of selector-based items, and the elements of AJO surfaces. |
+| `web-sdk` | 30 | With recording: reads Target and AJO decisions from the Web SDK traffic. Boxes the elements of selector-based items (at most 20 per selector, with a note when there are more), and the elements of AJO surfaces. Target click metrics are not content: they get a note, no box. |
 | `optimizely` | 50 | Only if `window.optimizely` exists. Boxes the elements that active experiments change. |
 | `page-code` | 100 | Boxes what is on the page but in no earlier box: top-level elements that page code added. Skips `aem-*` elements and the overlay itself. |
 
@@ -126,7 +128,7 @@ Without recording, the palette can still box sections, header and footer, Optimi
 | `ajo.tenant`, `ajo.sandbox` | `web-sdk` | With both, AJO boxes link to `https://experience.adobe.com/#/@{tenant}/sname:{sandbox}/journey-optimizer/campaigns/summary/{campaignId}`. With only the tenant they link to the campaigns list ("AJO campaigns"). |
 | `ajo.campaignUrl(proposition)` | `web-sdk` | Returns the link for a campaign (a string, or `null` for none). Replaces the two above. |
 | `ajo.resolveSurface(surface, document, proposition)` | `web-sdk` | Returns an array of elements for an AJO code-based surface. When it returns elements, only those are used. Otherwise the overlay looks for `[data-ajo-surface="#frag"]`, `[data-ajo-surface="<surface>"]` and an element with the id `frag`. |
-| `ajo.describe(proposition)` | `web-sdk` | Returns the label for an AJO box. The default is `AJO campaign <campaignId>`. |
+| `ajo.describe(proposition)` | `web-sdk` | Returns a name for the campaign. The box label is "AJO " followed by it. The default label is `AJO campaign <campaignId>`. |
 | `target.tenant` | `web-sdk` | Target boxes link to `https://experience.adobe.com/#/@{tenant}/target/activities` ("Target activities"). Target has no link to one activity by id. |
 | `target.activityUrl(proposition)` | `web-sdk` | Returns the link for an activity (a string, or `null`). Replaces the tenant link. |
 
@@ -148,7 +150,7 @@ export default function siteSources(overlay) {
 }
 ```
 
-An adapter that fails to load is reported as a note in the palette and the others still run.
+A site adapter that fails to load is reported as a note in the palette and the others still run. The same goes for a built-in adapter file (the note comes from the adapter `engine`). If `lib.js` itself fails to load, the engine can't work: it removes itself and the loader tries again on the next hello.
 
 ### The overlay API
 
@@ -157,7 +159,7 @@ An adapter that fails to load is reported as a note in the palette and the other
 - `register({ id, kinds, order = 60, collect(ctx) })` adds an adapter. Registering an id again replaces it. `kinds` is `{ [kindId]: { label, color, dashed? } }`; kinds are global and the first definition of an id wins. Adapters run one after the other, lowest `order` first. Each gets 8 seconds. An error or a timeout becomes a note and the scan goes on.
 - `configure(partial)` merges settings (see above).
 - `scan()` runs the adapters and returns the result that the palette gets.
-- `lib` is `window.aemSourceOverlayLib`, pure helpers (`initiator`, `parseEdgeResponse`, `splitEqSelector`, `alignSections` and others).
+- `lib` is `window.aemSourceOverlayLib`, pure helpers (`initiator`, `parseEdgeResponse`, `splitEqSelector`, `alignSections`, `blockName` and others).
 
 `collect(ctx)` returns an array of regions, or a promise of one:
 
@@ -174,6 +176,7 @@ A region without an `Element`, or with a kind nobody registered, is dropped (the
 | `window`, `document`, `url`, `pathname`, `docPath`, `origin` | The page. `docPath` is the path of the page's document (`/` is `/index`). |
 | `context` | `{ owner, repo, ref, host, previewHost, liveHost, project, referrer }`, from the query of the palette URL. |
 | `config` | The merged settings. |
+| `wrappers` | URLs of scripts that replaced `fetch` after the recorder did (monitoring scripts, for example). Their frames are left out when `lib.initiator` reads a stack. `[]` without recording. |
 | `log` | The recorded requests (`window.__aemSourceOverlayLog.entries`), or `null` without recording. |
 | `edge` | `{ propositions, displayed, requests }` from the recorded Web SDK calls, or `null` without recording. |
 | `started` | When the overlay loaded (`performance.now()`). Requests after it may be the overlay's own. |
@@ -195,29 +198,32 @@ Every message is `{ ns: 'aem-source-overlay', v: 1, type, ...payload }`. Anythin
 | `show` | `kinds: [ids]` | Draws only these kinds. `[]` hides all boxes. |
 | `focus` | `id` | Scrolls to the region and flashes its box. |
 | `record` | `on` | Turns recording on or off for this tab and reloads the page. |
-| `bye` | | The palette is closing. Removes the boxes. |
+| `bye` | | The palette is closing (also sent on `pagehide`). Removes the boxes. If the palette window is gone without a `bye`, the engine notices on its next refresh and removes them. |
 
 | From the page | Payload | What it means |
 | ------------- | ------- | ------------- |
 | `ready` | `version`, `kinds`, `recorder: { on, entries, dropped }` | The engine is connected. |
-| `result` | `page: { url, title }`, `kinds: [{ id, label, color, dashed, count }]`, `regions: [{ id, kind, label, details, links, drawn }]`, `notes: [{ adapter, text }]`, `decisions`, `recorder` | The scan. `drawn` is false for a region with no visible box. |
+| `result` | `page: { url, title }` (the URL has no query or fragment), `kinds: [{ id, label, color, dashed, count }]`, `regions: [{ id, kind, label, details, links, drawn }]`, `notes: [{ adapter, text }]`, `decisions`, `recorder` | The scan. `drawn` is false for a region with no visible box. |
 | `select` | `id` | Someone clicked a box label in the page. |
-| `navigated` | | The URL changed without a reload (`pushState` or `popstate`). The palette scans again. |
+| `navigated` | | The URL changed without a reload (`pushState`, `replaceState` or `popstate`). The palette scans again. |
 | `error` | `message` | Something failed, for example the engine did not load. |
 
 ## Boxes
 
-The boxes live in one `div` at the end of `<html>`, with a shadow root for its styles and `data-aem-source-overlay` on it. Each box is positioned in document coordinates, 2 px border in the kind's colour (dashed for dashed kinds), about 6 % fill and `pointer-events: none`. The label at its top-left corner takes clicks. Labels that start in nearly the same place stack downwards. A box is never wider than the page, so boxes can't make it scroll sideways. Positions are recomputed on resize and on page changes (at most every 300 ms). When the Sidekick collapses the palette to 0 × 0, the boxes are hidden.
+The boxes live in one `div` at the end of `<html>`, with a shadow root for its styles. They are placed in document coordinates, are never wider than the page, and the label at the top-left corner takes the clicks.
+They are redrawn on resize and on page changes (at most every 300 ms) and hidden when the Sidekick collapses the palette to 0 × 0.
 
 ## Security
 
 - The loader only loads scripts from origins on its allowlist, from a fixed path. A script URL is never taken from a message.
-- The default allowlist matches every branch of this repository, so any branch of `adobe-rnd/aem-apps` can run in a page that uses the default. A site that wants only `main` passes `origins: [/^https:\/\/main--aem-apps--adobe-rnd\.aem\.(page|live)$/]`.
+- A hello must come from a frame of the page (the palette is one). A window that opened the page, or a page that frames it, is ignored.
+- The default allowlist is `main` only: `main--aem-apps--adobe-rnd.aem.page` and `.aem.live`. A site that tests a branch passes `origins` itself.
 - The engine only accepts messages from the window and origin it connected to.
-- The palette sends everything except `hello` only to the origin that answered `ready`. It puts page text on the screen as text, never as HTML.
+- The palette sends everything except `hello` only to the origin that answered `ready`. It puts page text on the screen as text, never as HTML. A kind colour from the page is only used if it is a hex colour, otherwise the palette shows grey.
 - Region links are filtered to `https:` or same-origin, in the engine and again in the palette.
-- Recording is per tab (`sessionStorage`) and only starts when a user turns it on in the palette. Recorded request bodies stay in the page's memory and go to the palette only as parsed decisions.
-- Nothing runs for visitors without the palette open, except one `sessionStorage` read and one `message` listener.
+- URLs reach the palette without query strings or fragments, because they can carry tokens and ids. Request details and the page URL are cut to origin and path.
+- Recording is per tab (`sessionStorage`) and only starts when a user turns it on in the palette. The flag expires after an hour. Recorded request bodies stay in the page's memory and go to the palette only as parsed decisions.
+- For visitors without the palette open, the loader does only what Set up, step 2, says: one `sessionStorage` read and one `message` listener.
 
 ## Files
 
