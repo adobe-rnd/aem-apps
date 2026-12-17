@@ -52,8 +52,9 @@
       if (!kind) return;
       const { block, script } = lib.initiator(entry.stack, ctx.origin, ctx.wrappers);
       if (!block) {
-        const urls = loose.get(script || 'an unknown script') || [];
-        loose.set(script || 'an unknown script', [...urls, shortUrl(entry.url, ctx.origin)]);
+        const name = script || 'an unknown script';
+        if (!loose.has(name)) loose.set(name, []);
+        loose.get(name).push(shortUrl(entry.url, ctx.origin));
         return;
       }
       const kinds = blocks.get(block) || new Map();
@@ -76,7 +77,7 @@
     const wrapper = ['header', 'footer'].includes(name) ? document.querySelector(name) : null;
     if (wrapper) return [wrapper];
     return [...document.querySelectorAll('.block')]
-      .filter((block) => (block.dataset.blockName || block.classList[0]) === name);
+      .filter((block) => lib.blockName(block) === name);
   }
 
   async function editLinks(ctx, kind, requests) {

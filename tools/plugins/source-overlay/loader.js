@@ -49,9 +49,7 @@ function injectScript(src) {
 }
 
 function withTimeout(promise, ms) {
-  let timer;
-  const timeout = new Promise((resolve) => { timer = setTimeout(resolve, ms); });
-  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([promise, new Promise((resolve) => { setTimeout(resolve, ms); })]);
 }
 
 async function loadAdapter(api, url, failures) {

@@ -16,7 +16,7 @@
 // Built-in adapter: Adobe Target and Adobe Journey Optimizer decisions, read from the
 // recorded Web SDK (Edge) traffic.
 (() => {
-  const { aemSourceOverlay: overlay } = window;
+  const { aemSourceOverlay: overlay, aemSourceOverlayLib: lib } = window;
   const EXPERIENCE = 'https://experience.adobe.com/#/@';
   const MAX_PER_SELECTOR = 20;
   const KINDS = {
@@ -75,7 +75,7 @@
     const custom = attempt(resolve, proposition.scope, ctx.document, proposition);
     if (custom && custom.length) return [...custom];
     const { scope } = proposition;
-    const fragment = scope.includes('#') ? scope.slice(scope.indexOf('#')) : '';
+    const fragment = lib.surfaceFragment(scope);
     const marked = (value) => [...ctx.document.querySelectorAll('[data-ajo-surface]')]
       .filter((element) => element.getAttribute('data-ajo-surface') === value);
     const byId = fragment ? ctx.document.getElementById(fragment.slice(1)) : null;

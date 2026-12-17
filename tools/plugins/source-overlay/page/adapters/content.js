@@ -25,7 +25,6 @@
   // The fragment block is replaced by the fragment's content, so it is not a block of the page.
   const names = (list) => new Set(list.filter((name) => name !== 'fragment'));
   const sameSet = (a, b) => a.size === b.size && [...a].every((name) => b.has(name));
-  const blockName = (block) => block.dataset.blockName || block.classList[0];
   const unique = (list) => [...new Set(list)];
   const blocksText = (blocks) => (blocks.length ? ` · ${unique(blocks).join(', ')}` : '');
 
@@ -105,7 +104,7 @@
       const nested = [...element.querySelectorAll('.section')]
         .filter((section) => section.parentElement.closest('.section') === element);
       return {
-        element, own: names(own.map(blockName)), all: names(blocks.map(blockName)), nested,
+        element, own: names(own.map(lib.blockName)), all: names(blocks.map(lib.blockName)), nested,
       };
     });
   }
@@ -169,7 +168,7 @@
       return mine.map((element) => ({
         kind: 'fragment',
         element,
-        label: `Fragment ${f.path}${blocksText([...element.querySelectorAll('.block')].map(blockName))}`,
+        label: `Fragment ${f.path}${blocksText([...element.querySelectorAll('.block')].map(lib.blockName))}`,
         details: [`Source: ${f.path}`, `Included by ${e.source}`],
         links,
       }));

@@ -166,6 +166,11 @@
     return i < 0 ? '' : surface.slice(i);
   }
 
+  // The name of a block element: EDS sets data-block-name, else the first class is the name.
+  function blockName(element) {
+    return element.dataset.blockName || element.classList[0];
+  }
+
   function docPath(pathname) {
     return pathname.endsWith('/') ? `${pathname}index` : pathname.replace(/\.html$/, '');
   }
@@ -244,6 +249,7 @@
     edgeSummary,
     splitEqSelector,
     surfaceFragment,
+    blockName,
     plainUrl,
     docPath,
     fillPattern,

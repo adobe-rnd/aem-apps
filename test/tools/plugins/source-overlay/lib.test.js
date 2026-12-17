@@ -338,6 +338,13 @@ describe('splitEqSelector', () => {
   });
 });
 
+describe('blockName', () => {
+  it('prefers data-block-name and falls back to the first class', () => {
+    assert.equal(lib.blockName({ dataset: { blockName: 'cards' }, classList: ['block', 'x'] }), 'cards');
+    assert.equal(lib.blockName({ dataset: {}, classList: ['hero', 'block'] }), 'hero');
+  });
+});
+
 describe('surfaceFragment', () => {
   it('returns the fragment of a surface', () => {
     assert.equal(lib.surfaceFragment('web://www.example.com/path#infoBar'), '#infoBar');
