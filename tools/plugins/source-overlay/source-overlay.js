@@ -1,0 +1,347 @@
+/*
+ * Copyright 2026 Adobe Systems Incorporated
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+// The Sources palette. It runs in an iframe of the Sidekick, so it cannot touch the page.
+// It talks to the engine on the page with postMessage: it says hello until the page's
+// loader answers, asks for a scan and shows what comes back.
+
+const NS = 'aem-source-overlay';
+const HELLO_EVERY_MS = 250;
+const HELLO_FOR_MS = 4000;
+const README = 'https://github.com/adobe-rnd/aem-apps/blob/main/tools/plugins/source-overlay/README.md';
+const CONTEXT_KEYS = ['ref', 'repo', 'owner', 'host', 'previewHost', 'liveHost', 'project', 'referrer'];
+
+const params = new URLSearchParams(window.location.search);
+const context = Object.fromEntries(CONTEXT_KEYS.map((key) => [key, params.get(key) || '']));
+
+const state = {
+  phase: 'connecting', // connecting, scanning, ready, missing or failed
+  origin: '',
+  message: '',
+  page: null,
+  kinds: [],
+  regions: [],
+  notes: [],
+  decisions: [],
+  recorder: { on: false, entries: 0 },
+  hidden: new Set(),
+  boxes: true,
+  selected: '',
+};
+
+const app = document.getElementById('app');
+
+function h(tag, props = {}, ...children) {
+  const element = document.createElement(tag);
+  Object.entries(props).forEach(([key, value]) => {
+    if (key.startsWith('on')) element.addEventListener(key.slice(2), value);
+    else if (value === true) element.setAttribute(key, '');
+    else if (value !== false && value != null) element.setAttribute(key, value);
+  });
+  element.append(...children.flat().filter((child) => child != null && child !== false));
+  return element;
+}
+
+function send(type, payload = {}) {
+  if (!state.origin) return;
+  window.parent.postMessage({
+    ns: NS, v: 1, type, ...payload,
+  }, state.origin);
+}
+
+function sendShow() {
+  const visible = (kind) => kind.count > 0 && !state.hidden.has(kind.id);
+  send('show', { kinds: state.boxes ? state.kinds.filter(visible).map((kind) => kind.id) : [] });
+}
+
+function scan() {
+  state.phase = 'scanning';
+  send('scan');
+}
+
+// ---- views ----
+
+const isWebLink = (href) => {
+  try {
+    return ['https:', 'http:'].includes(new URL(href).protocol);
+  } catch (e) {
+    return false;
+  }
+};
+
+function viewMissing() {
+  return h(
+    'section',
+    { class: 'message' },
+    h('h2', {}, 'This site doesn\'t load the Source overlay yet'),
+    h('p', {}, 'Copy loader.js into the site\'s code and call it before loadPage().'),
+    h('p', {}, h('a', { href: README, target: '_blank', rel: 'noopener' }, 'Read how to set it up')),
+  );
+}
+
+function viewHeader() {
+  const path = state.page ? new URL(state.page.url).pathname : '';
+  return h(
+    'header',
+    {},
+    h('h1', {}, 'Sources'),
+    h('p', { class: 'path' }, path),
+    h(
+      'div',
+      { class: 'bar' },
+      h('button', { type: 'button', 'data-action': 'refresh' }, 'Refresh'),
+      h('button', { type: 'button', 'data-action': 'boxes', 'aria-pressed': String(state.boxes) }, 'Boxes'),
+    ),
+  );
+}
+
+function viewRecorder() {
+  const { on, entries } = state.recorder;
+  return h(
+    'section',
+    { class: 'recorder' },
+    h('p', {}, on ? `Recording requests: on · ${entries} requests` : 'Recording requests: off'),
+    h('button', { type: 'button', 'data-action': 'record' }, on ? 'Stop recording' : 'Record and reload'),
+  );
+}
+
+function viewLegend() {
+  const kinds = state.kinds.filter((kind) => kind.count > 0);
+  if (!kinds.length) return null;
+  return h(
+    'section',
+    {},
+    h('h2', {}, 'Legend'),
+    h('ul', { class: 'legend' }, kinds.map((kind) => h(
+      'li',
+      {},
+      h(
+        'label',
+        {},
+        h('input', {
+          type: 'checkbox',
+          'data-action': 'kind',
+          'data-id': kind.id,
+          checked: !state.hidden.has(kind.id),
+        }),
+        h('span', {
+          class: kind.dashed ? 'swatch dashed' : 'swatch',
+          style: `--c: ${kind.color}`,
+        }),
+        `${kind.label} (${kind.count})`,
+      ),
+    ))),
+  );
+}
+
+function viewRegion(region) {
+  const open = state.selected === region.id;
+  return h(
+    'li',
+    {},
+    h('button', {
+      type: 'button',
+      class: 'region',
+      'data-action': 'region',
+      'data-id': region.id,
+      'aria-expanded': String(open),
+    }, region.label, region.drawn ? null : h('span', { class: 'muted' }, ' · not visible')),
+    open && h(
+      'div',
+      { class: 'detail' },
+      h('ul', {}, region.details.map((line) => h('li', {}, line))),
+      h('ul', { class: 'links' }, region.links.filter((link) => isWebLink(link.href)).map((link) => h(
+        'li',
+        {},
+        h('a', { href: link.href, target: '_blank', rel: 'noopener' }, link.label),
+      ))),
+    ),
+  );
+}
+
+function viewRegions() {
+  return state.kinds.filter((kind) => kind.count > 0).map((kind) => h(
+    'section',
+    {},
+    h('h2', {}, `${kind.label} (${kind.count})`),
+    h('ul', { class: 'regions' }, state.regions.filter((r) => r.kind === kind.id).map(viewRegion)),
+  ));
+}
+
+function viewDecisions() {
+  if (!state.decisions.length) return null;
+  return h(
+    'section',
+    {},
+    h('h2', {}, 'Web SDK decisions'),
+    h('ul', { class: 'decisions' }, state.decisions.map((d) => h(
+      'li',
+      {},
+      h('strong', {}, d.provider),
+      ` ${d.names.length ? d.names.join(' / ') : d.scope} · `,
+      d.displayed ? 'displayed' : 'not displayed',
+      ` · ${d.boxed} ${d.boxed === 1 ? 'box' : 'boxes'}`,
+    ))),
+  );
+}
+
+function viewNotes() {
+  const adapters = [...new Set(state.notes.map((note) => note.adapter))];
+  if (!adapters.length) return null;
+  return h(
+    'section',
+    {},
+    h('h2', {}, 'Notes'),
+    adapters.map((adapter) => h(
+      'div',
+      {},
+      h('h3', {}, adapter),
+      h('ul', { class: 'notes' }, state.notes.filter((n) => n.adapter === adapter).map((n) => h('li', {}, n.text))),
+    )),
+  );
+}
+
+function control(action, id = '') {
+  return [...app.querySelectorAll('[data-action]')]
+    .find((element) => element.dataset.action === action && (element.dataset.id || '') === id);
+}
+
+function render() {
+  const { activeElement } = document;
+  const focused = activeElement && activeElement.dataset.action
+    ? [activeElement.dataset.action, activeElement.dataset.id || ''] : null;
+  let views;
+  if (state.phase === 'missing') views = [viewMissing()];
+  else if (state.phase === 'connecting') views = [h('p', { role: 'status' }, 'Connecting to the page…')];
+  else if (state.phase === 'failed') views = [h('p', { role: 'alert' }, state.message)];
+  else {
+    views = [
+      viewHeader(),
+      state.message && h('p', { role: 'alert' }, state.message),
+      state.phase === 'scanning' && h('p', { role: 'status' }, 'Scanning the page…'),
+      viewRecorder(),
+      viewLegend(),
+      viewRegions(),
+      viewDecisions(),
+      viewNotes(),
+    ];
+  }
+  app.replaceChildren(...views.flat().filter(Boolean));
+  const again = focused && control(...focused);
+  if (again) again.focus();
+}
+
+// ---- the user ----
+
+app.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-action]');
+  if (!button) return;
+  const { action, id } = button.dataset;
+  if (action === 'refresh') {
+    scan();
+  } else if (action === 'boxes') {
+    state.boxes = !state.boxes;
+    sendShow();
+  } else if (action === 'record') {
+    send('record', { on: !state.recorder.on });
+  } else if (action === 'region') {
+    state.selected = state.selected === id ? '' : id;
+    send('focus', { id });
+  }
+  render();
+});
+
+app.addEventListener('change', (event) => {
+  const box = event.target;
+  if (box.dataset.action !== 'kind') return;
+  if (box.checked) state.hidden.delete(box.dataset.id);
+  else state.hidden.add(box.dataset.id);
+  sendShow();
+  render();
+});
+
+// ---- messages from the page ----
+
+function onMessage(event) {
+  const message = event.data;
+  if (event.source !== window.parent || !message || message.ns !== NS || message.v !== 1) return;
+  if (message.type === 'error' && state.phase !== 'ready' && state.phase !== 'scanning') {
+    state.phase = 'failed';
+    state.message = message.message;
+    render();
+    return;
+  }
+  if (message.type === 'ready' && !state.origin) {
+    state.origin = event.origin;
+    state.recorder = message.recorder || state.recorder;
+    scan();
+    render();
+    return;
+  }
+  if (event.origin !== state.origin) return;
+  if (message.type === 'result') {
+    Object.assign(state, {
+      phase: 'ready',
+      message: '',
+      page: message.page,
+      kinds: message.kinds,
+      regions: message.regions,
+      notes: message.notes,
+      decisions: message.decisions,
+      recorder: message.recorder || state.recorder,
+    });
+    if (!state.regions.some((r) => r.id === state.selected)) state.selected = '';
+    sendShow();
+    render();
+  } else if (message.type === 'error') {
+    state.message = message.message;
+    render();
+  } else if (message.type === 'navigated') {
+    scan();
+    render();
+  } else if (message.type === 'select') {
+    state.selected = message.id;
+    render();
+    const row = control('region', message.id);
+    if (row) row.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+// ---- start ----
+
+function connect() {
+  const started = Date.now();
+  const hello = () => window.parent.postMessage({
+    ns: NS, v: 1, type: 'hello', context,
+  }, '*');
+  hello();
+  const timer = setInterval(() => {
+    if (state.origin) {
+      clearInterval(timer);
+    } else if (Date.now() - started >= HELLO_FOR_MS) {
+      clearInterval(timer);
+      state.phase = 'missing';
+      render();
+    } else {
+      hello();
+    }
+  }, HELLO_EVERY_MS);
+}
+
+document.body.dataset.theme = params.get('theme') === 'dark' ? 'dark' : 'light';
+window.addEventListener('message', onMessage);
+window.addEventListener('pagehide', () => send('bye'));
+render();
+connect();
