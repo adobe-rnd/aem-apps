@@ -20,7 +20,7 @@ import { editorBar } from './editor-bar.js';
 import { SCREENS } from './screens.js';
 import { deviceFrame } from './device-frame.js';
 import {
-  PAGES, builtInPages, pagesFor, supportsSchema, toPage,
+  PAGES, pagesFor, supportsSchema, toPage,
 } from '../content/config.js';
 import { guidanceFor, configNoteFor } from './guidance.js';
 import { guidancePanel } from './guidance-panel.js';
@@ -33,9 +33,9 @@ import { setupScreen } from './setup-screen.js';
  * Mid-edit records are often incomplete; each screen keeps its last showable view until the
  * record is showable again; the editor's JSON Preview shows exactly what was sent.
  *
- * Which screens show the record comes from `content/config.js`: the built-in screens of the WKND
- * schemas, changed or extended by the app's optional `wknd-preview` sheet in the site config
- * (`source.readConfig()`). The screen the author picks is remembered per schema in this browser.
+ * Which screens show the record comes from the site: the app's `wknd-preview` sheet in the site
+ * config (`source.readConfig()`, mapped by `content/config.js`). The screen the author picks is
+ * remembered per schema in this browser.
  */
 
 const storageKey = (schema) => `wknd-preview.page.${schema || '*'}`;
@@ -67,9 +67,9 @@ function pageUrl(openUrl, { page, device }) {
 }
 
 /** On its own, the page to show comes from the URL (`?page=hero&device=phone`). */
-function standalonePages(params, schemaName) {
+function standalonePages(params) {
   const page = toPage({ page: params.get('page') ?? '', device: params.get('device') ?? '' });
-  return page ? [page] : builtInPages(schemaName);
+  return page ? [page] : [];
 }
 
 export class WkndPreviewApp extends LitElement {
@@ -152,7 +152,7 @@ export class WkndPreviewApp extends LitElement {
     const config = this._config;
     if (this.source?.status === 'standalone') {
       const params = new URLSearchParams(window.location.search);
-      return { pages: standalonePages(params, schemaName), note: null };
+      return { pages: standalonePages(params), note: null };
     }
     const rows = config?.state === 'ready' ? config.rows : [];
     const { pages, match, unknown } = pagesFor(rows, schemaName);
@@ -224,7 +224,7 @@ export class WkndPreviewApp extends LitElement {
         status: this.source?.status ?? 'connecting',
         record: this._record,
         page: selected,
-        unsupported: Boolean(this._record?.data) && !selected,
+        config: this._config,
         error: this._error,
         context,
         origin: window.location.origin,

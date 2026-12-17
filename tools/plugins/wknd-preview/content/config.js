@@ -16,11 +16,10 @@
 /**
  * Content: which WKND screens show a record. Pure, no DOM.
  *
- * The app knows the WKND schemas: each has built-in screens, so it works without any config.
- * An optional `wknd-preview` sheet in the site config (`schema | page | label | device`) changes
- * the screens of a schema, or adds screens for other schemas through `*` rows. For a schema, the
- * sheet's own rows win, then the built-in screens, then `*` rows. A schema with none of these is
- * not previewed, and the app tells the editor so.
+ * The app knows how to render WKND screens, not which schemas they are for: the site decides,
+ * in a `wknd-preview` sheet in its config (`schema | page | label | device`). A schema's own rows
+ * win, then `*` rows. A schema with neither, or a site without the sheet, is not previewed, and
+ * the app tells the editor so.
  */
 
 /** Screen sizes in logical pixels; the frame keeps the ratio and scales to fit the pane. */
@@ -55,25 +54,11 @@ export function toPage({ page, label, device } = {}) {
   };
 }
 
-/** The screens the app shows for each WKND schema without any config. */
-export const BUILT_IN_SCHEMAS = Object.freeze({
-  'wknd-adventure': ['adventures', 'adventure-card'],
-  'wknd-trail-alert': ['alerts'],
-  'wknd-field-note': ['field-notes'],
-  'wknd-hero': ['hero'],
-});
-
-/** The built-in screens of a schema; empty for a schema the app doesn't know. */
-export function builtInPages(schemaName) {
-  const ids = BUILT_IN_SCHEMAS[cell(schemaName)] ?? [];
-  return ids.map((page) => toPage({ page }));
-}
-
 /**
  * The pages for a schema, in order, and where they came from.
  * @param {object[]} rows the `wknd-preview` sheet rows; [] without a sheet
  * @param {string} [schemaName] the record's `metadata.schemaName`
- * @returns {{ pages: ReturnType<typeof toPage>[], match: 'schema' | 'built-in' | 'any' | 'none',
+ * @returns {{ pages: ReturnType<typeof toPage>[], match: 'schema' | 'any' | 'none',
  *   unknown: string[] }} `unknown` lists the page names this app can't render
  */
 export function pagesFor(rows, schemaName) {
@@ -92,24 +77,22 @@ export function pagesFor(rows, schemaName) {
     return pages;
   };
   const exact = schema ? fromRows(forSchema(schema)) : [];
-  const builtIn = builtInPages(schema);
   const any = fromRows(forSchema(ANY_SCHEMA));
   const known = unknown.filter(Boolean);
   if (exact.length) return { pages: exact, match: 'schema', unknown: known };
-  if (builtIn.length) return { pages: builtIn, match: 'built-in', unknown: known };
   if (any.length) return { pages: any, match: 'any', unknown: known };
   return { pages: [], match: 'none', unknown: known };
 }
 
 /**
  * Whether this app shows documents of a schema, the answer to the editor's `previewSupport`.
- * Without a readable sheet, only the built-in WKND schemas. Undefined while the sheet is loading.
+ * Without a readable sheet, none. Undefined while the sheet is loading.
  * @param {{ state: string, rows?: object[] } | undefined} config the loaded sheet
  * @param {string} [schemaName]
  * @returns {boolean | undefined}
  */
 export function supportsSchema(config, schemaName) {
-  if (config?.state === 'error') return builtInPages(schemaName).length > 0;
+  if (config?.state === 'error') return false;
   if (config?.state !== 'ready') return undefined;
   return pagesFor(config.rows, schemaName).match !== 'none';
 }

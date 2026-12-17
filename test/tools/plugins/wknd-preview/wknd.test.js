@@ -24,37 +24,39 @@ import { configNoteFor, guidanceFor } from '../../../../tools/plugins/wknd-previ
 const ids = ({ pages }) => pages.map((p) => `${p.page}:${p.device}`);
 
 describe('wknd preview screens', () => {
-  it('shows the built-in screens of the WKND schemas without a sheet', () => {
-    assert.deepEqual(ids(pagesFor([], 'wknd-adventure')), ['adventures:desktop', 'adventure-card:phone']);
-    assert.equal(pagesFor([], 'wknd-hero').match, 'built-in');
-    assert.deepEqual(pagesFor([], 'wknd-persona'), { pages: [], match: 'none', unknown: [] });
+  const rows = [
+    { schema: 'wknd-adventure', page: 'adventures' },
+    { schema: 'wknd-adventure', page: 'adventure-card', device: 'phone' },
+    { schema: 'wknd-adventure', page: 'menu' },
+    { schema: '*', page: 'hero', label: 'Hero' },
+  ];
+
+  it('shows nothing without sheet rows: the app knows no schemas itself', () => {
+    assert.deepEqual(pagesFor([], 'wknd-adventure'), { pages: [], match: 'none', unknown: [] });
   });
 
-  it('lets the sheet replace a schema\'s screens and add other schemas through * rows', () => {
-    const rows = [
-      { schema: 'wknd-adventure', page: 'adventures', device: 'tablet' },
-      { schema: 'wknd-adventure', page: 'menu' },
-      { schema: '*', page: 'hero', label: 'Hero' },
-    ];
+  it('takes a schema\'s rows first, then * rows, and names screens it cannot render', () => {
     const adventure = pagesFor(rows, 'wknd-adventure');
-    assert.deepEqual(ids(adventure), ['adventures:tablet']);
+    assert.deepEqual(ids(adventure), ['adventures:desktop', 'adventure-card:phone']);
+    assert.equal(adventure.match, 'schema');
     assert.deepEqual(adventure.unknown, ['menu']);
-    assert.deepEqual(ids(pagesFor(rows, 'wknd-trail-alert')), ['alerts:desktop']);
-    assert.deepEqual(pagesFor(rows, 'roast').match, 'any');
+    assert.deepEqual(ids(pagesFor(rows, 'roast')), ['hero:desktop']);
+    assert.equal(pagesFor(rows, 'roast').match, 'any');
   });
 
-  it('answers previewSupport for WKND schemas only, and waits while the sheet loads', () => {
-    const noSheet = { state: 'error', error: { reason: 'no-sheet' } };
-    assert.equal(supportsSchema(noSheet, 'wknd-field-note'), true);
-    assert.equal(supportsSchema(noSheet, 'roast'), false);
-    assert.equal(supportsSchema({ state: 'ready', rows: [{ schema: 'roast', page: 'hero' }] }, 'roast'), true);
+  it('answers previewSupport from the sheet only, and waits while it loads', () => {
+    const only = [{ schema: 'wknd-adventure', page: 'adventures' }];
+    assert.equal(supportsSchema({ state: 'ready', rows: only }, 'wknd-adventure'), true);
+    assert.equal(supportsSchema({ state: 'ready', rows: only }, 'wknd-hero'), false);
+    assert.equal(supportsSchema({ state: 'error', error: { reason: 'no-sheet' } }, 'wknd-adventure'), false);
     assert.equal(supportsSchema({ state: 'loading' }, 'wknd-hero'), undefined);
   });
 
-  it('keeps the bar quiet for built-in screens and names a schema it cannot show', () => {
-    const builtIn = { state: 'error', error: { reason: 'no-sheet' }, match: 'built-in' };
-    assert.equal(configNoteFor({ config: builtIn, schemaName: 'wknd-hero' }), null);
+  it('says in the bar when the sheet is missing or has no row for the schema', () => {
+    const noSheet = { state: 'error', error: { reason: 'no-sheet' }, match: 'none' };
+    assert.equal(configNoteFor({ config: noSheet }).text, 'No wknd-preview sheet in the site config');
     assert.equal(configNoteFor({ config: { state: 'ready', match: 'none' }, schemaName: 'roast' }).text, 'No WKND screens for roast');
+    assert.equal(configNoteFor({ config: { state: 'ready', match: 'schema', unknown: [] } }), null);
     assert.equal(configNoteFor({ config: { state: 'loading' } }).tone, 'wait');
   });
 });
@@ -105,10 +107,16 @@ describe('wknd guidance', () => {
     assert.equal(guidance.title, 'Add a headline to show the adventures section');
   });
 
-  it('says when the record is not a WKND record', () => {
+  it('asks for the sheet, or a row, when the schema has no screen', () => {
     const roast = { metadata: { schemaName: 'roast' }, data: { name: 'Decaf' } };
-    const guidance = guidanceFor({ status: 'live', record: roast, unsupported: true });
-    assert.equal(guidance.title, 'Not a WKND record');
-    assert.match(guidance.body, /roast schema/);
+    const noSheet = guidanceFor({
+      status: 'live', record: roast, config: { state: 'error', error: { reason: 'no-sheet' } },
+    });
+    assert.equal(noSheet.title, 'Add a wknd-preview sheet');
+    assert.match(noSheet.steps.join(' '), /roast \| adventures/);
+    const noRow = guidanceFor({ status: 'live', record: roast, config: { state: 'ready' } });
+    assert.equal(noRow.title, 'No WKND screen for roast');
+    const loading = guidanceFor({ status: 'live', record: roast, config: { state: 'loading' } });
+    assert.equal(loading.tone, 'wait');
   });
 });

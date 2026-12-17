@@ -84,20 +84,71 @@ function errorGuidance(error, { status, context, origin }) {
   }
 }
 
+const SCREEN_IDS = Object.keys(PAGES).join(', ');
+
+/** Why a record has no screen, and the sheet row that gives it one. */
+function noScreenGuidance({ status, config, schemaName }) {
+  const schema = schemaName || 'its schema';
+  const row = `${schemaName || '<schema>'} | adventures | Adventures section | desktop`;
+  if (status === 'standalone') {
+    return {
+      tone: 'info',
+      title: 'Choose a screen',
+      body: `Opened on its own, the page shows the screen named in the URL. Screens: ${SCREEN_IDS}.`,
+      steps: ['Add &page=adventures (and optionally &device=phone) to the URL.'],
+    };
+  }
+  if (!config?.state || config.state === 'loading') {
+    return {
+      tone: 'wait',
+      title: 'Reading the site config',
+      body: 'The wknd-preview sheet in the site config says which screens show this record.',
+    };
+  }
+  if (config.state === 'error' && config.error?.reason === 'denied') {
+    return {
+      tone: 'warn',
+      title: 'No access to the site config',
+      body: 'The wknd-preview sheet in the site config says which screens show a record, and you cannot read it.',
+      steps: ['Ask a site admin for read access to the config, then reload the editor.'],
+    };
+  }
+  const steps = [
+    `Add a row for ${schema}, for example: ${row}.`,
+    `page is one of: ${SCREEN_IDS}. device is desktop, tablet or phone. Use * as schema to cover every schema.`,
+    'Reload the editor.',
+  ];
+  if (config.state === 'error') {
+    return {
+      tone: 'info',
+      title: 'Add a wknd-preview sheet',
+      body: 'WKND preview shows a record once the site config maps its schema to a screen, in a wknd-preview sheet (schema | page | label | device).',
+      steps: ['In DA Live, open the site Config and add a sheet named wknd-preview.', ...steps],
+    };
+  }
+  return {
+    tone: 'info',
+    title: `No WKND screen for ${schema}`,
+    body: 'The wknd-preview sheet in the site config has no row for this schema.',
+    steps,
+  };
+}
+
 /**
  * @param {object} state
  * @param {string} state.status the source status
  * @param {{ metadata?: object, data: object } | null | undefined} state.record last received:
  *   undefined before the first one, null when the editor has no document open
  * @param {{ page: string, label: string } | undefined} [state.page] the screen on show
- * @param {boolean} [state.unsupported] the record's schema has no screens
+ * @param {{ state?: string, error?: { reason: string } }} [state.config] the wknd-preview sheet,
+ *   as loaded; decides what to say when the record's schema has no screen
  * @param {Error | undefined} state.error
  * @param {{ org: string, site: string, path: string } | undefined} state.context
  * @param {string} [state.origin] this page's origin, named in the CORS advice
  * @returns {Guidance}
  */
 export function guidanceFor({
-  status, record, page, unsupported, error, context, origin,
+  status, record, page, config, error, context, origin,
 }) {
   if (error) return errorGuidance(error, { status, context, origin });
   if (status === 'connecting') {
@@ -123,18 +174,7 @@ export function guidanceFor({
       body: 'The editor has no record loaded. Open one in the form editor and it shows here right away.',
     };
   }
-  const schemaName = record.metadata?.schemaName;
-  if (unsupported || !page) {
-    return {
-      tone: 'info',
-      title: 'Not a WKND record',
-      body: `WKND preview shows adventures, trail alerts, field notes and the home hero. This record${schemaName ? ` uses the ${schemaName} schema` : ' has no schema'}.`,
-      steps: [
-        'Use JSON Preview in the editor to see the data, or choose another preview app.',
-        'To show another schema here, add rows for it to a wknd-preview sheet in the site config.',
-      ],
-    };
-  }
+  if (!page) return noScreenGuidance({ status, config, schemaName: record.metadata?.schemaName });
   const field = FIELD[PAGES[page.page]?.kind] ?? 'title';
   return {
     tone: 'info',
@@ -148,32 +188,29 @@ export function guidanceFor({
   };
 }
 
-const BUILT_IN = 'Built-in screens';
-
 /**
  * A one-line note in the bar on where the screens come from, or null when they need no comment.
  * @param {object} state
  * @param {{ state?: 'loading' | 'ready' | 'error', error?: { reason: string, status?: number },
- *   match?: 'schema' | 'built-in' | 'any' | 'none', unknown?: string[] }} state.config
+ *   match?: 'schema' | 'any' | 'none', unknown?: string[] }} state.config
  * @param {string} [state.schemaName]
  * @returns {{ tone: 'wait' | 'idle' | 'info' | 'warn', text: string } | null}
  */
 export function configNoteFor({ config, schemaName }) {
   if (!config?.state || config.state === 'loading') return { tone: 'wait', text: 'Reading site config…' };
-  if (config.match === 'none') {
-    return { tone: 'info', text: `No WKND screens for ${schemaName || 'this record'}` };
-  }
-  if (config.state === 'error' && config.match === 'built-in') {
+  if (config.state === 'error') {
     switch (config.error?.reason) {
       case 'denied':
-        return { tone: 'warn', text: `${BUILT_IN} · no access to the site config` };
-      case 'no-token':
+        return { tone: 'warn', text: 'No access to the site config' };
       case 'no-config':
       case 'no-sheet':
-        return null;
+        return { tone: 'info', text: 'No wknd-preview sheet in the site config' };
       default:
-        return { tone: 'warn', text: `${BUILT_IN} · site config not read` };
+        return { tone: 'warn', text: 'Site config not read' };
     }
+  }
+  if (config.match === 'none') {
+    return { tone: 'info', text: `No WKND screens for ${schemaName || 'this record'}` };
   }
   if (config.unknown?.length) {
     return { tone: 'warn', text: `Skipped unknown screens: ${config.unknown.join(', ')}` };

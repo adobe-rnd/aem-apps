@@ -14,23 +14,31 @@ Add a row to the site's `library` sheet (**Config > Plugins** in DA Live):
 | `path` | `https://main--aem-apps--adobe-rnd.aem.page/tools/plugins/wknd-preview/wknd-preview.html` |
 | `experience` | `sc-live-preview` |
 
-Several preview apps can share a site. Each answers `previewSupport` for the open document's schema, and the editor's Preview menu lists only the apps that can show it. This app says yes for the WKND schemas below, and for schemas its own sheet adds.
+Several preview apps can share a site. Each answers `previewSupport` for the open document's schema, and the editor's Preview menu lists only the apps that can show it. This app says yes only for the schemas its `wknd-preview` sheet lists (below); without the sheet, it previews nothing.
 
 Opened on its own: `wknd-preview.html?org=<org>&site=<site>&path=/forms/adventures/costa-rica-surf`, optionally with `&page=adventure-card&device=phone`.
 
 ## Screens
 
-Without config, the WKND schemas show these screens:
+The app renders WKND screens but doesn't decide which schemas they're for: the site does, in a `wknd-preview` sheet in the site config (**Config** in DA Live). The sheet is required.
 
-| schema | page | device | shows |
+| schema | page | label | device |
 |---|---|---|---|
-| `wknd-adventure` | `adventures` | desktop | The adventures section: featured (image beside the text) or standard (a card), per the record's `layout` |
-| `wknd-adventure` | `adventure-card` | phone | The same section on a phone |
-| `wknd-trail-alert` | `alerts` | desktop | The trail alerts section |
-| `wknd-field-note` | `field-notes` | desktop | A field-note card |
-| `wknd-hero` | `hero` | desktop | The home hero |
+| wknd-adventure | adventures | Adventures section | desktop |
+| wknd-adventure | adventure-card | Adventure card | phone |
+| wknd-trail-alert | alerts | Trail alerts | desktop |
+| wknd-field-note | field-notes | Field notes | desktop |
+| wknd-hero | hero | Home hero | desktop |
 
-To change them, add a `wknd-preview` sheet to the site config, with the columns `schema | page | label | device`. A schema's rows replace its built-in screens; `*` rows serve any other schema. `device` is `desktop`, `tablet` or `phone`. With two or more screens, the bar shows a Screen select, remembered per schema.
+- `schema` is the record's `metadata.schemaName`. Its rows win; `*` rows serve every other schema.
+- `page` is one of the screens this app renders; other names are skipped, and the bar says so:
+  - `adventures`: the adventures section, featured (image beside the text) or standard (a card), per the record's `layout`. Reads `pretitle`, `headline`, `detail`, `callToAction`, `ctaUrl`, `image`, `alert`.
+  - `adventure-card`: the same section, laid out for a phone.
+  - `alerts`: the trail alerts section. Reads `title`, `details`.
+  - `field-notes`: a field-note card. Reads `headline`, `main`, `image`.
+  - `hero`: the home hero. Reads `subtitle`, `title`, `description`, `ctaLabel`, `image`.
+- `label` names the screen in the Screen select; `device` (`desktop`, `tablet`, `phone`) sets its shape. Both default per page.
+- With two or more screens, the bar shows a Screen select, remembered per schema.
 
 Uploaded images (`./media_…`) resolve against `https://main--{site}--{org}.aem.page/`. An adventure's linked trail alert shows as a chip named after the alert's path; the app doesn't fetch it.
 
@@ -40,7 +48,7 @@ Uploaded images (`./media_…`) resolve against `https://main--{site}--{org}.aem
 |---|---|
 | `extension/` | Handshake, live data and the `wknd-preview` sheet reader. Same as Kiosk Preview. |
 | `sources.js`, `content/delivery.js` | Where records come from. Same as Kiosk Preview. |
-| `content/config.js` | Screens per schema: built-in map, sheet rows, `supportsSchema`. Pure. |
+| `content/config.js` | Screens per schema from the sheet rows, and `supportsSchema`. Pure. |
 | `content/record.js` | Maps each schema's data to what its screen shows, and resolves images. Pure, tolerant of half-typed data. |
 | `ui/screens.js` | The WKND sections, with the site's class names. |
 | `ui/wknd-app.js`, `ui/editor-bar.js`, `ui/guidance.js`, … | The shell, bar and guidance. |
