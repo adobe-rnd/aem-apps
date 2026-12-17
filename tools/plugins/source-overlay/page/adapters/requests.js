@@ -84,7 +84,7 @@
   }
 
   function describeGroup(ctx, kind, requests) {
-    const first = shortUrl(requests[0].url, ctx.origin);
+    const first = shortUrl(requests[0].url, ctx.origin).replace(/\.plain\.html$/, '');
     return {
       label: requests.length === 1
         ? `${KINDS[kind].label} ${first}`

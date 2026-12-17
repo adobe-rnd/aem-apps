@@ -376,7 +376,7 @@ describe('requests adapter', () => {
     });
     const regions = await adapter.collect(ctx);
     assert.deepEqual(regions.map((r) => [r.kind, r.element, r.label]), [
-      ['fragment', header, 'Fragment /nav.plain.html'],
+      ['fragment', header, 'Fragment /nav'],
     ]);
   });
 
