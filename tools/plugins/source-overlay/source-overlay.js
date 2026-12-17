@@ -180,6 +180,8 @@ function viewRegions() {
   ));
 }
 
+const PROVIDERS = { TGT: 'Target', AJO: 'Journey Optimizer' };
+
 function viewDecisions() {
   if (!state.decisions.length) return null;
   return h(
@@ -189,7 +191,7 @@ function viewDecisions() {
     h('ul', { class: 'decisions' }, state.decisions.map((d) => h(
       'li',
       {},
-      h('strong', {}, d.provider),
+      h('strong', {}, PROVIDERS[d.provider] || d.provider),
       ` ${d.names.length ? d.names.join(' / ') : d.scope} · `,
       d.displayed ? 'displayed' : 'not displayed',
       ` · ${d.boxed} ${d.boxed === 1 ? 'box' : 'boxes'}`,

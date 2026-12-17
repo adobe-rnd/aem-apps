@@ -130,6 +130,21 @@ describe('web-sdk adapter', () => {
       return { ctx, regions: adapter.collect(ctx) };
     };
 
+    it('notes click metrics instead of boxing them', () => {
+      const { ctx, regions } = run([domItem('#hero H1:eq(0)', meta, 'click'), domItem('#hero H1:eq(0)', meta, 'click')]);
+      assert.deepEqual(regions, []);
+      assert.deepEqual(ctx.notes, ['Target "Hero test" / "Experience A": 2 click metrics, not content, not boxed']);
+    });
+
+    it('boxes at most 20 elements of one selector and says so', () => {
+      const many = Array.from({ length: 25 }, (_, i) => ({ tag: `card${i}` }));
+      const ctx = withEdge(propositionsOf(target([domItem('.card', meta)])), {
+        select: () => ({ elements: many, problem: '' }),
+      });
+      assert.equal(adapter.collect(ctx).length, 20);
+      assert.deepEqual(ctx.notes, ['Target "Hero test" / "Experience A": ".card" matches 25 elements, boxed the first 20']);
+    });
+
     it('boxes the selector of an item, named from the response tokens', () => {
       const { ctx, regions } = run([domItem('#hero H1:eq(0)', meta)], { displayed: ['TGT-1'] });
       assert.deepEqual(regions, [{
@@ -266,7 +281,7 @@ describe('web-sdk adapter', () => {
     it('takes the label and names from config.ajo.describe', () => {
       const config = { ajo: { describe: (p) => `Spring banner (${p.campaignId})` } };
       const { ctx, regions } = run(ajo([item]), { config });
-      assert.equal(regions[0].label, 'Spring banner (cmp1)');
+      assert.equal(regions[0].label, 'AJO Spring banner (cmp1)');
       assert.deepEqual(ctx.decisions[0].names, ['Spring banner (cmp1)']);
     });
 

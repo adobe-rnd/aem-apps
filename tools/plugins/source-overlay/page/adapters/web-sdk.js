@@ -18,6 +18,7 @@
 (() => {
   const { aemSourceOverlay: overlay } = window;
   const EXPERIENCE = 'https://experience.adobe.com/#/@';
+  const MAX_PER_SELECTOR = 20;
   const KINDS = {
     target: { label: 'Target', color: '#bf3989' },
     ajo: { label: 'Journey Optimizer', color: '#cf222e' },
@@ -86,7 +87,13 @@
     kind, labelOf, links, displayed,
   }) {
     const regions = [];
-    proposition.items.forEach((item) => {
+    // click items are metrics (Target counts clicks on them), not content
+    const clicks = proposition.items.filter((item) => item.type === 'click');
+    if (clicks.length) {
+      const what = clicks.length === 1 ? 'click metric' : 'click metrics';
+      ctx.note(`${labelOf(clicks[0])}: ${clicks.length} ${what}, not content, not boxed`);
+    }
+    proposition.items.filter((item) => item.type !== 'click').forEach((item) => {
       const label = labelOf(item);
       if (!item.selector || (item.type === 'customCode' && /^head$/i.test(item.selector.trim()))) {
         if (kind === 'target') ctx.note(`${label}: custom code without a place on the page, not boxed`);
@@ -97,7 +104,10 @@
         const text = problem === 'invalid' ? 'is not a valid selector' : 'matches nothing on this page';
         ctx.note(`${label}: "${item.selector}" ${text}`);
       }
-      elements.forEach((element) => regions.push({
+      if (elements.length > MAX_PER_SELECTOR) {
+        ctx.note(`${label}: "${item.selector}" matches ${elements.length} elements, boxed the first ${MAX_PER_SELECTOR}`);
+      }
+      elements.slice(0, MAX_PER_SELECTOR).forEach((element) => regions.push({
         kind,
         element,
         label,
@@ -147,7 +157,7 @@
       });
     } else if (proposition.provider === 'AJO') {
       const described = attempt(ctx.config.ajo && ctx.config.ajo.describe, proposition);
-      const label = described || `AJO campaign ${proposition.campaignId}`;
+      const label = described ? `AJO ${described}` : `AJO campaign ${proposition.campaignId}`;
       const links = ajoLinks(ctx.config, proposition);
       decision.names = described ? [described] : [];
       regions = proposition.items.some((item) => item.selector)
