@@ -21,6 +21,7 @@ const NS = 'aem-source-overlay';
 const HELLO_EVERY_MS = 250;
 const HELLO_FOR_MS = 4000;
 const README = 'https://github.com/adobe-rnd/aem-apps/blob/main/tools/plugins/source-overlay/README.md';
+const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
 const CONTEXT_KEYS = ['ref', 'repo', 'owner', 'host', 'previewHost', 'liveHost', 'project', 'referrer'];
 
 const params = new URLSearchParams(window.location.search);
@@ -138,7 +139,8 @@ function viewLegend() {
         }),
         h('span', {
           class: kind.dashed ? 'swatch dashed' : 'swatch',
-          style: `--c: ${kind.color}`,
+          // the colour comes from the page, so it is checked before it goes into a style
+          style: `--c: ${HEX_COLOR.test(kind.color) ? kind.color : '#6e7781'}`,
         }),
         `${kind.label} (${kind.count})`,
       ),
