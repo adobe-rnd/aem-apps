@@ -12,8 +12,7 @@ Add a row to the site's `library` sheet (**Config > Plugins** in DA Live):
 |---|---|
 | `title` | `Kiosk preview` |
 | `path` | `https://main--aem-apps--adobe-rnd.aem.page/tools/plugins/kiosk-preview/kiosk-preview.html` |
-| `experience` | `preview`: a view next to the form fields (`inline` puts it in the tools panel) |
-| `surface` | `form` |
+| `experience` | `sc-preview`: a view next to the form fields (`sc-toolbar` puts it in the tools panel) |
 
 Opened on its own, the page shows the previewed record from its URL:
 `kiosk-preview.html?org=<org>&site=<site>&path=/forms/roasts/decaf`. The site's delivery host must send CORS headers for this app's origin.
