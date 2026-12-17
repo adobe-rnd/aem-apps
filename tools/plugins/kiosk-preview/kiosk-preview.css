@@ -738,9 +738,10 @@ kiosk-preview-app {
   padding: 0 8px;
   border: 1px solid var(--chrome-line);
   border-radius: 6px;
-  background: var(--chrome-field);
+  background: var(--chrome-bg);
   color: var(--chrome-text);
   font: inherit;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -750,31 +751,87 @@ kiosk-preview-app {
     appearance: base-select;
   }
 
+  .page-select {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 0 10px;
+  }
+
+  .option-device {
+    margin-inline-start: auto;
+    color: var(--chrome-muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+
+  .page-select > button {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+  }
+
+  .page-select selectedcontent .option-device { display: none; }
+
+  .page-select::picker-icon {
+    content: '';
+    inline-size: 6px;
+    block-size: 6px;
+    border-block-end: 1.5px solid currentcolor;
+    border-inline-end: 1.5px solid currentcolor;
+    color: var(--chrome-muted);
+    rotate: 45deg;
+    translate: 0 -2px;
+    transition: rotate 0.15s, translate 0.15s;
+  }
+
+  .page-select:open::picker-icon {
+    rotate: 225deg;
+    translate: 0 1px;
+  }
+
   .page-select::picker(select) {
-    margin-block-start: 4px;
+    min-inline-size: 200px;
+    margin-block: 4px;
     padding: 4px;
     border: 1px solid var(--chrome-line);
     border-radius: 8px;
     background: var(--chrome-bg);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 16%);
     color: var(--chrome-text);
   }
 
-  .page-select::picker-icon { color: var(--chrome-muted); }
-
   .page-select option {
-    padding: 6px 8px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 6px 10px 6px 8px;
     border-radius: 4px;
+    font-weight: 500;
   }
 
   .page-select option:checked { font-weight: 650; }
 
   .page-select option::checkmark { color: var(--chrome-accent); }
+
+  .page-select option:focus-visible {
+    outline: none;
+    background: var(--chrome-field);
+  }
 }
 
 @media (hover: hover) {
   .page-select:hover { border-color: var(--chrome-muted); }
   .page-select option:hover { background: var(--chrome-field); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-select::picker-icon { transition: none; }
 }
 
 .config-note {
@@ -796,7 +853,10 @@ kiosk-preview-app {
 }
 
 .bar-action {
-  padding: 6px 10px;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 30px;
+  padding: 0 10px;
   border: 1px solid var(--chrome-line);
   border-radius: 6px;
   background: none;

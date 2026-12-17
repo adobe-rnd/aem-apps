@@ -31,7 +31,7 @@ The app decides its own config. It reads a `kiosk-preview` sheet from the site c
 - `schema` is the record's `metadata.schemaName`. Its rows win; `*` rows serve every other schema.
 - `page` is one of this app's pages: `product`, `menu`, `card`. Other names are skipped, and the bar says so.
 - `label` names the page in the picker; `device` (`kiosk`, `desktop`, `tablet`, `phone`) sets the screen shape.
-- With two or more pages, the bar's actions show a page select. The choice is remembered per schema in the browser.
+- With two or more pages, the bar's actions show a Screen select. The choice is remembered per schema in the browser.
 - Without the sheet, access or matching rows, the built-in product screen shows, and the bar says why.
 
 The sheet is read from `https://admin.da.live/config/{org}/{site}/` with the user's IMS token from the handshake. Content is never read through the Structured Content API: the editor sends the record, and standalone the app reads the public `.json`.

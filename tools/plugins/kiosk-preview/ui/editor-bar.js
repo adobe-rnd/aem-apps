@@ -31,16 +31,22 @@ const STATUS = {
   unconnected: { label: 'Not connected to an editor', tone: 'idle' },
 };
 
-/** A select of the configured pages, set to the one on screen. Hidden with a single page. */
+/**
+ * A select of the configured screens, set to the one shown. Hidden with a single screen.
+ * Each option names the screen and, quieter, its device; the button shows only the name.
+ */
 function pagePicker(pages, selected, onPage) {
   if (!pages || pages.length < 2) return nothing;
   return html`
     <label class="page-picker">
-      <span class="page-picker-label">Page</span>
-      <select class="page-select" name="page" @change=${(e) => onPage(e.target.value)}>
+      <span class="page-picker-label">Screen</span>
+      <select class="page-select" name="screen" @change=${(e) => onPage(e.target.value)}>
         <button type="button"><selectedcontent></selectedcontent></button>
         ${pages.map(({ page, label, device }) => html`
-          <option value=${page} ?selected=${page === selected}>${label} · ${device}</option>`)}
+          <option value=${page} ?selected=${page === selected}>
+            <span class="option-label">${label}</span>
+            <span class="option-device"> · ${device}</span>
+          </option>`)}
       </select>
     </label>`;
 }
