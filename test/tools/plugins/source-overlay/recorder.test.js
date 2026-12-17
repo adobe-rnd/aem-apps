@@ -46,8 +46,9 @@ function makeXhr() {
       this.sent = body;
     }
 
-    addEventListener(name, fn) {
+    addEventListener(name, fn, options) {
       this.listeners[name] = fn;
+      this.options = options;
     }
 
     getResponseHeader() {
@@ -98,10 +99,38 @@ describe('recorder', () => {
       assert.equal(calls[0][1], init);
     });
 
-    it('returns the very promise of the native call', () => {
-      const promise = Promise.resolve(response(200, '{}'));
-      const { win } = setup({ fetch: () => promise });
-      assert.equal(win.fetch('/a'), promise);
+    it('hands the page the response object of the native call', async () => {
+      const result = response(200, '{}');
+      const { win } = setup({ fetch: () => Promise.resolve(result) });
+      assert.equal(await win.fetch('/a'), result);
+    });
+
+    it('hands the page the rejection of the native call', async () => {
+      const boom = new Error('offline');
+      const { win } = setup({ fetch: () => Promise.reject(boom) });
+      await assert.rejects(win.fetch('/a'), (error) => error === boom);
+      assert.equal(win.__aemSourceOverlayLog.entries[0].error, 'Error: offline');
+    });
+
+    it('leaves a rejection the page never handles unhandled', async () => {
+      const boom = new Error('ignored by the page');
+      const { win } = setup({ fetch: () => Promise.reject(boom) });
+      // node:test fails a test on an unhandled rejection, so take its listeners out for a moment
+      const saved = process.listeners('unhandledRejection');
+      process.removeAllListeners('unhandledRejection');
+      const unhandled = new Promise((resolve) => { process.once('unhandledRejection', resolve); });
+      try {
+        win.fetch('/a');
+        assert.equal(await unhandled, boom);
+      } finally {
+        saved.forEach((listener) => process.on('unhandledRejection', listener));
+      }
+    });
+
+    it('returns a native result that is no promise as it is', () => {
+      const result = { status: 200 };
+      const { win } = setup({ fetch: () => result });
+      assert.equal(win.fetch('/a'), result);
     });
 
     it('records method, absolute url, status, type, stack and time', async () => {
@@ -115,7 +144,7 @@ describe('recorder', () => {
       assert.equal(entry.status, 200);
       assert.equal(entry.type, 'application/json');
       assert.match(entry.stack, /recordedFetch/);
-      assert.ok(entry.stack.split('\n').length <= 20);
+      assert.ok(entry.stack.split('\n').length <= 40);
       assert.equal(typeof entry.t, 'number');
     });
 
@@ -203,6 +232,20 @@ describe('recorder', () => {
     });
   });
 
+  describe('stack', () => {
+    const deep = (win, depth) => (depth ? deep(win, depth - 1) : win.fetch('/a'));
+
+    it('keeps up to 40 lines of a deep call and puts the stack limit back', async () => {
+      const { win } = setup();
+      const before = Error.stackTraceLimit;
+      await deep(win, 60);
+      assert.equal(Error.stackTraceLimit, before);
+      const [entry] = win.__aemSourceOverlayLog.entries;
+      assert.equal(entry.stack.split('\n').length, 40);
+      assert.match(entry.stack.split('\n').slice(-1)[0], /deep/);
+    });
+  });
+
   describe('XMLHttpRequest', () => {
     it('records the request when it ends, and keeps the native calls', () => {
       const { win } = setup();
@@ -220,6 +263,7 @@ describe('recorder', () => {
       assert.equal(entry.status, 201);
       assert.equal(entry.type, 'text/plain');
       assert.match(entry.stack, /recordedSend/);
+      assert.deepEqual(xhr.options, { once: true });
     });
 
     it('keeps the body of a Web SDK call', () => {

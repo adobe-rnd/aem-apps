@@ -23,6 +23,8 @@
   const MAX_ENTRIES = 1000;
   const MAX_BODY = 200 * 1024;
   const MAX_JSON = 2 * 1024 * 1024;
+  const STACK_LIMIT = 50;
+  const STACK_LINES = 40;
   const EDGE_PATH = /\/ee\/(?:[^/]+\/)?v\d+\/(?:interact|collect)/;
   const FRAME_URL = /https?:\/\/[^\s()]+?\.js(?=[?#:)\s]|$)/;
   const log = { started: Date.now(), entries: [], wrappers: [] };
@@ -50,11 +52,19 @@
 
   // Called while the page's own frames are still on the stack.
   function begin(kind, method, url) {
+    const { stackTraceLimit } = Error;
+    let stack;
+    try {
+      Error.stackTraceLimit = STACK_LIMIT;
+      stack = new Error().stack;
+    } finally {
+      Error.stackTraceLimit = stackTraceLimit;
+    }
     return {
       kind,
       method: String(method || 'GET').toUpperCase(),
       url: absolute(url),
-      stack: String(new Error().stack || '').split('\n').slice(0, 20).join('\n'),
+      stack: String(stack || '').split('\n').slice(0, STACK_LINES).join('\n'),
       t: Date.now() - log.started,
     };
   }
@@ -115,16 +125,21 @@
         return c;
       });
       const promise = nativeFetch.apply(this, args);
-      if (call && promise && typeof promise.then === 'function') {
-        promise.then((response) => safe(() => {
+      if (!call || !promise || typeof promise.then !== 'function') return promise;
+      // The page gets the derived promise: a rejection it ignores stays unhandled.
+      return promise.then((response) => {
+        safe(() => {
           const type = response.headers && response.headers.get('content-type');
           const entry = finish(call, { status: response.status, type: type || '' });
           if (entry && isEdge(call.url)) {
             readJson(response).then((json) => { if (json !== undefined) entry.json = json; });
           }
-        }), (error) => safe(() => finish(call, { status: 0, type: '', error: String(error) })));
-      }
-      return promise;
+        });
+        return response;
+      }, (error) => {
+        safe(() => finish(call, { status: 0, type: '', error: String(error) }));
+        throw error;
+      });
     };
     watchWrappers();
   }
@@ -148,7 +163,7 @@
         if (isEdge(call.url) && smallEnough(body, MAX_BODY)) call.body = body;
         this.addEventListener('loadend', () => safe(() => {
           finish(call, { status: this.status, type: this.getResponseHeader('content-type') || '' });
-        }));
+        }), { once: true });
       });
       return nativeSend.apply(this, args);
     };
