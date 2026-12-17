@@ -30,3 +30,59 @@ export function loadClassic(file, globals = {}) {
 export function loadLib() {
   return loadClassic('page/lib.js').aemSourceOverlayLib;
 }
+
+// Just enough of an element for code that builds and measures boxes.
+export class FakeElement {
+  constructor(tag = 'div', props = {}) {
+    this.tagName = tag.toUpperCase();
+    this.nodeType = 1;
+    this.className = '';
+    this.children = [];
+    this.attributes = {};
+    this.dataset = {};
+    this.listeners = {};
+    this.isConnected = true;
+    this.style = { setProperty(name, value) { this[name] = value; } };
+    this.classList = { add: (name) => { this.className = `${this.className} ${name}`.trim(); } };
+    Object.assign(this, props);
+  }
+
+  append(...nodes) {
+    this.children.push(...nodes);
+  }
+
+  replaceChildren(...nodes) {
+    this.children = nodes;
+  }
+
+  setAttribute(name, value) {
+    this.attributes[name] = value;
+  }
+
+  attachShadow() {
+    this.shadowRoot = new FakeElement('shadow-root');
+    return this.shadowRoot;
+  }
+
+  addEventListener(type, fn) {
+    this.listeners[type] = fn;
+  }
+
+  remove() {
+    this.removed = true;
+  }
+
+  getBoundingClientRect() {
+    return this.rect;
+  }
+
+  scrollIntoView(options) {
+    this.scrolled = options;
+  }
+}
+
+export function rect(left, top, width, height) {
+  return {
+    left, top, width, height, right: left + width, bottom: top + height,
+  };
+}
