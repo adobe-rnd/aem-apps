@@ -19,7 +19,7 @@ import {
 import assert from 'node:assert/strict';
 import sourceOverlay from '../../../../tools/plugins/source-overlay/loader.js';
 
-const PANEL = 'https://source-overlay--aem-apps--adobe-rnd.aem.page';
+const PANEL = 'https://main--aem-apps--adobe-rnd.aem.page';
 const BASE = `${PANEL}/tools/plugins/source-overlay/page/`;
 const hello = (context = { owner: 'o' }) => ({
   ns: 'aem-source-overlay', v: 1, type: 'hello', context,
@@ -63,8 +63,8 @@ function setupPage({ session, scripts = 'load' } = {}) {
   };
 }
 
-function send(data, origin = PANEL) {
-  const source = { postMessage: mock.fn() };
+// By default the sender is an iframe of the page, like the Sidekick palette.
+function send(data, origin = PANEL, source = { parent: global.window, postMessage: mock.fn() }) {
   return Promise.all(listeners.map((fn) => fn({ data, origin, source }))).then(() => source);
 }
 
@@ -146,6 +146,39 @@ describe('loader', () => {
       assert.equal(source.postMessage.mock.callCount(), 0);
     });
 
+    it('ignores a hello from a window that opened the page', async () => {
+      await sourceOverlay();
+      const opener = { postMessage: mock.fn() };
+      opener.parent = opener;
+      await send(hello(), PANEL, opener);
+      assert.deepEqual(injected, []);
+      assert.equal(api.connect.mock.callCount(), 0);
+      assert.equal(opener.postMessage.mock.callCount(), 0);
+    });
+
+    it('ignores a hello from the page itself and from a page that frames it', async () => {
+      await sourceOverlay();
+      await send(hello(), PANEL, global.window);
+      await send(hello(), PANEL, { parent: {}, postMessage: mock.fn() });
+      await send(hello(), PANEL, null);
+      assert.deepEqual(injected, []);
+      assert.equal(api.connect.mock.callCount(), 0);
+    });
+
+    it('accepts a hello from a frame of the page', async () => {
+      await sourceOverlay();
+      await send(hello());
+      assert.equal(api.connect.mock.callCount(), 1);
+    });
+
+    it('trusts only the main branch by default', async () => {
+      await sourceOverlay();
+      await send(hello(), 'https://source-overlay--aem-apps--adobe-rnd.aem.page');
+      assert.deepEqual(injected, []);
+      await send(hello(), 'https://main--aem-apps--adobe-rnd.aem.live');
+      assert.equal(injected.length, 1);
+    });
+
     it('ignores other messages', async () => {
       await sourceOverlay();
       await send(undefined);
@@ -193,12 +226,12 @@ describe('loader', () => {
     });
 
     it('refuses a palette from another origin once an engine is loaded', async () => {
-      const other = 'https://main--aem-apps--adobe-rnd.aem.page';
+      const other = 'https://main--aem-apps--adobe-rnd.aem.live';
       await sourceOverlay();
       await send(hello());
       const source = await send(hello(), other);
       assert.equal(injected.length, 1);
-      assert.match(source.postMessage.mock.calls[0].arguments[0].message, /loaded the Source overlay from .*source-overlay--/);
+      assert.match(source.postMessage.mock.calls[0].arguments[0].message, /loaded the Source overlay from https:\/\/main--.*\.aem\.page/);
       assert.equal(source.postMessage.mock.calls[0].arguments[1], other);
     });
 

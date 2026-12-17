@@ -26,7 +26,7 @@
 const NS = 'aem-source-overlay';
 const KEY = 'aem-source-overlay';
 const PAGE_PATH = '/tools/plugins/source-overlay/page/';
-const DEFAULT_ORIGINS = [/^https:\/\/[a-z0-9-]+--aem-apps--adobe-rnd\.aem\.(page|live)$/];
+const DEFAULT_ORIGINS = [/^https:\/\/main--aem-apps--adobe-rnd\.aem\.(page|live)$/];
 const RECORDER_WAIT_MS = 3000;
 
 function readSession() {
@@ -100,12 +100,16 @@ export default async function sourceOverlay(options = {}) {
     const message = event.data;
     if (!message || message.ns !== NS || message.v !== 1 || message.type !== 'hello') return;
     if (!trusted(event.origin)) return;
+    // The Sidekick palette is an iframe of this page. Windows that opened the page, or
+    // that frame it, are not.
+    const { source } = event;
+    if (!source || source === window || source.parent !== window) return;
     try {
       const api = await loadEngine(event.origin);
-      api.connect(event.source, event.origin, message.context);
+      api.connect(source, event.origin, message.context);
     } catch (e) {
       const { message: text } = e;
-      event.source.postMessage({
+      source.postMessage({
         ns: NS, v: 1, type: 'error', message: text,
       }, event.origin);
     }
