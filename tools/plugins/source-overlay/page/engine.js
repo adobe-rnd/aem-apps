@@ -45,6 +45,8 @@
     @keyframes flash { 0%, 50% { box-shadow: 0 0 0 6px var(--c); } 100% { box-shadow: 0 0 0 0 transparent; } }
   `;
 
+  // Requests from here on can be the overlay's own.
+  const startedAt = window.performance.now();
   const adapters = new Map();
   const kinds = {};
   const config = {};
@@ -262,7 +264,7 @@
       log,
       edge: log ? api.lib.edgeSummary(log) : null,
       decisions: [],
-      started: window.performance.now(),
+      started: startedAt,
       fetchPlain: (path) => {
         if (!plain.has(path)) plain.set(path, fetchPlain(path));
         return plain.get(path);
