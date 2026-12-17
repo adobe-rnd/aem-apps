@@ -260,6 +260,7 @@
       log,
       edge: log ? api.lib.edgeSummary(log) : null,
       decisions: [],
+      started: window.performance.now(),
       fetchPlain: (path) => {
         if (!plain.has(path)) plain.set(path, fetchPlain(path));
         return plain.get(path);

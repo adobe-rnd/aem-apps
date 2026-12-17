@@ -50,6 +50,7 @@ function setupPage(options = {}) {
     location: { href: PAGE, reload },
     scrollX: 0,
     scrollY: 0,
+    performance: { now: () => 1234 },
     history: { pushState() {}, replaceState() {} },
     addEventListener: (type, fn) => { windowListeners[type] = fn; },
     removeEventListener: (type) => { delete windowListeners[type]; },
@@ -270,13 +271,17 @@ describe('scan', () => {
       return [];
     }, { order: 90 }));
     page.api.register(adapter('early', (ctx) => {
-      seen.push(['early', ctx.pathname, ctx.docPath, ctx.origin, ctx.context, ctx.log, ctx.edge]);
+      seen.push([
+        'early', ctx.pathname, ctx.docPath, ctx.origin, ctx.context, ctx.log, ctx.edge, ctx.started,
+      ]);
       return [{ kind: 'early', element: el(), label: 'First' }];
     }, { order: 10 }));
     page.api.register(adapter('default', () => { seen.push(['default']); return []; }));
     await page.api.scan();
     assert.deepEqual(seen, [
-      ['early', '/en/home', '/en/home', 'https://main--site--org.aem.page', CONTEXT, null, null],
+      [
+        'early', '/en/home', '/en/home', 'https://main--site--org.aem.page', CONTEXT, null, null, 1234,
+      ],
       ['default'],
       ['late', ['First']],
     ]);
