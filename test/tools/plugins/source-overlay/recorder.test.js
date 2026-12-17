@@ -62,17 +62,15 @@ function makeXhr() {
 }
 
 function setup(overrides = {}) {
-  const calls = [];
   const win = {
     location: { href: PAGE },
-    fetch: async (...args) => { calls.push(args); return response(200, '{}'); },
+    fetch: async () => response(200, '{}'),
     XMLHttpRequest: makeXhr(),
     navigator: { sendBeacon: () => true },
     ...overrides,
   };
-  const nativeFetch = win.fetch;
   loadClassic('page/recorder.js', { window: win });
-  return { win, calls, nativeFetch };
+  return { win };
 }
 
 const tick = () => new Promise((resolve) => { setTimeout(resolve, 0); });
