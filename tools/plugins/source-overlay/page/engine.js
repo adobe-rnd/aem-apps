@@ -518,8 +518,28 @@
   Object.assign(api, {
     register, configure, connect, scan,
   });
-  api.ready = SCRIPTS
-    .reduce((chain, file) => chain.then(() => loadScript(`${base}${file}`)), Promise.resolve())
-    .then(() => { api.lib = window.aemSourceOverlayLib; });
+  const [libFile, ...adapterFiles] = SCRIPTS;
+  const missing = [];
+  api.ready = loadScript(`${base}${libFile}`)
+    .then(() => {
+      api.lib = window.aemSourceOverlayLib;
+      return adapterFiles.reduce(
+        (chain, file) => chain.then(() => loadScript(`${base}${file}`).catch(() => missing.push(file))),
+        Promise.resolve(),
+      );
+    }, (error) => {
+      // Without lib.js the engine is unusable. Step aside so the loader can inject a new one.
+      delete window.aemSourceOverlay;
+      window.removeEventListener('message', onMessage);
+      throw error;
+    })
+    .then(() => {
+      if (!missing.length) return;
+      register({
+        id: 'engine',
+        order: 0,
+        collect: (ctx) => { missing.forEach((file) => ctx.note(`Could not load ${file}`)); return []; },
+      });
+    });
   window.addEventListener('message', onMessage);
 })();

@@ -66,8 +66,9 @@ function setupPage(options = {}) {
     head: {
       append(script) {
         loaded.push(script.src);
-        if (script.src.endsWith('/lib.js')) loadClassic('page/lib.js', { window: win });
-        queueMicrotask(script.onload);
+        const fails = (options.failScripts || []).some((file) => script.src.endsWith(file));
+        if (script.src.endsWith('/lib.js') && !fails) loadClassic('page/lib.js', { window: win });
+        queueMicrotask(fails ? script.onerror : script.onload);
       },
     },
   };
@@ -98,6 +99,7 @@ function setupPage(options = {}) {
     doc,
     documentElement,
     loaded,
+    windowListeners,
     store,
     reload,
     frames,
@@ -140,6 +142,31 @@ describe('engine loading', () => {
     ].map((file) => base + file));
     assert.equal(typeof page.api.lib.plainUrl, 'function');
     assert.equal(typeof page.api.version, 'string');
+  });
+
+  it('registers a note for a built-in adapter that does not load, and stays usable', async () => {
+    const page = setupPage({ failScripts: ['adapters/requests.js', 'adapters/optimizely.js'] });
+    await page.api.ready;
+    assert.equal(page.loaded.length, 6);
+    page.connect();
+    const result = await page.api.scan();
+    assert.deepEqual(result.notes, [
+      { adapter: 'engine', text: 'Could not load adapters/requests.js' },
+      { adapter: 'engine', text: 'Could not load adapters/optimizely.js' },
+    ]);
+  });
+
+  it('rejects when lib.js does not load, and steps aside so a new engine can be injected', async () => {
+    const failScripts = ['lib.js'];
+    const page = setupPage({ failScripts });
+    await assert.rejects(page.api.ready, /Could not load .*lib\.js/);
+    assert.equal(page.loaded.length, 1);
+    assert.equal(page.win.aemSourceOverlay, undefined);
+    assert.equal(page.windowListeners.message, undefined);
+    failScripts.length = 0;
+    loadClassic('page/engine.js', { window: page.win, document: page.doc });
+    await page.win.aemSourceOverlay.ready;
+    assert.equal(typeof page.win.aemSourceOverlay.lib.plainUrl, 'function');
   });
 
   it('does nothing when it is loaded twice', () => {
