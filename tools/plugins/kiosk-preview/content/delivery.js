@@ -71,7 +71,8 @@ export class RecordError extends Error {
 }
 
 /**
- * @returns {Promise<{ schemaName: string | null, data: object | null }>}
+ * The published record as stored: `{ metadata, data }`, the same shape the editor streams.
+ * @returns {Promise<{ metadata?: object, data: object }>}
  * @throws {RecordError}
  */
 export async function fetchRecord(context, fetchImpl = fetch) {
@@ -91,8 +92,8 @@ export async function fetchRecord(context, fetchImpl = fetch) {
   } catch {
     throw new RecordError('invalid', url);
   }
-  if (!record || typeof record !== 'object' || !('data' in record)) {
+  if (!record || typeof record !== 'object' || !record.data || typeof record.data !== 'object') {
     throw new RecordError('invalid', url);
   }
-  return { schemaName: record.metadata?.schemaName ?? null, data: record.data ?? null };
+  return record;
 }

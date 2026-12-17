@@ -19,6 +19,8 @@
  *
  *   { status, context, openUrl, subscribe({ onRecord, onError }) → unsubscribe }
  *
+ * A record is the document as stored, `{ metadata, data }`, or null when the editor has none open.
+ *
  * - editor + liveData:    the edited draft, on every change (status `live`)
  * - editor, no liveData:  the previewed record, once (status `fallback`)
  * - standalone:           the previewed record from the URL params, once (status `standalone`)

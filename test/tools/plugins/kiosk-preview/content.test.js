@@ -92,7 +92,7 @@ describe('delivery', () => {
   it('fetches a record and reports failures', async () => {
     const ctx = { org: 'acme', site: 'kiosk', path: '/a' };
     const ok = async () => ({ ok: true, json: async () => ({ metadata: { schemaName: 'roast' }, data: { name: 'A' } }) });
-    assert.deepEqual(await fetchRecord(ctx, ok), { schemaName: 'roast', data: { name: 'A' } });
+    assert.deepEqual(await fetchRecord(ctx, ok), { metadata: { schemaName: 'roast' }, data: { name: 'A' } });
     const url = 'https://main--kiosk--acme.aem.page/a.json';
     const fails = (response) => async () => {
       if (response instanceof Error) throw response;

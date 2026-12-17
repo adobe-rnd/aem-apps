@@ -17,10 +17,12 @@
  * Messaging: the live data subscription over the editor's port.
  *
  *   extension → host   { action: 'subscribeLiveData' }
- *   host → extension   { action: 'liveData', path, schemaName, data }   (now, then on each change)
+ *   host → extension   { action: 'liveData', path, json }   (now, then on each change)
  *   extension → host   { action: 'unsubscribeLiveData' }
  *
- * `data` is the edited draft, unsaved edits included, or null while no document is loaded.
+ * `json` is the edited document, `{ metadata, data }` with unsaved edits included: the same
+ * shape as the published `.json`, so one mapping serves both. It is null while no document is
+ * loaded.
  * The SDK's `actions.subscribeLiveData` (https://da.live/nx/utils/sdk.js) wraps these same
  * messages; this app speaks them directly so it can validate the sender itself.
  */
@@ -33,20 +35,19 @@ export const supportsLiveData = (editor) => editor?.capabilities?.liveData === 1
 /**
  * A `liveData` message for `path`, or null for anything else (other actions, other documents,
  * malformed payloads).
- * @returns {{ path: string, schemaName: string | null, data: object | null } | null}
+ * @returns {{ path: string, json: { metadata?: object, data: object } | null } | null}
  */
 export function toLiveData(message, path) {
   if (!isObject(message) || message.action !== 'liveData' || message.path !== path) return null;
-  const { schemaName = null, data = null } = message;
-  if (schemaName !== null && typeof schemaName !== 'string') return null;
-  if (data !== null && !isObject(data)) return null;
-  return { path, schemaName, data };
+  const { json = null } = message;
+  if (json !== null && !(isObject(json) && isObject(json.data))) return null;
+  return { path, json };
 }
 
 /**
  * Subscribes to the live data of the editor's document.
  * @param {{ port: MessagePort, context: { path: string }, capabilities: object }} editor
- * @param {(live: ReturnType<typeof toLiveData>) => void} onData
+ * @param {(json: { metadata?: object, data: object } | null) => void} onData the document
  * @returns {() => void} unsubscribe
  */
 export function subscribeLiveData(editor, onData) {
@@ -54,7 +55,7 @@ export function subscribeLiveData(editor, onData) {
   const { port, context } = editor;
   const receive = ({ data }) => {
     const live = toLiveData(data, context.path);
-    if (live) onData(live);
+    if (live) onData(live.json);
   };
   port.addEventListener('message', receive);
   port.start();

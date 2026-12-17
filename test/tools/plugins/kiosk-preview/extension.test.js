@@ -102,14 +102,13 @@ describe('handshake', () => {
 
 describe('live data', () => {
   it('accepts liveData for its own document only', () => {
-    const message = {
-      action: 'liveData', path: '/a', schemaName: 'roast', data: { name: 'A' },
-    };
-    assert.deepEqual(toLiveData(message, '/a'), { path: '/a', schemaName: 'roast', data: { name: 'A' } });
+    const json = { metadata: { schemaName: 'roast' }, data: { name: 'A' } };
+    const message = { action: 'liveData', path: '/a', json };
+    assert.deepEqual(toLiveData(message, '/a'), { path: '/a', json });
     assert.equal(toLiveData(message, '/b'), null);
-    assert.equal(toLiveData({ ...message, data: [] }, '/a'), null);
+    assert.equal(toLiveData({ ...message, json: { data: [] } }, '/a'), null);
     assert.equal(toLiveData({ ...message, action: 'other' }, '/a'), null);
-    assert.deepEqual(toLiveData({ action: 'liveData', path: '/a', data: null }, '/a').data, null);
+    assert.equal(toLiveData({ action: 'liveData', path: '/a', json: null }, '/a').json, null);
   });
 
   it('subscribes over the port, forwards matching data and unsubscribes', async () => {
@@ -121,13 +120,13 @@ describe('live data', () => {
     assert.deepEqual(await subscribed, { action: 'subscribeLiveData' });
 
     const delivered = nextMessage(port);
-    host.postMessage({ action: 'liveData', path: '/other', data: {} });
+    host.postMessage({ action: 'liveData', path: '/other', json: { data: {} } });
     host.postMessage({
-      action: 'liveData', path: context.path, schemaName: 'roast', data: { name: 'Decaf' },
+      action: 'liveData', path: context.path, json: { metadata: { schemaName: 'roast' }, data: { name: 'Decaf' } },
     });
     await delivered;
     await new Promise((resolve) => { setTimeout(resolve, 10); });
-    assert.deepEqual(received.map((live) => live.data), [{ name: 'Decaf' }]);
+    assert.deepEqual(received.map((json) => json.data), [{ name: 'Decaf' }]);
 
     const unsubscribed = nextMessage(host);
     unsubscribe();

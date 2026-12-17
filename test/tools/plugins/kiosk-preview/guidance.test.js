@@ -25,8 +25,8 @@ describe('kiosk preview guidance', () => {
   it('explains waiting states before a product can show', () => {
     assert.match(guidanceFor({ status: 'connecting' }).title, /Connecting/);
     assert.match(guidanceFor({ status: 'live', context }).title, /Loading/);
-    assert.match(guidanceFor({ status: 'live', record: { data: null } }).title, /No record open/);
-    const unnamed = guidanceFor({ status: 'live', record: { schemaName: 'roast', data: {} } });
+    assert.match(guidanceFor({ status: 'live', record: null }).title, /No record open/);
+    const unnamed = guidanceFor({ status: 'live', record: { metadata: { schemaName: 'roast' }, data: {} } });
     assert.match(unnamed.body, /roast schema/);
     assert.match(unnamed.steps[0], /as you type/);
   });

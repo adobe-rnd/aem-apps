@@ -82,7 +82,8 @@ function errorGuidance(error, { status, context, origin }) {
 /**
  * @param {object} state
  * @param {string} state.status the source status
- * @param {{ data: object | null, schemaName?: string } | undefined} state.record last received
+ * @param {{ metadata?: object, data: object } | null | undefined} state.record last received:
+ *   undefined before the first one, null when the editor has no document open
  * @param {Error | undefined} state.error
  * @param {{ org: string, site: string, path: string } | undefined} state.context
  * @param {string} [state.origin] this page's origin, named in the CORS advice
@@ -99,7 +100,7 @@ export function guidanceFor({
       body: 'Waiting for DA Live to send the open record. This takes a moment.',
     };
   }
-  if (!record) {
+  if (record === undefined) {
     return {
       tone: 'wait',
       title: 'Loading the record',
@@ -108,14 +109,15 @@ export function guidanceFor({
         : `Reading the previewed version of ${where(context)}.`,
     };
   }
-  if (record.data === null || record.data === undefined) {
+  if (!record?.data) {
     return {
       tone: 'info',
       title: 'No record open',
       body: 'The editor has no record loaded. Open one in the form editor and it shows here right away.',
     };
   }
-  const schema = record.schemaName ? ` (${record.schemaName} schema)` : '';
+  const schemaName = record.metadata?.schemaName;
+  const schema = schemaName ? ` (${schemaName} schema)` : '';
   return {
     tone: 'info',
     title: 'Add a name to show the roast',

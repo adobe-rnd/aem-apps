@@ -29,7 +29,7 @@ sequenceDiagram
   E->>H: postMessage { ready, context, capabilities, token } + MessagePort
   H->>H: check origin and sender, drop the token
   L->>E: port: { action: 'subscribeLiveData' }
-  E-->>L: port: { action: 'liveData', path, schemaName, data }
+  E-->>L: port: { action: 'liveData', path, json }
   Note over E,L: again after every edit, unsaved included
   L->>U: record
   U->>U: toProduct(data), render
@@ -57,7 +57,7 @@ The UI never touches `postMessage`, and the extension code never touches the DOM
 |---|---|
 | host → app (window) | `{ ready: true, context: { org, site, path, … }, capabilities: { liveData: 1 }, token }` with a `MessagePort` |
 | app → host (port) | `{ action: 'subscribeLiveData' }` |
-| host → app (port) | `{ action: 'liveData', path, schemaName, data }`, now and after every change (debounced) |
+| host → app (port) | `{ action: 'liveData', path, json }`, now and after every change (debounced) |
 | app → host (port) | `{ action: 'unsubscribeLiveData' }` |
 
 `data` is the edited draft without its metadata, or `null` while no document is loaded. The [DA SDK](https://da.live/nx/utils/sdk.js) wraps the same messages as `actions.subscribeLiveData`; this app speaks them directly to validate the sender itself and to run without an editor. The editor side is documented in da-live's `blocks/form/docs/live-preview.md`.

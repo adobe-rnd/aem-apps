@@ -80,7 +80,7 @@ export class KioskPreviewApp extends LitElement {
     this._record = record;
     this._status = this.source.status;
     this._error = undefined;
-    if (record.data === null || record.data === undefined) {
+    if (!record?.data) {
       this._product = undefined;
       return;
     }
