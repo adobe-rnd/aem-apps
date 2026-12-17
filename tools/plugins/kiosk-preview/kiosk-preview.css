@@ -1,0 +1,356 @@
+/*
+ * Kiosk preview. Everything inside the iframe is the app's: background, bar, kiosk.
+ * The kiosk is a 9:16 portrait screen that fits the pane; inside it, sizes use container
+ * units (cqi), so the whole screen scales like the physical kiosk without transforms.
+ */
+
+@font-face {
+  font-family: 'Hanken Grotesk';
+  src: url('./fonts/hanken-grotesk-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  src: url('./fonts/schibsted-grotesk-latin.woff2') format('woff2');
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+:root {
+  --burgundy: #5f201e;
+  --terracotta: #ba6945;
+  --terracotta-deep: #9a4f35;
+  --amber: #ebad54;
+  --amber-soft: #f0cd94;
+  --paper: #f8f5ee;
+  --line: #d8cdc3;
+  --ink: #2d221b;
+  --charcoal: #211914;
+  --live: #3ecf6e;
+  --bar-height: 44px;
+
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--charcoal);
+  color: var(--paper);
+  font: 500 0.8125rem/1.3 system-ui, sans-serif;
+}
+
+kiosk-preview-app {
+  display: grid;
+  grid-template-rows: var(--bar-height) minmax(0, 1fr);
+  height: 100dvh;
+}
+
+/* Stage: fits a 9:16 screen in the pane, whatever its shape */
+
+.stage {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 16px;
+  container-type: size;
+}
+
+.kiosk {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(100cqw, 100cqh * 9 / 16);
+  aspect-ratio: 9 / 16;
+  overflow: hidden auto;
+  border-radius: 1.5cqi;
+  background: var(--paper);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 45%);
+  color: var(--ink);
+  font-family: 'Hanken Grotesk', system-ui, sans-serif;
+  container-type: inline-size;
+  scrollbar-width: none;
+}
+
+.kiosk-empty {
+  place-content: center;
+  padding: 8cqi;
+  color: #6b5748;
+  font-size: 4cqi;
+  text-align: center;
+}
+
+.demo-banner {
+  margin: 0;
+  padding: 1.4cqi;
+  background: var(--amber);
+  color: var(--charcoal);
+  font-size: 2.4cqi;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+
+.kiosk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3cqi 5cqi;
+}
+
+.kiosk-bar .logo {
+  width: 22cqi;
+  height: auto;
+}
+
+.kiosk button { font: inherit; }
+
+.kiosk .ghost,
+.kiosk .back {
+  border: 0.25cqi solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--ink);
+  font-size: 2.6cqi;
+  font-weight: 600;
+}
+
+.kiosk .ghost { padding: 1.4cqi 3.2cqi; }
+
+.kiosk .back {
+  align-self: flex-start;
+  margin: 0 0 2.5cqi 5cqi;
+  padding: 1.2cqi 3cqi;
+}
+
+.hero {
+  display: block;
+  flex: none;
+  width: 100%;
+  height: 66cqi;
+  object-fit: cover;
+}
+
+.hero.placeholder { background: linear-gradient(135deg, var(--amber-soft), var(--line)); }
+
+.product-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2.6cqi;
+  padding: 5cqi 6cqi 12cqi;
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--terracotta-deep);
+  font-size: 2.6cqi;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.product-body h1 {
+  margin: 0;
+  color: var(--burgundy);
+  font-family: 'Schibsted Grotesk', system-ui, sans-serif;
+  font-size: 7.8cqi;
+  font-weight: 800;
+  line-height: 1;
+  text-wrap: balance;
+}
+
+.notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.4cqi;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notes li {
+  padding: 1cqi 2.4cqi;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--amber-soft) 55%, transparent);
+  font-size: 2.6cqi;
+  font-weight: 600;
+}
+
+.desc {
+  margin: 0;
+  font-size: 3cqi;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.stock {
+  display: flex;
+  gap: 1.4cqi;
+  align-items: center;
+  margin: 0;
+  color: #6b5748;
+  font-size: 2.4cqi;
+}
+
+.stock .dot {
+  width: 1.6cqi;
+  height: 1.6cqi;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+.buy {
+  display: flex;
+  gap: 2.4cqi;
+  margin-top: auto;
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  border: 0.25cqi solid var(--line);
+  border-radius: 999px;
+}
+
+.stepper button {
+  width: 9cqi;
+  height: 9cqi;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 4cqi;
+  cursor: pointer;
+}
+
+.stepper button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.stepper output {
+  min-width: 4cqi;
+  font-size: 3.2cqi;
+  font-weight: 700;
+  text-align: center;
+}
+
+.kiosk .primary {
+  flex: 1;
+  border: 0;
+  border-radius: 999px;
+  background: var(--terracotta);
+  color: var(--paper);
+  font-size: 3.2cqi;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kiosk .primary:disabled {
+  background: var(--line);
+  color: #6b5748;
+  cursor: default;
+}
+
+.fine {
+  margin: 0;
+  color: #6b5748;
+  font-size: 2.2cqi;
+}
+
+.site-pill {
+  position: absolute;
+  right: 3cqi;
+  bottom: 3cqi;
+  margin: 0;
+  padding: 1cqi 2.4cqi;
+  border-radius: 999px;
+  background: var(--charcoal);
+  color: var(--paper);
+  font-size: 2cqi;
+}
+
+/* Editor bar */
+
+.editor-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid #4a3a2f;
+}
+
+.editor-bar .status {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-bar .dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid currentcolor;
+  border-radius: 50%;
+}
+
+.editor-bar [data-tone='live'] .dot {
+  border-color: var(--live);
+  background: var(--live);
+}
+
+.editor-bar [data-tone='warn'] .dot {
+  border-color: var(--amber);
+  background: var(--amber);
+}
+
+.editor-bar .tools {
+  display: flex;
+  gap: 6px;
+}
+
+.bar-action {
+  padding: 6px 10px;
+  border: 1px solid #6b5748;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.bar-action:hover { border-color: var(--amber-soft); }
+
+:focus-visible {
+  outline: 2px solid var(--amber-soft);
+  outline-offset: 2px;
+}
+
+/* Record drawer */
+
+.record-drawer {
+  position: fixed;
+  inset: var(--bar-height) 0 0 auto;
+  width: min(420px, 100%);
+  overflow: auto;
+  border-left: 1px solid #4a3a2f;
+  background: #1d1814;
+}
+
+.record-drawer pre {
+  margin: 0;
+  padding: 12px;
+  font: 0.75rem/1.5 ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
