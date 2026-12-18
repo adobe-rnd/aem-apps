@@ -94,7 +94,7 @@ function createLimiter(max) {
 function getPenaltyMs(resp) {
   if (resp?.status !== 429) return 0;
   const seconds = parseInt(resp.headers.get('retry-after'), 10);
-  return seconds > 0 ? seconds * 1000 : PENALTY_MS;
+  return seconds > 0 ? Math.min(seconds * 1000, PENALTY_MS) : PENALTY_MS;
 }
 
 function isNearLimit(resp) {
