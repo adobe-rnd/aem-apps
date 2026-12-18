@@ -13,15 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// Copy this file into your site's code (for example scripts/source-overlay.js) and call it
-// before loadPage():
-//
-//   import sourceOverlay from './source-overlay.js';
-//   sourceOverlay({ adapters: [], config: {} }).then(loadPage, loadPage);
-//
-// For visitors it does one sessionStorage read and adds one message listener. Scripts
-// are only loaded from `origins`, from a fixed path, and only after a message from the
-// Sources palette or after someone turned on recording in this tab.
+// Copy this file in as scripts/source-overlay.js, but don't import it statically: see the
+// README (Set up a site, 2) for the stub that goes into scripts.js.
 
 const NS = 'aem-source-overlay';
 const KEY = 'aem-source-overlay';

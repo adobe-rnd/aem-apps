@@ -44,7 +44,7 @@ sequenceDiagram
 ```
 
 - The palette is an iframe from this repository. On a customer page it is cross-origin, so it cannot read the page. It sends messages to the page with `postMessage`.
-- Something in the page has to listen. That is the loader, about 170 lines that the site copies into its own code. It accepts a hello only from a frame of the page, which is where the Sidekick puts the palette.
+- Something in the page has to listen. That is the loader, about 170 lines that the site copies into its own code and imports only when it is needed (see Set up, step 2). It accepts a hello only from a frame of the page, which is where the Sidekick puts the palette.
 - The engine comes from the same origin as the palette, so both are always from the same branch.
 - `aem.page` and `aem.live` send no CORS headers for scripts and we can't change that, so a page can't `import()` a module from here. `<script src>` works across origins, so the page-side files are classic scripts (no `import` or `export`). The loader and site adapters are ES modules because they live in the site.
 - Which block made a network call can only be known by wrapping `fetch` before the page's scripts run. The recorder does that, and only when someone turns it on in the palette.
@@ -68,23 +68,40 @@ Add this to `plugins` in the site's Sidekick config (see [Extending the Sidekick
 }
 ```
 
-Use `main--aem-apps--adobe-rnd.aem.page` in the URL once the plugin is on `main`. Until then the loader has to trust the branch: pass `origins: [/^https:\/\/(main|source-overlay)--aem-apps--adobe-rnd\.aem\.(page|live)$/]` in step 2.
+Use `main--aem-apps--adobe-rnd.aem.page` in the URL once the plugin is on `main`. Until then the loader has to trust the branch: pass `origins: [/^https:\/\/(main|source-overlay)--aem-apps--adobe-rnd\.aem\.(page|live)$/]` in the `start({ ... })` options in step 2.
 
-### 2. Copy the loader into the site and call it before `loadPage()`
+### 2. Copy the loader into the site and add a stub before `loadPage()`
 
-Copy [`loader.js`](loader.js) to the site, for example as `scripts/source-overlay.js`:
+Copy [`loader.js`](loader.js) to the site as `scripts/source-overlay.js` and put this stub in `scripts/scripts.js`, in place of the call to `loadPage()`:
 
 ```js
 // scripts/scripts.js
-import sourceOverlay from './source-overlay.js'; // copied from aem-apps tools/plugins/source-overlay/loader.js
-// ...
-sourceOverlay({
-  adapters: [`${window.hlx.codeBasePath}/scripts/source-overlay-site.js`], // optional
-  config: { ajo: { tenant: 'acme', sandbox: 'prod' }, target: { tenant: 'acme' } }, // optional
-}).then(loadPage, loadPage);
+// The Sources Sidekick plugin. Visitors load nothing: the loader is imported before
+// loadPage() only when this tab is recording, otherwise when the palette says hello.
+function sourceOverlay() {
+  const load = () => import('./source-overlay.js').then(({ default: start }) => start({
+    adapters: [`${window.hlx.codeBasePath}/scripts/source-overlay-site.js`], // optional
+    config: { ajo: { tenant: 'acme', sandbox: 'prod' }, target: { tenant: 'acme' } }, // optional
+  }));
+  try {
+    if (sessionStorage.getItem('aem-source-overlay')) return load();
+  } catch (e) {
+    // no storage, so no recording
+  }
+  window.addEventListener('message', function hello({ data }) {
+    if (!data || data.ns !== 'aem-source-overlay' || data.type !== 'hello') return;
+    window.removeEventListener('message', hello);
+    load().catch(() => window.addEventListener('message', hello));
+  });
+  return Promise.resolve();
+}
+
+sourceOverlay().then(loadPage, loadPage);
 ```
 
-`sourceOverlay()` returns a promise. It resolves right away, or when recording is on, after the recorder has loaded (3 s at most).
+Visitors only pay for one `sessionStorage` read and one `message` listener. The loader file is imported before `loadPage()` only when this tab has the `aem-source-overlay` flag (recording, or the palette reopening after a reload), or when the palette says hello. The palette repeats its hello every 250 ms for 4 s, so the first hello starts the import and the next one reaches the loader.
+
+`start()` is the loader's default export and returns a promise. It resolves right away, or when recording is on, after the recorder has loaded (3 s at most). The stub passes the options below to `start({ ... })`.
 
 Options:
 
@@ -93,8 +110,6 @@ Options:
 | `origins` | `main--aem-apps--adobe-rnd.aem.page` and `.aem.live` | Array of `RegExp`. Scripts are only loaded from origins that match. A site that tests a branch passes `origins` itself. |
 | `adapters` | `[]` | URLs of site adapter modules (see below). |
 | `config` | `{}` | Settings for the built-in adapters (see below). |
-
-For visitors the loader does one `sessionStorage` read and adds one `message` listener.
 
 ### 3. Open the palette
 
@@ -225,7 +240,7 @@ They are redrawn on resize and on page changes (at most every 300 ms) and hidden
 - Region links are filtered to `https:` or same-origin, in the engine and again in the palette.
 - URLs reach the palette without query strings or fragments, because they can carry tokens and ids. Request details and the page URL are cut to origin and path.
 - Recording is per tab (`sessionStorage`) and only starts when a user turns it on in the palette. The flag expires after an hour. Recorded request bodies stay in the page's memory and go to the palette only as parsed decisions.
-- For visitors without the palette open, the loader does only what Set up, step 2, says: one `sessionStorage` read and one `message` listener.
+- For visitors, the stub in Set up, step 2, does one `sessionStorage` read and adds one `message` listener. The loader is not imported and no script is loaded.
 
 ## Files
 
