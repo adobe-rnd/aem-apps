@@ -135,6 +135,48 @@ The DA SDK session token is forwarded as a Bearer token; no separate Admin API
 login or token refresh is performed. The session must have the required access
 to the target site. Bulk responses report job initiation, not verified completion
 of each resource.
+A scan that could not read some files, or list some folders, says that its
+results may be incomplete.
+
+### Helix 6 sites
+
+A site on Helix 6 keeps its content in the AEM source bus on `api.aem.live`.
+When you load a site, the app asks the admin ping (`/ping/{org}/{site}`) whether
+it runs on Helix 6, and if it does, sends listing, reading, saving, versions,
+preview and publish to `api.aem.live` instead of `admin.da.live` and
+`admin.hlx.page`. When the ping gets no answer, the site does not load and the
+app asks you to try again, because a Helix 6 site loaded as a site on DA would
+preview and publish on the wrong backend.
+
+| Action | Call on `api.aem.live/{org}/sites/{site}` |
+| --- | --- |
+| Load a site, list a folder | `GET /source/{path}/` |
+| Read a page or sheet | `GET /source/{path}` |
+| Replace or revert | `POST /source/{path}` |
+| Backup version | `POST /source/{path}/.versions?comment={label}` |
+| Find and read the version to restore | `GET /source/{path}/.versions`, then `GET /source/{path}/.versions/{version}` |
+| Preview, publish, unpublish one file | `POST /preview/{path}`, `POST /live/{path}`, `DELETE /live/{path}` |
+| Preview or publish several files | `POST /preview/` or `POST /live/` with `paths`, as a job |
+| Unpublish several files | `DELETE /live/{path}` for each file, no job |
+
+- The API host allows 10 requests per second per site. The app sends at the
+  site's pace (a scan reads about 4 files a second), waits while the site is
+  limited and sends the call again. Large sites take longer to scan than sites on DA.
+- The folder autocomplete lists the site's folders at the same pace. If it has
+  not finished after 2 minutes (30 seconds on DA), it stops and suggests no
+  folders; any path can still be typed.
+- Folders that start with a dot, such as `.da`, are not scanned.
+- The source bus refuses HTML it can't parse and pages without a `<main>`. Such a
+  replacement counts as a failed save and leaves the file as it was; its backup
+  version stays. The source bus also copies images from other hosts into the
+  site's media.
+- There are no branches: preview and publish work on `main`.
+- Revert restores the newest version that has a comment, which is the label the
+  app gives its backups.
+- **Preview & Publish** for several files watches the preview job through its
+  `/details` for up to 5 minutes and publishes only when the job lists every
+  file as previewed (status 200 or 304). The publish job is not watched: the
+  app reports that it started.
 
 
 ## Examples
@@ -186,6 +228,7 @@ of each resource.
 | --- | --- |
 | `findreplace-pro.html` | App shell, search configuration, results, and action controls |
 | `findreplace-pro.js` | DA SDK initialization, search, bulk operations, versioning, and UI behavior |
+| `findreplace-pro-hlx6.js` | Source bus client for Helix 6 sites: listing, crawling, reading, saving, versions, preview and publish |
 | `findreplace-pro-utils.js` | Dependency-free matching, context, empty-page, and legacy formatting helpers |
 | `findreplace-pro.css` | Spectrum-token app layout, native controls, themes, and icon styles |
 | `icons/` | SVG assets for static and dynamically generated UI |
@@ -196,12 +239,17 @@ of each resource.
 - [DA App SDK](https://da.live/nx/utils/sdk.js) — Experience Workspace integration,
   session context, and token for authenticated access to DA Source and List APIs
 - [DA Tree Utility](https://da.live/nx/public/utils/tree.js) — folder crawling
+  on sites on DA
+- [Shared Helix 6 helpers](../../shared/hlx6.js) — Helix 6 detection, the API
+  host's rate limit and job watching
 - [nx2 Spectrum Styles](https://da.live/nx2/styles/styles.css) — shared typography
   and light/dark design tokens
 - [DA Admin API](https://admin.da.live) — content listing, source access, and
-  version creation/restoration
+  version creation/restoration on sites on DA
+- [AEM API](https://api.aem.live) — the same on Helix 6 sites (source bus),
+  plus preview, publish and unpublish
 - [AEM Admin API](https://www.aem.live/docs/admin.html) — preview, publish, and
-  unpublish operations via `admin.hlx.page`
+  unpublish operations via `admin.hlx.page` on sites on DA
 - No build step; vanilla JavaScript and plain ES modules
 
 ## Development Checks
@@ -217,6 +265,7 @@ npx stylelint tools/apps/findreplace-pro/findreplace-pro.css
 The focused suite covers the main search and replacement workflows, read-only
 JSON search, preview/publish/unpublish request contracts, and backup-before-write
 safety. It retains regression coverage for zero-width regex matches, failed
-backups, restore ordering, and bulk outcome reporting. UI-only checks and
+backups, restore ordering, and bulk outcome reporting. It also covers the
+Helix 6 source bus client and the app's calls to it. UI-only checks and
 exhaustive helper/edge-case matrices are intentionally omitted. API calls are
 mocked; tests never write to a live site.

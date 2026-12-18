@@ -19,8 +19,8 @@
 // can't read the source bus, so apps and plugins preview and publish them on
 // api.aem.live (which sends CORS headers itself), like da.live's nx2 `aem`
 // helpers. Same detection as da-nx nx2 isHlx6.
-// Shared by the request-for-publish plugins, the publish-requests inboxes and
-// the fragments plugin.
+// Shared by the request-for-publish plugins, the publish-requests inboxes, the
+// fragments plugin and FindReplace Pro.
 
 const HLX_ADMIN = 'https://admin.hlx.page';
 const AEM_API = 'https://api.aem.live';
