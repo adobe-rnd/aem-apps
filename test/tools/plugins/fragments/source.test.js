@@ -163,6 +163,59 @@ describe('createLister (hlx6 rate limit)', () => {
     assert.equal(maxInFlight, 3);
   });
 
+  it('keeps at most 4 requests in flight by default', async () => {
+    const clock = fakeClock();
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const fetchFn = async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await clock.sleep(5000);
+      inFlight -= 1;
+      return fakeResponse({ body: [] });
+    };
+    const list = createLister({
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock,
+    });
+
+    await clock.run(Promise.all(Array.from({ length: 12 }, (_, i) => list(`/f${i}`))));
+
+    assert.equal(maxInFlight, 4);
+  });
+
+  it('hands a freed slot to a waiting listing, not to one that arrives later', async () => {
+    const clock = fakeClock();
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let late = [];
+    let list;
+    const fetchFn = async (url) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await clock.sleep(5000);
+      inFlight -= 1;
+      if (url.endsWith('/a/')) {
+        // New listings arrive 0 to 9 microtasks after /a answers, around the
+        // moment its slot is handed to /c.
+        late = Array.from({ length: 10 }, async (_, hops) => {
+          // eslint-disable-next-line no-await-in-loop
+          for (let i = 0; i < hops; i += 1) await null;
+          return list(`/late${hops}`);
+        });
+      }
+      return fakeResponse({ body: [] });
+    };
+    list = createLister({
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, concurrency: 2, ...clock,
+    });
+
+    await clock.run(Promise.all(['/a', '/b', '/c'].map((path) => list(path))));
+    await clock.run(Promise.all(late));
+
+    assert.equal(late.length, 10);
+    assert.equal(maxInFlight, 2);
+  });
+
   it('spaces listings at least 334 ms apart', async () => {
     const clock = fakeClock();
     const starts = [];
@@ -251,6 +304,30 @@ describe('createLister (hlx6 rate limit)', () => {
     assert.equal(pauses, 1);
   });
 
+  it('pauses once when several listings in flight get the 429, then resumes after retry-after', async () => {
+    const clock = fakeClock();
+    const starts = [];
+    const fetchFn = async () => {
+      const start = clock.now();
+      starts.push(start);
+      await clock.sleep(1000);
+      return start < 40000
+        ? fakeResponse({ status: 429, headers: { 'retry-after': '42' } })
+        : fakeResponse({ body: [] });
+    };
+    let pauses = 0;
+    const list = createLister({
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock, onPause: () => { pauses += 1; },
+    });
+
+    const results = await clock.run(Promise.all(['/a', '/b', '/c'].map((path) => list(path))));
+
+    assert.ok(results.every(({ ok }) => ok));
+    assert.equal(pauses, 1);
+    // The last 429 answers at 1668, so listings start again at 1668 + 42000.
+    assert.deepEqual(starts, [0, 334, 668, 43668, 44002, 44336]);
+  });
+
   it('caps retry-after at 60 s and pauses 60 s without one', async () => {
     const clock = fakeClock();
     const starts = [];
@@ -303,14 +380,16 @@ describe('createLister (hlx6 rate limit)', () => {
       starts.push(clock.now());
       return fakeResponse({ status: 429, headers: { 'retry-after': '60' } });
     };
+    let pauses = 0;
     const list = createLister({
-      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock,
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock, onPause: () => { pauses += 1; },
     });
 
     assert.deepEqual(await clock.run(list('/fragments')), {
       ok: false, items: [], failed: true, status: 0,
     });
     assert.deepEqual(starts, [0, 60000, 120000]);
+    assert.equal(pauses, 2);
 
     assert.deepEqual(await clock.run(list('')), {
       ok: false, items: [], failed: true, status: 0,
@@ -330,13 +409,15 @@ describe('createLister (hlx6 rate limit)', () => {
     });
     const done = [];
 
-    await clock.run(Promise.all(['/a', '/b', '/c'].map(async (path) => {
+    const paths = ['/a', '/b', '/c', '/d', '/e', '/f', '/g', '/h'];
+
+    await clock.run(Promise.all(paths.map(async (path) => {
       await list(path);
       done.push(clock.now());
     })));
 
     assert.deepEqual(starts, [0, 60000, 120000]);
-    assert.deepEqual(done, [120000, 120000, 120000]);
+    assert.deepEqual(done, paths.map(() => 120000));
   });
 
   it('settles a listing asleep in a 503 retry as soon as it gives up', async () => {
@@ -409,6 +490,7 @@ describe('createLister (hlx6 rate limit)', () => {
 
     const results = await clock.run(Promise.all(['/nope', '/forbidden', '/broken'].map((path) => list(path))));
 
+    assert.equal(fetchFn.calls.length, 3);
     assert.deepEqual(results, [
       { ok: false, items: [] },
       {
@@ -572,6 +654,13 @@ describe('incompleteListMessage', () => {
     assert.equal(
       incompleteListMessage(new Map([['/fragments', 401]]), [403]),
       'The list is incomplete. These folders couldn\'t be loaded: /fragments. Some locations couldn\'t be checked for fragments. Reload the page to sign in again, or check your access to this site.',
+    );
+  });
+
+  it('asks to sign in again when only a probe got a 403', () => {
+    assert.equal(
+      incompleteListMessage(new Map(), [503, 403]),
+      'The list may be incomplete: some locations couldn\'t be checked for fragments. Reload the page to sign in again, or check your access to this site.',
     );
   });
 
