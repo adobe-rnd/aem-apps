@@ -44,7 +44,7 @@ sequenceDiagram
 ```
 
 - The palette is an iframe from this repository. On a customer page it is cross-origin, so it cannot read the page. It sends messages to the page with `postMessage`.
-- Something in the page has to listen. That is the loader, about 120 lines that the site copies into its own code. It accepts a hello only from a frame of the page, which is where the Sidekick puts the palette.
+- Something in the page has to listen. That is the loader, about 170 lines that the site copies into its own code. It accepts a hello only from a frame of the page, which is where the Sidekick puts the palette.
 - The engine comes from the same origin as the palette, so both are always from the same branch.
 - `aem.page` and `aem.live` send no CORS headers for scripts and we can't change that, so a page can't `import()` a module from here. `<script src>` works across origins, so the page-side files are classic scripts (no `import` or `export`). The loader and site adapters are ES modules because they live in the site.
 - Which block made a network call can only be known by wrapping `fetch` before the page's scripts run. The recorder does that, and only when someone turns it on in the palette.
@@ -102,7 +102,9 @@ Open the Sources palette in the Sidekick. If the page doesn't answer within 4 se
 
 ## Recording requests
 
-The palette shows "Recording requests: off". **Record and reload** stores `{ "record": true, "origin": "<palette origin>", "since": <time in ms> }` under `aem-source-overlay` in this tab's `sessionStorage` and reloads the page. On the next load the loader injects `page/recorder.js` before `loadPage()`. **Stop recording** removes the key and reloads. Open the palette again after the reload if the Sidekick closed it.
+The palette shows "Recording requests: off". **Record and reload** stores `{ "record": true, "origin": "<palette origin>", "since": <time in ms> }` under `aem-source-overlay` in this tab's `sessionStorage` and reloads the page. On the next load the loader injects `page/recorder.js` before `loadPage()`. **Stop recording** removes the key and reloads.
+
+The reload closes the palette. The engine adds `"reopen": { "id": "<plugin id>", "at": <time in ms> }` to the flag, with the id of the Sidekick plugin the palette belongs to (**Stop recording** stores `{ "record": false, "reopen": ... }`). On the next load the loader removes `reopen` and, if it is less than a minute old, clicks that plugin's button in the Sidekick once, for up to 20 seconds while the Sidekick loads. So the palette opens itself again when its button is on the Sidekick bar. When the plugin is in the overflow menu, open it yourself.
 
 The flag expires after an hour. Each time a palette connects to a recording page, the engine writes a new `since`, so a recording you are working with stays on. The loader ignores a flag that is older than an hour or has no `since`.
 

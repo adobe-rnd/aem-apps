@@ -57,12 +57,16 @@ function setupPage(options = {}) {
   };
   win.location.toString = () => win.location.href;
   const frames = [];
+  const sidekicks = [];
   const doc = {
     currentScript: { src: ENGINE_SRC },
     title: 'Home',
     documentElement,
     createElement: (tag) => new FakeElement(tag),
-    querySelectorAll: (selector) => (selector === 'iframe' ? frames : []),
+    querySelectorAll: (selector) => {
+      if (selector === 'iframe') return frames;
+      return selector === 'aem-sidekick' ? sidekicks : [];
+    },
     head: {
       append(script) {
         loaded.push(script.src);
@@ -103,6 +107,7 @@ function setupPage(options = {}) {
     store,
     reload,
     frames,
+    sidekicks,
     panelWindow,
     messages,
     ofType: (type) => messages().filter((m) => m.type === type),
@@ -835,6 +840,21 @@ describe('fetchPlain', () => {
   });
 });
 
+// Where the Sidekick shows a palette: aem-sidekick > palette-container > div#palette-<id> > iframe,
+// each host with an open shadow root. Returns the iframe.
+function addPalette(page, id, contentWindow, { nested = true } = {}) {
+  const sidekick = new FakeElement('aem-sidekick');
+  const container = new FakeElement('palette-container');
+  const wrapper = new FakeElement('div', { id });
+  const iframe = new FakeElement('iframe', { contentWindow });
+  wrapper.append(iframe);
+  container.attachShadow().append(wrapper);
+  if (nested) sidekick.attachShadow().append(new FakeElement('plugin-action-bar'), container);
+  else sidekick.attachShadow().append(wrapper);
+  page.sidekicks.push(sidekick);
+  return iframe;
+}
+
 describe('recording', () => {
   it('turns recording on for this tab and reloads', async () => {
     const page = setupPage();
@@ -873,6 +893,59 @@ describe('recording', () => {
     refusing.win.__aemSourceOverlayLog = { entries: [] };
     refusing.connect();
     assert.equal(refusing.ofType('ready').length, 1);
+  });
+
+  it('keeps the plugin of the palette to reopen it after the reload', async () => {
+    const page = setupPage();
+    await page.api.ready;
+    addPalette(page, 'palette-source-overlay', {});
+    addPalette(page, 'palette-other', page.panelWindow);
+    page.connect();
+    page.send(page.msg('record', { on: true }));
+    const saved = JSON.parse(page.store['aem-source-overlay']);
+    assert.deepEqual({ ...saved, since: 0, reopen: { ...saved.reopen, at: 0 } }, {
+      record: true, origin: PANEL_ORIGIN, since: 0, reopen: { id: 'other', at: 0 },
+    });
+    assert.ok(Math.abs(saved.reopen.at - Date.now()) < 5000);
+    assert.equal(page.reload.mock.callCount(), 1);
+  });
+
+  it('keeps the plugin when it turns recording off, and reports the flag as off', async () => {
+    const page = setupPage();
+    await page.api.ready;
+    addPalette(page, 'palette-source-overlay', page.panelWindow);
+    page.connect();
+    page.send(page.msg('record', { on: false }));
+    const saved = JSON.parse(page.store['aem-source-overlay']);
+    assert.deepEqual({ ...saved, reopen: { ...saved.reopen, at: 0 } }, {
+      record: false, reopen: { id: 'source-overlay', at: 0 },
+    });
+    assert.equal(page.reload.mock.callCount(), 1);
+    const reloaded = setupPage();
+    await reloaded.api.ready;
+    reloaded.connect();
+    assert.equal(reloaded.ofType('ready')[0].recorder.on, false);
+  });
+
+  it('finds the palette in nested shadow roots and in the Sidekick itself', async () => {
+    const page = setupPage();
+    await page.api.ready;
+    addPalette(page, 'palette-source-overlay', page.panelWindow, { nested: false });
+    page.connect();
+    page.send(page.msg('record', { on: true }));
+    assert.equal(JSON.parse(page.store['aem-source-overlay']).reopen.id, 'source-overlay');
+  });
+
+  it('keeps no plugin when no iframe is the palette or its id is not a palette id', async () => {
+    const page = setupPage();
+    await page.api.ready;
+    addPalette(page, 'palette-source-overlay', {});
+    addPalette(page, 'popover-source-overlay', page.panelWindow);
+    page.connect();
+    page.send(page.msg('record', { on: true }));
+    assert.equal('reopen' in JSON.parse(page.store['aem-source-overlay']), false);
+    page.send(page.msg('record', { on: false }));
+    assert.equal('aem-source-overlay' in page.store, false);
   });
 
   it('turns it off and reloads', async () => {

@@ -29,12 +29,61 @@ const PAGE_PATH = '/tools/plugins/source-overlay/page/';
 const DEFAULT_ORIGINS = [/^https:\/\/main--aem-apps--adobe-rnd\.aem\.(page|live)$/];
 const RECORDER_WAIT_MS = 3000;
 const RECORDING_MAX_AGE_MS = 60 * 60 * 1000;
+const REOPEN_MAX_AGE_MS = 60 * 1000;
+const REOPEN_POLL_MS = 250;
+const REOPEN_GIVE_UP_MS = 20 * 1000;
 
 function readSession() {
   try {
     return JSON.parse(sessionStorage.getItem(KEY));
   } catch (e) {
     return null;
+  }
+}
+
+// The pinned button of a Sidekick plugin has the plugin id as its class. The Sidekick
+// keeps it in nested open shadow roots.
+function findPluginButton(id) {
+  const roots = [...document.querySelectorAll('aem-sidekick')].map((host) => host.shadowRoot);
+  while (roots.length) {
+    const root = roots.pop();
+    if (root) {
+      const button = [...root.querySelectorAll('sk-action-button')].find((b) => b.classList.contains(id));
+      if (button) return button;
+      roots.push(...[...root.querySelectorAll('*')].map((e) => e.shadowRoot));
+    }
+  }
+  return null;
+}
+
+// "Record and reload" and "Stop recording" reload the page, which closes the palette. The
+// engine leaves `reopen` in the flag; click the plugin's button once to open it again.
+function reopenPalette(saved) {
+  try {
+    if (!saved || !saved.reopen) return;
+    const { reopen, ...flag } = saved;
+    if (saved.record === true) sessionStorage.setItem(KEY, JSON.stringify(flag));
+    else sessionStorage.removeItem(KEY);
+    const { id, at } = reopen;
+    const age = Date.now() - at;
+    if (typeof id !== 'string' || !/^[\w-]+$/.test(id) || !(age >= 0 && age <= REOPEN_MAX_AGE_MS)) return;
+    let waited = 0;
+    const poll = () => {
+      waited += REOPEN_POLL_MS;
+      try {
+        const button = findPluginButton(id);
+        if (button) {
+          button.click();
+          return;
+        }
+      } catch (e) {
+        // Try again until the time is up.
+      }
+      if (waited < REOPEN_GIVE_UP_MS) setTimeout(poll, REOPEN_POLL_MS);
+    };
+    setTimeout(poll, REOPEN_POLL_MS);
+  } catch (e) {
+    // The palette stays closed; the page is not affected.
   }
 }
 
@@ -115,6 +164,7 @@ export default async function sourceOverlay(options = {}) {
   });
 
   const saved = readSession();
+  reopenPalette(saved);
   // A flag that nobody renewed for an hour is stale; one without `since` is too.
   const fresh = saved && Date.now() - saved.since <= RECORDING_MAX_AGE_MS;
   if (saved && saved.record && fresh && trusted(saved.origin)) {

@@ -18,6 +18,7 @@ import {
 } from 'node:test';
 import assert from 'node:assert/strict';
 import sourceOverlay from '../../../../tools/plugins/source-overlay/loader.js';
+import { FakeElement } from './helpers.js';
 
 const PANEL = 'https://main--aem-apps--adobe-rnd.aem.page';
 const BASE = `${PANEL}/tools/plugins/source-overlay/page/`;
@@ -29,12 +30,16 @@ let listeners;
 let injected;
 let api;
 let loadResult;
+let stored;
+let sidekicks;
 
 // The page: a message listener list, script injection and a stand-in engine.
 function setupPage({ session, scripts = 'load' } = {}) {
   listeners = [];
   injected = [];
   loadResult = scripts;
+  stored = session ?? null;
+  sidekicks = [];
   api = {
     ready: Promise.resolve(),
     configure: mock.fn(),
@@ -43,10 +48,13 @@ function setupPage({ session, scripts = 'load' } = {}) {
   };
   global.window = { addEventListener: (type, fn) => listeners.push(fn) };
   global.sessionStorage = {
-    getItem: () => { if (session instanceof Error) throw session; return session ?? null; },
+    getItem: () => { if (session instanceof Error) throw session; return stored; },
+    setItem: (key, value) => { stored = value; },
+    removeItem: () => { stored = null; },
   };
   global.document = {
     createElement: () => ({}),
+    querySelectorAll: (selector) => (selector === 'aem-sidekick' ? sidekicks : []),
     head: {
       append(script) {
         injected.push(script.src);
@@ -61,6 +69,24 @@ function setupPage({ session, scripts = 'load' } = {}) {
       },
     },
   };
+}
+
+// A Sidekick as the real one nests it: aem-sidekick > plugin-action-bar > pinned buttons,
+// each level in an open shadow root. The button is returned so that the test can add it later.
+function addSidekick() {
+  const sidekick = new FakeElement('aem-sidekick');
+  const bar = new FakeElement('plugin-action-bar');
+  sidekick.attachShadow().append(bar);
+  const buttons = bar.attachShadow();
+  const pinned = (id) => {
+    const button = new FakeElement('sk-action-button');
+    button.classList.add(id);
+    button.click = mock.fn();
+    buttons.append(button);
+    return button;
+  };
+  sidekicks.push(sidekick);
+  return pinned;
 }
 
 // By default the sender is an iframe of the page, like the Sidekick palette.
@@ -147,6 +173,130 @@ describe('loader', () => {
       setupPage({ session: saved('https://tools.example.com') });
       await sourceOverlay({ origins: [/^https:\/\/tools\.example\.com$/] });
       assert.deepEqual(injected, ['https://tools.example.com/tools/plugins/source-overlay/page/recorder.js']);
+    });
+  });
+
+  describe('reopening the palette', () => {
+    const MINUTE = 60 * 1000;
+    const reopening = (record, at = Date.now(), id = 'source-overlay') => JSON.stringify({
+      ...(record ? { record, origin: PANEL, since: Date.now() } : { record }),
+      reopen: { id, at },
+    });
+    const pass = async (t, ms) => {
+      for (let i = 0; i < ms / 250; i += 1) {
+        t.mock.timers.tick(250);
+        // eslint-disable-next-line no-await-in-loop
+        await Promise.resolve();
+      }
+    };
+
+    it('clicks the pinned button once when it shows up later', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000000 });
+      setupPage({ session: reopening(false, 1000000) });
+      const pinned = addSidekick();
+      await sourceOverlay();
+      await pass(t, 1000);
+      const button = pinned('source-overlay');
+      pinned('other-plugin');
+      assert.equal(button.click.mock.callCount(), 0);
+      await pass(t, 250);
+      assert.equal(button.click.mock.callCount(), 1);
+      await pass(t, 20000);
+      assert.equal(button.click.mock.callCount(), 1);
+    });
+
+    it('does not wait for the button before it resolves', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000000 });
+      setupPage({ session: reopening(false, 1000000) });
+      let done = false;
+      await sourceOverlay().then(() => { done = true; });
+      assert.equal(done, true);
+    });
+
+    it('does not click for a reopen older than a minute, from the future or with a bad id', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000000 });
+      const cases = [
+        reopening(false, 1000000 - MINUTE - 1),
+        reopening(false, 1000000 + 1),
+        reopening(false, 1000000, 'a b'),
+        reopening(false, 1000000, '.x'),
+        reopening(false, 1000000, 5),
+        JSON.stringify({ record: false, reopen: { id: 'source-overlay' } }),
+        JSON.stringify({ record: false, reopen: 'source-overlay' }),
+      ];
+      await Promise.all(cases.map(async (session) => {
+        setupPage({ session });
+        const button = addSidekick()('source-overlay');
+        await sourceOverlay();
+        await pass(t, 2000);
+        assert.equal(button.click.mock.callCount(), 0);
+        assert.equal(stored, null);
+      }));
+    });
+
+    it('clicks for a reopen of exactly a minute', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000000 });
+      setupPage({ session: reopening(false, 1000000 - MINUTE) });
+      const button = addSidekick()('source-overlay');
+      await sourceOverlay();
+      await pass(t, 250);
+      assert.equal(button.click.mock.callCount(), 1);
+    });
+
+    it('removes the key when it was only there to reopen the palette', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000000 });
+      setupPage({ session: reopening(false, 1000000) });
+      await sourceOverlay();
+      assert.equal(stored, null);
+    });
+
+    it('takes reopen out of the flag and keeps the recording', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: 1000000 });
+      setupPage({ session: reopening(true, 1000000) });
+      await sourceOverlay();
+      assert.deepEqual(JSON.parse(stored), { record: true, origin: PANEL, since: 1000000 });
+      assert.deepEqual(injected, [`${BASE}recorder.js`]);
+    });
+
+    it('drops a stale reopen from a recording flag too', async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: 1000000 });
+      setupPage({ session: reopening(true, 1000000 - MINUTE - 1) });
+      await sourceOverlay();
+      assert.deepEqual(JSON.parse(stored), { record: true, origin: PANEL, since: 1000000 });
+    });
+
+    it('gives up after 20 seconds', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000000 });
+      setupPage({ session: reopening(false, 1000000) });
+      const pinned = addSidekick();
+      await sourceOverlay();
+      await pass(t, 20000);
+      const button = pinned('source-overlay');
+      await pass(t, 5000);
+      assert.equal(button.click.mock.callCount(), 0);
+    });
+
+    it('finds the button when the Sidekick comes later, and ignores one without the class', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000000 });
+      setupPage({ session: reopening(false, 1000000) });
+      await sourceOverlay();
+      await pass(t, 500);
+      const other = addSidekick()('source-overlay-2');
+      const button = addSidekick()('source-overlay');
+      await pass(t, 250);
+      assert.equal(other.click.mock.callCount(), 0);
+      assert.equal(button.click.mock.callCount(), 1);
+    });
+
+    it('does not break the page when the storage or the DOM throws', async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000000 });
+      setupPage({ session: reopening(false, 1000000) });
+      global.sessionStorage.removeItem = () => { throw new Error('denied'); };
+      await sourceOverlay();
+      setupPage({ session: reopening(false, 1000000) });
+      global.document.querySelectorAll = () => { throw new Error('broken'); };
+      await sourceOverlay();
+      await pass(t, 25000);
     });
   });
 

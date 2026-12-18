@@ -43,12 +43,25 @@ export class FakeElement {
     this.listeners = {};
     this.isConnected = true;
     this.style = { setProperty(name, value) { this[name] = value; } };
-    this.classList = { add: (name) => { this.className = `${this.className} ${name}`.trim(); } };
+    this.classList = {
+      add: (name) => { this.className = `${this.className} ${name}`.trim(); },
+      contains: (name) => this.className.split(' ').includes(name),
+    };
     Object.assign(this, props);
   }
 
   append(...nodes) {
+    nodes.forEach((node) => { node.parentElement = this; });
     this.children.push(...nodes);
+  }
+
+  // The descendants with this tag name (or all of them for `*`); like the real one, it does
+  // not go into shadow roots.
+  querySelectorAll(selector) {
+    return this.children.flatMap((child) => [
+      ...(selector === '*' || child.tagName === selector.toUpperCase() ? [child] : []),
+      ...child.querySelectorAll(selector),
+    ]);
   }
 
   replaceChildren(...nodes) {

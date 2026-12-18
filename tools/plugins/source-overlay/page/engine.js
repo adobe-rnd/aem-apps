@@ -456,8 +456,10 @@
   // ---- the connection to the palette ----
 
   // `since` lets the loader ignore a flag that nobody renewed for an hour.
-  function saveRecording() {
-    const flag = { record: true, origin: panel.origin, since: Date.now() };
+  function saveRecording(reopen) {
+    const flag = {
+      record: true, origin: panel.origin, since: Date.now(), reopen,
+    };
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(flag));
   }
 
@@ -485,10 +487,31 @@
     post('ready', { version: api.version, kinds: kindList(), recorder: recorderState() });
   }
 
+  // The id of the Sidekick plugin whose palette is `panel`, or '' (for example when the
+  // plugin sits in the overflow menu). The Sidekick's shadow roots are open.
+  function paletteId() {
+    const { win } = panel;
+    const roots = [...document.querySelectorAll('aem-sidekick')].map((host) => host.shadowRoot);
+    while (roots.length) {
+      const root = roots.pop();
+      if (root) {
+        const frame = [...root.querySelectorAll('iframe')].find((f) => f.contentWindow === win);
+        if (frame) return (/^palette-([\w-]+)$/.exec(frame.parentElement?.id || '') || [])[1] || '';
+        roots.push(...[...root.querySelectorAll('*')].map((e) => e.shadowRoot));
+      }
+    }
+    return '';
+  }
+
+  // The reload closes the palette. The loader opens it again from `reopen`.
   function setRecording(on) {
     try {
+      const id = paletteId();
+      const reopen = id ? { id, at: Date.now() } : undefined;
       if (on) {
-        saveRecording();
+        saveRecording(reopen);
+      } else if (reopen) {
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({ record: false, reopen }));
       } else {
         sessionStorage.removeItem(SESSION_KEY);
       }
