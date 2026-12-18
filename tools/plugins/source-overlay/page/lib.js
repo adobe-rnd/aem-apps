@@ -21,6 +21,8 @@
   const FRAME_URL = /https?:\/\/[^\s()]+?\.js(?=[?#:)\s]|$)/;
   const STATIC_FILE = /\.(?:png|jpe?g|gif|webp|avif|svg|ico|css|m?js|woff2?|ttf|otf|eot|mp4|webm)$/i;
   const CODE_PATHS = ['/blocks/', '/scripts/', '/styles/', '/tools/', '/icons/'];
+  // "at decorate (", "at async Module.decorate (" or "decorate@" in front of a URL
+  const DECORATE = /(?:^|[\s.])decorate(?: \(|@)$/;
 
   function parseUrl(url, base) {
     try {
@@ -30,31 +32,37 @@
     }
   }
 
-  // The script URLs of a stack, in call order. Chrome ("at fn (url:1:2)") and
-  // Firefox ("fn@url:1:2") both put the URL before the position.
-  function frameUrls(stack) {
-    return String(stack || '').split('\n')
-      .map((line) => (line.match(FRAME_URL) || [])[0])
-      .map((href) => parseUrl(href))
-      .filter(Boolean);
+  // The script frames of a stack, in call order. Chrome ("at fn (url:1:2)") and
+  // Firefox ("fn@url:1:2") both put the function name and the URL before the position.
+  function frames(stack) {
+    return String(stack || '').split('\n').map((line) => {
+      const match = line.match(FRAME_URL);
+      const url = match && parseUrl(match[0]);
+      return url && { url, decorate: DECORATE.test(line.slice(0, match.index)) };
+    }).filter(Boolean);
   }
+
+  const frameUrls = (stack) => frames(stack).map((frame) => frame.url);
 
   // Script URLs on the page's own origin are kept as paths. In the browser that origin is
   // the default; elsewhere (tests) pass it in.
   // `wrappers` are scripts that wrapped fetch after the recorder: their frames are skipped.
-  // A block that loads content with the fragment block's loadFragment() is named instead of
-  // the fragment block.
+  // The block is the one whose decorate() made the request, even if the request is in a
+  // helper that another block exports (the footer calls fetchChrome() from header.js). Without
+  // a decorate() frame it is the innermost block. A block that loads content with the
+  // fragment block's loadFragment() is named instead of the fragment block.
   function initiator(stack, pageOrigin = (window.location || {}).origin, wrappers = []) {
-    const frames = frameUrls(stack).filter((u) => !wrappers.includes(u.origin + u.pathname));
-    const blocks = frames
-      .map((u) => (u.pathname.match(/\/blocks\/([^/]+)\/[^/]+\.js$/) || [])[1])
-      .filter(Boolean);
-    const block = blocks.find((name) => name !== 'fragment') || blocks[0] || '';
-    const scriptFrame = frames.find((u) => !u.pathname.startsWith(OWN_PATH));
+    const inPage = frames(stack).filter(({ url }) => !wrappers.includes(url.origin + url.pathname));
+    const blockOf = ({ url }) => (url.pathname.match(/\/blocks\/([^/]+)\/[^/]+\.js$/) || [])[1];
+    const decorating = inPage.filter((frame) => frame.decorate).map(blockOf);
+    const blocks = inPage.map(blockOf).filter(Boolean);
+    const notFragment = (name) => name && name !== 'fragment';
+    const block = decorating.find(notFragment) || blocks.find(notFragment) || blocks[0] || '';
+    const scriptFrame = inPage.find(({ url }) => !url.pathname.startsWith(OWN_PATH));
     let script = '';
     if (scriptFrame) {
-      const sameOrigin = scriptFrame.origin === pageOrigin;
-      script = (sameOrigin ? '' : scriptFrame.origin) + scriptFrame.pathname;
+      const { origin, pathname } = scriptFrame.url;
+      script = (origin === pageOrigin ? '' : origin) + pathname;
     }
     return { block, script };
   }

@@ -122,6 +122,63 @@ describe('initiator', () => {
     assert.equal(lib.initiator(own, ORIGIN).block, 'fragment');
   });
 
+  it('names the block whose decorate() made the request, not the block that owns the helper', () => {
+    // the footer calls fetchChrome() from header.js
+    const fetchChrome = [
+      `    at window.fetch (${ORIGIN}/tools/plugins/source-overlay/page/recorder.js:120:20)`,
+      `    at tryPath (${ORIGIN}/scripts/shared.js:78:24)`,
+      `    at fetchFragment (${ORIGIN}/scripts/shared.js:82:10)`,
+      `    at fetchChrome (${ORIGIN}/blocks/header/header.js:104:23)`,
+    ];
+    const aem = `    at ${ORIGIN}/scripts/aem.js:561:32`;
+    const footer = [...fetchChrome, `    at Module.decorate (${ORIGIN}/blocks/footer/footer.js:125:26)`, aem];
+    assert.deepEqual(lib.initiator(footer.join('\n'), ORIGIN), { block: 'footer', script: '/scripts/shared.js' });
+    const header = [...fetchChrome, `    at Module.decorate (${ORIGIN}/blocks/header/header.js:320:26)`, aem];
+    assert.equal(lib.initiator(header.join('\n'), ORIGIN).block, 'header');
+  });
+
+  it('finds decorate() in async Chrome frames and in Firefox stacks', () => {
+    const helper = `    at fetchChrome (${ORIGIN}/blocks/header/header.js:104:23)`;
+    const asyncDecorate = `    at async Module.decorate (${ORIGIN}/blocks/footer/footer.js:125:26)`;
+    assert.equal(lib.initiator([helper, asyncDecorate].join('\n'), ORIGIN).block, 'footer');
+    const objectDecorate = `    at Object.decorate (${ORIGIN}/blocks/footer/footer.js:125:26)`;
+    assert.equal(lib.initiator([helper, objectDecorate].join('\n'), ORIGIN).block, 'footer');
+    const firefox = [
+      `fetchChrome@${ORIGIN}/blocks/header/header.js:104:23`,
+      `decorate@${ORIGIN}/blocks/footer/footer.js:125:26`,
+    ].join('\n');
+    assert.equal(lib.initiator(firefox, ORIGIN).block, 'footer');
+  });
+
+  it('names the form, the footer for its newsletter fragment, and the fragment block for the rest', () => {
+    const form = [
+      `    at window.fetch (${ORIGIN}/tools/plugins/source-overlay/page/recorder.js:120:20)`,
+      `    at Module.decorate (${ORIGIN}/blocks/form/form.js:800:24)`,
+      `    at ${ORIGIN}/scripts/aem.js:561:32`,
+    ];
+    assert.equal(lib.initiator(form.join('\n'), ORIGIN).block, 'form');
+    const newsletter = [
+      `    at tryPath (${ORIGIN}/scripts/shared.js:78:24)`,
+      `    at loadFragment (${ORIGIN}/blocks/fragment/fragment.js:26:25)`,
+      `    at ${ORIGIN}/blocks/footer/footer.js:168:7`,
+      '    at NodeList.forEach (<anonymous>)',
+      `    at Module.decorate (${ORIGIN}/blocks/footer/footer.js:162:44)`,
+    ];
+    assert.equal(lib.initiator(newsletter.join('\n'), ORIGIN).block, 'footer');
+    // without the decorate() frame, the innermost block that is not the fragment block
+    assert.equal(lib.initiator(newsletter.slice(0, 4).join('\n'), ORIGIN).block, 'footer');
+    const campaign = [
+      `    at loadFragment (${ORIGIN}/blocks/fragment/fragment.js:26:25)`,
+      `    at ${ORIGIN}/scripts/scripts.js:151:26`,
+      '    at Array.map (<anonymous>)',
+      `    at loadFragments (${ORIGIN}/scripts/scripts.js:148:31)`,
+      `    at async loadSection (${ORIGIN}/scripts/aem.js:661:23)`,
+    ];
+    assert.deepEqual(lib.initiator(campaign.join('\n'), ORIGIN), {
+      block: 'fragment', script: '/blocks/fragment/fragment.js',
+    });
+  });
+
   it('looks past scripts that wrapped fetch after the recorder', () => {
     const rum = 'https://js-cdn.dynatrace.com/jstag/abc/complete.js';
     const stack = [
