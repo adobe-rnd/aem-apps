@@ -1,0 +1,40 @@
+/*
+ * Copyright 2026 Adobe Systems Incorporated
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The panel's page: light or dark with the system, as the editor's panels. */
+:root {
+  --text: light-dark(#222, #ebebeb);
+  --muted: light-dark(#6e6e6e, #a8a8a8);
+  --line: light-dark(#e1e1e1, #3c3c3c);
+  --surface: light-dark(#f8f8f8, #2a2a2a);
+  --accent: light-dark(#3b63fb, #5d89ff);
+  --accent-text: light-dark(#274dea, #86a7ff);
+  --error: light-dark(#d31510, #ff7c65);
+
+  color-scheme: light dark;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 12px 16px 16px;
+  background: light-dark(#fff, #1e1e1e);
+  color: var(--text);
+  font-family: adobe-clean, 'Adobe Clean', 'Source Sans Pro', -apple-system, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+}

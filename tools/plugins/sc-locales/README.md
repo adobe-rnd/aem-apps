@@ -1,0 +1,90 @@
+# Locales
+
+A tools panel for the structured content editor that lists the open record's copies in the site's locations (locales), with their translation and publish state. It opens a copy in the editor, and translates a copy from its source.
+
+It is SC Studio's Locales panel, by Courtney Remekie ([AEMXSC/sc-studio](https://github.com/AEMXSC/sc-studio) `ui/locales/`), rebuilt as an editor extension: the editor needs no change, and everything below lives in this folder. It is also the reference for a **panel** extension that reads and writes the site with the author's token.
+
+## Set it up
+
+Add a row to the site's `sc-library` sheet (**Config > Extensions > Structured content extensions** in DA Live):
+
+| Column | Value |
+|---|---|
+| `title` | `Locales` |
+| `path` | `https://main--aem-apps--adobe-rnd.aem.page/tools/plugins/sc-locales/sc-locales.html` |
+| `experience` | empty: a tab of the tools panel |
+| `schemas` | empty, to offer it for every schema |
+
+The site needs a `locations` sheet in its config, as SC Studio reads it: one row per location, with its `path` prefix, `language`, `label`, the `source` location it comes from and its `actions` (`translate` or `rollout`). Without it, the panel says the record is in no location.
+
+Opened on its own, the page says to open it from a record in the editor: it has no data without the handshake.
+
+## What it shows
+
+One row per location, for the copy of the open record at the same path:
+
+| State | Shown |
+|---|---|
+| The open record | **This record** |
+| A copy | **Translated**, **Rolled out** or **Source**, and its publish state: Draft, Previewed or Published |
+| No copy, the source has one | **Not translated** and **Translate**, or **Not rolled out** with a link to Multi-site Management |
+| No copy, the location is `missingPages: linked` | **Uses &lt;source&gt;** |
+| No copy, the source neither | **Needs &lt;source&gt; first** |
+| The source changed after the copy | **Out of date**, a badge in the header, and **Retranslate** (it asks first) |
+
+A plain click on a location's name opens that copy in the editor (`setHash`); the link still works with a modifier key or a middle click. **Refresh** reads the states again.
+
+## Translate writes
+
+Translate and Retranslate are real writes, with the author's token:
+
+1. Retranslate first saves a version of the copy (`Before translating from <source>`); if that fails, nothing is replaced. Translate refuses when the copy exists.
+2. Reads the source record and its schema, and collects the translatable texts (strings, rich text; not ids, URLs, enums or references).
+3. Sends them in batches of up to 5000 characters to `translate.da.live` (Experience Workspace's translation service), at a limited rate.
+4. Normalizes the translated record with the structured content SDK's engine (`https://da.live/deps/da-sc-sdk/dist/index.js`) and saves it to the copy's path, as HTML on DA storage or JSON on the Source Bus.
+
+Nothing is published.
+
+## How it works
+
+```mermaid
+sequenceDiagram
+  participant E as Structured content editor
+  participant H as extension/handshake.js
+  participant C as ui/controller.js
+  participant A as site/api.js
+  E->>H: postMessage { ready, context, token } + MessagePort
+  H->>H: check origin and sender, token only into createSiteApi
+  C->>A: readLocales(path)
+  A->>A: locations sheet, HEAD each copy, listings, publish status
+  A-->>C: rows
+  C->>E: port: { action: 'setHash', details: '#/org/site/path' } (open a copy)
+  E->>H: a new handshake when the open record changes
+```
+
+## Files
+
+Read them in this order:
+
+| File | Role |
+|---|---|
+| `extension/handshake.js` | **Registration.** The only `window` message listener. Accepts `ready` only from `window.parent` on a trusted origin (`https://da.live`, plus DA Live branch previews), keeps the port and passes the token only into `createSiteApi`. |
+| `site/api.js` | **Site access.** `createSiteApi` reads and writes DA storage or the Source Bus (detected with the AEM admin ping), the publish status, versions and the translation service. The only code that uses the token. |
+| `site/locales.js` | `readLocales` (the rows of the open record) and `translateRecord`. |
+| `core/` | Pure: `locations.js` (the `locations` sheet, copies and states), `translation-rules.js` (which texts translate), `translation-request.js` (batches), `rate-limit.js`, `storage.js` (URLs, record JSON, publish state). Ported from SC Studio where noted. |
+| `ui/controller.js` | Joins the panel to the site: loads rows, Translate, open, Refresh, messages. |
+| `ui/sc-locales-panel.js` | Rendering only. |
+| `sc-locales.js` | Entry point: waits for the editor, mounts the panel. |
+
+## Message contract
+
+| Direction | Message |
+|---|---|
+| Editor → app (`window.postMessage`) | `{ ready: true, context: { org, repo, path, ... }, token }` with a `MessagePort` |
+| App → editor (port) | `{ action: 'setHash', details: '#/<org>/<site><path>' }` |
+
+## Tests
+
+```sh
+node --test "test/tools/plugins/sc-locales/*.test.js"
+```
