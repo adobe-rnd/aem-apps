@@ -206,7 +206,7 @@ Every message is `{ ns: 'aem-source-overlay', v: 1, type, ...payload }`. Anythin
 | ------------- | ------- | ------------- |
 | `ready` | `version`, `kinds`, `recorder: { on, entries, dropped }` | The engine is connected. |
 | `result` | `page: { url, title }` (the URL has no query or fragment), `kinds: [{ id, label, color, dashed, count }]`, `regions: [{ id, kind, label, details, links, drawn }]`, `notes: [{ adapter, text }]`, `decisions`, `recorder` | The scan. `drawn` is false for a region with no visible box. |
-| `select` | `id` | Someone clicked a box label in the page. |
+| `select` | `id` | Someone clicked a box label in the page. The palette opens the entry, scrolls to it unless it is fully visible, and highlights it for 2 seconds. |
 | `navigated` | | The URL changed without a reload (`pushState`, `replaceState` or `popstate`). The palette scans again. |
 | `error` | `message` | Something failed, for example the engine did not load. |
 
@@ -232,6 +232,7 @@ They are redrawn on resize and on page changes (at most every 300 ms) and hidden
 | File | Purpose |
 | ---- | ------- |
 | `source-overlay.html`, `.js`, `.css` | The palette |
+| `reveal.js` | Whether and how the palette scrolls to an entry |
 | `loader.js` | The ES module sites copy into their code |
 | `page/lib.js` | Pure helpers, `window.aemSourceOverlayLib` |
 | `page/engine.js` | Registry, scan, drawing and messages, `window.aemSourceOverlay` |

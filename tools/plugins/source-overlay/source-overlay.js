@@ -17,11 +17,14 @@
 // It talks to the engine on the page with postMessage: it says hello until the page's
 // loader answers, asks for a scan and shows what comes back.
 
+import revealBlock from './reveal.js';
+
 const NS = 'aem-source-overlay';
 const HELLO_EVERY_MS = 250;
 const HELLO_FOR_MS = 4000;
 const README = 'https://github.com/adobe-rnd/aem-apps/blob/main/tools/plugins/source-overlay/README.md';
 const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
+const FLASH_MS = 2000;
 const CONTEXT_KEYS = ['ref', 'repo', 'owner', 'host', 'previewHost', 'liveHost', 'project', 'referrer'];
 
 const params = new URLSearchParams(window.location.search);
@@ -40,7 +43,10 @@ const state = {
   hidden: new Set(),
   boxes: true,
   selected: '',
+  flash: '', // the entry of a box label that was just clicked in the page
 };
+
+let flashTimer = 0;
 
 const app = document.getElementById('app');
 
@@ -118,6 +124,9 @@ function viewRecorder() {
   );
 }
 
+// the colour comes from the page, so it is checked before it goes into a style
+const safeColor = (color) => (HEX_COLOR.test(color) ? color : '#6e7781');
+
 function viewLegend() {
   const kinds = state.kinds.filter((kind) => kind.count > 0);
   if (!kinds.length) return null;
@@ -139,8 +148,7 @@ function viewLegend() {
         }),
         h('span', {
           class: kind.dashed ? 'swatch dashed' : 'swatch',
-          // the colour comes from the page, so it is checked before it goes into a style
-          style: `--c: ${HEX_COLOR.test(kind.color) ? kind.color : '#6e7781'}`,
+          style: `--c: ${safeColor(kind.color)}`,
         }),
         `${kind.label} (${kind.count})`,
       ),
@@ -148,11 +156,16 @@ function viewLegend() {
   );
 }
 
-function viewRegion(region) {
+function viewRegion(region, kinds) {
   const open = state.selected === region.id;
+  const kind = kinds.find((k) => k.id === region.kind);
+  const flash = state.flash === region.id;
   return h(
     'li',
-    {},
+    {
+      class: flash ? 'flash' : false,
+      style: flash && kind ? `--c: ${safeColor(kind.color)}` : false,
+    },
     h('button', {
       type: 'button',
       class: 'region',
@@ -178,7 +191,7 @@ function viewRegions() {
     'section',
     {},
     h('h2', {}, `${kind.label} (${kind.count})`),
-    h('ul', { class: 'regions' }, state.regions.filter((r) => r.kind === kind.id).map(viewRegion)),
+    h('ul', { class: 'regions' }, state.regions.filter((r) => r.kind === kind.id).map((r) => viewRegion(r, state.kinds))),
   ));
 }
 
@@ -278,6 +291,21 @@ app.addEventListener('change', (event) => {
 
 // ---- messages from the page ----
 
+// A click on a box label in the page: scroll to the entry, unless it is already fully
+// visible, and flash it for a moment.
+function revealEntry(id) {
+  const entry = control('region', id)?.closest('li');
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => {
+    state.flash = '';
+    control('region', id)?.closest('li').classList.remove('flash');
+  }, FLASH_MS);
+  if (!entry) return;
+  const { top, bottom } = entry.getBoundingClientRect();
+  const block = revealBlock(top, bottom, window.innerHeight);
+  if (block) entry.scrollIntoView({ block });
+}
+
 function onMessage(event) {
   const message = event.data;
   if (event.source !== window.parent || !message || message.ns !== NS || message.v !== 1) return;
@@ -317,9 +345,9 @@ function onMessage(event) {
     render();
   } else if (message.type === 'select') {
     state.selected = message.id;
+    state.flash = message.id;
     render();
-    const row = control('region', message.id);
-    if (row) row.scrollIntoView({ block: 'nearest' });
+    revealEntry(message.id);
   }
 }
 
