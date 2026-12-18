@@ -134,12 +134,26 @@ export function createLister({
   let pausedUntil = 0;
   let pauses = 0;
   let gaveUp = false;
+  const sleepers = new Set();
+
+  // A sleep that ends early once the lister gives up.
+  const nap = (ms) => new Promise((resolve) => {
+    if (gaveUp) {
+      resolve();
+      return;
+    }
+    sleepers.add(resolve);
+    sleep(ms).then(() => {
+      sleepers.delete(resolve);
+      resolve();
+    });
+  });
 
   // Check again after each sleep: a pause can move nextStart meanwhile.
   const pace = async () => {
     for (let wait = nextStart - now(); wait > 0 && !gaveUp; wait = nextStart - now()) {
       // eslint-disable-next-line no-await-in-loop
-      await sleep(wait);
+      await nap(wait);
     }
     nextStart = now() + HLX6_MIN_INTERVAL_MS;
   };
@@ -150,6 +164,7 @@ export function createLister({
     if (time >= pausedUntil) {
       if (pauses >= MAX_PAUSES) {
         gaveUp = true;
+        sleepers.forEach((wake) => wake());
         return;
       }
       pauses += 1;
@@ -180,7 +195,7 @@ export function createLister({
         return resp;
       } else {
         // eslint-disable-next-line no-await-in-loop
-        await sleep(RETRY_DELAYS_MS[retries]);
+        await nap(RETRY_DELAYS_MS[retries]);
         retries += 1;
       }
     }
