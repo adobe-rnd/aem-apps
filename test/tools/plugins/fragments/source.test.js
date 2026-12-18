@@ -16,7 +16,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  isHlx6, createLister, crawlHtml, discoverFragmentRoots,
+  isHlx6, createLister, crawlHtml, discoverFragmentRoots, incompleteListMessage,
 } from '../../../../tools/plugins/fragments/source.js';
 
 function fakeResponse({ status = 200, headers = {}, body = [] } = {}) {
@@ -278,45 +278,44 @@ describe('createLister (hlx6 rate limit)', () => {
       return fakeResponse({ body: [] });
     };
     let pauses = 0;
-    const failed = [];
     const list = createLister({
-      org: 'acme',
-      repo: 'web',
-      token: 't',
-      hlx6: true,
-      fetchFn,
-      ...clock,
-      onPause: () => { pauses += 1; },
-      onFail: (path) => failed.push(path),
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock, onPause: () => { pauses += 1; },
     });
 
     const results = await clock.run(Promise.all(['/a', '/b', '/c'].map((path) => list(path))));
 
-    assert.deepEqual(results.map(({ ok }) => ok), [false, true, true]);
+    assert.deepEqual(results, [
+      {
+        ok: false, items: [], failed: true, status: 0,
+      },
+      { ok: true, items: [] },
+      { ok: true, items: [] },
+    ]);
     // The first retry waits for the next 334 ms slot after /c (668 + 334).
     assert.deepEqual(starts, { '/a': [0, 1002, 3002, 7002], '/b': [334], '/c': [668] });
     assert.equal(pauses, 0);
-    assert.deepEqual(failed, ['/a']);
   });
 
-  it('gives up after two pauses, reports the folders and sends nothing more', async () => {
+  it('gives up after two pauses, fails the listings and sends nothing more', async () => {
     const clock = fakeClock();
     const starts = [];
     const fetchFn = async () => {
       starts.push(clock.now());
       return fakeResponse({ status: 429, headers: { 'retry-after': '60' } });
     };
-    const failed = [];
     const list = createLister({
-      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock, onFail: (path) => failed.push(path),
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock,
     });
 
-    assert.deepEqual(await clock.run(list('/fragments')), { ok: false, items: [] });
+    assert.deepEqual(await clock.run(list('/fragments')), {
+      ok: false, items: [], failed: true, status: 0,
+    });
     assert.deepEqual(starts, [0, 60000, 120000]);
 
-    assert.deepEqual(await clock.run(list('')), { ok: false, items: [] });
+    assert.deepEqual(await clock.run(list('')), {
+      ok: false, items: [], failed: true, status: 0,
+    });
     assert.equal(starts.length, 3);
-    assert.deepEqual(failed, ['/fragments', '/']);
   });
 
   it('fails queued listings right away once it gives up', async () => {
@@ -340,21 +339,21 @@ describe('createLister (hlx6 rate limit)', () => {
     assert.deepEqual(done, [120000, 120000, 120000]);
   });
 
-  it('retries a 503 after 1, 2 and 4 s, then reports the folder', async () => {
+  it('retries a 503 after 1, 2 and 4 s, then fails the listing', async () => {
     const clock = fakeClock();
     const starts = [];
     const fetchFn = async () => {
       starts.push(clock.now());
       return fakeResponse({ status: 503 });
     };
-    const failed = [];
     const list = createLister({
-      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock, onFail: (path) => failed.push(path),
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock,
     });
 
-    assert.deepEqual(await clock.run(list('/fragments')), { ok: false, items: [] });
+    assert.deepEqual(await clock.run(list('/fragments')), {
+      ok: false, items: [], failed: true, status: 503,
+    });
     assert.deepEqual(starts.slice(1).map((t, i) => t - starts[i]), [1000, 2000, 4000]);
-    assert.deepEqual(failed, ['/fragments']);
   });
 
   it('still retries a 503 three times after a pause', async () => {
@@ -373,34 +372,41 @@ describe('createLister (hlx6 rate limit)', () => {
     assert.deepEqual(starts, [0, 60000, 61000, 63000, 67000]);
   });
 
-  it('reports folders that fail to list, not folders that do not exist', async () => {
+  it('marks listings that fail with their status, not folders that do not exist', async () => {
     const clock = fakeClock();
     const fetchFn = fakeFetch({
       [`${API}/forbidden/`]: { status: 403 },
       [`${API}/broken/`]: { status: 500 },
     });
-    const failed = [];
     const list = createLister({
-      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock, onFail: (path) => failed.push(path),
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock,
     });
 
-    await clock.run(Promise.all(['/nope', '/forbidden', '/broken'].map((path) => list(path))));
+    const results = await clock.run(Promise.all(['/nope', '/forbidden', '/broken'].map((path) => list(path))));
 
-    assert.deepEqual(failed.sort(), ['/broken', '/forbidden']);
+    assert.deepEqual(results, [
+      { ok: false, items: [] },
+      {
+        ok: false, items: [], failed: true, status: 403,
+      },
+      {
+        ok: false, items: [], failed: true, status: 500,
+      },
+    ]);
   });
 
-  it('reports a folder whose listing is not JSON instead of throwing', async () => {
+  it('marks a listing that is not JSON as failed instead of throwing', async () => {
     const fetchFn = async () => ({
       ...fakeResponse(),
       json: async () => { throw new SyntaxError('Unexpected token <'); },
     });
-    const failed = [];
     const list = createLister({
-      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, onFail: (path) => failed.push(path),
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn,
     });
 
-    assert.deepEqual(await list('/fragments'), { ok: false, items: [] });
-    assert.deepEqual(failed, ['/fragments']);
+    assert.deepEqual(await list('/fragments'), {
+      ok: false, items: [], failed: true, status: 200,
+    });
   });
 });
 
@@ -415,16 +421,14 @@ describe('createLister (legacy DA)', () => {
     assert.deepEqual(await list('/fragments'), { ok: true, items: daItems });
   });
 
-  it('makes one request per listing, without retry or failure report', async () => {
+  it('makes one request per listing, without retry or failure mark', async () => {
     const fetchFn = fakeFetch({ [`${DA}/fragments`]: { status: 429 } });
-    const failed = [];
     const list = createLister({
-      org: 'acme', repo: 'web', token: 't', hlx6: false, fetchFn, onFail: (path) => failed.push(path),
+      org: 'acme', repo: 'web', token: 't', hlx6: false, fetchFn,
     });
 
     assert.deepEqual(await list('/fragments'), { ok: false, items: [] });
     assert.equal(fetchFn.calls.length, 1);
-    assert.deepEqual(failed, []);
   });
 });
 
@@ -448,6 +452,19 @@ describe('crawlHtml', () => {
       '/acme/web/fragments/a.html',
       '/acme/web/fragments/offers/b.html',
     ]);
+  });
+
+  it('reports the folders it could not list, with their status', async () => {
+    const list = async (path) => (path === '/fragments'
+      ? { ok: true, items: [{ path: '/acme/web/fragments/offers', name: 'offers' }] }
+      : {
+        ok: false, items: [], failed: true, status: 503,
+      });
+    const failed = [];
+
+    await crawlHtml(list, 'acme', 'web', '/fragments', (path, status) => failed.push([path, status]));
+
+    assert.deepEqual(failed, [['/fragments/offers', 503]]);
   });
 });
 
@@ -480,5 +497,85 @@ describe('discoverFragmentRoots', () => {
         path: '/en/fragments', locale: 'en', depth: 2, label: '/en/fragments',
       },
     ]);
+  });
+});
+
+describe('discoverFragmentRoots (failed probes)', () => {
+  it('reports the status of each failed probe, not missing folders', async () => {
+    const folder = (path) => ({ path: `/acme/web${path}`, name: path.split('/').pop() });
+    const fail = (status) => ({
+      ok: false, items: [], failed: true, status,
+    });
+    const answers = {
+      '/fragments': { ok: true, items: [] },
+      '': { ok: true, items: [folder('/en'), folder('/de')] },
+      '/en/fragments': fail(503),
+      '/de': fail(0),
+    };
+    const list = async (path) => answers[path] ?? { ok: false, items: [] };
+    const statuses = [];
+
+    const roots = await discoverFragmentRoots('acme', 'web', list, (status) => statuses.push(status));
+
+    assert.deepEqual(roots.map((root) => root.path), ['/fragments']);
+    assert.deepEqual(statuses.sort(), [0, 503]);
+  });
+});
+
+describe('incompleteListMessage', () => {
+  it('is empty when nothing failed', () => {
+    assert.equal(incompleteListMessage(new Map(), []), '');
+  });
+
+  it('names the first 5 failed folders and counts the rest', () => {
+    const failed = new Map(['/f/a', '/f/b', '/f/c', '/f/d', '/f/e', '/f/f', '/f/g'].map((path) => [path, 503]));
+
+    assert.equal(
+      incompleteListMessage(failed, []),
+      'The list is incomplete. These folders couldn\'t be loaded: /f/a, /f/b, /f/c, /f/d, /f/e and 2 more. Reopen the picker in a minute to try again.',
+    );
+  });
+
+  it('sums up failed probes in one line', () => {
+    assert.equal(
+      incompleteListMessage(new Map(), [0, 429, 503]),
+      'The list may be incomplete: some locations couldn\'t be checked for fragments. Reopen the picker in a minute to try again.',
+    );
+  });
+
+  it('asks to sign in again instead of waiting when a listing got a 401 or 403', () => {
+    assert.equal(
+      incompleteListMessage(new Map([['/fragments', 401]]), [403]),
+      'The list is incomplete. These folders couldn\'t be loaded: /fragments. Some locations couldn\'t be checked for fragments. Reload the page to sign in again, or check your access to this site.',
+    );
+  });
+
+  it('names the fragments folder, not the probes, when the lister gives up during discovery', async () => {
+    let time = 0;
+    const clock = { now: () => time, sleep: async (ms) => { time += ms; } };
+    const sent = [];
+    const folders = ['about', 'blog', 'de', 'en', 'fr', 'products', 'support'];
+    const fetchFn = async (url) => {
+      const path = url.slice(API.length);
+      sent.push(path);
+      if (path === '/fragments/') return fakeResponse({ body: [{ name: 'a.html', 'content-type': 'text/html' }] });
+      if (path === '/') return fakeResponse({ body: folders.map((name) => ({ name: `${name}/`, 'content-type': 'application/folder' })) });
+      if (path === '/en/fragments/' || sent.length > 3) return fakeResponse({ status: 429, headers: { 'retry-after': '60' } });
+      return fakeResponse({ status: 404 });
+    };
+    const list = createLister({
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock,
+    });
+    const failed = new Map();
+    const probes = [];
+
+    const found = await discoverFragmentRoots('acme', 'web', list, (status) => probes.push(status));
+    const roots = found.length ? found : [{ path: '/fragments' }];
+    await Promise.all(roots.map((root) => crawlHtml(list, 'acme', 'web', root.path, (path, status) => failed.set(path, status))));
+
+    assert.equal(
+      incompleteListMessage(failed, probes),
+      'The list is incomplete. These folders couldn\'t be loaded: /fragments. Some locations couldn\'t be checked for fragments. Reopen the picker in a minute to try again.',
+    );
   });
 });
