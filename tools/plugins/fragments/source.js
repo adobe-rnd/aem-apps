@@ -66,7 +66,8 @@ function toDaItem(org, repo, folderPath, item) {
 // (the site's requests so far in the current 10 s window divided by 10,
 // others' included) reaches 70% of the limit.
 const HLX6_CONCURRENCY = 4;
-const HLX6_MIN_INTERVAL_MS = 334;
+const HLX6_LISTINGS_PER_SECOND = 3;
+const HLX6_MIN_INTERVAL_MS = Math.ceil(1000 / HLX6_LISTINGS_PER_SECOND);
 const SLOW_AT_SHARE = 0.7;
 const SLOW_MS = 2000;
 const PENALTY_MS = 60000;
