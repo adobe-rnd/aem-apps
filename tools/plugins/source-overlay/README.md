@@ -63,7 +63,7 @@ Add this to `plugins` in the site's Sidekick config (see [Extending the Sidekick
   "isPalette": true,
   "passConfig": true,
   "passReferrer": true,
-  "paletteRect": "top: 60px; right: 16px; bottom: auto; left: auto; width: 380px; height: calc(100vh - 140px)",
+  "paletteRect": "top: 60px; right: 16px; bottom: auto; left: auto; width: 380px; height: calc(100vh - 190px)",
   "environments": ["dev", "preview", "live", "prod"]
 }
 ```
