@@ -118,14 +118,15 @@ function isNearLimit(resp) {
  * @param {Function} [opts.now] clock used for pacing
  * @param {Function} [opts.onPause] called when the source bus rate limit
  *   pauses all listings
- * @param {Function} [opts.onFail] called with the site-relative path of a
- *   source bus folder that couldn't be listed
- * @returns {(path: string) => Promise<{ok: boolean, items: object[]}>} lists a
- *   site-relative folder path ('' for the root, '/fragments', ...)
+ * @returns {(path: string) => Promise<{ok: boolean, items: object[],
+ *   failed?: boolean, status?: number}>} lists a site-relative folder path
+ *   ('' for the root, '/fragments', ...). A source bus folder that couldn't be
+ *   listed (anything but a 404) comes back `failed`, with the HTTP status of
+ *   its last answer (0 without one).
  */
 export function createLister({
   org, repo, token, hlx6, fetchFn = fetch, concurrency = HLX6_CONCURRENCY,
-  sleep = defaultSleep, now = Date.now, onPause = () => {}, onFail = () => {},
+  sleep = defaultSleep, now = Date.now, onPause = () => {},
 }) {
   const headers = { Authorization: `Bearer ${token}` };
   const limit = createLimiter(concurrency);
@@ -193,8 +194,10 @@ export function createLister({
       : await fetchFn(`${DA_ADMIN}/list/${org}/${repo}${folderPath}`, { headers });
     const body = resp?.ok ? await resp.json().catch(() => undefined) : undefined;
     if (body === undefined) {
-      if (hlx6 && resp?.status !== 404) onFail(folderPath || '/');
-      return { ok: false, items: [] };
+      if (!hlx6 || resp?.status === 404) return { ok: false, items: [] };
+      return {
+        ok: false, items: [], failed: true, status: resp?.status ?? 0,
+      };
     }
     if (!Array.isArray(body)) return { ok: true, items: [] };
     if (!hlx6) return { ok: true, items: body };
@@ -211,16 +214,19 @@ export function createLister({
  * @param {string} org
  * @param {string} repo
  * @param {string} path site-relative folder path
+ * @param {Function} [onFail] called with the path and status of each folder
+ *   that couldn't be listed
  * @returns {Promise<object[]>} DA-shaped file items
  */
-export async function crawlHtml(list, org, repo, path) {
+export async function crawlHtml(list, org, repo, path, onFail = () => {}) {
   const files = [];
   const folders = [path];
   while (folders.length) {
     const batch = folders.splice(0, folders.length);
     // eslint-disable-next-line no-await-in-loop
     const results = await Promise.all(batch.map((folder) => list(folder)));
-    results.forEach(({ items }) => {
+    results.forEach(({ items, failed, status }, i) => {
+      if (failed) onFail(batch[i], status);
       items.forEach((item) => {
         if (item.ext) {
           if (item.ext === 'html') files.push(item);
@@ -237,11 +243,18 @@ export async function crawlHtml(list, org, repo, path) {
  * Discover all "fragments" folders at levels 0, 1, or 2
  * @param {string} org - Organization name
  * @param {string} repo - Repository name
- * @param {Function} list - lister from createLister
+ * @param {Function} listFolder - lister from createLister
+ * @param {Function} [onFail] - called with the status of each folder that
+ *   couldn't be checked
  * @returns {Promise<Array>} Array of discovered fragment roots with metadata
  */
-export async function discoverFragmentRoots(org, repo, list) {
+export async function discoverFragmentRoots(org, repo, listFolder, onFail = () => {}) {
   const roots = [];
+  const list = async (path) => {
+    const result = await listFolder(path);
+    if (result.failed) onFail(result.status);
+    return result;
+  };
 
   try {
     const { ok } = await list('/fragments');
@@ -336,4 +349,31 @@ export async function discoverFragmentRoots(org, repo, list) {
     if (a.locale && !b.locale) return 1;
     return a.label.localeCompare(b.label);
   });
+}
+
+/**
+ * The notice for a list that may be missing fragments, or '' when nothing
+ * failed.
+ * @param {Map<string, number>} failedFolders path -> status of each folder of a
+ *   fragments root that couldn't be listed
+ * @param {number[]} failedProbes status of each folder discovery couldn't check
+ * @returns {string}
+ */
+export function incompleteListMessage(failedFolders, failedProbes) {
+  if (!failedFolders.size && !failedProbes.length) return '';
+  const parts = [];
+  if (failedFolders.size) {
+    const paths = [...failedFolders.keys()].sort();
+    const more = paths.length > 5 ? ` and ${paths.length - 5} more` : '';
+    parts.push(`The list is incomplete. These folders couldn't be loaded: ${paths.slice(0, 5).join(', ')}${more}.`);
+    if (failedProbes.length) parts.push('Some locations couldn\'t be checked for fragments.');
+  } else {
+    parts.push('The list may be incomplete: some locations couldn\'t be checked for fragments.');
+  }
+  const signIn = [...failedFolders.values(), ...failedProbes]
+    .some((status) => status === 401 || status === 403);
+  parts.push(signIn
+    ? 'Reload the page to sign in again, or check your access to this site.'
+    : 'Reopen the picker in a minute to try again.');
+  return parts.join(' ');
 }
