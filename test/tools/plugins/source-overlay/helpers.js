@@ -99,3 +99,78 @@ export function rect(left, top, width, height) {
     left, top, width, height, right: left + width, bottom: top + height,
   };
 }
+
+const COMPOUND = /^([a-z][\w-]*)?((?:\.[\w-]+)*)((?:\[[\w-]+(?:\*="[^"]*")?\])*)$/i;
+
+// One selector part: a tag, .classes and [attr] or [attr*="text"] conditions.
+function matchesCompound(element, compound) {
+  const [, tag, classes, conditions] = compound.match(COMPOUND);
+  return (!tag || element.tagName === tag.toUpperCase())
+    && [...classes.matchAll(/\.([\w-]+)/g)].every(([, name]) => element.classList.contains(name))
+    && [...conditions.matchAll(/\[([\w-]+)(?:\*="([^"]*)")?\]/g)]
+      .every(([, name, part]) => name in element.attrs && element.attrs[name].includes(part || ''));
+}
+
+// Parts joined by spaces are descendants of each other.
+function matchesPath(element, path) {
+  if (!matchesCompound(element, path[path.length - 1])) return false;
+  const outer = path.slice(0, -1);
+  if (!outer.length) return true;
+  let ancestor = element.parentElement;
+  while (ancestor && !matchesPath(ancestor, outer)) ancestor = ancestor.parentElement;
+  return !!ancestor;
+}
+
+function htmlElement(tag, attrs, parentElement) {
+  const classes = (attrs.class || '').split(' ').filter(Boolean);
+  const element = {
+    tagName: tag.toUpperCase(),
+    attrs,
+    parentElement,
+    classList: Object.assign([...classes], { contains: (name) => classes.includes(name) }),
+    dataset: {},
+    parts: [], // child elements and text
+    get children() {
+      return element.parts.filter((part) => typeof part !== 'string');
+    },
+    get textContent() {
+      return element.parts.map((part) => (typeof part === 'string' ? part : part.textContent)).join('');
+    },
+    getAttribute: (name) => attrs[name],
+    contains: (other) => other === element
+      || (!!other.parentElement && element.contains(other.parentElement)),
+    closest: (selector) => (matchesPath(element, selector.split(' '))
+      ? element : parentElement && parentElement.closest(selector)),
+    querySelectorAll: (selector) => element.children.flatMap((child) => [
+      ...(matchesPath(child, selector.split(' ')) ? [child] : []),
+      ...child.querySelectorAll(selector),
+    ]),
+    querySelector: (selector) => element.querySelectorAll(selector)[0] || null,
+  };
+  return element;
+}
+
+// A document of the HTML, with what the page-side code asks of elements: tags, classes,
+// attributes, text and the selectors above. It reads well-formed HTML without void tags.
+export function parseHtml(html) {
+  const body = htmlElement('body', {}, null);
+  let current = body;
+  [...html.matchAll(/<(\/?)([a-z][\w-]*)([^>]*)>|([^<]+)/gi)].forEach(([, closing, tag, attrs, text]) => {
+    if (text) {
+      if (text.trim()) current.parts.push(text);
+    } else if (closing) {
+      current = current.parentElement;
+    } else {
+      const attributes = Object.fromEntries([...attrs.matchAll(/([\w-]+)="([^"]*)"/g)]
+        .map(([, name, value]) => [name, value]));
+      const element = htmlElement(tag, attributes, current);
+      current.parts.push(element);
+      current = element;
+    }
+  });
+  return {
+    body,
+    querySelector: (selector) => body.querySelector(selector),
+    querySelectorAll: (selector) => body.querySelectorAll(selector),
+  };
+}

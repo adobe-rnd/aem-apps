@@ -15,7 +15,9 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadClassic, loadLib, rect } from './helpers.js';
+import {
+  loadClassic, loadLib, parseHtml, rect,
+} from './helpers.js';
 
 const lib = loadLib();
 const ORIGIN = 'https://main--site--org.aem.page';
@@ -334,6 +336,117 @@ describe('web-sdk adapter', () => {
     assert.deepEqual(adapter.collect(ctx), []);
     assert.equal(ctx.notes[0], 'Left out a OTHER decision for s');
     assert.equal(ctx.decisions[0].provider, 'OTHER');
+  });
+});
+
+describe('content adapter', () => {
+  const adapter = adapterOf('content.js');
+  const CAMPAIGN = '/fragments/campaigns/member-week-dec39';
+  const link = `<a href="${CAMPAIGN}">${ORIGIN}${CAMPAIGN}</a>`;
+  // Sections of a plain HTML document, with a block as the plain HTML has it, and the same
+  // block on the page after decoration.
+  const plain = (...sections) => sections.map((html) => `<div>${html}</div>`).join('');
+  const plainBlock = (name) => `<div class="${name}"><div><div>${name}</div></div></div>`;
+  const section = (html) => `<div class="section">${html}</div>`;
+  const pageBlock = (name) => section(
+    `<div class="${name}-wrapper"><div class="${name} block"><div><div>${name}</div></div></div></div>`,
+  );
+  const campaign = { [CAMPAIGN]: plain(plainBlock('cards'), plainBlock('quote')) };
+
+  // `docs` is the plain HTML of each path, `page` the main element the browser made of it.
+  async function collect(docs, page) {
+    const parsed = Object.fromEntries(Object.entries(docs)
+      .map(([path, html]) => [path, parseHtml(html)]));
+    const document = parseHtml(`<main>${page}</main>`);
+    const ctx = makeCtx({
+      log: [],
+      docPath: '/en/index',
+      document,
+      fetchPlain: async (path) => parsed[path] || null,
+      editUrl: async (path) => `https://da.live/edit#/org/site${path}`,
+    });
+    const sections = document.querySelectorAll('main div.section');
+    const regions = await adapter.collect(ctx);
+    const summary = regions.map((r) => [r.kind, r.label, sections.indexOf(r.element)]);
+    return { ctx, regions, summary };
+  }
+
+  it('registers the page and fragment kinds', () => {
+    assert.equal(adapter.order, 10);
+    assert.deepEqual(Object.keys(adapter.kinds), ['page', 'fragment']);
+  });
+
+  it('boxes the sections of the page by their blocks, with the document they come from', async () => {
+    const { regions, summary } = await collect(
+      { '/en/index': plain(plainBlock('hero'), plainBlock('cards')) },
+      pageBlock('hero') + pageBlock('cards'),
+    );
+    assert.deepEqual(summary, [['page', 'Section 1 · hero', 0], ['page', 'Section 2 · cards', 1]]);
+    assert.deepEqual(regions[1].details, ['Source: /en/index, section 2', 'Blocks: cards']);
+    assert.deepEqual(regions[1].links, [{ label: 'Edit', href: 'https://da.live/edit#/org/site/en/index' }]);
+  });
+
+  it('boxes the sections of a fragment block, which replaces its section', async () => {
+    const { regions, summary } = await collect(
+      { '/en/index': plain(`<div class="fragment"><div><div>${link}</div></div></div>`), ...campaign },
+      pageBlock('cards') + pageBlock('quote'),
+    );
+    assert.deepEqual(summary, [
+      ['fragment', `Fragment ${CAMPAIGN} · cards`, 0],
+      ['fragment', `Fragment ${CAMPAIGN} · quote`, 1],
+    ]);
+    assert.deepEqual(regions[0].details, [
+      `Source: ${CAMPAIGN}, section 1`, 'Included by /en/index', 'Blocks: cards',
+    ]);
+  });
+
+  it('boxes the sections of a fragment that a link brings in, not the section around them', async () => {
+    const { regions, summary } = await collect(
+      { '/en/index': plain(`<p>${link}</p>`), ...campaign },
+      section(`<div class="default-content-wrapper">${pageBlock('cards')}${pageBlock('quote')}</div>`),
+    );
+    assert.deepEqual(summary, [
+      ['fragment', `Fragment ${CAMPAIGN} · cards`, 1],
+      ['fragment', `Fragment ${CAMPAIGN} · quote`, 2],
+    ]);
+    assert.deepEqual(regions[0].details, [`Source: ${CAMPAIGN}`, 'Included by /en/index']);
+    assert.deepEqual(regions[0].links, [{ label: 'Edit', href: `https://da.live/edit#/org/site${CAMPAIGN}` }]);
+  });
+
+  it('keeps the section of a fragment link that has other content', async () => {
+    const { summary } = await collect(
+      { '/en/index': plain(`<p>Intro</p><p>${link}</p>`), ...campaign },
+      section(`<div class="default-content-wrapper"><p>Intro</p>${pageBlock('cards')}${pageBlock('quote')}</div>`),
+    );
+    assert.deepEqual(summary, [
+      ['page', 'Section 1', 0],
+      ['fragment', `Fragment ${CAMPAIGN} · cards`, 1],
+      ['fragment', `Fragment ${CAMPAIGN} · quote`, 2],
+    ]);
+  });
+
+  it('keeps the section of a fragment link when the fragment cannot be read', async () => {
+    const { ctx, summary } = await collect(
+      { '/en/index': plain(`<p>${link}</p>`) },
+      section(`<div class="default-content-wrapper"><p>${link}</p></div>`),
+    );
+    assert.deepEqual(summary, [['page', 'Section 1', 0]]);
+    assert.deepEqual(ctx.notes, [`Could not read the content of ${CAMPAIGN}`]);
+  });
+
+  it('leaves a link with #_dnb and a link in a block alone', async () => {
+    const dnb = await collect(
+      { '/en/index': plain(`<p><a href="${CAMPAIGN}#_dnb">Campaign</a></p>`), ...campaign },
+      section(`<div class="default-content-wrapper"><p>${link}</p></div>`),
+    );
+    assert.deepEqual(dnb.summary, [['page', 'Section 1', 0]]);
+    assert.deepEqual(dnb.ctx.notes, []);
+    const inBlock = await collect(
+      { '/en/index': plain(`<div class="columns"><div><div>${link}</div></div></div>`), ...campaign },
+      pageBlock('columns'),
+    );
+    assert.deepEqual(inBlock.summary, [['page', 'Section 1 · columns', 0]]);
+    assert.deepEqual(inBlock.ctx.notes, []);
   });
 });
 

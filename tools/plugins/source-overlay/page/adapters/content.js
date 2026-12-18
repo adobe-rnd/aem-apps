@@ -19,6 +19,7 @@
 (() => {
   const { aemSourceOverlay: overlay, aemSourceOverlayLib: lib } = window;
   const MAX_DEPTH = 3;
+  const DO_NOT_BLOCK = '#_dnb';
   const PAGE_KIND = { label: 'Page', color: '#1f6feb' };
   const FRAGMENT_KIND = { label: 'Fragment', color: '#2da44e' };
 
@@ -28,9 +29,7 @@
   const unique = (list) => [...new Set(list)];
   const blocksText = (blocks) => (blocks.length ? ` · ${unique(blocks).join(', ')}` : '');
 
-  function fragmentPath(block, origin) {
-    const link = block.querySelector('a[href]');
-    const text = link ? link.getAttribute('href') : block.textContent.trim();
+  function fragmentPath(text, origin) {
     try {
       return text ? new URL(text, origin).pathname : '';
     } catch (e) {
@@ -39,19 +38,35 @@
   }
 
   // One section of a plain HTML document: its blocks, its fragments, and whether it is
-  // nothing but one fragment.
+  // nothing but one fragment. The page includes a fragment for a fragment block and, with
+  // aem-boilerplate's auto-blocking, for a link to /fragments/ in default content (unless
+  // it ends in #_dnb). A fragment block replaces its section with the fragment's sections.
+  // The section of a link stays, with the fragment's sections in place of the link's
+  // paragraph: `onlyLink` is true for a section with nothing else.
   function readSection(div, origin) {
-    const blockDivs = [...div.children]
-      .filter((child) => child.tagName === 'DIV' && child.classList.length);
+    const children = [...div.children];
+    const blockDivs = children.filter((child) => child.tagName === 'DIV' && child.classList.length);
     const isFragment = (child) => child.classList[0] === 'fragment';
-    const fragments = blockDivs.filter(isFragment).map((child) => fragmentPath(child, origin));
-    const others = [...div.children].filter((child) => !child.classList.contains('fragment')
-      && !child.classList.contains('section-metadata'));
+    const links = children.filter((child) => !blockDivs.includes(child))
+      .flatMap((child) => [...child.querySelectorAll('a[href*="/fragments/"]')])
+      .filter((link) => !link.getAttribute('href').includes(DO_NOT_BLOCK));
+    const fragments = [
+      ...blockDivs.filter(isFragment).map((child) => {
+        const link = child.querySelector('a[href]');
+        return fragmentPath(link ? link.getAttribute('href') : child.textContent.trim(), origin);
+      }),
+      ...links.map((link) => fragmentPath(link.getAttribute('href'), origin)),
+    ];
+    const others = children.filter((child) => !child.classList.contains('fragment')
+      && !child.classList.contains('section-metadata')
+      && !links.some((link) => link.parentElement === child));
+    const only = fragments.length === 1 && !!fragments[0] && others.length === 0;
     return {
       blocks: blockDivs.map((child) => child.classList[0])
         .filter((name) => name !== 'section-metadata' && name !== 'fragment'),
       fragments: fragments.filter(Boolean),
-      onlyFragment: fragments.length === 1 && !!fragments[0] && others.length === 0,
+      onlyFragment: only && !links.length,
+      onlyLink: only && links.length > 0,
     };
   }
 
@@ -80,14 +95,16 @@
     async function expected(path, via, depth) {
       const divs = (await read(path)) || [];
       const sections = await Promise.all(divs.map(async (div, index) => {
-        const { blocks, fragments, onlyFragment } = readSection(div, ctx.origin);
+        const {
+          blocks, fragments, onlyFragment, onlyLink,
+        } = readSection(div, ctx.origin);
         if (onlyFragment && depth < MAX_DEPTH) {
           const inner = await expected(fragments[0], path, depth + 1);
           if (inner.length) return inner;
         }
         const infos = await Promise.all(fragments.map(fragmentInfo));
         return [{
-          source: path, via, index, blocks, fragments: infos,
+          source: path, via, index, blocks, fragments: infos, onlyLink,
         }];
       }));
       return sections.flat();
@@ -176,6 +193,9 @@
   }
 
   async function sectionRegions(ctx, e, a, editLink) {
+    const nested = (await nestedRegions(e, a, editLink)).flat();
+    // The section around a fragment link has nothing of its own: the fragment's sections are it.
+    if (e.onlyLink && nested.length) return nested;
     const fromFragment = e.source !== ctx.docPath;
     const title = fromFragment ? `Fragment ${e.source}` : `Section ${e.index + 1}`;
     const region = {
@@ -185,7 +205,7 @@
       details: describe(e),
       links: await editLink(e.source),
     };
-    return [region, ...(await nestedRegions(e, a, editLink)).flat()];
+    return [region, ...nested];
   }
 
   async function collect(ctx) {
