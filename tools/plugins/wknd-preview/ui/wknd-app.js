@@ -20,7 +20,7 @@ import { editorBar } from './editor-bar.js';
 import { SCREENS } from './screens.js';
 import { deviceFrame } from './device-frame.js';
 import {
-  PAGES, pagesFor, supportsSchema, toPage,
+  PAGES, pagesFor, toPage,
 } from '../content/config.js';
 import { guidanceFor, configNoteFor } from './guidance.js';
 import { guidancePanel } from './guidance-panel.js';
@@ -89,7 +89,6 @@ export class WkndPreviewApp extends LitElement {
     this._status = 'connecting';
     this._views = {};
     this._choices = {};
-    this._reported = new Set();
   }
 
   // Light DOM, so the page stylesheet styles it.
@@ -108,21 +107,10 @@ export class WkndPreviewApp extends LitElement {
 
   updated(changed) {
     if (changed.has('source') && this.isConnected) this._subscribe();
-    if (changed.has('_record') || changed.has('_config')) this._reportSupport();
-  }
-
-  /** Tells the editor, once per schema, whether this app shows the record's schema. */
-  _reportSupport() {
-    const schemaName = this._record?.metadata?.schemaName;
-    const supported = supportsSchema(this._config, schemaName);
-    if (!schemaName || supported === undefined || this._reported.has(schemaName)) return;
-    this._reported.add(schemaName);
-    this.source?.reportSupport?.({ schemaName, supported });
   }
 
   _subscribe() {
     this._unsubscribe?.();
-    this._reported = new Set();
     this._record = undefined;
     this._views = {};
     this._error = undefined;

@@ -6,15 +6,16 @@ It is built like [Kiosk Preview](../kiosk-preview/README.md) and only changes th
 
 ## Set it up
 
-Add a row to the site's `library` sheet (**Config > Plugins** in DA Live):
+Add a row to the site's `sc-library` sheet (**Config > Extensions > Structured content extensions** in DA Live):
 
 | Column | Value |
 |---|---|
 | `title` | `WKND preview` |
 | `path` | `https://main--aem-apps--adobe-rnd.aem.page/tools/plugins/wknd-preview/wknd-preview.html` |
-| `experience` | `sc-live-preview` |
+| `experience` | `split-view` |
+| `schemas` | The schemas its `wknd-preview` sheet lists, e.g. `wknd-adventure, wknd-hero` |
 
-Several preview apps can share a site. Each answers `previewSupport` for the open document's schema, and the editor's Preview menu lists only the apps that can show it. This app says yes only for the schemas its `wknd-preview` sheet lists (below); without the sheet, it previews nothing.
+Several preview apps can share a site: the editor offers each one only for the schemas in its `schemas` column. This app shows only the schemas its `wknd-preview` sheet lists (below); without the sheet, it previews nothing.
 
 Opened on its own: `wknd-preview.html?org=<org>&site=<site>&path=/forms/adventures/costa-rica-surf`, optionally with `&page=adventure-card&device=phone`.
 
@@ -48,7 +49,7 @@ Uploaded images (`./media_…`) resolve against `https://main--{site}--{org}.aem
 |---|---|
 | `extension/` | Handshake, live data and the `wknd-preview` sheet reader. Same as Kiosk Preview. |
 | `sources.js`, `content/delivery.js` | Where records come from. Same as Kiosk Preview. |
-| `content/config.js` | Screens per schema from the sheet rows, and `supportsSchema`. Pure. |
+| `content/config.js` | Screens per schema from the sheet rows. Pure. |
 | `content/record.js` | Maps each schema's data to what its screen shows, and resolves images. Pure, tolerant of half-typed data. |
 | `ui/screens.js` | The WKND sections, with the site's class names. |
 | `ui/wknd-app.js`, `ui/editor-bar.js`, `ui/guidance.js`, … | The shell, bar and guidance. |

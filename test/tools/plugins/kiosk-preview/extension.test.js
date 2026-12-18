@@ -19,7 +19,7 @@ import {
   isEditorOrigin, parseHandshake, toContext, waitForEditor,
 } from '../../../../tools/plugins/kiosk-preview/extension/handshake.js';
 import {
-  reportPreviewSupport, subscribeLiveData, toLiveData,
+  subscribeLiveData, toLiveData,
 } from '../../../../tools/plugins/kiosk-preview/extension/live-data.js';
 
 const parent = {};
@@ -157,20 +157,5 @@ describe('live data', () => {
     assert.equal(posted, false);
     port1.close();
     port2.close();
-  });
-});
-
-describe('preview support', () => {
-  it('answers editors that ask which schemas the app shows', () => {
-    const posted = [];
-    const port = { postMessage: (message) => posted.push(message) };
-    reportPreviewSupport({ port, capabilities: { previewSupport: 1 } }, { schemaName: 'roast', supported: true });
-    reportPreviewSupport({ port, capabilities: { previewSupport: 1 } }, { schemaName: 'adventure', supported: false });
-    reportPreviewSupport({ port, capabilities: { liveData: 1 } }, { schemaName: 'roast', supported: true });
-    reportPreviewSupport({ port, capabilities: { previewSupport: 1 } }, { supported: true });
-    assert.deepEqual(posted, [
-      { action: 'previewSupport', schemaName: 'roast', supported: true },
-      { action: 'previewSupport', schemaName: 'adventure', supported: false },
-    ]);
   });
 });

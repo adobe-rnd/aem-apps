@@ -77,17 +77,3 @@ export function pagesFor(rows, schemaName) {
   if (pages.length) match = exact.length ? 'schema' : 'any';
   return { pages, match, unknown: unknown.filter(Boolean) };
 }
-
-/**
- * Whether this app shows documents of a schema, the answer to the editor's `previewSupport`:
- * when the sheet has pages for the schema or for any schema (`*`). Without a sheet the app
- * shows its built-in page, so it answers yes. Undefined while the sheet is still loading.
- * @param {{ state: string, rows?: object[] } | undefined} config the loaded sheet
- * @param {string} [schemaName]
- * @returns {boolean | undefined}
- */
-export function supportsSchema(config, schemaName) {
-  if (config?.state === 'error') return true;
-  if (config?.state !== 'ready') return undefined;
-  return pagesFor(config.rows, schemaName).match !== 'none';
-}

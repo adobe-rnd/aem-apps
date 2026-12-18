@@ -83,16 +83,3 @@ export function pagesFor(rows, schemaName) {
   if (any.length) return { pages: any, match: 'any', unknown: known };
   return { pages: [], match: 'none', unknown: known };
 }
-
-/**
- * Whether this app shows documents of a schema, the answer to the editor's `previewSupport`.
- * Without a readable sheet, none. Undefined while the sheet is loading.
- * @param {{ state: string, rows?: object[] } | undefined} config the loaded sheet
- * @param {string} [schemaName]
- * @returns {boolean | undefined}
- */
-export function supportsSchema(config, schemaName) {
-  if (config?.state === 'error') return false;
-  if (config?.state !== 'ready') return undefined;
-  return pagesFor(config.rows, schemaName).match !== 'none';
-}

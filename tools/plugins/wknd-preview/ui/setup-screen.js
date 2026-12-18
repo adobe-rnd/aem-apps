@@ -37,7 +37,7 @@ export function setupScreen({ appUrl, params }) {
   const row = [
     ['title', 'WKND preview'],
     ['path', appUrl],
-    ['experience', 'sc-live-preview'],
+    ['experience', 'split-view'],
   ];
   return html`
     <section class="setup" aria-labelledby="setup-title">
@@ -51,14 +51,14 @@ export function setupScreen({ appUrl, params }) {
         Not connected: this page was opened on its own, so no editor is sending it a record.
       </p>
 
-      <h2>Use it in the form editor</h2>
+      <h2>Use it in the structured content editor</h2>
       <ol class="setup-steps">
-        <li>In DA Live, open <b>Config › Plugins</b> for the site and add this row to the <code>library</code> sheet:
+        <li>In DA Live, open <b>Config › Extensions › Structured content extensions</b> for the site and add this row to the <code>sc-library</code> sheet:
           <dl class="setup-row">
             ${row.map(([key, value]) => html`<div><dt>${key}</dt><dd><code>${value}</code></dd></div>`)}
           </dl>
         </li>
-        <li>Open a record in the form editor and choose <b>WKND preview</b> from the Preview menu above the fields. Use split view to edit and preview side by side.</li>
+        <li>Open a record in the structured content editor and choose <b>WKND preview</b> above the fields. It opens next to the fields, so you edit and preview side by side.</li>
       </ol>
 
       <h2>How it works</h2>

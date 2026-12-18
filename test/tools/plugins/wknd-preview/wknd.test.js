@@ -15,7 +15,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { pagesFor, supportsSchema } from '../../../../tools/plugins/wknd-preview/content/config.js';
+import { pagesFor } from '../../../../tools/plugins/wknd-preview/content/config.js';
 import {
   contentBase, imageOf, isShowable, paragraphs, toView,
 } from '../../../../tools/plugins/wknd-preview/content/record.js';
@@ -42,14 +42,6 @@ describe('wknd preview screens', () => {
     assert.deepEqual(adventure.unknown, ['menu']);
     assert.deepEqual(ids(pagesFor(rows, 'roast')), ['hero:desktop']);
     assert.equal(pagesFor(rows, 'roast').match, 'any');
-  });
-
-  it('answers previewSupport from the sheet only, and waits while it loads', () => {
-    const only = [{ schema: 'wknd-adventure', page: 'adventures' }];
-    assert.equal(supportsSchema({ state: 'ready', rows: only }, 'wknd-adventure'), true);
-    assert.equal(supportsSchema({ state: 'ready', rows: only }, 'wknd-hero'), false);
-    assert.equal(supportsSchema({ state: 'error', error: { reason: 'no-sheet' } }, 'wknd-adventure'), false);
-    assert.equal(supportsSchema({ state: 'loading' }, 'wknd-hero'), undefined);
   });
 
   it('says in the bar when the sheet is missing or has no row for the schema', () => {
