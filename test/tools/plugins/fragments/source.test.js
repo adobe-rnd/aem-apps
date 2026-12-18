@@ -251,6 +251,23 @@ describe('createLister (hlx6 rate limit)', () => {
     assert.equal(pauses, 1);
   });
 
+  it('caps retry-after at 60 s and pauses 60 s without one', async () => {
+    const clock = fakeClock();
+    const starts = [];
+    const penalties = [{ 'retry-after': '3600' }, {}];
+    const fetchFn = async () => {
+      starts.push(clock.now());
+      const headers = penalties[starts.length - 1];
+      return headers ? fakeResponse({ status: 429, headers }) : fakeResponse({ body: [] });
+    };
+    const list = createLister({
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock,
+    });
+
+    assert.deepEqual(await clock.run(list('/fragments')), { ok: true, items: [] });
+    assert.deepEqual(starts, [0, 60000, 120000]);
+  });
+
   it('retries a network error after 1, 2 and 4 s without pausing other listings', async () => {
     const clock = fakeClock();
     const starts = { '/a': [], '/b': [], '/c': [] };
