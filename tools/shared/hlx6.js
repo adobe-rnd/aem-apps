@@ -185,15 +185,15 @@ export async function v1Backend(org, site, workerBackend, fetchFn = fetch) {
 
 // The API host allows 10 requests per second per site and topic (`source`,
 // `preview` and `live` count apart), averaged over 10 s. A site that goes over
-// gets 429 (`retry-after: 60`) on every call of that topic for 60 s. Preflights
-// count and get the 429 too, so a call that needs a new preflight fails as a
-// network error instead (fetch throws a TypeError, daFetch answers its own 500).
+// gets 429 (`retry-after: 60`) on every call of that topic for 60 s. The API
+// host's CDN answers a browser's preflight itself and doesn't count it.
 //
-// pacedAemApiFetch paces each site on its own at 5 counted requests per second,
-// half the limit, which leaves room for the editor and others on the site: a
-// method and URL this page hasn't sent yet counts twice, for its preflight.
-// Starts are measured from the last real start, so late timers (a background
-// tab) don't send a burst. When an answer says the site is at 70% of its limit
+// pacedAemApiFetch paces each site on its own: calls start at least 200 ms
+// apart (5 per second), half the limit, which leaves room for the editor and
+// others on the site. A method and URL this page hasn't had an answer to yet
+// counts as two calls: the next call starts 400 ms after it. Starts are
+// measured from the last real start, so late timers (a background tab) don't
+// send a burst. When an answer says the site is at 70% of its limit
 // (`x-ratelimit-rate` against `x-ratelimit-limit`), the site's next call waits
 // at least 1 s. A 429, 503 or network error pauses the site: for
 // Retry-After (at most 60 s; a 429 without one 60 s) and 60 s after a network
