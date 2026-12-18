@@ -18,23 +18,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import proxy from '../../../../tools/apps/workfront/adobeio/actions/proxy/index.js';
+import { createWorkfrontClient } from '../../../../tools/apps/workfront/api.js';
 
 const appOrigin = 'https://main--site--org.aem.page';
-const inputs = {
-  WORKFRONT_ORIGIN: 'https://cashubv2workfront.my.workfront.com',
-  ALLOWED_ORIGINS: 'https://*.aem.page, https://da.live',
-};
+const tenant = 'https://cashubv2workfront.my.workfront.com';
 
 function invoke({
   method = 'get', path = '/attask/api/v21.0/user/current', query = '', body, headers = {},
 } = {}) {
   return proxy.main({
-    ...inputs,
     __ow_method: method,
     __ow_path: path,
     __ow_query: query,
     __ow_body: body,
-    __ow_headers: { origin: appOrigin, authorization: 'Bearer token', ...headers },
+    __ow_headers: {
+      origin: appOrigin, authorization: 'Bearer token', 'x-workfront-origin': tenant, ...headers,
+    },
   });
 }
 
@@ -48,26 +47,44 @@ async function withFetch(impl, run) {
   }
 }
 
-test('origin allowlist supports exact and single-label wildcard matches', () => {
-  const allowed = ['https://*.aem.page', 'https://da.live'];
-  assert.equal(proxy.isAllowedOrigin(appOrigin, allowed), true);
-  assert.equal(proxy.isAllowedOrigin('https://da.live', allowed), true);
-  assert.equal(proxy.isAllowedOrigin('https://a.b.aem.page', allowed), false);
-  assert.equal(proxy.isAllowedOrigin('https://x.aem.page.evil.com', allowed), false);
-  assert.equal(proxy.isAllowedOrigin(undefined, allowed), false);
+test('only HTTPS AEM preview and live origins can call the proxy without deployment inputs', async () => {
+  const allowed = [appOrigin, 'https://main--aem-apps--adobedevxsc.aem.live'];
+  const denied = [
+    'https://da.live', 'https://evil.example', 'http://site.aem.page',
+    'https://aem.page', 'https://aem.live', 'https://a.b.aem.page',
+    'https://x.aem.page.evil.com', 'https://x.aem.live.evil.com',
+    'https://x.fakeaem.page', 'https://x.aem.page:8443', 'https://x.aem.live/path',
+    'https://x.aem.live@evil.example', 'null', undefined,
+  ];
+  await withFetch(async () => new Response('{}'), async () => {
+    await Promise.all(allowed.map(async (origin) => {
+      const result = await invoke({ headers: { origin } });
+      assert.equal(result.statusCode, 200);
+      assert.equal(result.headers['Access-Control-Allow-Origin'], origin);
+      assert.equal(result.headers.Vary, 'Origin');
+    }));
+  });
+  await withFetch(() => assert.fail('Denied origins must not reach Workfront'), async () => {
+    await Promise.all(denied.flatMap((origin) => ['options', 'get', 'post', 'put'].map(async (method) => {
+      const result = await invoke({ method, headers: { origin } });
+      assert.equal(result.statusCode, 403, String(origin));
+      assert.equal(result.headers['Access-Control-Allow-Origin'], undefined);
+    })));
+  });
 });
 
 test('preflight returns CORS headers for allowed origins and rejects others', async () => {
-  const ok = await invoke({ method: 'options', headers: { authorization: undefined } });
+  const ok = await invoke({ method: 'options', headers: { authorization: undefined, 'x-workfront-origin': undefined } });
   assert.equal(ok.statusCode, 204);
   assert.equal(ok.headers['Access-Control-Allow-Origin'], appOrigin);
   assert.match(ok.headers['Access-Control-Allow-Headers'], /Authorization/);
+  assert.match(ok.headers['Access-Control-Allow-Headers'], /X-Workfront-Origin/);
   const denied = await invoke({ method: 'options', headers: { origin: 'https://evil.example' } });
   assert.equal(denied.statusCode, 403);
   assert.equal(denied.headers['Access-Control-Allow-Origin'], undefined);
 });
 
-test('forwards GET requests to the configured tenant with only the allowed headers', async () => {
+test('forwards GET requests to the request tenant with only the allowed headers', async () => {
   let forwarded;
   const result = await withFetch(async (url, init) => {
     forwarded = { url: String(url), init };
@@ -80,6 +97,61 @@ test('forwards GET requests to the configured tenant with only the allowed heade
   assert.equal(forwarded.url, 'https://cashubv2workfront.my.workfront.com/attask/api/v21.0/user/current?fields=ID');
   assert.deepEqual(forwarded.init.headers, { authorization: 'Bearer token', accept: 'application/json' });
   assert.equal(forwarded.init.redirect, 'manual');
+});
+
+test('rejects invalid tenant origins before forwarding a token', async () => {
+  const invalid = [
+    undefined, '', 'not a URL', 'http://tenant.workfront.com', 'https://workfront.com',
+    'https://workfront.com.evil.example', 'https://evilworkfront.com', 'https://127.0.0.1',
+    'https://tenant.workfront.com@evil.example', 'https://user:pass@tenant.workfront.com',
+    'https://tenant.workfront.com:8443', 'https://tenant.workfront.com/path',
+    'https://tenant.workfront.com?x=1', 'https://tenant.workfront.com#fragment',
+  ];
+  await withFetch(() => assert.fail('Invalid tenants must not be fetched'), async () => {
+    await Promise.all(invalid.map(async (origin) => {
+      assert.equal((await invoke({ headers: { 'x-workfront-origin': origin } })).statusCode, 400);
+    }));
+  });
+});
+
+test('the plugin can write through a path-based action with tenant routing and bearer authentication', async () => {
+  const action = 'https://namespace.adobeioruntime.net/api/v1/web/workfront/proxy';
+  const client = createWorkfrontClient({
+    workfrontOrigin: tenant,
+    proxyOrigin: action,
+    getToken: () => 'author-token',
+    fetchImpl: async (url, init) => {
+      const result = await proxy.main({
+        __ow_method: init.method.toLowerCase(),
+        __ow_path: new URL(url).pathname.slice(new URL(action).pathname.length),
+        __ow_headers: {
+          ...Object.fromEntries(new Headers(init.headers)),
+          origin: appOrigin,
+        },
+        __ow_body: init.body.toString(),
+      });
+      return new Response(result.body, { status: result.statusCode, headers: result.headers });
+    },
+  });
+  await withFetch(async (url, init) => {
+    assert.equal(String(url), `${tenant}/attask/api/v21.0/task/task-1`);
+    assert.equal(init.method, 'PUT');
+    assert.equal(init.headers.authorization, 'Bearer author-token');
+    assert.equal(init.headers['x-workfront-origin'], undefined);
+    const body = new URLSearchParams(init.body);
+    assert.equal(body.get('status'), 'CPL');
+    assert.equal(body.get('percentComplete'), '100');
+    return new Response(JSON.stringify({
+      data: {
+        ID: 'task-1', name: 'Write copy', status: 'CPL', percentComplete: 100,
+      },
+    }));
+  }, async () => {
+    const task = await client.completeTask('task-1');
+    assert.equal(task.status, 'Complete');
+    assert.equal(task.percentComplete, 100);
+    assert.equal(task.url, `${tenant}/task/task-1/overview`);
+  });
 });
 
 test('forwards form bodies as text and decodes base64 JSON bodies', async () => {

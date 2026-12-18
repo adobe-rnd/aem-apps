@@ -47,6 +47,7 @@ test('preflight returns CORS headers for allowed origins and rejects others', as
   assert.equal(ok.status, 204);
   assert.equal(ok.headers.get('Access-Control-Allow-Origin'), appOrigin);
   assert.match(ok.headers.get('Access-Control-Allow-Headers'), /Authorization/);
+  assert.match(ok.headers.get('Access-Control-Allow-Headers'), /X-Workfront-Origin/);
   const denied = await worker.fetch(new Request(`${proxy}/attask/api/v21.0/task`, { method: 'OPTIONS', headers: { Origin: 'https://evil.example' } }), env);
   assert.equal(denied.status, 403);
   assert.equal(denied.headers.get('Access-Control-Allow-Origin'), null);

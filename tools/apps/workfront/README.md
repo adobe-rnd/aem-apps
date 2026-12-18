@@ -24,6 +24,14 @@ The plugin connects through the official [EW/DA SDK](https://da.live/nx/utils/sd
 - [cors](./cors/README.md): a Cloudflare Worker.
 - [adobeio](./adobeio/README.md): an Adobe App Builder (I/O Runtime) web action, for organizations entitled to App Builder.
 
+The Adobe I/O Runtime proxy needs no proxy-specific environment variables. It
+allows plugin origins under HTTPS `*.aem.page` and `*.aem.live` and reads the tenant
+from the plugin's `X-Workfront-Origin` header. Keep both DA settings above; multiple
+sites and tenants can share one deployment. The allowed origin is where the plugin
+iframe is hosted, not the parent `da.live` page. Localhost and other hosts are not
+allowed by this proxy. This domain-wide policy includes other users' AEM sites;
+Workfront validates each author's bearer token and permissions.
+
 ## Demo mode
 
 Append `?demo` to the app URL (or `&demo` if it already has query

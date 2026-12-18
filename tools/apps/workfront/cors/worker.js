@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 const ALLOWED_METHODS = 'GET, POST, PUT, OPTIONS';
-const ALLOWED_HEADERS = 'Authorization, Content-Type';
+const ALLOWED_HEADERS = 'Authorization, Content-Type, X-Workfront-Origin';
 const FORWARDED_HEADERS = ['authorization', 'content-type', 'accept'];
 const API_PATH = /^\/attask\/api\/v\d+\.\d+\//;
 
