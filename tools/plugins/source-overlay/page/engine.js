@@ -487,8 +487,8 @@
     post('ready', { version: api.version, kinds: kindList(), recorder: recorderState() });
   }
 
-  // The id of the Sidekick plugin whose palette is `panel`, or '' (for example when the
-  // plugin sits in the overflow menu). The Sidekick's shadow roots are open.
+  // The id of the Sidekick plugin whose palette is `panel`, or '' when no Sidekick palette
+  // holds it. The Sidekick's shadow roots are open.
   function paletteId() {
     const { win } = panel;
     const roots = [...document.querySelectorAll('aem-sidekick')].map((host) => host.shadowRoot);
