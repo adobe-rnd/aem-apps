@@ -1,0 +1,25 @@
+/* A status as an S2 badge (<span class="badge ok|warn|info">), tinted by its tone (muted: none), for the views that adopt `badge` from styles.js: Info's status, Locales' states */
+.badge {
+  display: inline-block;
+  padding: 0 var(--s2-spacing-100);
+  border-radius: var(--s2-corner-radius-200);
+  background: var(--s2-gray-100);
+  color: var(--s2-gray-800);
+  font-size: var(--s2-component-s-regular-font-size);
+  line-height: 20px;
+
+  &.ok {
+    background: var(--s2-green-100);
+    color: var(--s2-green-1000);
+  }
+
+  &.warn {
+    background: var(--s2-orange-100);
+    color: var(--s2-orange-1000);
+  }
+
+  &.info {
+    background: var(--s2-blue-100);
+    color: var(--s2-blue-1000);
+  }
+}

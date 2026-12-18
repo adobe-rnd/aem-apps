@@ -1,0 +1,427 @@
+/* Channel Preview: DA app chrome, styled to sit quietly inside da.live. */
+:root {
+  /* Spectrum 2 tokens from da.live (nx2/styles/styles.css, linked in sc-studio.html), with the
+     old values as fallbacks; the Spectrum 2 section at the end restyles the components */
+  --bg: var(--s2-gray-50, #f8f8f8);
+  --panel: var(--s2-gray-25, #fff);
+  --ink: var(--s2-gray-800, #292929);
+  --muted: var(--s2-gray-700, #6e6e6e);
+  --line: var(--s2-gray-200, #e1e1e1);
+  --ok: var(--s2-green-900, #12805c);
+  --err: var(--s2-red-900, #d31510);
+  --warn: var(--s2-orange-900, #b25e00);
+  --device-bg: #2c2c2c;
+  --accent: var(--s2-blue-900, #3b63fb);
+  --field-line: var(--s2-gray-300, #c9c9c9);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  color: var(--ink);
+  font: 14px/1.4 var(--s2-font-family, "Adobe Clean", system-ui, sans-serif);
+  background: var(--s2-gray-50, #f8f8f8);
+}
+
+button,
+select {
+  font: inherit;
+}
+
+select {
+  height: 32px;
+  padding: 0 10px;
+  background: var(--panel);
+  border: 2px solid var(--field-line);
+  border-radius: var(--s2-corner-radius-500, 8px);
+}
+
+.ghost {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  text-decoration: none;
+  cursor: pointer;
+  padding: 0 14px;
+  border: 2px solid var(--field-line);
+  border-radius: var(--s2-corner-radius-800, 16px);
+  background: transparent;
+  color: var(--ink);
+  font-weight: 700;
+  transition: background-color 0.13s ease-out, border-color 0.13s ease-out;
+}
+
+/* hidden until sc-studio.js knows which mode it's in (record or page), so neither flashes */
+
+.studio {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(420px, 1fr) minmax(360px, 1fr) auto;
+  min-height: 0;
+  gap: 12px;
+  padding: 0 0 12px;
+}
+
+.loading .studio {
+  visibility: hidden;
+}
+
+/* the tool panel (ui/tool-panel/controller.js, <sc-tool-panel>): a card on the right, as Experience Workspace's */
+.tools {
+  width: 400px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.form-pane {
+  overflow: hidden;
+  border-right: 0;
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+.form-pane iframe {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: var(--panel);
+}
+
+/* the bar over the preview (ui/canvas-header): its look is its own; here, where it sits */
+.preview-head {
+  flex: none;
+  overflow: hidden;
+  border-radius: 16px 16px 0 0;
+}
+
+.status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status.ok {
+  color: var(--ok);
+}
+
+.status.err {
+  color: var(--err);
+}
+
+.device-wrap {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  background: repeating-conic-gradient(#eee 0% 25%, #f6f6f6 0% 50%) 0 0 / 24px 24px;
+  border-radius: 0 0 16px 16px;
+}
+
+.device {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  border: 16px solid var(--device-bg);
+  border-radius: 28px;
+  background: #000;
+  box-shadow: 0 20px 50px rgb(0 0 0 / 25%);
+  transform-origin: top center;
+  translate: -50% 0;
+  overflow: hidden;
+}
+
+.device[data-device="desktop"] {
+  border-width: 10px;
+  border-radius: 10px;
+}
+
+.device iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.device[data-device="car"] {
+  border-width: 12px;
+  border-radius: 18px;
+}
+
+/* ---- Live form field layout ---- */
+.live {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.live-form {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-content: start;
+  padding: 20px;
+  overflow: auto;
+}
+
+.live-form[inert] {
+  opacity: 0.6;
+}
+
+/* the shared select rule fixes a 32px height, which clipped the value under the field padding */
+
+/* ---- Page mode, laid out like Universal Editor: a top bar across, the app as the
+   canvas, and a properties rail on the right for what was clicked ---- */
+.page-mode .studio {
+  grid-template:
+    "top rail" auto
+    "app rail" 1fr / 1fr auto;
+}
+
+.preview-pane {
+  position: relative;
+}
+
+.page-mode .preview-pane {
+  display: contents;
+}
+
+/* the rail before anything is selected (sc-empty-state): page mode sets .empty until something is selected */
+.live:not(.empty) > sc-empty-state {
+  display: none;
+}
+
+.page-mode .live.empty > :not(sc-empty-state) {
+  display: none;
+}
+
+/* ▶ Preview: the rail hides and the app fills the window, as in Universal Editor */
+.page-mode.previewing .studio {
+  grid-template:
+    "top" auto
+    "app" 1fr / 1fr;
+}
+
+.page-mode .preview-head {
+  grid-area: top;
+}
+
+.page-mode .device-wrap {
+  grid-area: app;
+  background: #e8e8e8;
+}
+
+.page-mode .device {
+  inset: 12px;
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+  translate: none;
+}
+
+/* page mode's form is the tool panel's Properties view */
+.page-mode .form-pane {
+  display: none;
+}
+
+.page-mode .tools {
+  grid-area: rail;
+}
+
+.page-mode.previewing .tools {
+  display: none;
+}
+
+.page-mode .device[data-size="tablet"],
+.page-mode .device[data-size="phone"] {
+  right: auto;
+  left: 50%;
+  max-width: calc(100% - 24px);
+  translate: -50% 0;
+}
+
+.page-mode .device[data-size="tablet"] {
+  width: 820px;
+}
+
+.page-mode .device[data-size="phone"] {
+  width: 390px;
+}
+
+/* Universal Editor's spacing: a clear gap under each label and between fields */
+.page-mode .live-form {
+  gap: 20px;
+}
+
+/* rail header: record breadcrumb, then the selected field, then the record's state */
+
+/* Schema annotations (adapters/site-data.js): tags, badges, uniqueness, governance */
+
+.governance-note,
+.governance > .status {
+  display: block;
+  margin: 0;
+  padding: 0 20px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.governance-note {
+  padding-top: 4px;
+}
+
+.governance > .live-form {
+  padding-top: 12px;
+}
+
+/* ---- A referenced record open in the rail, over the page's form ---- */
+.live.nested-open > :not(#nested) {
+  display: none;
+}
+
+.live-form[hidden] {
+  display: none;
+}
+
+/* record mode: a readable form width, not half the screen */
+
+.info-view .governance > .live-form {
+  padding: 12px 0 0;
+}
+
+body:not(.page-mode) .studio .live-form {
+  grid-template-columns: minmax(0, 720px);
+}
+
+/* ---- Record mode as the Content Fragment editor (ui/outline/controller.js, ui/info/controller.js) ---- */
+.record-view #live:not([hidden]) {
+  display: grid;
+  grid-template:
+    "switch switch" auto
+    "head head" auto
+    "outline main" 1fr
+    / 200px minmax(0, 1fr);
+}
+
+.record-view #record-switch { grid-area: switch; }
+.record-view #live-toolbar { grid-area: head; }
+
+.record-view #live-form,
+.record-view #live-json { grid-area: main; }
+.record-view #nested { grid-area: 1 / 1 / -1 / -1; }
+
+.fields-outline {
+  grid-area: outline;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+
+/* laptop screens (15-17"): the Outline narrows (each row names its field on hover) */
+@media (width <= 1599px) {
+  .record-view #live:not([hidden]) {
+    grid-template-columns: 160px minmax(0, 1fr);
+  }
+}
+
+.fields-outline[hidden] {
+  display: none;
+}
+
+.info-body {
+  padding: 16px 16px 24px;
+}
+
+.info-body[hidden] {
+  display: none;
+}
+
+.info-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.info-view .governance-note,
+.info-view .governance > .status {
+  padding: 0;
+}
+
+/* the tool panel's Info, Versions and References views (ui/info/controller.js) */
+.info-view[hidden] {
+  display: none;
+}
+
+.info-note:last-child {
+  margin-top: 16px;
+}
+
+/* ------------------------------------------------------------------------------------------
+   Spectrum 2: the look of Experience Workspace's own panels (UX team's EW designs). Buttons
+   are pills (accent for the main action, outline for the rest), statuses are tinted badges
+   with an icon, fields have 2px borders, notices are in-line alerts. Tokens: --s2-* (nx2).
+   ------------------------------------------------------------------------------------------ */
+
+.ghost:disabled {
+  opacity: 1;
+  cursor: default;
+  border-color: transparent;
+  background: var(--s2-gray-100, #e9e9e9);
+  color: var(--s2-gray-400, #c6c6c6);
+}
+
+/* buttons: accent (main action), secondary outline, rich-text tools as quiet action buttons */
+
+.ghost:focus-visible {
+  outline: 2px solid var(--s2-blue-800, #4b75ff);
+  outline-offset: 2px;
+}
+
+.ghost:hover:not(:disabled) {
+  border-color: var(--s2-gray-400, #c6c6c6);
+  background: var(--s2-gray-100, #e9e9e9);
+}
+
+.panel-placeholder {
+  margin: 0;
+  padding: 16px 8px;
+  color: var(--s2-gray-600, #717171);
+  font-size: 14px;
+  text-align: center;
+}
+
+/* Info › Metadata: the model's own metadata fields (metadata-schema.js), under the shared ones */
+.info-subhead {
+  margin: 20px 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+}

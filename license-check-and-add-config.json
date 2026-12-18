@@ -48,6 +48,13 @@
         "prepend": " * "
       }
     },
+    "mjs": {
+      "prepend": "/*",
+      "append": " */",
+      "eachLine": {
+        "prepend": " * "
+      }
+    },
     "html": {
       "prepend": "<!--",
       "append": "-->",

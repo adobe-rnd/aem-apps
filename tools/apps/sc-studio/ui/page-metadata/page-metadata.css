@@ -1,0 +1,83 @@
+/* As Experience Workspace's page metadata (da-live blocks/canvas/ew-page-metadata), read-only. */
+:host {
+  display: block;
+  height: 100%;
+  min-height: 0;
+  font-family: var(--s2-font-family);
+}
+
+.page-metadata {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2-spacing-200);
+  max-height: 100%;
+}
+
+.pm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--s2-spacing-200) var(--s2-spacing-200) 0 var(--s2-spacing-200);
+}
+
+.pm-header h3 {
+  margin: 0;
+  font-size: var(--s2-component-m-regular-font-size);
+}
+
+.pm-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2-spacing-300);
+  overflow: auto;
+  margin-bottom: var(--s2-spacing-200);
+  padding: 0 var(--s2-spacing-200);
+}
+
+.pm-control .nx-input {
+  width: 100%;
+}
+
+/* Studio: where a value comes from, under its field */
+.pm-from {
+  margin: 0;
+  color: var(--s2-gray-700);
+  font-size: var(--s2-body-size-xs, 12px);
+}
+
+.pm-from.soft {
+  color: var(--s2-gray-600);
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--s2-blue-900);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pm-note {
+  margin: 0;
+  font-size: var(--s2-body-size-s);
+}
+
+.pm-note a {
+  color: var(--s2-blue-900);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.link:hover,
+.pm-note a:hover {
+  text-decoration: underline;
+}
+
+.placeholder {
+  margin: 0;
+  padding: var(--s2-spacing-300) var(--s2-spacing-100);
+  font-size: var(--s2-body-size-s);
+  color: var(--s2-gray-600);
+  text-align: center;
+}

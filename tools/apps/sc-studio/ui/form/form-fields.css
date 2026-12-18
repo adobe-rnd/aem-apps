@@ -1,0 +1,102 @@
+/* Studio's fields inside Experience Workspace's form (ew-form-fields), in its S2 look. */
+
+/*
+ * compact (page mode's rail): the record's name already heads the rail (sc-record-head), so the
+ * form's own title for the record stays for screen readers only. Its description stays.
+ */
+:host([compact]) .editor-root > .form-node > .form-node-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/*
+ * compact: the plain fields a size up, as Universal Editor's panel has them. EW's fields have fixed
+ * sizes and no hook for it, so they are zoomed. Only these four: nx-popover (the rich-text menus,
+ * the asset menu) places itself in unzoomed pixels, so a zoomed popover opens beside its button.
+ */
+:host([compact]) :is(ew-form-input, ew-form-textarea, ew-form-picker, ew-form-number) {
+  zoom: 1.15;
+}
+
+.sc-row {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s2-spacing-100, 8px);
+
+  ew-form-picker,
+  ew-form-input,
+  .sc-loading {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.sc-open {
+  flex: none;
+  height: 32px;
+  padding: 0 var(--s2-spacing-200, 14px);
+  border: 2px solid var(--s2-gray-300);
+  border-radius: var(--s2-corner-radius-1000, 16px);
+  background: var(--s2-gray-25);
+  color: var(--s2-gray-800);
+  font: inherit;
+  font-size: var(--s2-body-size-s, 14px);
+  font-weight: 700;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  &:hover:not(:disabled) {
+    background: var(--s2-gray-100);
+  }
+}
+
+.sc-help {
+  margin: var(--s2-spacing-75, 4px) 0 0;
+  color: var(--s2-gray-700);
+  font-size: var(--s2-body-size-xs, 12px);
+}
+
+/* x-translatable: a badge on the label's line; x-unique: a warning under the field */
+.sc-field {
+  position: relative;
+}
+
+.sc-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0 var(--s2-spacing-75, 6px);
+  border-radius: var(--s2-corner-radius-75, 4px);
+  background: var(--s2-gray-100);
+  color: var(--s2-gray-700);
+  font-size: var(--s2-body-size-xs, 12px);
+  line-height: 18px;
+}
+
+.sc-warning {
+  margin: var(--s2-spacing-75, 4px) 0 0;
+  color: var(--s2-orange-900, #b45309);
+  font-size: var(--s2-body-size-xs, 12px);
+
+  &:empty {
+    display: none;
+  }
+}
+
+/* tags: the taxonomy's tags as EW's switches */
+.sc-tags {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: var(--s2-spacing-75, 6px) var(--s2-spacing-200, 16px);
+  margin-top: var(--s2-spacing-100, 8px);
+}

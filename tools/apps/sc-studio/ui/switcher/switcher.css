@@ -1,0 +1,165 @@
+/* Record mode's header (sc-record-switch) shadow DOM styles */
+:host {
+  display: flex;
+  unicode-bidi: isolate; /* as the <nav> it replaces */
+  gap: 8px;
+  align-items: center;
+  min-height: 56px;
+  padding: 8px 12px 0 16px;
+  background: var(--panel);
+}
+
+:host([hidden]),
+[hidden] {
+  display: none !important;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+svg.icon {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.switch-back {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+
+  &::before {
+    content: "‹";
+    font-size: 16px;
+    line-height: 1;
+  }
+
+  &:hover {
+    color: var(--ink);
+    text-decoration: underline;
+  }
+}
+
+.switch-sep {
+  color: var(--muted);
+}
+
+.switch-title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switch-toggle {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  anchor-name: --switch;
+
+  &:hover {
+    background: var(--s2-gray-100, #e9e9e9);
+  }
+}
+
+.switch-menu {
+  min-width: 260px;
+  max-height: 60vh;
+  margin: 4px 0 0;
+  padding: 6px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 15%);
+  position-anchor: --switch;
+  inset: anchor(bottom) auto auto anchor(left);
+
+  &:popover-open {
+    display: grid;
+    gap: 2px;
+  }
+
+  a {
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--bg);
+    }
+
+    &.on {
+      font-weight: 700;
+    }
+  }
+}
+
+.switch-note {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--muted);
+}
+
+/* New record (Helix 6): a name and the button, under the records, as EW's New asks for a name */
+.switch-new {
+  display: flex;
+  gap: var(--s2-spacing-100);
+  align-items: center;
+  margin-top: 6px;
+  padding: 8px 6px 2px;
+  border-top: 1px solid var(--line);
+
+  input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.switch-page {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  height: 32px;
+  margin-left: auto;
+  padding: 0 14px;
+  border: 2px solid var(--field-line);
+  border-radius: var(--s2-corner-radius-800, 16px);
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background-color 0.13s ease-out, border-color 0.13s ease-out;
+
+  &:hover {
+    border-color: var(--s2-gray-400, #c6c6c6);
+    background: var(--s2-gray-100, #e9e9e9);
+    color: var(--ink);
+  }
+}

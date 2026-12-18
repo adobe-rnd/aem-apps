@@ -17,6 +17,7 @@ A collection of Adobe owned apps & plugins for Experience Workspace & Document A
 | **FindReplace Pro** |https://da.live/app/adobe-rnd/aem-apps/tools/apps/findreplace-pro/findreplace-pro | [FindReplace Pro](tools/apps/findreplace-pro/README.md) | Search site content, bulk-replace matches with version backups, and preview, publish, or unpublish selected files | App |
 | **Workfront (PoC)** |https://main--aem-apps--adobe-rnd.aem.page/tools/apps/workfront/workfront.html | [Workfront](tools/apps/workfront/README.md) | Link pages to Workfront tasks and prepare task briefs for chat; tenant configuration required | Plugin |
 | **Schema Editor** |https://da.live/app/adobe-rnd/aem-apps/tools/apps/schema-editor/schema-editor | [Schema Editor](tools/apps/schema-editor/README.md) | Build Structured Content schemas visually, with preview and the DA chat assistant | App |
+| **SC Studio** |https://da.live/app/adobe-rnd/aem-apps/tools/apps/sc-studio/sc-studio | [SC Studio](tools/apps/sc-studio/README.md) | Author Structured Content records visually in any app or side-by-side with live channel previews | App |
 
 ## Developing
 

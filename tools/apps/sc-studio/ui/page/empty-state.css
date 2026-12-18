@@ -1,0 +1,39 @@
+/* Empty rail state (sc-empty-state) shadow DOM styles */
+:host {
+  display: grid;
+  justify-items: center;
+  padding: 72px 24px;
+  color: var(--ink);
+  text-align: center;
+}
+
+:host([hidden]),
+[hidden] {
+  display: none !important;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+svg {
+  width: 72px;
+  height: 72px;
+  margin-bottom: 24px;
+  fill: none;
+  stroke: #9a9a9a;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.5;
+}
+
+p {
+  margin: 0;
+  font-size: 15px;
+}
+
+.heading {
+  margin-bottom: 10px;
+  font-size: 20px;
+  font-weight: 700;
+}

@@ -1,0 +1,188 @@
+/* As Experience Workspace's page outline (da-live blocks/canvas/ew-page-outline), read-only:
+   no drag, menus or delete, as EW shows a page the author can't change. */
+:host {
+  display: block;
+  height: 100%;
+  min-height: 0;
+  font-family: var(--s2-font-family);
+}
+
+.page-outline {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+}
+
+.list-wrap {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.outline-list,
+.block-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.outline-section {
+  margin: 0;
+  padding: 0;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  gap: var(--s2-spacing-75);
+  padding: var(--s2-spacing-50) var(--s2-spacing-100);
+  background: var(--s2-gray-75);
+  border-bottom: 1px solid var(--s2-gray-200);
+  cursor: pointer;
+}
+
+.section-label {
+  flex: 1 1 auto;
+  display: block;
+  min-width: 0;
+  padding: var(--s2-spacing-75) 0;
+  font-size: var(--s2-body-size-s);
+  font-weight: 600;
+  color: var(--s2-gray-800);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-cell {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s2-spacing-75);
+  min-width: 0;
+}
+
+.drag-handle {
+  display: flex;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  margin-block: -4px;
+  margin-inline: -4px 0;
+}
+
+.block-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s2-spacing-75);
+  padding: var(--s2-spacing-75) var(--s2-spacing-100);
+  cursor: pointer;
+  font-size: var(--s2-body-size-s);
+  font-weight: 500;
+  color: var(--s2-gray-800);
+  min-height: 32px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--s2-gray-200);
+
+  &:hover,
+  &:focus-visible {
+    background: var(--s2-gray-75);
+  }
+
+  &.selected {
+    background: var(--s2-blue-100);
+    color: var(--s2-blue-900);
+  }
+}
+
+/* Studio: a record is selectable as a whole */
+.section-header.selected {
+  background: var(--s2-blue-100);
+
+  .section-label {
+    color: var(--s2-blue-900);
+  }
+}
+
+[role="row"]:focus-visible {
+  outline: 2px solid var(--s2-blue-700);
+  outline-offset: -2px;
+  border-radius: var(--s2-corner-radius-75);
+}
+
+.chevron {
+  display: block;
+  flex-shrink: 0;
+  width: 12px;
+  height: 16px;
+  margin-inline-start: calc(var(--level, 0) * (12px + var(--s2-spacing-75)));
+  line-height: 16px;
+  text-align: start;
+  transform-origin: 0.2em 60%;
+  transition: transform 0.15s;
+}
+
+/* Studio: records fold, as EW's default content does */
+[aria-expanded] > .row-cell > .chevron {
+  cursor: pointer;
+}
+
+[aria-expanded] > .row-cell > .chevron::before {
+  content: '›';
+}
+
+[aria-expanded="true"] > .row-cell > .chevron {
+  transform: rotate(90deg);
+}
+
+.content-child {
+  min-height: 44px;
+}
+
+.content-label {
+  font-weight: 400;
+  font-style: italic;
+  color: var(--s2-gray-700);
+}
+
+.selected .content-label {
+  color: var(--s2-blue-900);
+}
+
+.content-label-stack {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.content-snippet {
+  font-size: var(--s2-body-size-xs, 0.75rem);
+  font-weight: 400;
+  color: var(--s2-gray-600);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selected .content-snippet {
+  color: var(--s2-blue-800);
+}
+
+.block-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.placeholder {
+  margin: 0;
+  padding: var(--s2-spacing-300) var(--s2-spacing-100);
+  font-size: var(--s2-body-size-s);
+  color: var(--s2-gray-600);
+  text-align: center;
+}

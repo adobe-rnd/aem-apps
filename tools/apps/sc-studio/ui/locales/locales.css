@@ -1,0 +1,128 @@
+/*
+ * Copyright 2026 Adobe Systems Incorporated
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/*
+ * Record mode's Locales view: one row per location, as Experience Workspace lists files (a name,
+ * then its state in S2 badges), the action on the right. The buttons are nx2's (styles/buttons).
+ */
+:host {
+  display: block;
+  font-family: var(--s2-font-family);
+  color: var(--s2-gray-900);
+}
+
+.locales {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.locale {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s2-spacing-75) var(--s2-spacing-200);
+  align-items: center;
+  padding: var(--s2-spacing-200) 0;
+  border-bottom: 1px solid var(--s2-gray-200);
+
+  &:first-child {
+    padding-top: 0;
+  }
+}
+
+.head {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--s2-component-m-regular-font-size);
+  line-height: var(--s2-component-m-regular-line-height);
+}
+
+.name {
+  font-weight: var(--s2-component-m-bold-font-weight);
+}
+
+a.name {
+  color: var(--s2-gray-900);
+  text-decoration: none;
+  border-radius: var(--s2-corner-radius-400);
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--s2-blue-800);
+    outline-offset: 2px;
+  }
+}
+
+code,
+.hint {
+  color: var(--s2-gray-600);
+  font-size: var(--s2-component-s-regular-font-size);
+  line-height: var(--s2-component-s-regular-line-height);
+}
+
+.action {
+  justify-self: end;
+}
+
+.state {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2-spacing-75);
+}
+
+/* Retranslate's question, under its row */
+.confirm {
+  grid-column: 1 / -1;
+  padding: var(--s2-spacing-200);
+  border-radius: var(--s2-corner-radius-500);
+  background: var(--s2-gray-75);
+
+  p {
+    margin: 0 0 var(--s2-spacing-200);
+    font-size: var(--s2-component-s-regular-font-size);
+    line-height: var(--s2-component-s-regular-line-height);
+  }
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s2-spacing-100);
+}
+
+.info-note,
+.error {
+  margin: var(--s2-spacing-300) 0 0;
+  font-size: var(--s2-component-s-regular-font-size);
+  line-height: var(--s2-component-s-regular-line-height);
+}
+
+.info-note {
+  color: var(--s2-gray-700);
+
+  a {
+    color: var(--s2-blue-900);
+  }
+}
+
+.error {
+  color: var(--s2-red-900);
+}

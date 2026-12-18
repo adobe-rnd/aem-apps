@@ -1,0 +1,4 @@
+/* da-form removes itself (see da-form.js). This file exists so loading the block doesn't log a 404. */
+.da-form {
+  display: none;
+}
