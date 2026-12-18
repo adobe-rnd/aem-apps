@@ -558,19 +558,6 @@ describe('kindOfRequest', () => {
   });
 });
 
-describe('isOwnRequest', () => {
-  const stackOf = (script) => [
-    `    at window.fetch (${ORIGIN}/tools/plugins/source-overlay/page/recorder.js:30:9)`,
-    `    at load (${ORIGIN}${script}:1:1)`,
-  ].join('\n');
-
-  it('is true for a request with a frame of the overlay, and false for the page\'s own', () => {
-    assert.equal(lib.isOwnRequest({ stack: stackOf('/tools/plugins/source-overlay/page/engine.js') }), true);
-    assert.equal(lib.isOwnRequest({ stack: stackOf('/blocks/cards/cards.js') }), false);
-    assert.equal(lib.isOwnRequest({}), false);
-  });
-});
-
 describe('topSections', () => {
   it('keeps the outermost sections in main, also when page code wrapped them', () => {
     const outer = { id: 'outer' };

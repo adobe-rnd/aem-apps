@@ -579,6 +579,15 @@ describe('rescan', () => {
     assert.equal(page.ofType('result').length, 2);
   });
 
+  it('does not scan again for a beacon', async (t) => {
+    const { log, collect, change } = await scanned(t);
+    log.push({ ...pageRequest, kind: 'beacon', url: `${ORIGIN}/collect` });
+    change();
+    t.mock.timers.tick(1000);
+    await flush();
+    assert.equal(collect.mock.callCount(), 1);
+  });
+
   it('does not scan again without a recording', async (t) => {
     const { log, collect, change } = await scanned(t, { recorded: false });
     log.push(pageRequest);

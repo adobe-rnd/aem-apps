@@ -437,12 +437,13 @@
   }
 
   // With recording on, a request that comes after a scan (the data of a form, a delayed
-  // fragment) is missing from its result. The overlay's own requests do not count: every
-  // scan makes some, and each would ask for the next scan.
+  // fragment) is missing from its result. Only requests a scan shows count: not beacons, and
+  // not the overlay's own, since every scan makes some and each would ask for the next scan.
   function newRequests() {
     const log = window.__aemSourceOverlayLog;
-    return !!panel && !!log
-      && log.entries.slice(scannedEntries).some((entry) => !api.lib.isOwnRequest(entry));
+    const counts = (entry) => !!api.lib.kindOfRequest(entry, window.location.origin)
+      || (api.lib.isEdgeUrl(entry.url) && !!entry.json);
+    return !!panel && !!log && log.entries.slice(scannedEntries).some(counts);
   }
 
   // Scans again a second after the page made a request. A running scan is not interrupted:
