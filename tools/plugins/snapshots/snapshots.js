@@ -18,7 +18,7 @@ import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { daFetch, setImsDetails } from 'https://da.live/nx/utils/daFetch.js';
 import { createSnapshotApi } from 'https://da.live/nx/public/snapshot/api.js';
 import { getColorScheme } from 'https://da.live/nx2/scripts/nx.js';
-import { source } from 'https://da.live/nx2/utils/api.js';
+import { source, versions } from 'https://da.live/nx2/utils/api.js';
 import { normalizeContext } from './utils.js';
 import './panel.js';
 
@@ -27,6 +27,7 @@ const makeSource = (fetch) => ({
   getMetadata: (path) => source.getMetadata(path, { fetch }),
   delete: (path) => source.delete(path, { fetch }),
   save: (args) => source.save({ ...args, fetch }),
+  createVersion: (args) => versions.create({ ...args, fetch }),
 });
 
 function makePanel({ context, token, actions }) {
