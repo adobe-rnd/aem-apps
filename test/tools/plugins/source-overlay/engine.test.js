@@ -493,6 +493,114 @@ describe('scan', () => {
   });
 });
 
+describe('rescan', () => {
+  const ORIGIN = new URL(PAGE).origin;
+  const stackOf = (script) => [
+    'Error',
+    `    at recordedFetch (${PANEL_ORIGIN}/tools/plugins/source-overlay/page/recorder.js:120:20)`,
+    `    at load (${script}:1:1)`,
+  ].join('\n');
+  const pageRequest = { url: `${ORIGIN}/forms/newsletter.json`, stack: stackOf(`${ORIGIN}/blocks/form/form.js`) };
+  const ownRequest = { url: `${ORIGIN}/en/home.plain.html`, stack: stackOf(ENGINE_SRC) };
+  const flush = () => new Promise((resolve) => { setImmediate(resolve); });
+
+  // A recording page after its first scan. `change()` is a change of the page, which the
+  // engine looks at 300 ms later.
+  async function scanned(t, { recorded = true } = {}) {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const page = setupPage();
+    await page.api.ready;
+    const log = { entries: [] };
+    if (recorded) page.win.__aemSourceOverlayLog = log;
+    const collect = mock.fn(() => []);
+    page.api.register(adapter('a', collect));
+    page.connect();
+    await page.api.scan();
+    const mutations = FakeObserver.instances.find((o) => o.target === page.documentElement);
+    const change = () => {
+      mutations.callback([{ type: 'attributes', addedNodes: [], removedNodes: [] }]);
+      t.mock.timers.tick(300);
+    };
+    return {
+      page, log: log.entries, collect, change,
+    };
+  }
+
+  it('scans again once, and tells the palette, when the page made requests after a scan', async (t) => {
+    const {
+      page, log, collect, change,
+    } = await scanned(t);
+    log.push(pageRequest);
+    change();
+    log.push(pageRequest);
+    change();
+    t.mock.timers.tick(1000);
+    await flush();
+    assert.equal(collect.mock.callCount(), 2);
+    assert.equal(page.ofType('result').length, 1);
+    change();
+    t.mock.timers.tick(1000);
+    await flush();
+    assert.equal(collect.mock.callCount(), 2);
+  });
+
+  it('does not scan again for the requests a scan makes itself', async (t) => {
+    const {
+      page, log, collect, change,
+    } = await scanned(t);
+    collect.mock.mockImplementation(() => { log.push(ownRequest); return []; });
+    page.send(page.msg('scan'));
+    await flush();
+    change();
+    t.mock.timers.tick(1000);
+    await flush();
+    assert.equal(collect.mock.callCount(), 2);
+    assert.equal(page.ofType('result').length, 1);
+  });
+
+  it('waits for a scan that is running, and scans again after it', async (t) => {
+    const {
+      page, log, collect, change,
+    } = await scanned(t);
+    let release;
+    collect.mock.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    page.send(page.msg('scan'));
+    log.push(pageRequest);
+    change();
+    t.mock.timers.tick(2000);
+    await flush();
+    assert.equal(collect.mock.callCount(), 2);
+    release([]);
+    await flush();
+    assert.equal(page.ofType('result').length, 1);
+    t.mock.timers.tick(1000);
+    await flush();
+    assert.equal(collect.mock.callCount(), 3);
+    assert.equal(page.ofType('result').length, 2);
+  });
+
+  it('does not scan again without a recording', async (t) => {
+    const { log, collect, change } = await scanned(t, { recorded: false });
+    log.push(pageRequest);
+    change();
+    t.mock.timers.tick(1000);
+    await flush();
+    assert.equal(collect.mock.callCount(), 1);
+  });
+
+  it('does not scan again once the palette has gone', async (t) => {
+    const {
+      page, log, collect, change,
+    } = await scanned(t);
+    log.push(pageRequest);
+    change();
+    page.send(page.msg('bye'));
+    t.mock.timers.tick(1000);
+    await flush();
+    assert.equal(collect.mock.callCount(), 1);
+  });
+});
+
 describe('boxes', () => {
   async function drawn(regionsToDraw, { scrollX = 0, scrollY = 0 } = {}) {
     const page = setupPage();

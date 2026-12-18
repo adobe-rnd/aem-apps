@@ -324,6 +324,10 @@ function onMessage(event) {
   }
   if (event.origin !== state.origin) return;
   if (message.type === 'result') {
+    // The page scans again by itself when it made requests. A scan numbers the regions anew:
+    // the open entry stays open by what it is (kind and label), not by its number.
+    const open = state.regions.find((r) => r.id === state.selected);
+    const isOpen = (r) => !!open && r.kind === open.kind && r.label === open.label;
     Object.assign(state, {
       phase: 'ready',
       message: '',
@@ -334,7 +338,9 @@ function onMessage(event) {
       decisions: message.decisions,
       recorder: message.recorder || state.recorder,
     });
-    if (!state.regions.some((r) => r.id === state.selected)) state.selected = '';
+    const found = state.regions.find((r) => r.id === state.selected && isOpen(r))
+      || state.regions.find(isOpen);
+    state.selected = found ? found.id : '';
     sendShow();
     render();
   } else if (message.type === 'error') {

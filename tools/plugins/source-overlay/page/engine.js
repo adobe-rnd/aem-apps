@@ -34,6 +34,7 @@
   const SETTLE_MS = 5000;
   const SETTLE_POLL_MS = 200;
   const REFRESH_MS = 300;
+  const RESCAN_MS = 1000;
   const LABEL_HEIGHT = 16;
   const STYLE = `
     .box { position: absolute; box-sizing: border-box; pointer-events: none;
@@ -56,11 +57,14 @@
   let panel = null; // { win, origin, context }
   let regions = [];
   let scanCount = 0;
+  let scanning = 0; // scans that have not finished
   let scannedPage = '';
+  let scannedEntries = 0; // length of the recorder log when the last scan started
   let layer = null; // { host, boxes }
   let shown = null; // Set of kind ids to draw, null for all
   let paletteHidden = false;
   let refreshTimer = 0;
+  let rescanTimer = 0;
   let stopWatching = null;
   let historyWrapped = false;
 
@@ -347,11 +351,12 @@
     });
   }
 
-  async function scan() {
+  async function scanPage() {
     scanCount += 1;
     const token = scanCount;
     if (pageBusy()) await pageSettled();
     const ctx = buildContext();
+    scannedEntries = ctx.log ? ctx.log.length : 0;
     const accepted = [];
     const notes = [];
     const ordered = [...adapters.values()].sort((a, b) => a.order - b.order);
@@ -378,6 +383,24 @@
       decisions: ctx.decisions,
       recorder: recorderState(),
     };
+  }
+
+  async function scan() {
+    scanning += 1;
+    try {
+      return await scanPage();
+    } finally {
+      scanning -= 1;
+    }
+  }
+
+  async function answerScan() {
+    try {
+      const result = await scan();
+      if (result) post('result', JSON.parse(JSON.stringify(result)));
+    } catch (e) {
+      post('error', { message: `Scan failed: ${e.message}` });
+    }
   }
 
   // ---- watching the page and the palette ----
@@ -413,6 +436,26 @@
     panel = null;
   }
 
+  // With recording on, a request that comes after a scan (the data of a form, a delayed
+  // fragment) is missing from its result. The overlay's own requests do not count: every
+  // scan makes some, and each would ask for the next scan.
+  function newRequests() {
+    const log = window.__aemSourceOverlayLog;
+    return !!panel && !!log
+      && log.entries.slice(scannedEntries).some((entry) => !api.lib.isOwnRequest(entry));
+  }
+
+  // Scans again a second after the page made a request. A running scan is not interrupted:
+  // the timer waits for it, and scans again only for requests since that scan started.
+  function rescanSoon() {
+    if (rescanTimer || !newRequests()) return;
+    rescanTimer = setTimeout(() => {
+      rescanTimer = 0;
+      if (scanning) rescanSoon();
+      else if (newRequests()) answerScan();
+    }, RESCAN_MS);
+  }
+
   function refresh() {
     if (!panel) return;
     // A palette that was closed leaves no bye behind.
@@ -427,6 +470,7 @@
       post('navigated');
     } else {
       draw();
+      rescanSoon();
     }
   }
 
@@ -543,15 +587,6 @@
       return;
     }
     window.location.reload();
-  }
-
-  async function answerScan() {
-    try {
-      const result = await scan();
-      if (result) post('result', JSON.parse(JSON.stringify(result)));
-    } catch (e) {
-      post('error', { message: `Scan failed: ${e.message}` });
-    }
   }
 
   function onMessage(event) {

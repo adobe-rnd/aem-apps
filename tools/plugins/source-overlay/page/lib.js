@@ -273,6 +273,7 @@
     docPath,
     fillPattern,
     alignSections,
+    isOwnRequest,
     kindOfRequest,
     topSections,
   };
