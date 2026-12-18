@@ -339,6 +339,31 @@ describe('createLister (hlx6 rate limit)', () => {
     assert.deepEqual(done, [120000, 120000, 120000]);
   });
 
+  it('settles a listing asleep in a 503 retry as soon as it gives up', async () => {
+    const clock = fakeClock();
+    let lastPenalty;
+    const fetchFn = async (url) => {
+      if (url.endsWith('/a/')) {
+        await clock.sleep(1000);
+        lastPenalty = clock.now();
+        return fakeResponse({ status: 429, headers: { 'retry-after': '60' } });
+      }
+      await clock.sleep(100);
+      return fakeResponse({ status: 503 });
+    };
+    const list = createLister({
+      org: 'acme', repo: 'web', token: 't', hlx6: true, fetchFn, ...clock,
+    });
+    const done = {};
+
+    await clock.run(Promise.all(['/a', '/b'].map(async (path) => {
+      await list(path);
+      done[path] = clock.now();
+    })));
+
+    assert.deepEqual(done, { '/a': lastPenalty, '/b': lastPenalty });
+  });
+
   it('retries a 503 after 1, 2 and 4 s, then fails the listing', async () => {
     const clock = fakeClock();
     const starts = [];
