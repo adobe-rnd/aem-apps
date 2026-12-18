@@ -286,21 +286,16 @@ The palette counts how often it is used with OpTel (RUM) beacons from its own pa
 Each event is a `click` with source `source-overlay` (`rum.js`, with `/tools/deps/rum.js`). The target says what happened:
 
 - `/{owner}/{repo}`: the palette opens on a site, from the Sidekick's `passConfig`.
-- `entry`: an entry is opened.
+- `entry`: an entry is opened in the palette.
 - `label`: a box label in the page is clicked.
-- `link`: a link of an entry is followed.
-- `record`: recording is turned on.
+- `link`: a link of an entry is clicked.
+- `record`: **Record and reload** is clicked.
 
-Each is sent one time for each load of the palette.
+Each is sent one time for each load of the palette. **Record and reload** and **Stop recording** reload the page and the palette, so each adds a palette load.
 
-Every load of the palette is counted at weight 1 (`SAMPLE_PAGEVIEWS_AT_RATE = 'on'` in `source-overlay.html`), so sites don't change their Sidekick config. `?rum=off` in the plugin URL turns it off.
+Every load of the palette is counted at weight 1 (`SAMPLE_PAGEVIEWS_AT_RATE = 'on'` in `source-overlay.html`), so sites need no change to their Sidekick config. `?rum=off` in the plugin URL turns it off.
 
 The targets carry no page URL, path or content, and nothing about the person. Like every RUM beacon, each one also carries the URL of the page that sends it, here the palette's URL. Its query has the page the palette was opened on (`referrer`), and the collector drops the query before it stores the URL.
-
-```mermaid
-flowchart LR
-  P[Palette page] --> R["/.rum/1 on the palette host"] --> C[OpTel collector] --> D[adobe-rnd.aem.live] --> X[OpTel explorer]
-```
 
 The beacons go to `/.rum/1` on the palette's host. OpTel files `<ref>--aem-apps--adobe-rnd.aem.page` and `.aem.live` under the domain `adobe-rnd.aem.live`. To read them, open the [OpTel explorer](https://tools.aem.live/tools/optel/oversight/explorer.html?domain=adobe-rnd.aem.live) with the domain key and filter `click.source` to `source-overlay`. One palette load is one bundle, so filter on a `/{owner}/{repo}` target to see one site's actions.
 

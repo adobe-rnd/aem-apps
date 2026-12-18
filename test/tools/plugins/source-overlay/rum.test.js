@@ -15,9 +15,12 @@
  */
 /* global globalThis */
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, it } from 'node:test';
+import {
+  afterEach, beforeEach, describe, it, mock,
+} from 'node:test';
 import assert from 'node:assert/strict';
 import { createRum } from '../../../../tools/plugins/source-overlay/rum.js';
+import { FakeElement } from './helpers.js';
 
 // Stubs /tools/deps/rum.js on a sampled load: `sampleRUM.sendPing` records each beacon, and
 // `sampleRUM` itself records any checkpoint queued for the enhancer. Delete `globalThis.window`
@@ -69,5 +72,107 @@ describe('source-overlay.html', () => {
     const palette = page.indexOf('src="/tools/plugins/source-overlay/source-overlay.js"');
     assert.ok(rate > -1 && rate < rum);
     assert.ok(rum < palette);
+  });
+});
+
+let loads = 0;
+
+// Loads a fresh palette with fake globals, and returns the RUM targets it sends and ways to
+// drive it: page messages, clicks and changes in the palette.
+async function openPalette(search = '?owner=acme&repo=web') {
+  const targets = [];
+  const listeners = {};
+  const sampleRUM = () => {};
+  sampleRUM.sendPing = (checkpoint, time, { target }) => targets.push(target);
+  const app = new FakeElement('main', { querySelectorAll: () => [] });
+  globalThis.window = {
+    location: { search },
+    parent: { postMessage: mock.fn() },
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    hlx: { rum: { sampleRUM } },
+  };
+  // FakeElement can't take text children, so built elements only take what h() does.
+  globalThis.document = {
+    getElementById: () => app,
+    createElement: () => ({
+      dataset: {}, setAttribute() {}, addEventListener() {}, append() {},
+    }),
+    body: { dataset: {} },
+    activeElement: null,
+  };
+  loads += 1;
+  await import(`../../../../tools/plugins/source-overlay/source-overlay.js?${loads}`);
+  return {
+    targets,
+    message: (type, data = {}) => listeners.message({
+      source: globalThis.window.parent,
+      origin: 'https://site.example',
+      data: {
+        ns: 'aem-source-overlay', v: 1, type, ...data,
+      },
+    }),
+    // a click on an element that matches only these selectors
+    click: (matches) => app.listeners.click({
+      target: { closest: (selector) => matches[selector] || null },
+    }),
+    change: (target) => app.listeners.change({ target }),
+  };
+}
+
+const button = (action, id) => ({ dataset: { action, id } });
+
+describe('the palette', () => {
+  beforeEach(() => mock.timers.enable({ apis: ['setInterval', 'setTimeout'] }));
+  afterEach(() => {
+    mock.timers.reset();
+    delete globalThis.window;
+    delete globalThis.document;
+  });
+
+  it('sends the site when it opens, and nothing without owner or repo', async () => {
+    assert.deepEqual((await openPalette()).targets, ['/acme/web']);
+    assert.deepEqual((await openPalette('?owner=acme')).targets, []);
+    assert.deepEqual((await openPalette('?repo=web')).targets, []);
+  });
+
+  it('sends record when Record and reload is clicked, not Stop recording', async () => {
+    const palette = await openPalette();
+    palette.message('ready');
+    palette.click({ 'button[data-action]': button('record') });
+    assert.deepEqual(palette.targets, ['/acme/web', 'record']);
+    const recording = await openPalette();
+    recording.message('ready', { recorder: { on: true, entries: 0 } });
+    recording.click({ 'button[data-action]': button('record') });
+    assert.deepEqual(recording.targets, ['/acme/web']);
+  });
+
+  it('sends entry when an entry is opened, not when it is closed', async () => {
+    const palette = await openPalette();
+    palette.message('ready');
+    palette.click({ 'button[data-action]': button('region', 'r1') });
+    assert.deepEqual(palette.targets, ['/acme/web', 'entry']);
+    const open = await openPalette();
+    open.message('ready');
+    open.message('select', { id: 'r1' });
+    open.click({ 'button[data-action]': button('region', 'r1') });
+    assert.deepEqual(open.targets, ['/acme/web', 'label']);
+  });
+
+  it('sends link when a link of an entry is clicked, nothing for other controls', async () => {
+    const palette = await openPalette();
+    palette.message('ready');
+    palette.click({ 'button[data-action]': button('refresh') });
+    palette.click({ 'button[data-action]': button('boxes') });
+    palette.change({ dataset: { action: 'kind', id: 'block' }, checked: false });
+    assert.deepEqual(palette.targets, ['/acme/web']);
+    palette.click({ '.links a': {} });
+    assert.deepEqual(palette.targets, ['/acme/web', 'link']);
+  });
+
+  it('sends label when a box label in the page is clicked', async () => {
+    const palette = await openPalette();
+    palette.message('ready');
+    palette.message('select', { id: 'r1' });
+    assert.deepEqual(palette.targets, ['/acme/web', 'label']);
   });
 });

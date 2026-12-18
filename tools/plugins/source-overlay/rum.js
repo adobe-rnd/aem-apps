@@ -16,12 +16,12 @@
 // Usage beacons of the palette. The palette page loads /tools/deps/rum.js at weight 1. Each
 // event is a `click` with source `source-overlay` and a short fixed target, never page content.
 //   /{owner}/{repo}  the palette opens on a site
-//   entry            an entry is opened
+//   entry            an entry is opened in the palette
 //   label            a box label in the page is clicked
-//   link             a link of an entry is followed
-//   record           recording is turned on
-// It sends with `sendPing`: rum.js only queues checkpoints for the enhancer, which the palette
-// doesn't load, because it reports every click with its link URL, and the referrer.
+//   link             a link of an entry is clicked
+//   record           Record and reload is clicked
+// It sends with sendPing because rum.js only queues checkpoints for the enhancer. The palette
+// doesn't load the enhancer: it would report every click with its link URL and the referrer.
 
 export const RUM_SOURCE = 'source-overlay';
 
