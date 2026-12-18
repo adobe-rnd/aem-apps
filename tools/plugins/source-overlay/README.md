@@ -277,6 +277,32 @@ The boxes live in one `div` at the end of `<html>`, with a shadow root for their
 - URLs reach the palette without query strings or fragments, because they can carry tokens and ids. Request details and the page URL are cut to origin and path.
 - Recording is per tab (`sessionStorage`) and only starts when a user turns it on in the palette. The flag expires after an hour. Recorded request bodies stay in the page's memory and go to the palette only as parsed decisions.
 - For visitors, the stub does one `sessionStorage` read and adds one `message` listener. The loader is not imported and no script is loaded.
+- The palette's usage beacons carry the site and fixed action names only (see [Usage data](#usage-data)).
+
+### Usage data
+
+The palette counts how often it is used with OpTel (RUM) beacons from its own page. They count page loads and actions, not people.
+
+Each event is a `click` with source `source-overlay` (`rum.js`, with `/tools/deps/rum.js`). The target says what happened:
+
+- `/{owner}/{repo}`: the palette opens on a site, from the Sidekick's `passConfig`.
+- `entry`: an entry is opened.
+- `label`: a box label in the page is clicked.
+- `link`: a link of an entry is followed.
+- `record`: recording is turned on.
+
+Each is sent one time for each load of the palette.
+
+Every load of the palette is counted at weight 1 (`SAMPLE_PAGEVIEWS_AT_RATE = 'on'` in `source-overlay.html`), so sites don't change their Sidekick config. `?rum=off` in the plugin URL turns it off.
+
+The targets carry no page URL, path or content, and nothing about the person. Like every RUM beacon, each one also carries the URL of the page that sends it, here the palette's URL. Its query has the page the palette was opened on (`referrer`), and the collector drops the query before it stores the URL.
+
+```mermaid
+flowchart LR
+  P[Palette page] --> R["/.rum/1 on the palette host"] --> C[OpTel collector] --> D[adobe-rnd.aem.live] --> X[OpTel explorer]
+```
+
+The beacons go to `/.rum/1` on the palette's host. OpTel files `<ref>--aem-apps--adobe-rnd.aem.page` and `.aem.live` under the domain `adobe-rnd.aem.live`. To read them, open the [OpTel explorer](https://tools.aem.live/tools/optel/oversight/explorer.html?domain=adobe-rnd.aem.live) with the domain key and filter `click.source` to `source-overlay`. One palette load is one bundle, so filter on a `/{owner}/{repo}` target to see one site's actions.
 
 ### Files
 
@@ -284,6 +310,7 @@ The boxes live in one `div` at the end of `<html>`, with a shadow root for their
 | ---- | ------- |
 | `source-overlay.html`, `.js`, `.css` | The palette |
 | `reveal.js` | Whether and how the palette scrolls to an entry |
+| `rum.js` | The palette's usage beacons (see [Usage data](#usage-data)) |
 | `loader.js` | The ES module sites copy into their code |
 | `page/lib.js` | Pure helpers, `window.aemSourceOverlayLib` |
 | `page/engine.js` | Registry, scan, drawing and messages, `window.aemSourceOverlay` |

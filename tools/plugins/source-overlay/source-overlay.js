@@ -18,6 +18,7 @@
 // loader answers, asks for a scan and shows what comes back.
 
 import revealBlock from './reveal.js';
+import { createRum } from './rum.js';
 
 const NS = 'aem-source-overlay';
 const HELLO_EVERY_MS = 250;
@@ -47,6 +48,7 @@ const state = {
 };
 
 let flashTimer = 0;
+const rum = createRum();
 
 const app = document.getElementById('app');
 
@@ -263,6 +265,7 @@ function render() {
 // ---- the user ----
 
 app.addEventListener('click', (event) => {
+  if (event.target.closest('.links a')) rum('link');
   const button = event.target.closest('button[data-action]');
   if (!button) return;
   const { action, id } = button.dataset;
@@ -272,9 +275,11 @@ app.addEventListener('click', (event) => {
     state.boxes = !state.boxes;
     sendShow();
   } else if (action === 'record') {
+    if (!state.recorder.on) rum('record');
     send('record', { on: !state.recorder.on });
   } else if (action === 'region') {
     state.selected = state.selected === id ? '' : id;
+    if (state.selected) rum('entry');
     send('focus', { id });
   }
   render();
@@ -350,6 +355,7 @@ function onMessage(event) {
     scan();
     render();
   } else if (message.type === 'select') {
+    rum('label');
     state.selected = message.id;
     state.flash = message.id;
     render();
@@ -381,5 +387,6 @@ function connect() {
 document.body.dataset.theme = params.get('theme') === 'dark' ? 'dark' : 'light';
 window.addEventListener('message', onMessage);
 window.addEventListener('pagehide', () => send('bye'));
+if (context.owner && context.repo) rum(`/${context.owner}/${context.repo}`);
 render();
 connect();
