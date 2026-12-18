@@ -61,10 +61,12 @@ function setupPage(options = {}) {
   const doc = {
     currentScript: { src: ENGINE_SRC },
     title: 'Home',
+    readyState: options.readyState || 'complete',
     documentElement,
     createElement: (tag) => new FakeElement(tag),
     querySelectorAll: (selector) => {
       if (selector === 'iframe') return frames;
+      if (selector === '[data-section-status]') return options.sections || [];
       return selector === 'aem-sidekick' ? sidekicks : [];
     },
     head: {
@@ -396,6 +398,37 @@ describe('scan', () => {
     const result = await pending;
     assert.deepEqual(result.notes, [{ adapter: 'slow', text: 'slow failed: took longer than 8 s' }]);
     assert.equal(result.regions.length, 1);
+  });
+
+  it('waits for the sections aem.js is still loading', async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const section = el();
+    section.dataset.sectionStatus = 'loading';
+    const page = await ready({ sections: [section] });
+    const scanned = mock.fn(() => []);
+    page.api.register(adapter('a', scanned));
+    const pending = page.api.scan();
+    t.mock.timers.tick(1000);
+    await Promise.resolve();
+    assert.equal(scanned.mock.callCount(), 0);
+    section.dataset.sectionStatus = 'loaded';
+    t.mock.timers.tick(200);
+    await pending;
+    assert.equal(scanned.mock.callCount(), 1);
+  });
+
+  it('waits for the page load, and scans after 5 s whatever the page does', async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    const page = await ready({ readyState: 'interactive' });
+    const scanned = mock.fn(() => []);
+    page.api.register(adapter('a', scanned));
+    const pending = page.api.scan();
+    t.mock.timers.tick(4800);
+    await Promise.resolve();
+    assert.equal(scanned.mock.callCount(), 0);
+    t.mock.timers.tick(200);
+    await pending;
+    assert.equal(scanned.mock.callCount(), 1);
   });
 
   it('attributes notes to the adapter and passes decisions through', async () => {

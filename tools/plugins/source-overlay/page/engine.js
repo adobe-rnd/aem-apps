@@ -31,6 +31,8 @@
     'adapters/page-code.js',
   ];
   const ADAPTER_TIMEOUT_MS = 8000;
+  const SETTLE_MS = 5000;
+  const SETTLE_POLL_MS = 200;
   const REFRESH_MS = 300;
   const LABEL_HEIGHT = 16;
   const STYLE = `
@@ -325,9 +327,30 @@
     }
   }
 
+  // A scan while the page loads (the palette reopened right after a reload) would miss the
+  // fragments and blocks of sections that aem.js hasn't loaded yet.
+  function pageBusy() {
+    return document.readyState !== 'complete'
+      || [...document.querySelectorAll('[data-section-status]')]
+        .some((section) => section.dataset.sectionStatus !== 'loaded');
+  }
+
+  function pageSettled() {
+    return new Promise((resolve) => {
+      let waited = 0;
+      const timer = setInterval(() => {
+        waited += SETTLE_POLL_MS;
+        if (pageBusy() && waited < SETTLE_MS) return;
+        clearInterval(timer);
+        resolve();
+      }, SETTLE_POLL_MS);
+    });
+  }
+
   async function scan() {
     scanCount += 1;
     const token = scanCount;
+    if (pageBusy()) await pageSettled();
     const ctx = buildContext();
     const accepted = [];
     const notes = [];

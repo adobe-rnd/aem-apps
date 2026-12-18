@@ -98,7 +98,7 @@ For visitors the loader does one `sessionStorage` read and adds one `message` li
 
 ### 3. Open the palette
 
-Open the Sources palette in the Sidekick. If the page doesn't answer within 4 seconds, the palette says the site doesn't load the overlay yet.
+Open the Sources palette in the Sidekick. If the page doesn't answer within 4 seconds, the palette says the site doesn't load the overlay yet. While the page is still loading, a scan waits until the page has loaded and aem.js has loaded every section (`data-section-status="loaded"`), 5 seconds at most. **Refresh** scans again, for content that comes later.
 
 ## Recording requests
 
