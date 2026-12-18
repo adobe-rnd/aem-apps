@@ -25,7 +25,8 @@
  * A record is the document as stored, `{ metadata, data }`, or null when the editor has none open.
  *
  * - editor + liveData:    the edited draft, on every change (status `live`)
- * - editor, no liveData:  the previewed record, once (status `fallback`)
+ * - editor, no liveData:  the previewed record, once (status `fallback`), also when the DA SDK
+ *                         didn't load or has no `subscribeLiveData` yet
  * - standalone:           the previewed record from the URL params, once (status `standalone`)
  */
 import { subscribeLiveData, supportsLiveData } from './extension/live-data.js';

@@ -17,12 +17,14 @@
  * Entry point. Reading order for a new app:
  *
  *   1. extension/handshake.js   registration: who may connect, and the document context
- *   2. extension/live-data.js   messaging: subscribe to the edited draft
- *   3. sources.js               picks editor or standalone, behind one interface
- *   4. content/                 pure data mapping and delivery URLs
- *   5. ui/                      rendering only
+ *   2. extension/host-sdk.js    the DA SDK's actions on the handshake port
+ *   3. extension/live-data.js   live data: subscribe to the edited draft
+ *   4. sources.js               picks editor or standalone, behind one interface
+ *   5. content/                 pure data mapping and delivery URLs
+ *   6. ui/                      rendering only
  */
 import { waitForEditor } from './extension/handshake.js';
+import { loadHostActions } from './extension/host-sdk.js';
 import { contextFromSearch } from './content/delivery.js';
 import { createEditorSource, createStandaloneSource, createMissingSource } from './sources.js';
 
@@ -33,7 +35,9 @@ const editorReady = waitForEditor();
 
 async function chooseSource() {
   const editor = await editorReady;
-  if (editor) return createEditorSource(editor, appUrl);
+  if (editor) {
+    return createEditorSource({ ...editor, actions: await loadHostActions(editor) }, appUrl);
+  }
   const context = contextFromSearch(window.location.search);
   return context ? createStandaloneSource(context) : createMissingSource();
 }

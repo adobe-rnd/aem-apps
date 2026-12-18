@@ -47,7 +47,7 @@ Uploaded images (`./media_…`) resolve against `https://main--{site}--{org}.aem
 
 | File | Role |
 |---|---|
-| `extension/` | Handshake, live data and the `wknd-preview` sheet reader. Same as Kiosk Preview. |
+| `extension/` | Handshake, the DA SDK's actions, live data and the `wknd-preview` sheet reader. Same as Kiosk Preview. |
 | `sources.js`, `content/delivery.js` | Where records come from. Same as Kiosk Preview. |
 | `content/config.js` | Screens per schema from the sheet rows. Pure. |
 | `content/record.js` | Maps each schema's data to what its screen shows, and resolves images. Pure, tolerant of half-typed data. |

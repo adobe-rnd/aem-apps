@@ -19,8 +19,11 @@ import {
   isEditorOrigin, parseHandshake, toContext, waitForEditor,
 } from '../../../../tools/plugins/kiosk-preview/extension/handshake.js';
 import {
-  subscribeLiveData, toLiveData,
+  subscribeLiveData, supportsLiveData,
 } from '../../../../tools/plugins/kiosk-preview/extension/live-data.js';
+import {
+  loadHostActions, sdkUrl, SDK_URL,
+} from '../../../../tools/plugins/kiosk-preview/extension/host-sdk.js';
 
 const parent = {};
 const context = { org: 'acme', site: 'kiosk', path: '/roasts/decaf' };
@@ -41,11 +44,6 @@ function readyEvent(overrides = {}) {
     port2,
   };
 }
-
-const nextMessage = (port) => new Promise((resolve) => {
-  port.addEventListener('message', ({ data }) => resolve(data), { once: true });
-  port.start();
-});
 
 describe('handshake', () => {
   it('accepts a ready message from the trusted parent and keeps the token out of reach', () => {
@@ -115,47 +113,80 @@ describe('handshake', () => {
 });
 
 describe('live data', () => {
-  it('accepts liveData for its own document only', () => {
-    const json = { metadata: { schemaName: 'roast' }, data: { name: 'A' } };
-    const message = { action: 'liveData', path: '/a', json };
-    assert.deepEqual(toLiveData(message, '/a'), { path: '/a', json });
-    assert.equal(toLiveData(message, '/b'), null);
-    assert.equal(toLiveData({ ...message, json: { data: [] } }, '/a'), null);
-    assert.equal(toLiveData({ ...message, action: 'other' }, '/a'), null);
-    assert.equal(toLiveData({ action: 'liveData', path: '/a', json: null }, '/a').json, null);
-  });
+  const json = { metadata: { schemaName: 'roast' }, data: { name: 'Decaf' } };
 
-  it('subscribes over the port, forwards matching data and unsubscribes', async () => {
-    const { port1: host, port2: port } = new MessageChannel();
-    const editor = { port, context, capabilities: { liveData: 1 } };
+  function fakeActions() {
+    const actions = { unsubscribed: false };
+    actions.subscribeLiveData = (callback) => {
+      actions.send = callback;
+      return () => { actions.unsubscribed = true; };
+    };
+    return actions;
+  }
+
+  it('forwards the data of its own document only, and unsubscribes', () => {
+    const actions = fakeActions();
     const received = [];
-    const subscribed = nextMessage(host);
-    const unsubscribe = subscribeLiveData(editor, (live) => received.push(live));
-    assert.deepEqual(await subscribed, { action: 'subscribeLiveData' });
-
-    const delivered = nextMessage(port);
-    host.postMessage({ action: 'liveData', path: '/other', json: { data: {} } });
-    host.postMessage({
-      action: 'liveData', path: context.path, json: { metadata: { schemaName: 'roast' }, data: { name: 'Decaf' } },
-    });
-    await delivered;
-    await new Promise((resolve) => { setTimeout(resolve, 10); });
-    assert.deepEqual(received.map((json) => json.data), [{ name: 'Decaf' }]);
-
-    const unsubscribed = nextMessage(host);
+    const unsubscribe = subscribeLiveData(
+      { actions, context, capabilities: { liveData: 1 } },
+      (live) => received.push(live),
+    );
+    actions.send({ path: '/other', json: { data: {} } });
+    actions.send({ path: context.path, json });
+    actions.send({ path: context.path, json: null });
+    assert.deepEqual(received, [json, null]);
     unsubscribe();
-    assert.deepEqual(await unsubscribed, { action: 'unsubscribeLiveData' });
-    host.close();
-    port.close();
+    assert.equal(actions.unsubscribed, true);
   });
 
-  it('does nothing when the editor has no liveData capability', () => {
-    const { port1, port2 } = new MessageChannel();
-    let posted = false;
-    port2.postMessage = () => { posted = true; };
-    subscribeLiveData({ port: port2, context, capabilities: {} }, () => {})();
-    assert.equal(posted, false);
-    port1.close();
-    port2.close();
+  it('needs the editor capability and an SDK with subscribeLiveData', () => {
+    const actions = fakeActions();
+    assert.equal(supportsLiveData({ actions, capabilities: { liveData: 1 } }), true);
+    assert.equal(supportsLiveData({ actions, capabilities: {} }), false);
+    assert.equal(supportsLiveData({ actions: {}, capabilities: { liveData: 1 } }), false);
+    assert.equal(supportsLiveData({ actions: null, capabilities: { liveData: 1 } }), false);
+    subscribeLiveData({ actions, context, capabilities: {} }, () => {})();
+    assert.equal(actions.send, undefined);
+  });
+});
+
+describe('DA SDK', () => {
+  it('loads the SDK from da.live, or from the da-nx branch in ?nx=', () => {
+    assert.equal(sdkUrl(''), SDK_URL);
+    assert.equal(sdkUrl('?nx=sclive'), 'https://sclive--da-nx--adobe.aem.live/nx/utils/sdk.js');
+    assert.equal(sdkUrl('?nx=local'), 'http://localhost:6456/nx/utils/sdk.js');
+    ['evil.example/x', 'a.b', 'UPPER', '-x', 'x--y--z/']
+      .forEach((nx) => assert.equal(sdkUrl(`?nx=${encodeURIComponent(nx)}`), SDK_URL, nx));
+  });
+
+  it('builds the host actions on the handshake port', async () => {
+    const editor = { port: {}, capabilities: { liveData: 1 } };
+    let loaded;
+    const actions = await loadHostActions(editor, {
+      url: 'https://sdk.example/sdk.js',
+      load: async (url) => {
+        loaded = url;
+        return { createHostActions: (opts) => ({ opts }) };
+      },
+    });
+    assert.equal(loaded, 'https://sdk.example/sdk.js');
+    assert.equal(actions.opts.port, editor.port);
+    assert.equal(actions.opts.capabilities, editor.capabilities);
+  });
+
+  it('resolves null when the SDK does not load', async () => {
+    /* eslint-disable no-console */
+    const { warn } = console;
+    console.warn = () => {};
+    try {
+      const actions = await loadHostActions({ port: {}, capabilities: {} }, {
+        url: SDK_URL,
+        load: () => Promise.reject(new Error('offline')),
+      });
+      assert.equal(actions, null);
+    } finally {
+      console.warn = warn;
+    }
+    /* eslint-enable no-console */
   });
 });

@@ -43,15 +43,16 @@ The sheet is read from `https://admin.da.live/config/{org}/{site}/` with the use
 sequenceDiagram
   participant E as DA Live form
   participant H as extension/handshake.js
-  participant L as extension/live-data.js
+  participant S as DA SDK (createHostActions)
   participant U as ui/kiosk-app.js
   E->>H: postMessage { ready, context, capabilities, token } + MessagePort
   H->>H: check origin and sender, token only into readConfig
+  H->>S: port and capabilities (extension/host-sdk.js)
   U->>E: readConfig(): kiosk-preview sheet from the site config
-  L->>E: port: { action: 'subscribeLiveData' }
-  E-->>L: port: { action: 'liveData', path, json }
-  Note over E,L: again after every edit, unsaved included
-  L->>U: record
+  S->>E: port: { action: 'subscribeLiveData' }
+  E-->>S: port: { action: 'liveData', path, json }
+  Note over E,S: again after every edit, unsaved included
+  S->>U: record (extension/live-data.js keeps the open document's only)
   U->>U: toProduct(data), render
 ```
 
@@ -63,7 +64,8 @@ Read them in this order:
 |---|---|
 | `extension/handshake.js` | **Registration.** The only `window` message listener. Accepts the `ready` message only from `window.parent` on a trusted origin (`EDITOR_ORIGINS`, plus DA Live branch previews `https://<branch>--da-live--adobe.aem.live`), reads the document context and capabilities, keeps the port and passes the token only into `readConfig`. Resolves `null` after 5 s, or right away when not framed. |
 | `extension/da-config.js` | **Config.** `createConfigReader` reads the app's `kiosk-preview` sheet from the site config; the only code that uses the token. Rejects with a `ConfigError` `reason`. |
-| `extension/live-data.js` | **Messaging.** `subscribeLiveData` over the port; ignores data for other documents and malformed messages. |
+| `extension/host-sdk.js` | **Messaging.** Loads the [DA SDK](https://da.live/nx/utils/sdk.js) and builds its actions (`createHostActions`) on the trusted port. `?nx=<branch>` on the app URL loads the SDK of a da-nx branch, `?nx=local` a local da-nx on port 6456. Without the SDK, the app shows the previewed record. |
+| `extension/live-data.js` | **Live data.** `subscribeLiveData` through the SDK; ignores data for other documents. |
 | `sources.js` | Picks where records come from (editor live data, the previewed record when the editor sends no live data, or the URL when standalone) behind one `subscribe` interface. |
 | `content/config.js` | Which pages show a record: `pagesFor(rows, schemaName)`, devices and page defaults. Pure. |
 | `content/record.js` | Maps record data to what the kiosk shows. Pure, tolerant of half-typed data. |
@@ -82,7 +84,7 @@ The UI never touches `postMessage`, and the extension code never touches the DOM
 | host → app (port) | `{ action: 'liveData', path, json }`, now and after every change (debounced) |
 | app → host (port) | `{ action: 'unsubscribeLiveData' }` |
 
-`data` is the edited draft without its metadata, or `null` while no document is loaded. The [DA SDK](https://da.live/nx/utils/sdk.js) wraps the same messages as `actions.subscribeLiveData`; this app speaks them directly to validate the sender itself and to run without an editor. Several preview apps can share one site: the editor offers each app only for the schemas in its `sc-library` row's `schemas` column. The editor side is documented in da-live's `blocks/form/docs/extensions.md`.
+`data` is the edited draft without its metadata, or `null` while no document is loaded. The app doesn't send these port messages itself: the [DA SDK](https://da.live/nx/utils/sdk.js)'s `createHostActions` does, as `actions.subscribeLiveData`, and later `actions.setSelection` and `actions.setValue`. The app keeps only the handshake, not the SDK's `DA_SDK`, so it can accept the editor from trusted origins only and run without an editor. Several preview apps can share one site: the editor offers each app only for the schemas in its `sc-library` row's `schemas` column. The editor side is documented in da-live's `blocks/form/docs/extensions.md`.
 
 ## Behaviour worth copying
 
