@@ -148,9 +148,8 @@ it('refuses a page in a .da folder without asking the worker, pinging or preview
   assert.deepEqual(calls, []);
 });
 
-// The API host rate-limits a site for 60 s; a refused preflight looks like a
-// network error (daFetch's own 500). The plugin waits for the site, then says
-// it is busy.
+// The API host rate-limits a site for 60 s (429). The plugin waits for the site,
+// then says it is busy.
 describe('a Helix 6 preview while the site is rate-limited', () => {
   const SITE = (name) => `https://api.aem.live/org/sites/${name}/preview/drafts/x`;
 
@@ -176,14 +175,23 @@ describe('a Helix 6 preview while the site is rate-limited', () => {
     assert.deepEqual(waits, [60000, 0]);
   });
 
-  it('says the site is busy after one retry, never "Preview failed (500)"', async (test) => {
+  it('says the site is busy after one retry', async (test) => {
     const { result, calls } = await previewBusy(test, 'still-busy', [
-      () => new Response(null, { status: 500, statusText: 'Failed to fetch' }),
+      () => new Response(null, { status: 429, headers: { 'retry-after': '60' } }),
     ]);
     assert.deepEqual(result, {
       success: false, busy: true, error: 'The site is busy right now. Try again in about a minute.', backend: 'hlx6',
     });
     assert.equal(calls.length, 2);
+  });
+
+  it('reports a network error as a failed preview, sent once, not a busy site', async (test) => {
+    const { result, calls, waits } = await previewBusy(test, 'net-error', [
+      () => new Response(null, { status: 500, statusText: 'Failed to fetch' }),
+    ]);
+    assert.deepEqual(result, { success: false, error: 'Preview failed (500)', backend: 'hlx6' });
+    assert.equal(calls.length, 1);
+    assert.deepEqual(waits, []);
   });
 
   it('keeps a legacy preview as before: no wait, no retry', async (test) => {

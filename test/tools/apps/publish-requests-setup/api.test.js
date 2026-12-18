@@ -116,21 +116,29 @@ describe('setup app config reads', () => {
     const read = await readConfig('org', 'busy-config', { backend: 'hlx6', onWait: (ms) => waits.push(ms) });
     assert.equal(read.status, 200);
     assert.deepEqual(rowsOf(read.config, 'data'), [{ key: 'editor.path', value: '/x' }]);
-    // no-store would make the browser send a new preflight, which the rate limit refuses.
-    assert.deepEqual(calls.map(({ opts }) => opts.cache), [undefined, undefined]);
+    assert.equal(calls.length, 2);
     assert.deepEqual(waits, [60000, 0]);
   });
 
   it('says a Helix 6 site stayed busy', async (test) => {
     test.mock.method(global, 'fetch', pingFetch([]));
     fakeApiClock(test);
-    stubDaFetch(() => new Response(null, { status: 500, statusText: 'Failed to fetch' }));
+    stubDaFetch(() => new Response(null, { status: 429, headers: { 'retry-after': '60' } }));
     assert.deepEqual({ ...await readConfig('org', 'still-busy', { backend: 'hlx6' }) }, {
-      config: null, status: 500, hlx6: true, busy: true,
+      config: null, status: 429, hlx6: true, busy: true,
+    });
+  });
+
+  it('reports a network error on a Helix 6 read as a failed read, not a busy site', async (test) => {
+    test.mock.method(global, 'fetch', pingFetch([]));
+    fakeApiClock(test);
+    stubDaFetch(() => new Response(null, { status: 500, statusText: 'Failed to fetch' }));
+    assert.deepEqual({ ...await readConfig('org', 'offline', { backend: 'hlx6' }) }, {
+      config: null, status: 500, hlx6: true,
     });
     stubDaFetch(() => { throw new TypeError('Failed to fetch'); });
-    assert.deepEqual({ ...await readConfig('org', 'thrown-busy', { backend: 'hlx6' }) }, {
-      config: null, status: 500, hlx6: true, busy: true,
+    assert.deepEqual({ ...await readConfig('org', 'thrown-offline', { backend: 'hlx6' }) }, {
+      config: null, status: 500, hlx6: true,
     });
   });
 });

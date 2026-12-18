@@ -200,10 +200,10 @@ describe('pacedAemApiFetch', () => {
     assert.equal(starts.length, 1);
   });
 
-  it('does not retry a POST after a network error, which the server may have run, but pauses the site for 60 s', async (test) => {
-    // A preflight the rate limit refused fails as a network error. daFetch
-    // answers a failed fetch with new Response(null, { status: 500, statusText }),
-    // type 'default'; plain fetch throws, and the pacer answers as daFetch does.
+  it('neither retries nor pauses the site after a network error, which is not the rate limit', async (test) => {
+    // daFetch answers a failed fetch with new Response(null, { status: 500,
+    // statusText }), type 'default'; plain fetch throws, and the pacer answers
+    // as daFetch does.
     const clock = fakeApiClock(test);
     const url = (name) => `https://api.aem.live/org/sites/net-post/preview/${name}`;
     const starts = [];
@@ -221,11 +221,11 @@ describe('pacedAemApiFetch', () => {
     const made = await shared.pacedAemApiFetch(fetchFn, url('b'), { method: 'POST' });
     const sent = await shared.pacedAemApiFetch(fetchFn, url('c'), { method: 'POST' });
     assert.deepEqual([thrown.status, made.status, sent.status], [500, 500, 201]);
-    assert.equal(shared.isRateLimited(thrown), true);
-    assert.equal(shared.isRateLimited(made), true);
-    // Each started once, the next one 60 s after the network error before it.
+    assert.equal(shared.isRateLimited(thrown), false);
+    assert.equal(shared.isRateLimited(made), false);
+    // Each started once, at the pace.
     assert.deepEqual(starts.map(([target, at]) => [target, at - begin]), [
-      [url('a'), 0], [url('b'), 60000], [url('c'), 120000],
+      [url('a'), 0], [url('b'), 400], [url('c'), 800],
     ]);
   });
 
@@ -240,9 +240,9 @@ describe('pacedAemApiFetch', () => {
   });
 });
 
-// The API host counts 10 requests/s per site and topic, a browser's preflight
-// included, and answers every request of the site with 429 for 60 s once
-// tripped. A refused preflight fails as a network error.
+// The API host counts 10 requests/s per site and topic and answers every request
+// of the site with 429 for 60 s once tripped. Its CDN answers a browser's
+// preflight itself, without counting it.
 describe('pacedAemApiFetch and the rate limit', () => {
   const api = (site, resource) => `https://api.aem.live/org/sites/${site}/${resource}`;
 
@@ -256,7 +256,7 @@ describe('pacedAemApiFetch and the rate limit', () => {
     return { fetchFn, starts };
   }
 
-  it('paces each site on its own, a first call to a URL counting twice for its preflight', async (test) => {
+  it('paces each site on its own, a first call to a method and URL counting as two', async (test) => {
     const clock = fakeApiClock(test);
     const begin = clock.now();
     const starts = [];
@@ -269,8 +269,8 @@ describe('pacedAemApiFetch and the rate limit', () => {
     await shared.pacedAemApiFetch(fetchFn, api('pace-b', 'source/x.html'), {});
     await shared.pacedAemApiFetch(fetchFn, api('pace-a', 'source/y.html'), {});
     assert.deepEqual(starts, [
-      [api('pace-a', 'source/x.html'), 0], // a new URL: request and preflight
-      [api('pace-a', 'source/x.html'), 400], // its preflight is cached now
+      [api('pace-a', 'source/x.html'), 0], // a new URL: counts as two
+      [api('pace-a', 'source/x.html'), 400], // counts as one from now on
       [api('pace-b', 'source/x.html'), 400], // another site doesn't wait
       [api('pace-a', 'source/y.html'), 600],
     ]);
@@ -330,21 +330,22 @@ describe('pacedAemApiFetch and the rate limit', () => {
     assert.deepEqual(starts, [0, 60000]);
   });
 
-  it("treats daFetch's network error on a read as the rate limit: 60 s pause, one retry", async (test) => {
+  it("answers daFetch's network error on a read at once: no pause, no retry", async (test) => {
     const clock = fakeApiClock(test);
     const { fetchFn, starts } = recorder(clock, () => new Response(null, { status: 500, statusText: 'Failed to fetch' }));
     const resp = await shared.pacedAemApiFetch(fetchFn, api('net-read', 'config/editor/da.json'), {});
     assert.equal(resp.status, 500);
-    assert.equal(shared.isRateLimited(resp), true);
-    assert.deepEqual(starts, [0, 60000]);
+    assert.equal(shared.isRateLimited(resp), false);
+    assert.deepEqual(starts, [0]);
+    assert.equal(shared.apiClock.sites.get('org/net-read').pausedUntil, 0);
   });
 
-  it('answers a thrown network error as daFetch does, the rate limit', async (test) => {
+  it('answers a thrown network error as daFetch does, not as the rate limit', async (test) => {
     const clock = fakeApiClock(test);
     const { fetchFn, starts } = recorder(clock, () => { throw new TypeError('Failed to fetch'); });
     const resp = await shared.pacedAemApiFetch(fetchFn, api('net-throw', 'source/x.html'), {});
-    assert.deepEqual([resp.status, shared.isRateLimited(resp)], [500, true]);
-    assert.deepEqual(starts, [0, 60000]);
+    assert.deepEqual([resp.status, shared.isRateLimited(resp)], [500, false]);
+    assert.deepEqual(starts, [0]);
   });
 
   it('pauses 60 s for a 429 without a Retry-After', async (test) => {
@@ -369,16 +370,6 @@ describe('pacedAemApiFetch and the rate limit', () => {
     await shared.pacedAemApiFetch(short.fetchFn, api('spread-short', 'source/x.html'), {});
     const gap = ({ starts }) => starts[1] - starts[0];
     assert.deepEqual([gap(long), gap(short)], [61000, 2200]);
-  });
-
-  it('retries a POST after a network error only when the caller says it can run twice', async (test) => {
-    const clock = fakeApiClock(test);
-    const { fetchFn, starts } = recorder(clock, (url, opts, count) => (count === 1
-      ? new Response(null, { status: 500, statusText: 'Failed to fetch' })
-      : new Response(null, { status: 200 })));
-    const resp = await shared.pacedAemApiFetch(fetchFn, api('net-idem', 'preview/x'), { method: 'POST' }, { idempotent: true });
-    assert.equal(resp.status, 200);
-    assert.deepEqual(starts, [0, 60000]);
   });
 
   it('says how long it waits for the site before each wait, and 0 when it goes on', async (test) => {
@@ -450,7 +441,7 @@ describe('pacedAemApiFetch and the rate limit', () => {
     await shared.pacedAemApiFetch(limited, api('newline', 'trip'), {}, { retry: false });
     const failed = async () => { throw new TypeError('Failed\nto fetch'); };
     const resp = await shared.pacedAemApiFetch(failed, api('newline', 'first'), { method: 'POST' });
-    assert.equal(shared.isRateLimited(resp), true);
+    assert.deepEqual([resp.status, shared.isRateLimited(resp)], [500, false]);
     const next = await shared.pacedAemApiFetch(async () => new Response(null, { status: 200 }), api('newline', 'next'), {});
     assert.equal(next.status, 200);
   });
@@ -488,7 +479,6 @@ describe('pacedAemApiFetch and the rate limit', () => {
       fetchFn,
       api('six', `preview/page-${i}`),
       { method: 'POST' },
-      { idempotent: true },
     )));
     assert.ok(previews.every(shared.isRateLimited));
     // The trip, then the one call that went first after the pause; it got the
@@ -545,14 +535,18 @@ describe('watchAemApiJob', () => {
     assert.deepEqual(waits, [60000, 0]);
   });
 
-  it('backs off 60 s after a network error, not the interval', async (test) => {
+  it('reads again after the interval after a network error, without waiting for the site', async (test) => {
     const clock = fakeApiClock(test);
     const blocked = () => new Response(null, { status: 500, statusText: 'Failed to fetch' });
     const thrown = () => { throw new TypeError('Failed to fetch'); };
     const { fetchFn, calls } = reads(clock, [blocked, thrown, stopped]);
-    const result = await shared.watchAemApiJob(fetchFn, job('watch-net'), { maxWaitMs: 5000, intervalMs: 1000 });
+    const waits = [];
+    const result = await shared.watchAemApiJob(fetchFn, job('watch-net'), {
+      maxWaitMs: 5000, intervalMs: 1000, onWait: (ms) => waits.push(ms),
+    });
     assert.equal(result.state, 'done');
-    assert.deepEqual(calls.map(({ at }) => at), [0, 60000, 120000]);
+    assert.deepEqual(calls.map(({ at }) => at), [0, 1000, 2000]);
+    assert.deepEqual(waits, []);
   });
 
   it('gives up after about 3 minutes of rate limit, saying the site was busy, with the last job read', async (test) => {
@@ -588,7 +582,7 @@ describe('watchAemApiJob', () => {
 
   // A read that never answers, or whose body never arrives, can't hold the
   // watch past its time: it is aborted at the deadline, and the site isn't
-  // paused for it as for a network error.
+  // paused for it.
   it('ends at its time when a read never answers, aborting it without pausing the site', { timeout: 5000 }, async (test) => {
     fakeApiClock(test);
     keepAlive(test);
