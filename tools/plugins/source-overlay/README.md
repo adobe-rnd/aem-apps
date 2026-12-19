@@ -198,7 +198,7 @@ A site adapter that fails to load is reported as a note in the palette and the o
 
 `window.aemSourceOverlay` is `{ version, ready, register, configure, connect, scan, lib }`.
 
-- `register({ id, kinds, order = 60, collect(ctx) })` adds an adapter. Registering an id again replaces it. `kinds` is `{ [kindId]: { label, color, dashed? } }`. Kinds are global and the first definition of an id wins. Each adapter gets 8 seconds. An error or a timeout becomes a note and the scan goes on.
+- `register({ id, kinds, order = 60, collect(ctx) })` adds an adapter. Registering an id again replaces it. `kinds` is `{ [kindId]: { label, color, dashed? } }`. Kind ids are sent in the [usage data](#usage-data), so use fixed names. Kinds are global and the first definition of an id wins. Each adapter gets 8 seconds. An error or a timeout becomes a note and the scan goes on.
 - `configure(partial)` merges [settings](#settings) into what is already there, one level deep for objects.
 - `scan()` runs the adapters and returns the result that the palette gets.
 - `lib` is `window.aemSourceOverlayLib`, pure helpers (`initiator`, `parseEdgeResponse`, `splitEqSelector`, `alignSections`, `blockName` and others).
@@ -277,7 +277,7 @@ The boxes live in one `div` at the end of `<html>`, with a shadow root for their
 - URLs reach the palette without query strings or fragments, because they can carry tokens and ids. Request details and the page URL are cut to origin and path.
 - Recording is per tab (`sessionStorage`) and only starts when a user turns it on in the palette. The flag expires after an hour. Recorded request bodies stay in the page's memory and go to the palette only as parsed decisions.
 - For visitors, the stub does one `sessionStorage` read and adds one `message` listener. The loader is not imported and no script is loaded.
-- The palette's usage beacons carry the site, fixed action names and the kind id of an opened entry only (see [Usage data](#usage-data)).
+- The palette's usage beacons carry only the site, fixed action names and the kind id of an opened entry (see [Usage data](#usage-data)).
 
 ### Usage data
 
@@ -286,13 +286,13 @@ The palette counts how often it is used with OpTel (RUM) beacons from its own pa
 Each event is a `click` with source `source-overlay` (`rum.js`, with `/tools/deps/rum.js`). The target says what happened:
 
 - `/{owner}/{repo}`: the palette opens on a site, from the Sidekick's `passConfig`.
-- `entry:<kind>`: an entry is opened in the palette, with the kind id from its adapter, such as `page`, `fragment` or `ajo`. A kind id that doesn't match `/^[A-Za-z0-9-]{1,31}$/` is sent as `entry:other`.
-- `label`: a box label in the page is clicked.
-- `link:<class>`: a link of an entry is clicked. The classes `edit`, `target` and `ajo` match labels that are exactly `Edit`, `Target` or `AJO`, or start with one of those words followed by a space. Examples: `Edit /path`, `Target activity`, `Target activities`, `AJO campaign` and `AJO campaigns`. All other labels send `link:other`.
+- `entry:<kind>`: an entry is opened from the palette's list, with the kind id from its adapter, such as `page`, `fragment` or `ajo`. A kind id that doesn't match `/^[A-Za-z0-9-]{1,31}$/` is sent as `entry:other`.
+- `label`: a box label in the page is clicked. This opens its entry too, but sends only `label`.
+- `link:edit`, `link:target` or `link:ajo`: a link of an entry is clicked and its label is the word `Edit`, `Target` or `AJO`, alone or followed by a space, such as `Edit /path`, `Target activities` or `AJO campaigns`. Other links send `link:other`. The label itself isn't sent. A link opened with a middle-click or the context menu isn't counted.
 - `record:on`: **Record and reload** is clicked.
 - `record:off`: **Stop recording** is clicked.
 
-Each is sent one time for each load of the palette. **Record and reload** and **Stop recording** reload the page and the palette, so each adds a palette load.
+Each target value is sent at most one time for each load of the palette, so one load can send both `entry:page` and `entry:fragment`. **Record and reload** and **Stop recording** reload the page and the palette, so each adds a palette load.
 
 Every load of the palette is counted at weight 1 (`SAMPLE_PAGEVIEWS_AT_RATE = 'on'` in `source-overlay.html`), so sites need no change to their Sidekick config. `?rum=off` in the plugin URL turns it off.
 

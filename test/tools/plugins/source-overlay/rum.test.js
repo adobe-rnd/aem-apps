@@ -112,6 +112,8 @@ describe('linkTarget', () => {
     assert.equal(linkTarget('Editor'), 'link:other');
     assert.equal(linkTarget('Targeted'), 'link:other');
     assert.equal(linkTarget('AJOX'), 'link:other');
+    assert.equal(linkTarget('Open Edit'), 'link:other');
+    assert.equal(linkTarget('edit'), 'link:other');
     assert.equal(linkTarget(''), 'link:other');
     assert.equal(linkTarget('https://da.live/edit'), 'link:other');
   });
