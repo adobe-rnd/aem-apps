@@ -19,9 +19,8 @@ import {
   afterEach, beforeEach, describe, it, mock,
 } from 'node:test';
 import assert from 'node:assert/strict';
+import { createRum, entryTarget, linkTarget } from '../../../../tools/plugins/source-overlay/rum.js';
 import { FakeElement } from './helpers.js';
-
-const { createRum, entryTarget, linkTarget } = await import('../../../../tools/plugins/source-overlay/rum.js');
 
 // Stubs /tools/deps/rum.js on a sampled load: `sampleRUM.sendPing` records each beacon, and
 // `sampleRUM` itself records any checkpoint queued for the enhancer. Delete `globalThis.window`

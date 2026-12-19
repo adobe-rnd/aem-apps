@@ -18,7 +18,7 @@
 // loader answers, asks for a scan and shows what comes back.
 
 import revealBlock from './reveal.js';
-import { createRum } from './rum.js';
+import { createRum, entryTarget, linkTarget } from './rum.js';
 
 const NS = 'aem-source-overlay';
 const HELLO_EVERY_MS = 250;
@@ -265,7 +265,8 @@ function render() {
 // ---- the user ----
 
 app.addEventListener('click', (event) => {
-  if (event.target.closest('.links a')) rum('link');
+  const link = event.target.closest('.links a');
+  if (link) rum(linkTarget(link.textContent));
   const button = event.target.closest('button[data-action]');
   if (!button) return;
   const { action, id } = button.dataset;
@@ -275,11 +276,15 @@ app.addEventListener('click', (event) => {
     state.boxes = !state.boxes;
     sendShow();
   } else if (action === 'record') {
-    if (!state.recorder.on) rum('record');
-    send('record', { on: !state.recorder.on });
+    const on = !state.recorder.on;
+    rum(on ? 'record:on' : 'record:off');
+    send('record', { on });
   } else if (action === 'region') {
     state.selected = state.selected === id ? '' : id;
-    if (state.selected) rum('entry');
+    if (state.selected) {
+      const region = state.regions.find((r) => r.id === id);
+      rum(entryTarget(region?.kind));
+    }
     send('focus', { id });
   }
   render();

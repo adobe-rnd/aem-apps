@@ -277,7 +277,7 @@ The boxes live in one `div` at the end of `<html>`, with a shadow root for their
 - URLs reach the palette without query strings or fragments, because they can carry tokens and ids. Request details and the page URL are cut to origin and path.
 - Recording is per tab (`sessionStorage`) and only starts when a user turns it on in the palette. The flag expires after an hour. Recorded request bodies stay in the page's memory and go to the palette only as parsed decisions.
 - For visitors, the stub does one `sessionStorage` read and adds one `message` listener. The loader is not imported and no script is loaded.
-- The palette's usage beacons carry the site and fixed action names only (see [Usage data](#usage-data)).
+- The palette's usage beacons carry the site, fixed action names and the kind id of an opened entry only (see [Usage data](#usage-data)).
 
 ### Usage data
 
@@ -286,10 +286,11 @@ The palette counts how often it is used with OpTel (RUM) beacons from its own pa
 Each event is a `click` with source `source-overlay` (`rum.js`, with `/tools/deps/rum.js`). The target says what happened:
 
 - `/{owner}/{repo}`: the palette opens on a site, from the Sidekick's `passConfig`.
-- `entry`: an entry is opened in the palette.
+- `entry:<kind>`: an entry is opened in the palette, with the kind id from its adapter, such as `page`, `fragment` or `ajo`. A kind id that doesn't match `/^[A-Za-z0-9-]{1,31}$/` is sent as `entry:other`.
 - `label`: a box label in the page is clicked.
-- `link`: a link of an entry is clicked.
-- `record`: **Record and reload** is clicked.
+- `link:<class>`: a link of an entry is clicked. The classes `edit`, `target` and `ajo` match labels that are exactly `Edit`, `Target` or `AJO`, or start with one of those words followed by a space. Examples: `Edit /path`, `Target activity`, `Target activities`, `AJO campaign` and `AJO campaigns`. All other labels send `link:other`.
+- `record:on`: **Record and reload** is clicked.
+- `record:off`: **Stop recording** is clicked.
 
 Each is sent one time for each load of the palette. **Record and reload** and **Stop recording** reload the page and the palette, so each adds a palette load.
 
