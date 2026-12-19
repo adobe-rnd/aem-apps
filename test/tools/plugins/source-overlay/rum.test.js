@@ -19,8 +19,9 @@ import {
   afterEach, beforeEach, describe, it, mock,
 } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRum } from '../../../../tools/plugins/source-overlay/rum.js';
 import { FakeElement } from './helpers.js';
+
+const { createRum, entryTarget, linkTarget } = await import('../../../../tools/plugins/source-overlay/rum.js');
 
 // Stubs /tools/deps/rum.js on a sampled load: `sampleRUM.sendPing` records each beacon, and
 // `sampleRUM` itself records any checkpoint queued for the enhancer. Delete `globalThis.window`
@@ -61,6 +62,59 @@ describe('createRum', () => {
     sampleRUM.sendPing = () => { throw new Error('rum'); };
     globalThis.window = { hlx: { rum: { sampleRUM } } };
     assert.doesNotThrow(() => createRum()('/acme/web'));
+  });
+});
+
+describe('entryTarget', () => {
+  it('uses the kind id for core and adapter kinds', () => {
+    assert.equal(entryTarget('page'), 'entry:page');
+    assert.equal(entryTarget('fragment'), 'entry:fragment');
+    assert.equal(entryTarget('sheet'), 'entry:sheet');
+    assert.equal(entryTarget('json'), 'entry:json');
+    assert.equal(entryTarget('api'), 'entry:api');
+    assert.equal(entryTarget('target'), 'entry:target');
+    assert.equal(entryTarget('ajo'), 'entry:ajo');
+    assert.equal(entryTarget('ajoSlot'), 'entry:ajoSlot');
+    assert.equal(entryTarget('optimizely'), 'entry:optimizely');
+    assert.equal(entryTarget('pageCode'), 'entry:pageCode');
+    assert.equal(entryTarget('jet2Test'), 'entry:jet2Test');
+    assert.equal(entryTarget('custom-kind'), 'entry:custom-kind');
+  });
+
+  it('keeps a kind id of 31 characters but not 32', () => {
+    assert.equal(entryTarget('a'.repeat(31)), `entry:${'a'.repeat(31)}`);
+    assert.equal(entryTarget('a'.repeat(32)), 'entry:other');
+  });
+
+  it('uses other for malformed or non-string kind ids', () => {
+    assert.equal(entryTarget(''), 'entry:other');
+    assert.equal(entryTarget('a b'), 'entry:other');
+    assert.equal(entryTarget('a.b'), 'entry:other');
+    assert.equal(entryTarget('<b>'), 'entry:other');
+    assert.equal(entryTarget('../x'), 'entry:other');
+    assert.equal(entryTarget(undefined), 'entry:other');
+    assert.equal(entryTarget(7), 'entry:other');
+  });
+});
+
+describe('linkTarget', () => {
+  it('classifies Edit, Target and AJO links by the first word', () => {
+    assert.equal(linkTarget('Edit'), 'link:edit');
+    assert.equal(linkTarget('Edit /path'), 'link:edit');
+    assert.equal(linkTarget('Target'), 'link:target');
+    assert.equal(linkTarget('Target activity'), 'link:target');
+    assert.equal(linkTarget('Target activities'), 'link:target');
+    assert.equal(linkTarget('AJO'), 'link:ajo');
+    assert.equal(linkTarget('AJO campaign'), 'link:ajo');
+    assert.equal(linkTarget('AJO campaigns'), 'link:ajo');
+  });
+
+  it('uses other for unrecognized labels', () => {
+    assert.equal(linkTarget('Editor'), 'link:other');
+    assert.equal(linkTarget('Targeted'), 'link:other');
+    assert.equal(linkTarget('AJOX'), 'link:other');
+    assert.equal(linkTarget(''), 'link:other');
+    assert.equal(linkTarget('https://da.live/edit'), 'link:other');
   });
 });
 
@@ -121,6 +175,31 @@ async function openPalette(search = '?owner=acme&repo=web') {
 
 const button = (action, id) => ({ dataset: { action, id } });
 
+function showRegions(palette) {
+  palette.message('ready');
+  palette.message('result', {
+    page: { url: 'https://site.example/', title: '' },
+    kinds: [
+      { id: 'fragment', label: 'Fragment', count: 1 },
+      { id: 'page', label: 'Page', count: 1 },
+      { id: 'a b', label: 'Custom kind', count: 1 },
+    ],
+    regions: [
+      {
+        id: 'r1', kind: 'fragment', label: 'Fragment', details: [], links: [],
+      },
+      {
+        id: 'r2', kind: 'page', label: 'Page', details: [], links: [],
+      },
+      {
+        id: 'r3', kind: 'a b', label: 'Custom entry', details: [], links: [],
+      },
+    ],
+    notes: [],
+    decisions: [],
+  });
+}
+
 describe('the palette', () => {
   beforeEach(() => mock.timers.enable({ apis: ['setInterval', 'setTimeout'] }));
   afterEach(() => {
@@ -135,38 +214,60 @@ describe('the palette', () => {
     assert.deepEqual((await openPalette('?repo=web')).targets, []);
   });
 
-  it('sends record when Record and reload is clicked, not Stop recording', async () => {
+  it('sends record:on when Record and reload is clicked', async () => {
     const palette = await openPalette();
     palette.message('ready');
     palette.click({ 'button[data-action]': button('record') });
-    assert.deepEqual(palette.targets, ['/acme/web', 'record']);
-    const recording = await openPalette();
-    recording.message('ready', { recorder: { on: true, entries: 0 } });
-    recording.click({ 'button[data-action]': button('record') });
-    assert.deepEqual(recording.targets, ['/acme/web']);
+    assert.deepEqual(palette.targets, ['/acme/web', 'record:on']);
   });
 
-  it('sends entry when an entry is opened, not when it is closed', async () => {
+  it('sends record:off when Stop recording is clicked', async () => {
+    const palette = await openPalette();
+    palette.message('ready', { recorder: { on: true, entries: 0 } });
+    palette.click({ 'button[data-action]': button('record') });
+    assert.deepEqual(palette.targets, ['/acme/web', 'record:off']);
+  });
+
+  it('sends entry:<kind> once for each kind opened', async () => {
+    const palette = await openPalette();
+    showRegions(palette);
+    palette.click({ 'button[data-action]': button('region', 'r1') });
+    palette.click({ 'button[data-action]': button('region', 'r2') });
+    palette.click({ 'button[data-action]': button('region', 'r1') });
+    assert.deepEqual(palette.targets, ['/acme/web', 'entry:fragment', 'entry:page']);
+  });
+
+  it('sends entry:other when a region has an invalid kind id', async () => {
+    const palette = await openPalette();
+    showRegions(palette);
+    palette.click({ 'button[data-action]': button('region', 'r3') });
+    assert.deepEqual(palette.targets, ['/acme/web', 'entry:other']);
+  });
+
+  it('sends nothing when an entry is closed', async () => {
+    const palette = await openPalette();
+    showRegions(palette);
+    palette.message('select', { id: 'r1' });
+    palette.click({ 'button[data-action]': button('region', 'r1') });
+    assert.deepEqual(palette.targets, ['/acme/web', 'label']);
+  });
+
+  it('sends link:<class> from the text of a clicked entry link', async () => {
     const palette = await openPalette();
     palette.message('ready');
-    palette.click({ 'button[data-action]': button('region', 'r1') });
-    assert.deepEqual(palette.targets, ['/acme/web', 'entry']);
-    const open = await openPalette();
-    open.message('ready');
-    open.message('select', { id: 'r1' });
-    open.click({ 'button[data-action]': button('region', 'r1') });
-    assert.deepEqual(open.targets, ['/acme/web', 'label']);
+    palette.click({ '.links a': { textContent: 'Edit' } });
+    palette.click({ '.links a': { textContent: 'AJO campaigns' } });
+    palette.click({ '.links a': { textContent: 'Edit /path' } });
+    assert.deepEqual(palette.targets, ['/acme/web', 'link:edit', 'link:ajo']);
   });
 
-  it('sends link when a link of an entry is clicked, nothing for other controls', async () => {
+  it('sends nothing for other controls', async () => {
     const palette = await openPalette();
     palette.message('ready');
     palette.click({ 'button[data-action]': button('refresh') });
     palette.click({ 'button[data-action]': button('boxes') });
     palette.change({ dataset: { action: 'kind', id: 'block' }, checked: false });
     assert.deepEqual(palette.targets, ['/acme/web']);
-    palette.click({ '.links a': {} });
-    assert.deepEqual(palette.targets, ['/acme/web', 'link']);
   });
 
   it('sends label when a box label in the page is clicked', async () => {
