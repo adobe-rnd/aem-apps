@@ -18,8 +18,16 @@ import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { daFetch, setImsDetails } from 'https://da.live/nx/utils/daFetch.js';
 import { createSnapshotApi } from 'https://da.live/nx/public/snapshot/api.js';
 import { getColorScheme } from 'https://da.live/nx2/scripts/nx.js';
+import { source } from 'https://da.live/nx2/utils/api.js';
 import { normalizeContext } from './utils.js';
 import './panel.js';
+
+const makeSource = (fetch) => ({
+  get: (path) => source.get(path, { fetch }),
+  getMetadata: (path) => source.getMetadata(path, { fetch }),
+  delete: (path) => source.delete(path, { fetch }),
+  save: (args) => source.save({ ...args, fetch }),
+});
 
 function makePanel({ context, token, actions }) {
   if (token) setImsDetails(token);
@@ -28,7 +36,9 @@ function makePanel({ context, token, actions }) {
   panel.context = context;
   if (page) {
     const fetch = actions?.daFetch || daFetch;
-    panel.api = createSnapshotApi({ fetch, org: page.org, site: page.site });
+    panel.api = createSnapshotApi({
+      fetch, org: page.org, site: page.site, source: makeSource(fetch),
+    });
   }
   return panel;
 }

@@ -19,7 +19,7 @@ import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { crawl } from 'https://da.live/nx/public/utils/tree.js';
 
 import {
-  isHlx6, createLister, crawlHtml, discoverFragmentRoots, isLocaleFolder,
+  isHlx6, createLister, crawlHtml, discoverFragmentRoots, isLocaleFolder, incompleteListMessage,
 } from './source.js';
 
 const FRAGMENTS_BASE = '/fragments';
@@ -473,12 +473,28 @@ async function loadFragments() {
 
     const { org, repo } = loadContext;
     const hlx6 = await isHlx6(org, repo);
+    const failedFolders = new Map();
+    const failedProbes = [];
     const list = createLister({
-      org, repo, token, hlx6,
+      org,
+      repo,
+      token,
+      hlx6,
+      onPause: () => {
+        const loadingState = fragmentsContainer.querySelector('.loading-state');
+        if (loadingState) {
+          loadingState.textContent = 'Loading fragments... The site is over its API rate limit, so this takes a minute longer.';
+        }
+      },
     });
 
     // Discover all fragment roots
-    const discoveredRoots = await discoverFragmentRoots(org, repo, list);
+    const discoveredRoots = await discoverFragmentRoots(
+      org,
+      repo,
+      list,
+      (status) => failedProbes.push(status),
+    );
 
     // Fallback to hardcoded /fragments if no roots discovered
     if (discoveredRoots.length === 0) {
@@ -494,7 +510,8 @@ async function loadFragments() {
       discoveredRoots.map(async (root) => {
         // Helix 6 content isn't visible to the nx crawl (admin.da.live only)
         if (hlx6) {
-          return { root, files: await crawlHtml(list, org, repo, root.path) };
+          const onFail = (path, status) => failedFolders.set(path, status);
+          return { root, files: await crawlHtml(list, org, repo, root.path, onFail) };
         }
 
         const files = [];
@@ -518,12 +535,15 @@ async function loadFragments() {
 
     fragmentsContainer.innerHTML = '';
 
+    const incomplete = incompleteListMessage(failedFolders, failedProbes);
+    if (incomplete) showMessage(incomplete, true);
+
     const rootsWithContent = rootsWithFiles.filter((r) => r.files.length > 0);
 
     if (rootsWithContent.length === 0) {
       const emptyState = document.createElement('div');
       emptyState.className = 'empty-state';
-      emptyState.textContent = 'No fragments found';
+      emptyState.textContent = incomplete ? 'Fragments couldn\'t be loaded' : 'No fragments found';
       fragmentsContainer.appendChild(emptyState);
       return;
     }
