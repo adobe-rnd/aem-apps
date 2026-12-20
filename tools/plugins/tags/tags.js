@@ -21,7 +21,7 @@ import 'https://da.live/nx2/public/sl/components.js';
 // taxonomy.json against the same canonical resolve/fetch/parse logic.
 import {
   resolveTaxonomyLocation, fetchTaxonomySheet, parseTaxonomyTree, flattenTaxonomyTags,
-  INVALID_TAXONOMY_LOCATION,
+  invalidLocationMessage,
 } from '../../apps/tags/taxonomy.js';
 
 /**
@@ -435,7 +435,7 @@ async function init() {
     const taxonomyParam = new URLSearchParams(window.location.search).get('taxonomy');
     const location = resolveTaxonomyLocation(context.org, context.repo, taxonomyParam);
     if (!location) {
-      showError(INVALID_TAXONOMY_LOCATION);
+      showError(invalidLocationMessage(context.org, context.repo));
       return;
     }
     // The plugin runs in a cross-origin editor iframe, so it must fetch via

@@ -21,8 +21,12 @@ import {
   flattenTaxonomyTags,
   buildTaxonomySheet,
   fetchTaxonomySheet,
+  saveTaxonomySheet,
   parseDaSourceUrl,
   resolveTaxonomyLocation,
+  invalidLocationMessage,
+  INVALID_TAXONOMY_LOCATION,
+  INVALID_SITE,
 } from '../../../../tools/apps/tags/taxonomy.js';
 
 // Sparse rows (only the keys relevant to that row) — parsing must tolerate
@@ -412,8 +416,38 @@ describe('resolveTaxonomyLocation', () => {
       'https://admin.da.live/list/org/site',
       '//admin.da.live/source/org/site/taxonomy.json',
       '../other/taxonomy.json',
+      '%2e%2e/other/taxonomy.json',
+      'https://admin.da.live@example.invalid/source/org/site/taxonomy.json',
+      'https://user@admin.da.live/source/org/site/taxonomy.json',
+      'https:admin.da.live/source/org/site/taxonomy.json',
+      'https://admin.da.live/source/%2e%2e/other/taxonomy.json',
+      'https://admin.da.live/source/org/site/shared%2ftaxonomy.json',
     ];
     invalid.forEach((input) => assert.equal(resolveTaxonomyLocation('org', 'site', input), null));
+  });
+
+  it('targets the site a DA source URL resolves to, not the one it names first', () => {
+    const url = 'https://admin.da.live/source/a/b/../../other/shared/taxonomy.json';
+    assert.deepEqual(resolveTaxonomyLocation('org', 'site', url), {
+      org: 'other', repo: 'shared', path: '/taxonomy.json', sourceUrl: 'https://admin.da.live/source/other/shared/taxonomy.json',
+    });
+  });
+
+  it('rejects an org or site that is not a single path segment', () => {
+    assert.equal(resolveTaxonomyLocation('org/sub', 'site', ''), null);
+    assert.equal(resolveTaxonomyLocation('org', 'site?x=1', ''), null);
+    assert.equal(resolveTaxonomyLocation('org', '', ''), null);
+  });
+});
+
+describe('invalidLocationMessage', () => {
+  it('points at the taxonomy path when the org and site are valid', () => {
+    assert.equal(invalidLocationMessage('org', 'site'), INVALID_TAXONOMY_LOCATION);
+  });
+
+  it('points at the org and site when they are the problem', () => {
+    assert.equal(invalidLocationMessage('org/sub', 'site'), INVALID_SITE);
+    assert.equal(invalidLocationMessage('org', ''), INVALID_SITE);
   });
 });
 
@@ -436,5 +470,29 @@ describe('fetchTaxonomySheet', () => {
       return Response.json(sheet);
     };
     assert.deepEqual(await fetchTaxonomySheet(daFetch, url), { ok: true, status: 200, sheet });
+  });
+});
+
+describe('saveTaxonomySheet', () => {
+  it('does not call the authenticated client for a non-DA source', async () => {
+    const daFetch = () => {
+      assert.fail('should not call the authenticated client for an unsupported destination');
+    };
+    assert.deepEqual(await saveTaxonomySheet(daFetch, 'https://example.invalid/taxonomy.json', { data: [] }), {
+      success: false, status: 400,
+    });
+  });
+
+  it('saves to the URL it checked, without following redirects', async () => {
+    const sheet = { data: [{ Namespace: 'Topics' }] };
+    const daFetch = async (target, opts) => {
+      assert.equal(target, 'https://admin.da.live/source/other/shared/taxonomy.json');
+      assert.equal(opts.method, 'PUT');
+      assert.equal(opts.redirect, 'error');
+      assert.equal(await opts.body.get('data').text(), JSON.stringify(sheet));
+      return new Response(null, { status: 201 });
+    };
+    const url = 'https://admin.da.live/source/a/b/../../other/shared/taxonomy.json#x';
+    assert.deepEqual(await saveTaxonomySheet(daFetch, url, sheet), { success: true, status: 201 });
   });
 });

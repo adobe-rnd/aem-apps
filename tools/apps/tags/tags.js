@@ -32,6 +32,7 @@ import {
   isLegacyTagList,
   convertLegacyTagList,
   parseDaSourceUrl,
+  invalidLocationMessage,
   INVALID_TAXONOMY_LOCATION,
 } from './taxonomy.js';
 import { icon } from './icons.js';
@@ -244,7 +245,7 @@ class TaggerApp extends LitElement {
     this._taxonomyPathValue = taxonomyPath;
     if (!location) {
       this._state = 'error';
-      this._message = { type: 'error', text: INVALID_TAXONOMY_LOCATION };
+      this._message = { type: 'error', text: invalidLocationMessage(org, site) };
       return;
     }
     this.persistLocation(org, site, taxonomyPath);
