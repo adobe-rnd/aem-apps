@@ -21,7 +21,7 @@ Title, description, password, scheduling, URL lists and deleting snapshots stay 
 - `utils.js` holds the pure helpers (path normalization, status, page lookup). The page lookup reads every snapshot manifest of the site, so it makes one request per snapshot.
 - `panel.js` is the Lit view. It uses nx2 buttons, form styles and the shared `nx-dialog` and `nx-picker`, and supports light and dark mode.
 
-DA source operations (copy, `.snapshots` lookups) use `admin.da.live`. Sites on the AEM source bus (Helix 6) are not supported yet.
+Source operations (lookups, copy, save) route through the nx2 source API, which targets the AEM source bus on Helix 6 sites and legacy DA otherwise. HTML content reads and version saves during Sync/Promote still go through `admin.da.live`, matching the snapshot SDK.
 
 ## Configuration
 
