@@ -145,9 +145,13 @@ describe('v1 inbox DA versions', () => {
     assert.deepEqual({ ...await limited.createVersion('example', 'website', '/page') }, {
       success: false, busy: true, error: shared.SITE_BUSY,
     });
+  });
+
+  it('reports a network error on the version as a failed version, not a busy site', async (test) => {
+    fakeApiClock(test);
     const blocked = versionApi(async () => { throw new TypeError('Failed to fetch'); }, { hlx6: true });
     assert.deepEqual({ ...await blocked.createVersion('example', 'website', '/blocked') }, {
-      success: false, busy: true, error: shared.SITE_BUSY,
+      success: false, error: 'Version failed: 500',
     });
   });
 

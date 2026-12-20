@@ -14,10 +14,9 @@
  * limitations under the License.
  */
 /* eslint-disable no-underscore-dangle */
-// The API host rate-limits a Helix 6 site for 60 s; a refused preflight looks
-// like a network error (daFetch's own 500). The v1 inbox publishes at most once
-// and says the site is busy. The worker answers 503 `rate-limited` when it is
-// the one the API host limited.
+// The API host rate-limits a Helix 6 site for 60 s (429). The v1 inbox publishes
+// at most once and says the site is busy. The worker answers 503 `rate-limited`
+// when it is the one the API host limited.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -50,15 +49,20 @@ describe('v1 inbox publishing while a Helix 6 site is busy', () => {
     assert.equal(later.length, 0);
   });
 
-  it('says the site is busy after one network error, for one page and in bulk', async (test) => {
+  it('reports a network error as a failed publish, not a busy site, for one page and in bulk', async (test) => {
     const api = await load();
-    test.mock.method(global, 'fetch', pingFetch(['org/still-busy']));
+    test.mock.method(global, 'fetch', pingFetch(['org/net-error']));
     fakeApiClock(test);
     const calls = stubDaFetch(blocked);
-    assert.deepEqual(await api.publishContent('org', 'still-busy', '/drafts/x'), { success: false, error: BUSY });
-    assert.equal(calls.length, 1);
-    stubDaFetch(blocked);
-    assert.deepEqual(await api.bulkPublishContent('org', 'still-busy', ['/a']), { success: false, error: BUSY });
+    const single = await api.publishContent('org', 'net-error', '/drafts/x');
+    assert.equal(single.success, false);
+    assert.match(single.error, /^Publish failed: 500/);
+    assert.deepEqual(calls.map(({ url }) => url), ['https://api.aem.live/org/sites/net-error/live/drafts/x']);
+    const bulkCalls = stubDaFetch(blocked);
+    const bulk = await api.bulkPublishContent('org', 'net-error', ['/a']);
+    assert.equal(bulk.success, false);
+    assert.match(bulk.error, /^Bulk publish failed: 500/);
+    assert.deepEqual(bulkCalls.map(({ url }) => url), ['https://api.aem.live/org/sites/net-error/live/']);
   });
 
   it('keeps legacy publishing as before: no wait, no retry', async (test) => {

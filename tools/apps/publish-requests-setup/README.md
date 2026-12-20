@@ -104,10 +104,9 @@ escape hatch (see the worker README, *Helix 6 sites*). For such a site:
   is taken as sheets, as the worker reads it). The org fallback stays on DA (`admin.da.live/config/{org}/`). The site is never read
   from `admin.da.live`: it answers for Helix 6 sites only after DA's own config permission check,
   which says nothing about the site's roles.
-- **Busy site:** the app reads `config/editor/da.json` at the site's pace in the default cache mode
-  (`no-store` would send a new preflight each time). While the site is rate-limited the loading text
-  says it waits; after about a minute it tries once more, then says "The site is busy right now. Try
-  again in about a minute." The worker's `503` `rate-limited` answer shows as it is, once.
+- **Busy site:** the app reads `config/editor/da.json` at the site's pace. While the site is
+  rate-limited the loading text says it waits; after about a minute it tries once more, then says
+  "The site is busy right now. Try again in about a minute." The worker's `503` `rate-limited` answer shows as it is, once.
 - **Read-only:** the page is read-only when the worker's `canEdit` (config write on api.aem.live)
   is `false` or api.aem.live refuses the read (`401`/`403`), never because of a DA answer.
 - **Installation:** only the site's own `library` and `apps` rows (in `config/editor/da.json`)

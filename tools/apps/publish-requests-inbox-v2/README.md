@@ -119,9 +119,9 @@ single approval promotes the current preview with
 `POST /live/{org}/{site}/main/*`, polls the job, and records final approvals only
 for paths with confirmed success. Polling only reads the job (`.../details`),
 for up to a minute: a status read that answers 429 or 5xx, or fails, is read
-again; on Helix 6 a read the rate limit refused is read again after its
-`retry-after` (60 s after a network error), and that wait is added to the
-time, up to 3 minutes in all; a job that is `cancelled` or `expired` (Helix 6)
+again; on Helix 6 a read that answers 429 is read again after its
+`retry-after`, and that wait is added to the time, up to 3 minutes in all;
+a job that is `cancelled` or `expired` (Helix 6)
 or any other refusal ends the watch, and a read still running when the time is
 up, its body included, is aborted. Whatever the job last reported per path is kept, so pages it
 confirmed are still recorded, and the bulk request is never sent again. Intermediate approvals perform no Helix content
