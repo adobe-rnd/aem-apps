@@ -66,7 +66,7 @@ Add this to `plugins` in the site's Sidekick config (see [Extending the Sidekick
 {
   "id": "source-overlay",
   "title": "Sources",
-  "url": "https://source-overlay--aem-apps--adobe-rnd.aem.page/tools/plugins/source-overlay/source-overlay.html",
+  "url": "https://main--aem-apps--adobe-rnd.aem.page/tools/plugins/source-overlay/source-overlay.html",
   "isPalette": true,
   "passConfig": true,
   "passReferrer": true,
@@ -74,8 +74,6 @@ Add this to `plugins` in the site's Sidekick config (see [Extending the Sidekick
   "environments": ["dev", "preview", "live", "prod"]
 }
 ```
-
-Use `main--aem-apps--adobe-rnd.aem.page` in the URL once the plugin is on `main`. Until then the loader has to trust the branch: pass `origins: [/^https:\/\/(main|source-overlay)--aem-apps--adobe-rnd\.aem\.(page|live)$/]` in the `start({ ... })` options in step 2.
 
 ### 2. Copy the loader into the site and add a stub before `loadPage()`
 
@@ -298,7 +296,9 @@ Every load of the palette is counted at weight 1 (`SAMPLE_PAGEVIEWS_AT_RATE = 'o
 
 The targets carry no page URL, path or content, and nothing about the person. Like every RUM beacon, each one also carries the URL of the page that sends it, here the palette's URL. Its query has the page the palette was opened on (`referrer`), and the collector drops the query before it stores the URL.
 
-The beacons go to `/.rum/1` on the palette's host. OpTel files `<ref>--aem-apps--adobe-rnd.aem.page` and `.aem.live` under the domain `adobe-rnd.aem.live`. To read them, open the [OpTel explorer](https://tools.aem.live/tools/optel/oversight/explorer.html?domain=adobe-rnd.aem.live) with the domain key and filter `click.source` to `source-overlay`. One palette load is one bundle, so filter on a `/{owner}/{repo}` target to see one site's actions.
+Starting with the Sidekick release that includes [adobe/aem-sidekick#946](https://github.com/adobe/aem-sidekick/pull/946), Sidekick sends a `click` with source `sidekick` and target `palette-opened:<id>:<palette URL without query or fragment>`. Keep the plugin's `id` as `source-overlay` in the Sidekick config so the target is `palette-opened:source-overlay:https://main--aem-apps--adobe-rnd.aem.page/tools/plugins/source-overlay/source-overlay.html`. By default Sidekick samples one in ten page loads (weight 10), and OpTel files the event under the site's own domain and `aem.live:sidekick` with the URL of the page where Sources opened. Sidekick counts each open on a sampled page, even if the palette doesn't reload; the palette's own events count loads and actions.
+
+The palette's beacons go to `/.rum/1` on the palette's host. OpTel files `<ref>--aem-apps--adobe-rnd.aem.page` and `.aem.live` under the domain `adobe-rnd.aem.live`. To read them, open the [OpTel explorer](https://tools.aem.live/tools/optel/oversight/explorer.html?domain=adobe-rnd.aem.live) with the domain key and filter `click.source` to `source-overlay`. One palette load is one bundle, so filter on a `/{owner}/{repo}` target to see one site's actions.
 
 ### Files
 
