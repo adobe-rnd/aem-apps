@@ -46,6 +46,8 @@ export function createBridge({
     && typeof actions?.subscribeLiveData === 'function';
   const canSelect = editor.capabilities.setSelection === 1
     && typeof actions?.setSelection === 'function';
+  const canEdit = editor.capabilities.setValue === 1
+    && typeof actions?.setValue === 'function';
   let host = null;
   let record = null;
   let selection = null;
@@ -72,6 +74,8 @@ export function createBridge({
     live,
     /** Whether a click in the website can select a field in the form. */
     canSelect,
+    /** Whether text edited on the website can be written to the form. */
+    canEdit,
     /** Sends the latest draft and selection to a new preview host, then every update. */
     attach(next) {
       host = next;
@@ -82,6 +86,14 @@ export function createBridge({
     select({ path, pointer }) {
       if (!canSelect || sitePath(path) !== editor.context.path) return;
       actions.setSelection(toEditorPointer(pointer), { path: editorPath }).catch(() => {});
+    },
+    /**
+     * Text the author typed on the website: write it to the form as their own input. A refused
+     * write needs no answer: the website goes back to what the form has.
+     */
+    edit({ path, pointer, value }) {
+      if (!canEdit || sitePath(path) !== editor.context.path || typeof value !== 'string') return;
+      actions.setValue(toEditorPointer(pointer), value, { path: editorPath }).catch(() => {});
     },
     destroy() {
       unsubscribe();

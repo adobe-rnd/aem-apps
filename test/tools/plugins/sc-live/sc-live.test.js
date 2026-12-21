@@ -153,12 +153,14 @@ describe('bridge', () => {
     assert.equal(toEditorPointer('/name'), '/data/name');
   });
 
-  function setup({ capabilities = { liveData: 1, setSelection: 1 } } = {}) {
+  function setup({ capabilities = { liveData: 1, setSelection: 1, setValue: 1 } } = {}) {
     let push;
     const selected = [];
+    const written = [];
     const actions = {
       subscribeLiveData: (callback) => { push = callback; return () => {}; },
       setSelection: async (pointer, options) => { selected.push([pointer, options]); },
+      setValue: async (pointer, value, options) => { written.push([pointer, value, options]); },
     };
     const records = [];
     const bridge = createBridge({
@@ -168,7 +170,7 @@ describe('bridge', () => {
       onRecord: (r) => records.push(r),
     });
     return {
-      bridge, push: (update) => push(update), selected, records,
+      bridge, push: (update) => push(update), selected, written, records,
     };
   }
 
@@ -207,6 +209,17 @@ describe('bridge', () => {
     bridge.select({ path: '/forms/a', pointer: '/tastingNotes/0' });
     bridge.select({ path: '/forms/b', pointer: '/name' });
     assert.deepEqual(selected, [['/data/tastingNotes/0', { path: '/forms/a.json' }]]);
+  });
+
+  it('writes text edited on the page to the form, for the open document only', () => {
+    const { bridge, push, written } = setup();
+    assert.equal(bridge.canEdit, true);
+    push({ path: '/forms/a.json', json: { data: {} } });
+    bridge.edit({ path: '/forms/a', pointer: '/name', value: 'Evening' });
+    bridge.edit({ path: '/forms/b', pointer: '/name', value: 'Other' });
+    bridge.edit({ path: '/forms/a', pointer: '/price', value: 12 });
+    assert.deepEqual(written, [['/data/name', 'Evening', { path: '/forms/a.json' }]]);
+    assert.equal(setup({ capabilities: { liveData: 1, setSelection: 1 } }).bridge.canEdit, false);
   });
 
   it('stays silent without live data', () => {

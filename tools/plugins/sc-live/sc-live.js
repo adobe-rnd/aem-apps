@@ -69,7 +69,8 @@ const state = {
   device: 'fit',
   status: 'waiting',
   selectable: false,
-  selectMode: false,
+  // 'browse' (the site works as usual), 'select' (Inspect) or 'edit' (Edit).
+  mode: 'browse',
   frame: null,
   host: null,
   pane: { width: 0, height: 0 },
@@ -116,7 +117,8 @@ function toolbar() {
             <option value=${id} ?selected=${id === state.device}>${d.label}</option>`)}
         </select>
       </label>
-      ${selectToggle()}
+      ${modeSwitch('select', 'Inspect', 'Click a part of the page to go to its field in the form')}
+      ${modeSwitch('edit', 'Edit', 'Click text on the page to edit it there')}
       <p class="status" data-tone=${status.tone} role="status">
         <span class="dot" aria-hidden="true"></span>${status.label}
         ${status.hint ? html`<span class="hint">${status.hint}</span>` : ''}
@@ -128,25 +130,38 @@ function toolbar() {
     </header>`;
 }
 
-/**
- * The Inspect switch. Shown only when the page tags its fields and the editor can select them;
- * while it's on, clicks on the page pick fields instead of using the site.
- */
-function selectToggle() {
-  if (!state.selectable || !state.bridge?.canSelect) return '';
-  return html`
-    <button type="button" class="switch" role="switch"
-      aria-checked=${state.selectMode ? 'true' : 'false'}
-      title="Click a part of the page to go to its field in the form" @click=${toggleSelectMode}>
-      <span class="track" aria-hidden="true"><span class="thumb"></span></span>
-      <span>Inspect</span>
-    </button>`;
+const canUse = (mode) => {
+  if (!state.selectable || !state.bridge?.canSelect) return false;
+  return mode !== 'edit' || (!!state.host?.editable && state.bridge.canEdit);
+};
+
+/** Older hosts only know select mode. */
+function applyMode() {
+  const { host } = state;
+  if (!host) return;
+  if (typeof host.setMode === 'function') host.setMode(state.mode);
+  else host.setSelectMode(state.mode === 'select');
 }
 
-function toggleSelectMode() {
-  state.selectMode = !state.selectMode;
-  state.host?.setSelectMode(state.selectMode);
-  update();
+/**
+ * The Inspect and Edit switches, one at a time. Inspect is shown when the page tags its fields
+ * and the editor can select them: clicks on the page pick fields instead of using the site.
+ * Edit also needs the page and the editor to write text: a click on text edits it on the page.
+ */
+function modeSwitch(mode, label, title) {
+  if (!canUse(mode)) return '';
+  const on = state.mode === mode;
+  const toggle = () => {
+    state.mode = on ? 'browse' : mode;
+    applyMode();
+    update();
+  };
+  return html`
+    <button type="button" class="switch" role="switch" aria-checked=${on ? 'true' : 'false'}
+      title=${title} @click=${toggle}>
+      <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+      <span>${label}</span>
+    </button>`;
 }
 
 function message(title, body) {
@@ -232,16 +247,22 @@ function connectFrame() {
     frame,
     origin: new URL(channel.url).origin,
     onSelect: (selection) => state.bridge.select(selection),
+    onEdit: (edit) => state.bridge.edit(edit),
     onStatus: (status) => {
       state.status = status;
       update();
     },
     onSelectable: (selectable) => {
       state.selectable = selectable;
+      // A page that can't edit in place (or a reloaded one that can't any more) stays usable.
+      if (state.mode !== 'browse' && !canUse(state.mode)) {
+        state.mode = canUse('select') ? 'select' : 'browse';
+        applyMode();
+      }
       update();
     },
   });
-  state.host.setSelectMode(state.selectMode);
+  applyMode();
   state.bridge?.attach(state.host);
 }
 

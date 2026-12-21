@@ -26,7 +26,7 @@ Source: [`diagrams/architecture.html`](diagrams/architecture.html), drawn with [
    The website is on `.aem.live` and the extension on `.aem.page`: sc-live refuses a page on its own origin. Until these folders are on `main`, use the branch hosts, `https://scpreview--aem-apps--adobe-rnd.aem.page/...` in the `sc-library` sheet and `https://scpreview--aem-apps--adobe-rnd.aem.live/...` in the `sc-live` sheet.
 
 2. Open a roast in the structured content editor, for example `https://da.live/form#/exp-workspace/frescopa6/forms/sc-studio/roasts/morning-ritual`, and choose **Live preview**.
-3. Type in the form. The kiosk shows each change; the field you are on is highlighted. Turn on **Inspect** in the toolbar and click a field on the kiosk to jump to it in the form; turn it off to use the kiosk's own links again.
+3. Type in the form. The kiosk shows each change; the field you are on is highlighted. Turn on **Inspect** in the toolbar and click a field on the kiosk to jump to it in the form; turn it off to use the kiosk's own links again. Turn on **Edit** instead and click the roast's name, origin, a tasting note or the description to type straight on the kiosk; the form follows. The price and roast level are formatted, so they are only selected.
 
 To load the preview SDK from a da-nx branch, add `?nx=<branch>` (`?nx=local` for a local da-nx on port 6456) to the website's URLs in the sheet, before the `#`, and to the extension's path.
 
