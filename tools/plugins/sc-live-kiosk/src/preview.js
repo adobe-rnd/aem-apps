@@ -23,7 +23,8 @@ import { toListItem } from './record.js';
  * 1. Content: puts the author's draft in front of the published content (`content.use`), so the
  *    product screen and the menu show unsaved edits as they are typed.
  * 2. Selection: outlines the element showing the field the author is editing.
- * 3. Click to edit: in the editor's Select mode, a click on a field selects it in the form.
+ * 3. Click to edit: a click on a tagged field selects it in the form, and on plain text also edits
+ *    it on the page; the editor writes what the author types to the form.
  *
  * Without a welcome from a trusted host (another page framed the site, or an old editor), the
  * site stays as it is: published content only.
@@ -115,10 +116,9 @@ export async function connectPreview(site, {
   });
 
   // 2. and 3. Selection and click to edit: the SDK outlines the field the author is on, and
-  // in the editor's Select mode a click on a tagged element (`screens.jsx`) selects its field.
+  // a click on a tagged element (`screens.jsx`) selects its field, and on plain text edits it.
   // The colors are the site's own, in `site.css`.
-  // An older SDK has no click to edit: the draft still shows.
-  preview.enableSelection?.({ root });
+  preview.enableSelection({ root });
 
   return preview;
 }

@@ -158,13 +158,8 @@ function currentMode() {
   return canUse('select') ? 'select' : 'browse';
 }
 
-/** Older hosts only know select mode. */
 function applyMode() {
-  const { host } = state;
-  if (!host) return;
-  const mode = currentMode();
-  if (typeof host.setMode === 'function') host.setMode(mode);
-  else host.setSelectMode(mode === 'select');
+  state.host?.setMode(currentMode());
 }
 
 function message(title, body) {
@@ -184,8 +179,8 @@ function view() {
   if (['no-sheet', 'no-config'].includes(state.configError)) {
     return message(
       'No preview pages configured',
-      'Add an sc-live sheet to the site config, with a row per page: schema (or *), '
-        + 'label, url and device.',
+      'Add a sheet named sc-live to the site config, with a row per page and the columns '
+        + 'schema (or *), label, url and device.',
     );
   }
   if (state.configError) {
