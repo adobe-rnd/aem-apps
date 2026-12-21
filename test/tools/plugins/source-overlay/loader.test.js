@@ -343,16 +343,14 @@ describe('loader', () => {
       assert.equal(injected.length, 1);
     });
 
-    it('trusts the README Sidekick plugin URL by default', async () => {
+    it('trusts the README Sidekick plugin URL by default, with id source-overlay', async () => {
       const readme = readFileSync(new URL('../../../../tools/plugins/source-overlay/README.md', import.meta.url), 'utf8');
-      const section = readme.split(/^### /m).find((part) => part.startsWith('1. Add the plugin to the Sidekick config\n'));
-      const snippet = section?.match(/^```json\n([\s\S]*?)\n```/m);
-      assert.ok(snippet, 'Missing Sidekick config JSON in the README');
-      const { url } = JSON.parse(snippet[1]);
-      const { origin } = new URL(url);
+      const { id, url } = JSON.parse(readme.match(/```json\n([\s\S]*?)\n```/)[1]);
+      assert.equal(id, 'source-overlay');
+      assert.equal(new URL(url).pathname, '/tools/plugins/source-overlay/source-overlay.html');
       await sourceOverlay();
-      await send(hello(), origin);
-      assert.equal(api.connect.mock.callCount(), 1, `Loader did not connect to ${origin}`);
+      await send(hello(), new URL(url).origin);
+      assert.equal(api.connect.mock.callCount(), 1);
     });
 
     it('ignores other messages', async () => {
