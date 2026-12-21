@@ -59,26 +59,30 @@ export function expandUrl(template, { org, site, path }) {
   const text = cell(template);
   // The scheme and host come from the sheet; only {org} and {site} may fill in host labels.
   // `{path}` starts with a slash, so it ends the host.
-  const authority = /^https?:\/\/([^/?#]*)/i.exec(text.replaceAll('{path}', '/'))?.[1];
-  if (authority === undefined || authority.includes('{slug}')) return null;
-  const LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/i;
+  const authority = /^https?:\/\/([^/?#\\]*)/i.exec(text.replaceAll('{path}', '/'))?.[1];
+  if (!authority || /[{@\s]/.test(authority.replace(/\{(org|site)\}/g, ''))) return null;
+  // DA names hold letters, digits, - and _. The final host check below keeps any of them safe.
+  const LABEL = /^[a-z0-9_-]+$/i;
   if (/\{org\}/.test(authority) && !LABEL.test(org)) return null;
   if (/\{site\}/.test(authority) && !LABEL.test(site)) return null;
 
   const segments = path.split('/').filter(Boolean);
-  const values = {
-    org: encodeURIComponent(org),
-    site: encodeURIComponent(site),
-    path: `/${segments.map(encodeURIComponent).join('/')}`,
-    slug: encodeURIComponent(segments.at(-1) ?? ''),
-  };
-  const filled = text.replace(/\{(org|site|path|slug)\}/g, (_, name) => values[name]);
+  const fill = (values) => text.replace(/\{(org|site|path|slug)\}/g, (_, name) => values[name]);
+  const hosted = { org: encodeURIComponent(org), site: encodeURIComponent(site) };
   let url;
+  let expected;
   try {
-    url = new URL(filled);
+    url = new URL(fill({
+      ...hosted,
+      path: `/${segments.map(encodeURIComponent).join('/')}`,
+      slug: encodeURIComponent(segments.at(-1) ?? ''),
+    }));
+    expected = new URL(fill({ ...hosted, path: '/x', slug: 'x' }));
   } catch {
     return null;
   }
+  // The record's path never moves the page to another host.
+  if (url.host !== expected.host) return null;
   return isFrameable(url) ? url.href : null;
 }
 

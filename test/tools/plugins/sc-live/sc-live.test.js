@@ -50,6 +50,21 @@ describe('channels', () => {
     assert.equal(expandUrl('{org}://x', record), null);
     assert.equal(expandUrl('https://{org}.example/', { ...record, org: 'evil.example#' }), null);
     assert.equal(expandUrl('https://{site}.example/', { ...record, site: 'a.b' }), null);
+    const evil = { ...record, path: '/attacker.example/p' };
+    ['https://{path}', 'https:///{slug}', 'https://\\{path}', 'https://{slug}{path}',
+      'https://{path}@www.example.com/', 'https://', 'https://www.exa mple.com/']
+      .forEach((template) => assert.equal(expandUrl(template, evil), null, template));
+  });
+
+  it('fills in an org or site name that holds an underscore', () => {
+    assert.equal(
+      expandUrl('https://main--{site}--{org}.aem.page{path}', { ...record, org: 'my_org', site: 'my_site' }),
+      'https://main--my_site--my_org.aem.page/forms/products/caf%C3%A9%20cr%C3%A8me',
+    );
+  });
+
+  it('refuses a template with a user name in the host', () => {
+    assert.equal(expandUrl('https://user@www.example.com{path}', record), null);
   });
 
   it('never frames a page on the extension’s own origin', () => {
