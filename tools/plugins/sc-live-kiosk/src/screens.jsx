@@ -140,8 +140,8 @@ export function Missing() {
   return (
     <Chrome back>
       <section className="notice">
-        <h1>This roast isn’t on the menu yet</h1>
-        <p>It appears here once it’s published.</p>
+        <h1>This roast isn’t on the menu</h1>
+        <p>It may have been removed, or not be published yet.</p>
         <a className="primary" href="#/">See today’s roasts</a>
       </section>
     </Chrome>

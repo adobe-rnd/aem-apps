@@ -17,7 +17,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createContent } from '../../../../tools/plugins/sc-live-kiosk/src/content.js';
 import { toListItem, toProduct } from '../../../../tools/plugins/sc-live-kiosk/src/record.js';
-import { route } from '../../../../tools/plugins/sc-live-kiosk/src/route.js';
+import { roastLink, route } from '../../../../tools/plugins/sc-live-kiosk/src/route.js';
 import { closestPointer, listWithDraft, sdkUrl } from '../../../../tools/plugins/sc-live-kiosk/src/preview.js';
 
 const ROOT = 'https://cdn.example';
@@ -65,6 +65,12 @@ describe('website routes', () => {
 });
 
 describe('website content', () => {
+  it('shows the menu for a malformed hash, and encodes roast links', () => {
+    assert.deepEqual(route('#/roast/%E0%A4%A'), { view: 'menu' });
+    assert.equal(roastLink('/roasts/café #1'), '#/roast/roasts/caf%C3%A9%20%231');
+    assert.deepEqual(route(roastLink('/roasts/café #1')), { view: 'product', path: '/roasts/café #1' });
+  });
+
   it('reads the published list and records', async () => {
     const { fetchJson } = fakeFetch({
       [`${ROOT}/query-index.json`]: { data: [{ path: '/roasts/decaf' }] },

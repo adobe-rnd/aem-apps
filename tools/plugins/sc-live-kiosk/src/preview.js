@@ -88,7 +88,8 @@ const PREVIEW_STYLES = `
  * Connects the site to the editor that frames it.
  * @param {{ content: ReturnType<import('./content.js').createContent>, root: Element,
  *   onRender: (listener: () => void) => () => void, rendered: () => Promise<void> }} site
- *   the website, from `main.jsx`; `rendered()` resolves once React shows the next screen
+ *   the website, from `main.jsx`; `rendered()` resolves once React shows the next screen, and
+ *   rejects when that is the error screen
  * @param {{ load?: (url: string) => Promise<object>, search?: string }} [opts]
  * @returns {Promise<object | null>} the connection, or null when no editor welcomed the site
  */

@@ -27,7 +27,7 @@ The draft travels by `postMessage` between frames, to exact origins only. Nothin
    | * | Website | `https://www.example.com{path}` | fit |
 
    - `schema` is the record's `metadata.schemaName`. Its rows win; `*` rows serve the schemas without rows. A record never gets another schema's pages.
-   - `url` takes `{org}`, `{site}`, `{path}` (the document's site path, `/forms/products/oat-milk`) and `{slug}` (its last segment). It must be `https` (or `http://localhost`); other rows are skipped and the pane names them.
+   - `url` takes `{org}`, `{site}`, `{path}` (the document's site path, `/forms/products/oat-milk`) and `{slug}` (its last segment). It must be `https` (or `http://localhost`, `http://127.0.0.1`). The host is fixed by the sheet: it may hold `{org}` and `{site}` (`https://main--{site}--{org}.aem.page`), never `{path}` or `{slug}`. The website must not be on this extension's origin: host it on another one (`.aem.live` while the extension is on `.aem.page`, `127.0.0.1` while it is on `localhost`). Other rows are skipped and the pane names them.
    - `device` is `kiosk` (1080×1920), `desktop` (1920×1080), `tablet` (820×1180), `phone` (390×844) or `fit` (the pane). Device screens are drawn at their real size and scaled down to the pane.
 
    Without the sheet, the pane says what to add.
@@ -53,22 +53,23 @@ if (window.parent !== window) {
 - `onRecord` gets the record's `data`; return a promise that settles once it is on screen, so the status says **Live** only when the author can see the edit.
 - Content the website lists itself (an index, a search, a feed) takes the draft with `preview.overlay(items)`.
 - Clicks to the form and the outline of the current field are optional: `data-sc-*` attributes plus `preview.select` / `preview.onSelection`.
-- If the website sends CSP headers, `frame-ancestors` must allow this extension's origin and `script-src` the SDK.
+- If the website sends CSP headers, `frame-ancestors` must allow every page above it: `https://da.live` and this extension's origin. `script-src` must allow the SDK.
 
 ## Status
 
 | Status | Meaning |
 |---|---|
-| Connecting… | The page is loading, or hasn't said hello yet. |
-| Live · showing your edits | The page has rendered the latest draft. |
-| Catching up… | The page hasn't confirmed the latest draft within a second. |
-| Published content only | The page doesn't use the preview SDK, or the editor doesn't share unsaved edits. |
+| Connecting… | The page is loading, or hasn't shown the draft yet. |
+| Live · showing your edits | The page has shown the latest draft. |
+| Catching up… | The page hasn't shown an edit within a second, even while new ones keep coming. |
+| Not showing your edits | The page doesn't use the preview SDK, or the editor doesn't share unsaved edits. The pane says which. |
 
 ## Security
 
 - The extension accepts the editor's handshake only from its parent, on `https://da.live` or a da-live branch preview. The IMS token in it is used for one request: reading the `sc-live` sheet.
 - The website accepts a host only from its parent, on an origin in its `hosts`, and the extension sends only to the framed page's exact origin.
 - The token never reaches the website. Drafts reach only the framed page of the open document.
+- The page is framed in a sandbox that keeps it on its own origin and stops it from navigating the editor away. A page on the extension's own origin is refused: it could reach into the extension, and the editor and token through it.
 
 ## The code
 

@@ -21,7 +21,7 @@ import { createContent } from './content.js';
 const root = document.querySelector('main');
 const content = createContent();
 const renderListeners = new Set();
-const notifyRender = () => renderListeners.forEach((listener) => listener());
+const notifyRender = (view) => renderListeners.forEach((listener) => listener(view));
 
 createRoot(root).render(
   <StrictMode>
@@ -40,8 +40,13 @@ if (window.parent !== window) {
     content,
     root,
     onRender,
-    rendered: () => new Promise((resolve) => {
-      const off = onRender(() => { off(); resolve(); });
+    // Settles with the next screen: rejects when it is the error screen, as the draft isn't shown.
+    rendered: () => new Promise((resolve, reject) => {
+      const off = onRender((view) => {
+        off();
+        if (view === 'error') reject(new Error('The kiosk could not show the record.'));
+        else resolve();
+      });
     }),
   };
   import('./preview.js').then(({ connectPreview }) => connectPreview(site));

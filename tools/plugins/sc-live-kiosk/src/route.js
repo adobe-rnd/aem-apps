@@ -15,9 +15,15 @@
  */
 /** The kiosk's routes: the menu (`#/`) and one screen per roast (`#/roast/<path>`). */
 export function route(hash) {
-  const value = decodeURIComponent(hash.replace(/^#/, '')) || '/';
+  let value;
+  try {
+    value = decodeURIComponent(hash.replace(/^#/, '')) || '/';
+  } catch {
+    return { view: 'menu' };
+  }
   const match = value.match(/^\/roast(\/.+)$/);
   return match ? { view: 'product', path: match[1] } : { view: 'menu' };
 }
 
-export const roastLink = (path) => `#/roast${path}`;
+/** The link to a roast's screen, its path segments encoded. */
+export const roastLink = (path) => `#/roast${path.split('/').map(encodeURIComponent).join('/')}`;

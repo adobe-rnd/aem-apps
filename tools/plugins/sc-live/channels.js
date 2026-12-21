@@ -23,6 +23,11 @@
  * `url` is a template: `{org}`, `{site}`, `{path}` (the record's site path,
  * `/forms/products/oat-milk`) and `{slug}` (its last segment, `oat-milk`) are filled in, encoded.
  * Only https pages are framed, and http on localhost for development.
+ *
+ * The record never chooses where its draft goes: the host of the URL is fixed by the sheet. It
+ * may hold `{org}` and `{site}` (`https://main--{site}--{org}.aem.page`), as host-name labels
+ * only, but not `{path}` or `{slug}`. A page on the extension's own origin is never framed, as
+ * it could reach into the extension and the editor through it.
  */
 
 /** Screen sizes in CSS pixels. `fit` fills the pane instead. */
@@ -51,6 +56,15 @@ export function isFrameable(url) {
  * @param {{ org: string, site: string, path: string }} context
  */
 export function expandUrl(template, { org, site, path }) {
+  const text = cell(template);
+  // The scheme and host come from the sheet; only {org} and {site} may fill in host labels.
+  // `{path}` starts with a slash, so it ends the host.
+  const authority = /^https?:\/\/([^/?#]*)/i.exec(text.replaceAll('{path}', '/'))?.[1];
+  if (authority === undefined || authority.includes('{slug}')) return null;
+  const LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/i;
+  if (/\{org\}/.test(authority) && !LABEL.test(org)) return null;
+  if (/\{site\}/.test(authority) && !LABEL.test(site)) return null;
+
   const segments = path.split('/').filter(Boolean);
   const values = {
     org: encodeURIComponent(org),
@@ -58,7 +72,7 @@ export function expandUrl(template, { org, site, path }) {
     path: `/${segments.map(encodeURIComponent).join('/')}`,
     slug: encodeURIComponent(segments.at(-1) ?? ''),
   };
-  const filled = cell(template).replace(/\{(org|site|path|slug)\}/g, (_, name) => values[name]);
+  const filled = text.replace(/\{(org|site|path|slug)\}/g, (_, name) => values[name]);
   let url;
   try {
     url = new URL(filled);
@@ -72,11 +86,13 @@ export function expandUrl(template, { org, site, path }) {
  * The channels for a record, in sheet order.
  * @param {object[]} rows the sheet rows
  * @param {{ org: string, site: string, path: string, schema?: string }} record
+ * @param {{ selfOrigin?: string }} [opts] the extension's origin, whose pages are never framed
  * @returns {{ channels: { label: string, url: string, device: string }[],
- *   match: 'schema' | 'any' | 'none', skipped: string[] }} `skipped` lists rows whose URL
- *   can't be framed
+ *   match: 'schema' | 'any' | 'none',
+ *   skipped: { label: string, reason: 'url' | 'same-origin' }[] }}
+ *   `skipped` lists the rows that can't be framed, and why
  */
-export function channelsFor(rows, record) {
+export function channelsFor(rows, record, { selfOrigin } = {}) {
   const schema = cell(record.schema);
   const forSchema = (name) => rows.filter((row) => cell(row?.schema) === name);
   const exact = schema ? forSchema(schema) : [];
@@ -87,7 +103,11 @@ export function channelsFor(rows, record) {
     const label = cell(row.label) || `Page ${i + 1}`;
     const url = expandUrl(row.url, record);
     if (!url) {
-      skipped.push(label);
+      skipped.push({ label, reason: 'url' });
+      return;
+    }
+    if (selfOrigin && new URL(url).origin === selfOrigin) {
+      skipped.push({ label, reason: 'same-origin' });
       return;
     }
     const device = cell(row.device).toLowerCase();

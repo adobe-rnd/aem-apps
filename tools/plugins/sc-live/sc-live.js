@@ -40,12 +40,12 @@ const STATUS = {
   live: { label: 'Live · showing your edits', tone: 'live' },
   lagging: { label: 'Catching up…', tone: 'pending' },
   'not-listening': {
-    label: 'Published content only',
+    label: 'Not showing your edits',
     tone: 'off',
-    hint: 'This page doesn’t use the preview SDK, so it shows published content, not your edits.',
+    hint: 'This page doesn’t use the preview SDK: it shows the content it loads itself.',
   },
   'no-live-data': {
-    label: 'Published content only',
+    label: 'Not showing your edits',
     tone: 'off',
     hint: 'This editor doesn’t share unsaved edits with extensions.',
   },
@@ -114,13 +114,14 @@ function toolbar() {
             <option value=${id} ?selected=${id === state.device}>${d.label}</option>`)}
         </select>
       </label>
-      <p class="status" data-tone=${status.tone} role="status" title=${status.hint ?? ''}>
+      <p class="status" data-tone=${status.tone} role="status">
         <span class="dot" aria-hidden="true"></span>${status.label}
+        ${status.hint ? html`<span class="hint">${status.hint}</span>` : ''}
       </p>
       <button type="button" class="icon" title="Reload the page" aria-label="Reload the page"
         @click=${reload}>${icon(RELOAD)}</button>
       <a class="icon" href=${channel.url} target="_blank" rel="noopener"
-        title="Open the published page in a new tab" aria-label="Open the published page in a new tab">${icon(EXTERNAL)}</a>
+        title="Open this page in a new tab" aria-label="Open this page in a new tab">${icon(EXTERNAL)}</a>
     </header>`;
 }
 
@@ -154,13 +155,14 @@ function view() {
     );
   }
   if (!state.channels.length) {
-    const where = 'The sc-live sheet has';
-    const skipped = state.skipped.length
-      ? ` (${state.skipped.join(', ')} can’t be framed: use an https URL)`
-      : '';
+    const labels = (reason) => state.skipped.filter((s) => s.reason === reason).map((s) => s.label);
+    const notes = [
+      [labels('url'), 'can’t be framed: use an https URL whose host only {org} and {site} fill in'],
+      [labels('same-origin'), 'can’t be framed: the page must not be on this extension’s origin'],
+    ].filter(([names]) => names.length).map(([names, why]) => ` ${names.join(', ')} ${why}.`);
     return message(
       'No page previews this record',
-      `${where} no page for ${state.schema || 'this'} records${skipped}. `
+      `The sc-live sheet has no page for ${state.schema || 'this'} records.${notes.join('')} `
         + 'Add a row with its schema, or *, a label and the page URL.',
     );
   }
@@ -195,6 +197,9 @@ function connectFrame() {
   const channel = state.channels[state.channel];
   const frame = document.createElement('iframe');
   frame.title = `${channel.label} preview`;
+  // The page runs as itself, on its own origin, but can't navigate the editor away.
+  frame.sandbox = 'allow-scripts allow-same-origin allow-forms allow-popups '
+    + 'allow-popups-to-escape-sandbox allow-downloads';
   frame.src = channel.url;
   state.frame = frame;
   state.status = 'connecting';
@@ -226,7 +231,9 @@ function reload() {
 /** Picks the pages for the record; reconnects only when they change. */
 function chooseChannels() {
   const record = { ...state.editor.context, schema: state.schema };
-  const { channels, skipped } = channelsFor(state.rows, record);
+  const { channels, skipped } = channelsFor(state.rows, record, {
+    selfOrigin: window.location.origin,
+  });
   state.skipped = skipped;
   const same = channels.length === state.channels.length
     && channels.every((c, i) => c.url === state.channels[i].url);

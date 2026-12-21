@@ -67,8 +67,9 @@ function useScreen(content, hash, attempt) {
 /**
  * The Fréscopa kiosk. An ordinary React app: it reads published content through `content` and
  * knows nothing about the editor.
- * @param {{ content: ReturnType<import('./content.js').createContent>, onRender?: () => void }} props
- *   `onRender` runs after each screen is on the page
+ * @param {{ content: ReturnType<import('./content.js').createContent>,
+ *   onRender?: (view: string) => void }} props `onRender` runs after each screen is on the page,
+ *   with its view: `product`, `menu`, `missing` or `error`
  */
 export default function App({ content, onRender = () => {} }) {
   const hash = useRoute();
@@ -76,7 +77,7 @@ export default function App({ content, onRender = () => {} }) {
   const screen = useScreen(content, hash, attempt);
 
   useEffect(() => window.scrollTo(0, 0), [hash]);
-  useEffect(() => { if (screen) onRender(); }, [screen, onRender]);
+  useEffect(() => { if (screen) onRender(screen.view); }, [screen, onRender]);
 
   switch (screen?.view) {
     case 'product':

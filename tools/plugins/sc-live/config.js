@@ -38,9 +38,14 @@ export class ConfigError extends Error {
   }
 }
 
-/** The rows of `sheet` in a DA config response, or null when it has no such sheet. */
+/**
+ * The rows of `sheet` in a DA config response, or null when it has no such sheet. A config with
+ * several sheets keys them by name; one with a single sheet is that sheet, named `:sheetname`.
+ */
 export function sheetRows(json, sheet = CONFIG_SHEET) {
-  const rows = json && typeof json === 'object' ? json[sheet]?.data : undefined;
+  if (!json || typeof json !== 'object') return null;
+  const single = json[':type'] === 'sheet';
+  const rows = single ? json[':sheetname'] === sheet && json.data : json[sheet]?.data;
   return Array.isArray(rows) ? rows.filter((row) => row && typeof row === 'object') : null;
 }
 

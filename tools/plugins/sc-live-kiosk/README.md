@@ -20,10 +20,10 @@ Source: [`diagrams/architecture.html`](diagrams/architecture.html), drawn with [
 
    | schema | label | url | device |
    |---|---|---|---|
-   | roast | Kiosk · roast screen | `https://main--aem-apps--adobe-rnd.aem.page/tools/plugins/sc-live-kiosk/index.html#/roast{path}` | kiosk |
-   | roast | Kiosk · menu | `https://main--aem-apps--adobe-rnd.aem.page/tools/plugins/sc-live-kiosk/index.html#/` | tablet |
+   | roast | Kiosk · roast screen | `https://main--aem-apps--adobe-rnd.aem.live/tools/plugins/sc-live-kiosk/index.html#/roast{path}` | kiosk |
+   | roast | Kiosk · menu | `https://main--aem-apps--adobe-rnd.aem.live/tools/plugins/sc-live-kiosk/index.html#/` | tablet |
 
-   Until these folders are on `main`, use the branch host, `https://scpreview--aem-apps--adobe-rnd.aem.page/...`, in the `sc-library` and `sc-live` sheets.
+   The website is on `.aem.live` and the extension on `.aem.page`: sc-live refuses a page on its own origin. Until these folders are on `main`, use the branch hosts, `https://scpreview--aem-apps--adobe-rnd.aem.page/...` in the `sc-library` sheet and `https://scpreview--aem-apps--adobe-rnd.aem.live/...` in the `sc-live` sheet.
 
 2. Open a roast in the structured content editor, for example `https://da.live/form#/exp-workspace/frescopa6/forms/sc-studio/roasts/morning-ritual`, and choose **Live preview**.
 3. Type in the form. The kiosk shows each change; the field you are on is outlined. Click a field on the kiosk to jump to it in the form.
@@ -114,6 +114,6 @@ React and esbuild are dev dependencies of aem-apps. At runtime the website loads
 aem up                 # in aem-apps
 ```
 
-- Website: `http://localhost:3000/tools/plugins/sc-live-kiosk/index.html`.
-- In the `sc-live` sheet, use `http://localhost:3000/tools/plugins/sc-live-kiosk/index.html#/roast{path}` and `.../index.html#/`.
+- Website: `http://127.0.0.1:3000/tools/plugins/sc-live-kiosk/index.html`: the same server as the extension on `localhost`, on another origin.
+- In the `sc-live` sheet, use `http://127.0.0.1:3000/tools/plugins/sc-live-kiosk/index.html#/roast{path}` and `.../index.html#/`.
 - Tests: `node --test "test/tools/plugins/sc-live-kiosk/*.test.js"`.

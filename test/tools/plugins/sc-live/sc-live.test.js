@@ -24,6 +24,7 @@ import {
 import {
   nxOrigin, parseHandshake, sitePath,
 } from '../../../../tools/plugins/sc-live/editor.js';
+import { createConfigReader, sheetRows } from '../../../../tools/plugins/sc-live/config.js';
 
 const record = { org: 'acme', site: 'cafe', path: '/forms/products/café crème' };
 
@@ -42,6 +43,23 @@ describe('channels', () => {
     assert.equal(expandUrl('not a url', record), null);
   });
 
+  it('never lets the record choose the host the draft goes to', () => {
+    assert.equal(expandUrl('https://main--{site}--{org}.aem.page{path}', record), 'https://main--cafe--acme.aem.page/forms/products/caf%C3%A9%20cr%C3%A8me');
+    assert.equal(expandUrl('https://{slug}/x', { ...record, path: '/evil.example' }), null);
+    assert.equal(expandUrl('https://a{path}', { ...record, path: '/.evil.example' }), 'https://a/.evil.example');
+    assert.equal(expandUrl('{org}://x', record), null);
+    assert.equal(expandUrl('https://{org}.example/', { ...record, org: 'evil.example#' }), null);
+    assert.equal(expandUrl('https://{site}.example/', { ...record, site: 'a.b' }), null);
+  });
+
+  it('never frames a page on the extension’s own origin', () => {
+    const own = [{ schema: '*', label: 'Own', url: 'https://ext.example/page' }];
+    const result = channelsFor(own, record, { selfOrigin: 'https://ext.example' });
+    assert.deepEqual(result.channels, []);
+    assert.deepEqual(result.skipped, [{ label: 'Own', reason: 'same-origin' }]);
+    assert.equal(channelsFor(own, record, { selfOrigin: 'https://other.example' }).channels.length, 1);
+  });
+
   const rows = [
     {
       schema: 'product', label: 'Store screen', url: 'https://screen.example{path}', device: 'Kiosk',
@@ -54,7 +72,7 @@ describe('channels', () => {
     const { channels, match, skipped } = channelsFor(rows, { ...record, schema: 'product' });
     assert.equal(match, 'schema');
     assert.deepEqual(channels.map((c) => [c.label, c.device]), [['Store screen', 'kiosk']]);
-    assert.deepEqual(skipped, ['Broken']);
+    assert.deepEqual(skipped, [{ label: 'Broken', reason: 'url' }]);
   });
 
   it('falls back to * rows, never to another schema', () => {
@@ -66,6 +84,33 @@ describe('channels', () => {
     assert.deepEqual(fitScreen('phone', { width: 195, height: 2000 }), { width: 390, height: 844, scale: 0.5 });
     assert.equal(fitScreen('phone', { width: 4000, height: 4000 }).scale, 1);
     assert.equal(fitScreen('fit', { width: 100, height: 100 }), null);
+  });
+});
+
+describe('config', () => {
+  const rows = [{ schema: '*', url: 'https://a.example' }];
+
+  it('reads the sheet from a multi-sheet and a single-sheet config', () => {
+    assert.deepEqual(sheetRows({ ':type': 'multi-sheet', 'sc-live': { data: rows } }), rows);
+    assert.deepEqual(sheetRows({ ':type': 'sheet', ':sheetname': 'sc-live', data: rows }), rows);
+    assert.equal(sheetRows({ ':type': 'sheet', ':sheetname': 'data', data: rows }), null);
+    assert.equal(sheetRows({ ':type': 'multi-sheet', data: { data: rows } }), null);
+    assert.equal(sheetRows(null), null);
+  });
+
+  it('reads the config with the token and says why it can’t', async () => {
+    const reader = (status, body = {}) => createConfigReader({ org: 'acme', site: 'cafe' }, 'tok', async (url, init) => {
+      assert.equal(url, 'https://admin.da.live/config/acme/cafe/');
+      assert.equal(init.headers.Authorization, 'Bearer tok');
+      return { status, ok: status < 300, json: async () => body };
+    });
+    assert.deepEqual(await reader(200, { 'sc-live': { data: rows } })(), rows);
+    const reasons = await Promise.all([
+      reader(401)(), reader(403)(), reader(404)(), reader(500)(), reader(200, {})(),
+      createConfigReader({ org: 'acme', site: 'cafe' }, '')(),
+      createConfigReader({ org: 'acme', site: 'cafe' }, 'tok', async () => { throw new Error('offline'); })(),
+    ].map((p) => p.then(() => 'ok', (e) => e.reason)));
+    assert.deepEqual(reasons, ['denied', 'denied', 'no-config', 'failed', 'no-sheet', 'no-token', 'failed']);
   });
 });
 
