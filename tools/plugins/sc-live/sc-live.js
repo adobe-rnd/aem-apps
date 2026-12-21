@@ -91,6 +91,8 @@ const SCHEMA_WAIT = 2000;
 
 function screenStyle() {
   const screen = fitScreen(state.device, state.pane);
+  // The page's highlights and labels grow by the inverse, so they stay readable when shrunk.
+  state.host?.setScale?.(screen?.scale ?? 1);
   if (!screen) return '';
   const { width, height, scale } = screen;
   return `--screen-width: ${width}px; --screen-height: ${height}px; --screen-scale: ${scale}`;
@@ -242,6 +244,7 @@ function connectFrame() {
     },
   });
   state.host.setSelectMode(state.selectMode);
+  state.host.setScale?.(fitScreen(state.device, state.pane)?.scale ?? 1);
   state.bridge?.attach(state.host);
 }
 
