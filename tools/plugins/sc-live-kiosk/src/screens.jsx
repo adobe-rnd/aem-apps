@@ -113,8 +113,8 @@ export function Product({ path, product }) {
           )}
           {product.notes.length > 0 && (
             <ul className="notes" data-sc-pointer="/tastingNotes" aria-label="Tasting notes">
-              {product.notes.map((note, i) => (
-                <li key={i} data-sc-pointer={`/tastingNotes/${i}`}>{note}</li>
+              {product.notes.map((note) => (
+                <li key={note.index} data-sc-pointer={`/tastingNotes/${note.index}`}>{note.text}</li>
               ))}
             </ul>
           )}

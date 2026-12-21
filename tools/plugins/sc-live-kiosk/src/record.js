@@ -23,7 +23,11 @@
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
 
-const textList = (value) => (Array.isArray(value) ? value.map(text).filter(Boolean) : []);
+// Keeps each item's index in the record, so its `data-sc-pointer` still names it when an empty
+// item before it is skipped.
+const indexedTextList = (value) => (Array.isArray(value)
+  ? value.map((item, index) => ({ text: text(item), index })).filter((item) => item.text)
+  : []);
 
 const amount = (value) => (typeof value === 'number' && Number.isFinite(value) && value >= 0
   ? value : null);
@@ -58,7 +62,7 @@ export function toProduct(data) {
     name,
     origin: text(d.origin),
     roastLevel: text(d.roastLevel),
-    notes: textList(d.tastingNotes),
+    notes: indexedTextList(d.tastingNotes),
     description: text(d.description),
     image: imageSrc(d.image),
     imageAlt: text(d.imageAlt) || name,

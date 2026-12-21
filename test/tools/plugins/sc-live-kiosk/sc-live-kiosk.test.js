@@ -35,10 +35,11 @@ function fakeFetch(docs) {
 
 describe('website record mapping', () => {
   it('maps an incomplete draft without failing', () => {
-    const product = toProduct({ name: ' Decaf ', price: -1, tastingNotes: ['Cocoa', ' ', 3] });
+    const product = toProduct({ name: ' Decaf ', price: -1, tastingNotes: [' ', 'Cocoa', 3, 'Plum'] });
     assert.equal(product.name, 'Decaf');
     assert.equal(product.price, null);
-    assert.deepEqual(product.notes, ['Cocoa']);
+    // Skipped notes keep the others' record indexes, which their pointers use.
+    assert.deepEqual(product.notes, [{ text: 'Cocoa', index: 1 }, { text: 'Plum', index: 3 }]);
     assert.equal(product.image, '');
     assert.equal(toProduct(null).name, '');
   });
