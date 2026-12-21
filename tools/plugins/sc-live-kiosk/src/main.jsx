@@ -39,7 +39,6 @@ if (window.parent !== window) {
   const site = {
     content,
     root,
-    onRender,
     // Settles with the next screen: rejects when it is the error screen, as the draft isn't shown.
     rendered: () => new Promise((resolve, reject) => {
       const off = onRender((view) => {

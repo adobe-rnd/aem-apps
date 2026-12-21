@@ -70,6 +70,8 @@ export function createBridge({
   return {
     /** Whether the website gets the author's unsaved edits. */
     live,
+    /** Whether a click in the website can select a field in the form. */
+    canSelect,
     /** Sends the latest draft and selection to a new preview host, then every update. */
     attach(next) {
       host = next;

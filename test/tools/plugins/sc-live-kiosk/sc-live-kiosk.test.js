@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { createContent } from '../../../../tools/plugins/sc-live-kiosk/src/content.js';
 import { toListItem, toProduct } from '../../../../tools/plugins/sc-live-kiosk/src/record.js';
 import { roastLink, route } from '../../../../tools/plugins/sc-live-kiosk/src/route.js';
-import { closestPointer, listWithDraft, sdkUrl } from '../../../../tools/plugins/sc-live-kiosk/src/preview.js';
+import { listWithDraft, sdkUrl } from '../../../../tools/plugins/sc-live-kiosk/src/preview.js';
 
 const ROOT = 'https://cdn.example';
 const decaf = { name: 'Atelier Decaf', price: 18, origin: 'Huila' };
@@ -136,12 +136,5 @@ describe('preview adapter', () => {
     const list = listWithDraft(items, draft, { overlay: overlayWith(draft), normalizePath });
     assert.deepEqual(list.map((item) => item.name), ['B', 'New']);
     assert.equal(listWithDraft(items, null, { overlay: overlayWith(draft), normalizePath }), items);
-  });
-
-  it('finds the element that shows a pointer, or its nearest parent field', () => {
-    const shown = ['/name', '/tastingNotes', '/tastingNotes/1'];
-    assert.equal(closestPointer(shown, '/tastingNotes/1'), '/tastingNotes/1');
-    assert.equal(closestPointer(shown, '/tastingNotes/2'), '/tastingNotes');
-    assert.equal(closestPointer(shown, '/names'), null);
   });
 });

@@ -140,6 +140,31 @@ sc-live-pane { display: contents; }
 
 .icon svg { fill: currentcolor; }
 
+/* Select: pressed reads by its filled background and ring, not by color alone. */
+.toggle {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.toggle svg { fill: currentcolor; }
+
+.toggle:hover { background: var(--field); }
+
+.toggle[aria-pressed='true'] {
+  border-color: var(--text);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--text);
+}
+
 /* Stage: the page's screen, as large as the pane allows */
 
 .stage {

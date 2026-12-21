@@ -23,7 +23,7 @@ import { toListItem } from './record.js';
  * 1. Content: puts the author's draft in front of the published content (`content.use`), so the
  *    product screen and the menu show unsaved edits as they are typed.
  * 2. Selection: outlines the element showing the field the author is editing.
- * 3. Click to edit: a click on a field on the page selects it in the editor's form.
+ * 3. Click to edit: in the editor's Select mode, a click on a field selects it in the form.
  *
  * Without a welcome from a trusted host (another page framed the site, or an old editor), the
  * site stays as it is: published content only.
@@ -54,16 +54,6 @@ export const HOSTS = Object.freeze([
 /** The only schema this website renders; drafts of other records are ignored. */
 export const SCHEMA = 'roast';
 
-/** The pointer of the element that shows `pointer`: the same one, or its nearest parent field. */
-export function closestPointer(available, pointer) {
-  let best = null;
-  available.forEach((candidate) => {
-    const covers = candidate === pointer || pointer.startsWith(`${candidate}/`);
-    if (covers && (best === null || candidate.length > best.length)) best = candidate;
-  });
-  return best;
-}
-
 /**
  * The menu with the draft in it: in place of the record it edits, or appended when the list
  * doesn't have it yet (a record that was never published).
@@ -76,18 +66,10 @@ export function listWithDraft(items, draft, { overlay, normalizePath }) {
   return listed ? merged : [...merged, toListItem(draft.path, draft.data)];
 }
 
-const SELECTED = 'data-sc-selected';
-
-const PREVIEW_STYLES = `
-  [data-sc-pointer] { cursor: pointer; }
-  [data-sc-pointer]:hover { outline: 2px dashed #ba6945; outline-offset: 4px; }
-  [${SELECTED}] { outline: 3px solid #ebad54; outline-offset: 4px; border-radius: 4px; }
-`;
-
 /**
  * Connects the site to the editor that frames it.
  * @param {{ content: ReturnType<import('./content.js').createContent>, root: Element,
- *   onRender: (listener: () => void) => () => void, rendered: () => Promise<void> }} site
+ *   rendered: () => Promise<void> }} site
  *   the website, from `main.jsx`; `rendered()` resolves once React shows the next screen, and
  *   rejects when that is the error screen
  * @param {{ load?: (url: string) => Promise<object>, search?: string }} [opts]
@@ -132,35 +114,10 @@ export async function connectPreview(site, {
     }),
   });
 
-  // 2. Selection: outline the field the author is editing.
-  const sheet = new CSSStyleSheet();
-  sheet.replaceSync(PREVIEW_STYLES);
-  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-
-  const highlight = ({ scroll = false } = {}) => {
-    root.querySelectorAll(`[${SELECTED}]`).forEach((el) => el.removeAttribute(SELECTED));
-    const { selection } = preview;
-    if (!selection?.pointer) return;
-    const scope = [...root.querySelectorAll('[data-sc-path]')]
-      .find((el) => normalizePath(el.dataset.scPath) === selection.path);
-    if (!scope) return;
-    const fields = [...scope.querySelectorAll('[data-sc-pointer]')];
-    const pointer = closestPointer(fields.map((el) => el.dataset.scPointer), selection.pointer);
-    const target = fields.find((el) => el.dataset.scPointer === pointer);
-    if (!target) return;
-    target.setAttribute(SELECTED, '');
-    if (scroll) target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  };
-  preview.onSelection(() => highlight({ scroll: true }));
-  site.onRender(() => highlight());
-
-  // 3. Click to edit: a field on the page selects it in the form.
-  root.addEventListener('click', (event) => {
-    const field = event.target.closest('[data-sc-pointer]');
-    const scope = field?.closest('[data-sc-path]');
-    if (!scope || !root.contains(scope)) return;
-    preview.select({ path: scope.dataset.scPath, pointer: field.dataset.scPointer });
-  });
+  // 2. and 3. Selection and click to edit: the SDK outlines the field the author is on, and
+  // in the editor's Select mode a click on a tagged element (`screens.jsx`) selects its field.
+  // The colors are the site's own, in `site.css`.
+  preview.enableSelection({ root });
 
   return preview;
 }
