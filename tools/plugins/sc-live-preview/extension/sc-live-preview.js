@@ -18,7 +18,7 @@
 import { LitElement, html } from 'da-lit';
 import { createBridge } from './bridge.js';
 import {
-  DEMO_ROWS, DEVICES, channelsFor, fitScreen,
+  demoRows, DEVICES, channelsFor, fitScreen,
 } from './channels.js';
 import {
   daSdkUrl, previewHostUrl, sitePath, waitForEditor,
@@ -60,7 +60,7 @@ const state = {
   editor: null,
   bridge: null,
   createPreviewHost: null,
-  rows: DEMO_ROWS,
+  rows: demoRows(window.location.search),
   rowsSource: 'demo',
   schema: '',
   channels: [],

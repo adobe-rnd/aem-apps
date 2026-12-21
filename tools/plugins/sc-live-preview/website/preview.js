@@ -29,8 +29,18 @@ import { toListItem } from './record.js';
  * site stays as it is: published content only.
  */
 
-/** The preview SDK. Until the SDK ships on da.live, it comes from the da-nx `sclive` branch. */
-export const SDK_URL = 'https://sclive--da-nx--adobe.aem.live/nx/public/sc-preview/v1/index.js';
+/**
+ * The preview SDK, from da.live. For development, `?nx=<branch>` on this page's URL loads it from
+ * a da-nx branch, and `?nx=local` from a local da-nx (port 6456); the extension passes its own
+ * `nx` on to this demo.
+ */
+export function sdkUrl(search) {
+  const nx = new URLSearchParams(search).get('nx');
+  let origin = 'https://da.live';
+  if (nx === 'local') origin = 'http://localhost:6456';
+  else if (/^[a-z0-9]+(-[a-z0-9]+)*$/.test(nx ?? '')) origin = `https://${nx}--da-nx--adobe.aem.live`;
+  return `${origin}/nx/public/sc-preview/v1/index.js`;
+}
 
 /**
  * Who may preview this site: the extension that frames it (its branch previews and a local
@@ -77,13 +87,16 @@ const PREVIEW_STYLES = `
 /**
  * Connects the site to the editor that frames it.
  * @param {ReturnType<import('./site.js').start>} site
- * @param {{ load?: (url: string) => Promise<object> }} [opts]
+ * @param {{ load?: (url: string) => Promise<object>, search?: string }} [opts]
  * @returns {Promise<object | null>} the connection, or null when no editor welcomed the site
  */
-export async function connectPreview(site, { load = (url) => import(url) } = {}) {
+export async function connectPreview(site, {
+  load = (url) => import(url),
+  search = window.location.search,
+} = {}) {
   let sdk;
   try {
-    sdk = await load(SDK_URL);
+    sdk = await load(sdkUrl(search));
   } catch (error) {
     // eslint-disable-next-line no-console
     console.warn('Preview SDK not loaded; showing published content.', error);

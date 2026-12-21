@@ -47,7 +47,7 @@ Nothing goes through a query parameter, a cookie or the network: the draft trave
 2. Open a roast in the structured content editor, for example `https://da.live/form#/exp-workspace/frescopa6/forms/sc-studio/roasts/morning-ritual`, and choose **Live preview**.
 3. Type in the form. The kiosk shows each change; the field you are on is outlined. Click a field on the kiosk to jump to it in the form.
 
-To try a da-nx branch of the SDK, add `?nx=<branch>` to the extension's path (`?nx=local` for a local da-nx on port 6456).
+To try a da-nx branch of the SDK, add `?nx=<branch>` to the extension's path (`?nx=local` for a local da-nx on port 6456). The extension passes `nx` on to the demo website, whose `preview.js` loads the SDK from the same source. Without `nx`, both load it from da.live.
 
 ## Read it in this order
 

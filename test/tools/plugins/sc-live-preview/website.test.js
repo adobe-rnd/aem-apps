@@ -17,7 +17,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createContent } from '../../../../tools/plugins/sc-live-preview/website/content.js';
 import { toListItem, toProduct } from '../../../../tools/plugins/sc-live-preview/website/record.js';
-import { closestPointer, listWithDraft } from '../../../../tools/plugins/sc-live-preview/website/preview.js';
+import { closestPointer, listWithDraft, sdkUrl } from '../../../../tools/plugins/sc-live-preview/website/preview.js';
 
 const ROOT = 'https://cdn.example';
 const decaf = { name: 'Atelier Decaf', price: 18, origin: 'Huila' };
@@ -96,6 +96,14 @@ describe('website content', () => {
 });
 
 describe('preview adapter', () => {
+  it('loads the SDK from da.live unless the page asks for a da-nx branch', () => {
+    const path = '/nx/public/sc-preview/v1/index.js';
+    assert.equal(sdkUrl(''), `https://da.live${path}`);
+    assert.equal(sdkUrl('?nx=local'), `http://localhost:6456${path}`);
+    assert.equal(sdkUrl('?nx=sclive'), `https://sclive--da-nx--adobe.aem.live${path}`);
+    assert.equal(sdkUrl('?nx=evil.example/x'), `https://da.live${path}`);
+  });
+
   const normalizePath = (path) => path;
   const overlayWith = (draft) => (items, { merge }) => items
     .map((item) => (item.path === draft.path ? merge(item, draft.data) : item));

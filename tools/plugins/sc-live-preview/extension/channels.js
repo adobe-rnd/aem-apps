@@ -39,15 +39,22 @@ export const ANY_SCHEMA = '*';
 /** The demo website next to this extension. */
 export const DEMO_WEBSITE = new URL('../website/index.html', import.meta.url).href;
 
-/** The channels used when the site has no `sc-live-preview` sheet. */
-export const DEMO_ROWS = Object.freeze([
-  {
-    schema: 'roast', label: 'Kiosk · roast screen', url: `${DEMO_WEBSITE}#/roast{path}`, device: 'kiosk',
-  },
-  {
-    schema: 'roast', label: 'Kiosk · menu', url: `${DEMO_WEBSITE}#/`, device: 'tablet',
-  },
-]);
+/**
+ * The channels used when the site has no `sc-live-preview` sheet: the demo website. The
+ * extension's `nx` (where the preview SDK comes from) is passed on to it.
+ */
+export function demoRows(search = '') {
+  const nx = new URLSearchParams(search).get('nx');
+  const site = nx ? `${DEMO_WEBSITE}?${new URLSearchParams({ nx })}` : DEMO_WEBSITE;
+  return [
+    {
+      schema: 'roast', label: 'Kiosk · roast screen', url: `${site}#/roast{path}`, device: 'kiosk',
+    },
+    {
+      schema: 'roast', label: 'Kiosk · menu', url: `${site}#/`, device: 'tablet',
+    },
+  ];
+}
 
 const cell = (value) => (typeof value === 'string' ? value.trim() : '');
 

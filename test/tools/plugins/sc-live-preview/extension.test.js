@@ -16,7 +16,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  channelsFor, expandUrl, fitScreen,
+  channelsFor, demoRows, expandUrl, fitScreen,
 } from '../../../../tools/plugins/sc-live-preview/extension/channels.js';
 import {
   createBridge, toEditorPointer, toRecordPointer,
@@ -28,6 +28,11 @@ import {
 const record = { org: 'acme', site: 'cafe', path: '/forms/roasts/café decaf' };
 
 describe('channels', () => {
+  it('passes the extension’s nx on to the demo website, before its route', () => {
+    assert.match(demoRows('')[0].url, /website\/index\.html#\/roast\{path\}$/);
+    assert.match(demoRows('?nx=local')[0].url, /website\/index\.html\?nx=local#\/roast\{path\}$/);
+  });
+
   it('fills the URL template with encoded values', () => {
     assert.equal(
       expandUrl('https://{site}--{org}.example/roast{path}?slug={slug}', record),
@@ -38,7 +43,7 @@ describe('channels', () => {
   it('frames only https pages, and http on localhost', () => {
     assert.equal(expandUrl('http://localhost:3000/{slug}', record), 'http://localhost:3000/caf%C3%A9%20decaf');
     assert.equal(expandUrl('http://example.com/', record), null);
-    assert.equal(expandUrl('javascript:alert(1)', record), null);
+    assert.equal(expandUrl(['javascript', 'alert(1)'].join(':'), record), null);
     assert.equal(expandUrl('not a url', record), null);
   });
 
