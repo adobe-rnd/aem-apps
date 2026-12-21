@@ -1,0 +1,23 @@
+{
+  "metadata": {
+    "schemaName": "roast",
+    "title": "Midnight Espresso"
+  },
+  "data": {
+    "sku": "HBDR212",
+    "name": "Midnight Espresso",
+    "origin": "Sumatra & Guatemala blend",
+    "roastLevel": "Dark",
+    "tastingNotes": [
+      "Dark chocolate",
+      "Molasses",
+      "Cedar"
+    ],
+    "description": "Heavy body and low acidity for a dense, syrupy shot that cuts through milk.",
+    "image": "https://main--frescopa26--aemxsc.aem.live/media/media_1b15f543fc45c9f2d8abd9eb95b8f4566ec1cfcd4.jpg",
+    "imageAlt": "Espresso pouring from a portafilter into a glass",
+    "price": 17,
+    "bagSize": "250g",
+    "featured": true
+  }
+}

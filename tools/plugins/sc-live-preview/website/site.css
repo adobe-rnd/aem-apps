@@ -1,0 +1,358 @@
+/*
+ * The Fréscopa kiosk. A plain website: it fills whatever screen shows it (the café kiosk, a
+ * tablet, a phone) and sizes its type from the screen, so it reads the same from a step away.
+ */
+
+@font-face {
+  font-family: 'Hanken Grotesk';
+  src: url('./fonts/hanken-grotesk-latin.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Schibsted Grotesk';
+  src: url('./fonts/schibsted-grotesk-latin.woff2') format('woff2');
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+:root {
+  --burgundy: #5f201e;
+  --terracotta: #ba6945;
+  --terracotta-deep: #9a4f35;
+  --amber: #ebad54;
+  --amber-soft: #f0cd94;
+  --paper: #f8f5ee;
+  --line: #d8cdc3;
+  --ink: #2d221b;
+  --muted: #6b5748;
+  --charcoal: #211914;
+
+  /* One step of the screen: 1% of its short side, so a kiosk and a phone keep their proportions. */
+  --u: 1vmin;
+  --gutter: clamp(20px, calc(5 * var(--u)), 64px);
+  --display: 'Schibsted Grotesk', system-ui, sans-serif;
+
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 500 clamp(16px, calc(2.6 * var(--u)), 30px) / 1.4 'Hanken Grotesk', system-ui, sans-serif;
+}
+
+fc-screen { display: contents; }
+
+main {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+a { color: inherit; }
+
+button { font: inherit; }
+
+:focus-visible {
+  outline: 3px solid var(--terracotta-deep);
+  outline-offset: 3px;
+}
+
+h1 {
+  margin: 0;
+  color: var(--burgundy);
+  font-family: var(--display);
+  font-size: clamp(32px, calc(7.4 * var(--u)), 96px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+/* Frame: the demo notice and the bar with the logo */
+
+.demo-banner {
+  margin: 0;
+  padding: calc(1.2 * var(--u)) var(--gutter);
+  background: var(--amber);
+  color: var(--charcoal);
+  font-size: 0.8em;
+  font-weight: 700;
+  text-align: center;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(3 * var(--u)) var(--gutter);
+}
+
+.logo img {
+  display: block;
+  width: clamp(120px, calc(22 * var(--u)), 260px);
+  height: auto;
+}
+
+.pill {
+  padding: 0.5em 1.2em;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.pill:hover { border-color: var(--terracotta); }
+
+.primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.8em;
+  padding: 0 1.4em;
+  border: 0;
+  border-radius: 999px;
+  background: var(--terracotta-deep);
+  color: var(--paper);
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 160ms ease-out;
+}
+
+.primary:hover { background: var(--burgundy); }
+
+.primary:disabled {
+  background: var(--line);
+  color: var(--muted);
+  cursor: default;
+}
+
+/* Menu */
+
+.menu {
+  padding: calc(2 * var(--u)) var(--gutter) calc(8 * var(--u));
+}
+
+.roasts {
+  display: grid;
+  gap: calc(1.2 * var(--u));
+  margin: calc(4 * var(--u)) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.roasts a {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: calc(3 * var(--u));
+  align-items: center;
+  padding: calc(1.6 * var(--u)) 0;
+  border-top: 2px solid var(--line);
+  text-decoration: none;
+}
+
+.roasts li:last-child a { border-bottom: 2px solid var(--line); }
+
+.roasts img,
+.thumb-empty {
+  display: block;
+  width: clamp(72px, calc(16 * var(--u)), 200px);
+  aspect-ratio: 1;
+  border-radius: calc(1.2 * var(--u));
+  object-fit: cover;
+  background: linear-gradient(135deg, var(--amber-soft), var(--line));
+}
+
+.row-text {
+  display: grid;
+  gap: 0.2em;
+  min-width: 0;
+}
+
+.row-name {
+  color: var(--burgundy);
+  font-family: var(--display);
+  font-size: 1.5em;
+  font-weight: 800;
+  line-height: 1.05;
+}
+
+.row-meta { color: var(--muted); }
+
+.row-price {
+  display: grid;
+  justify-items: end;
+  font-family: var(--display);
+  font-size: 1.3em;
+  font-weight: 800;
+}
+
+.row-price small {
+  color: var(--muted);
+  font-family: 'Hanken Grotesk', system-ui, sans-serif;
+  font-size: 0.6em;
+  font-weight: 600;
+}
+
+.roasts a:hover .row-name { color: var(--terracotta-deep); }
+
+.empty { color: var(--muted); }
+
+/* Product */
+
+.product {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.hero {
+  display: block;
+  width: 100%;
+  height: clamp(240px, 60vw, 62vh);
+  object-fit: cover;
+}
+
+.hero.empty { background: linear-gradient(135deg, var(--amber-soft), var(--line)); }
+
+.product-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: calc(2.4 * var(--u));
+  padding: calc(5 * var(--u)) var(--gutter) calc(6 * var(--u));
+}
+
+.facts {
+  margin: calc(-1 * var(--u)) 0 0;
+  color: var(--terracotta-deep);
+  font-weight: 700;
+}
+
+.notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notes li {
+  padding: 0.35em 0.9em;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--amber-soft) 60%, transparent);
+  font-weight: 600;
+}
+
+.desc {
+  max-width: 60ch;
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.buy {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(2 * var(--u));
+  align-items: center;
+  margin-top: auto;
+  padding-top: calc(3 * var(--u));
+  border-top: 2px solid var(--line);
+}
+
+.price {
+  display: grid;
+  margin: 0 auto 0 0;
+}
+
+.price strong {
+  color: var(--burgundy);
+  font-family: var(--display);
+  font-size: 1.8em;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.price span { color: var(--muted); }
+
+.stepper {
+  display: flex;
+  align-items: center;
+  border: 2px solid var(--line);
+  border-radius: 999px;
+}
+
+.stepper button {
+  width: 2.6em;
+  height: 2.6em;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+  font-size: 1.1em;
+  cursor: pointer;
+}
+
+.stepper button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.stepper output {
+  min-width: 1.5em;
+  font-weight: 700;
+  text-align: center;
+}
+
+.buy .primary {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+
+/* Missing roast, failed load */
+
+.notice {
+  display: grid;
+  flex: 1;
+  gap: calc(2 * var(--u));
+  align-content: center;
+  justify-items: start;
+  padding: var(--gutter);
+}
+
+.notice p {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* Landscape screens (the menu board, a desktop): photo left, story right */
+
+@media (orientation: landscape) and (min-width: 900px) {
+  .product {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .hero {
+    height: 100%;
+    min-height: 60vh;
+  }
+
+  .roasts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: calc(5 * var(--u));
+  }
+
+  .roasts li a { border-bottom: 2px solid var(--line); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; scroll-behavior: auto !important; }
+}

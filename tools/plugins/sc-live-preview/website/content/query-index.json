@@ -1,0 +1,38 @@
+{
+  "total": 3,
+  "offset": 0,
+  "limit": 3,
+  "data": [
+    {
+      "path": "/forms/sc-studio/roasts/morning-ritual",
+      "name": "Morning Ritual",
+      "origin": "Colombia & Brazil blend",
+      "roastLevel": "Medium",
+      "price": 16,
+      "bagSize": "250g",
+      "image": "https://main--frescopa26--aemxsc.aem.live/media/media_1a75229f0e74d87f22d5305aa33e46572db1d67d2.jpg",
+      "imageAlt": "Latte with leaf latte art in a dark cup"
+    },
+    {
+      "path": "/forms/sc-studio/roasts/atelier-decaf",
+      "name": "Atelier Decaf",
+      "origin": "Huila, Colombia (sugarcane process)",
+      "roastLevel": "Medium",
+      "price": 18,
+      "bagSize": "250g",
+      "image": "https://main--frescopa26--aemxsc.aem.live/media/media_157d76f9a17674cec126478dc91f7b86a9b11844f.jpg",
+      "imageAlt": "A sunlit Fréscopa café with guests at long wooden tables"
+    },
+    {
+      "path": "/forms/sc-studio/roasts/midnight-espresso",
+      "name": "Midnight Espresso",
+      "origin": "Sumatra & Guatemala blend",
+      "roastLevel": "Dark",
+      "price": 17,
+      "bagSize": "250g",
+      "image": "https://main--frescopa26--aemxsc.aem.live/media/media_1b15f543fc45c9f2d8abd9eb95b8f4566ec1cfcd4.jpg",
+      "imageAlt": "Espresso pouring from a portafilter into a glass"
+    }
+  ],
+  ":type": "sheet"
+}

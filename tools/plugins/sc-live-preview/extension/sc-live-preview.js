@@ -1,0 +1,296 @@
+/*
+ * Copyright 2026 Adobe Systems Incorporated
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+/* eslint-disable import/no-unresolved */
+/* eslint-disable no-use-before-define -- the view and its actions call each other */
+import { LitElement, html } from 'da-lit';
+import { createBridge } from './bridge.js';
+import {
+  DEMO_ROWS, DEVICES, channelsFor, fitScreen,
+} from './channels.js';
+import {
+  daSdkUrl, previewHostUrl, sitePath, waitForEditor,
+} from './editor.js';
+
+/**
+ * The split-view extension: frames a website next to the structured content editor and keeps it
+ * on the author's draft.
+ *
+ *   1. `editor.js`    DA Live registers the extension: document, port, capabilities.
+ *   2. `config.js`    the `sc-live-preview` sheet says which pages preview the record.
+ *   3. `bridge.js`    the draft goes from the editor to the framed page, clicks come back.
+ *   4. this file      the toolbar, the screen around the page, and the page's status.
+ */
+
+const STATUS = {
+  waiting: { label: 'Connecting…', tone: 'pending' },
+  connecting: { label: 'Connecting…', tone: 'pending' },
+  live: { label: 'Live · showing your edits', tone: 'live' },
+  lagging: { label: 'Catching up…', tone: 'pending' },
+  'not-listening': {
+    label: 'Published content only',
+    tone: 'off',
+    hint: 'This page doesn’t use the preview SDK, so it shows published content, not your edits.',
+  },
+  'no-live-data': {
+    label: 'Published content only',
+    tone: 'off',
+    hint: 'This editor doesn’t share unsaved edits with extensions.',
+  },
+};
+
+const icon = (path) => html`
+  <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d=${path}/></svg>`;
+const RELOAD = 'M15.6 6.1A6.5 6.5 0 1 0 16.5 10h-1.6a4.9 4.9 0 1 1-1-3h-2.4v1.6h5V3.6h-1.6z';
+const EXTERNAL = 'M11 3h6v6h-1.6V5.7l-6.3 6.3-1.1-1.1 6.3-6.3H11zM4 5h5v1.6H5.6v7.8h7.8V11H15v5H4z';
+
+const state = {
+  editor: null,
+  bridge: null,
+  createPreviewHost: null,
+  rows: DEMO_ROWS,
+  rowsSource: 'demo',
+  schema: '',
+  channels: [],
+  skipped: [],
+  channel: 0,
+  device: 'fit',
+  status: 'waiting',
+  frame: null,
+  host: null,
+  pane: { width: 0, height: 0 },
+  problem: '',
+  ready: false,
+};
+
+/** The pane. The shared lit bundle has no `render()`, so a light-DOM element does it. */
+class LivePreviewPane extends LitElement {
+  static properties = { view: { attribute: false } };
+
+  createRenderRoot() { return this; }
+
+  render() { return this.view; }
+}
+customElements.define('sc-live-preview-pane', LivePreviewPane);
+const app = document.body.appendChild(document.createElement('sc-live-preview-pane'));
+const SCHEMA_WAIT = 2000;
+
+function screenStyle() {
+  const screen = fitScreen(state.device, state.pane);
+  if (!screen) return '';
+  const { width, height, scale } = screen;
+  return `--screen-width: ${width}px; --screen-height: ${height}px; --screen-scale: ${scale}`;
+}
+
+function toolbar() {
+  const channel = state.channels[state.channel];
+  const status = STATUS[state.bridge?.live === false ? 'no-live-data' : state.status];
+  return html`
+    <header class="toolbar">
+      <label class="field">
+        <span>Page</span>
+        <select ?disabled=${state.channels.length < 2}
+          @change=${(e) => selectChannel(Number(e.target.value))}>
+          ${state.channels.map((c, i) => html`
+            <option value=${i} ?selected=${i === state.channel}>${c.label}</option>`)}
+        </select>
+      </label>
+      <label class="field">
+        <span>Screen</span>
+        <select @change=${(e) => { state.device = e.target.value; update(); }}>
+          ${Object.entries(DEVICES).map(([id, d]) => html`
+            <option value=${id} ?selected=${id === state.device}>${d.label}</option>`)}
+        </select>
+      </label>
+      <p class="status" data-tone=${status.tone} role="status" title=${status.hint ?? ''}>
+        <span class="dot" aria-hidden="true"></span>${status.label}
+      </p>
+      <button type="button" class="icon" title="Reload the page" aria-label="Reload the page"
+        @click=${reload}>${icon(RELOAD)}</button>
+      <a class="icon" href=${channel.url} target="_blank" rel="noopener"
+        title="Open the published page in a new tab" aria-label="Open the published page in a new tab">${icon(EXTERNAL)}</a>
+    </header>`;
+}
+
+function message(title, body) {
+  return html`<section class="message"><h1>${title}</h1><p>${body}</p></section>`;
+}
+
+function view() {
+  if (state.problem) return message('The preview can’t start', state.problem);
+  if (!state.editor) {
+    return message(
+      'Open this from the structured content editor',
+      'This extension previews the record you are editing. Add it to the site’s sc-library sheet, '
+        + 'then choose it in the editor.',
+    );
+  }
+  if (!state.ready) return html`<p class="loading" role="status">Loading the preview…</p>`;
+  if (!state.channels.length) {
+    const where = state.rowsSource === 'sheet' ? 'The sc-live-preview sheet has' : 'The demo has';
+    const skipped = state.skipped.length
+      ? ` (${state.skipped.join(', ')} can’t be framed: use an https URL)`
+      : '';
+    return message(
+      'No page previews this record',
+      `${where} no page for ${state.schema || 'this'} records${skipped}. `
+        + 'Add a row with its schema, or *, a label and the page URL.',
+    );
+  }
+  const style = screenStyle();
+  return html`
+    ${toolbar()}
+    <div class="stage">
+      <div class="screen ${style ? 'scaled' : 'fit'}" style=${style}>${state.frame}</div>
+    </div>`;
+}
+
+const pane = new ResizeObserver(([entry]) => {
+  const { width, height } = entry.contentRect;
+  if (width === state.pane.width && height === state.pane.height) return;
+  state.pane = { width, height };
+  update();
+});
+let observed = null;
+
+async function update() {
+  app.view = view();
+  await app.updateComplete;
+  const stage = app.querySelector('.stage');
+  if (stage === observed) return;
+  if (observed) pane.unobserve(observed);
+  if (stage) pane.observe(stage);
+  observed = stage;
+}
+
+function connectFrame() {
+  state.host?.destroy();
+  const channel = state.channels[state.channel];
+  const frame = document.createElement('iframe');
+  frame.title = `${channel.label} preview`;
+  frame.src = channel.url;
+  state.frame = frame;
+  state.status = 'connecting';
+  state.host = state.createPreviewHost({
+    frame,
+    origin: new URL(channel.url).origin,
+    onSelect: (selection) => state.bridge.select(selection),
+    onStatus: (status) => {
+      state.status = status;
+      update();
+    },
+  });
+  state.bridge?.attach(state.host);
+}
+
+function selectChannel(index) {
+  state.channel = index;
+  state.device = state.channels[index].device;
+  connectFrame();
+  update();
+}
+
+/** A fresh frame: setting `src` to the same URL with a hash wouldn't reload the page. */
+function reload() {
+  connectFrame();
+  update();
+}
+
+/** Picks the pages for the record; reconnects only when they change. */
+function chooseChannels() {
+  const record = { ...state.editor.context, schema: state.schema };
+  const { channels, skipped } = channelsFor(state.rows, record);
+  state.skipped = skipped;
+  const same = channels.length === state.channels.length
+    && channels.every((c, i) => c.url === state.channels[i].url);
+  if (same) return;
+  state.channels = channels;
+  if (channels.length) selectChannel(0);
+  else {
+    state.host?.destroy();
+    state.host = null;
+    state.frame = null;
+  }
+}
+
+async function readRows(editor) {
+  try {
+    state.rows = await editor.readConfig();
+    state.rowsSource = 'sheet';
+  } catch (error) {
+    // No sheet (or no access to it): the demo website previews roasts.
+    if (!['no-sheet', 'no-config'].includes(error.reason)) {
+      // eslint-disable-next-line no-console
+      console.warn(error.message);
+    }
+  }
+}
+
+async function load(url, what) {
+  try {
+    return await import(url);
+  } catch (error) {
+    throw new Error(`${what} didn’t load from ${url}.`, { cause: error });
+  }
+}
+
+async function start() {
+  const editor = await waitForEditor();
+  if (!editor) {
+    update();
+    return;
+  }
+  state.editor = editor;
+  update();
+
+  try {
+    const [{ createHostActions }, { createPreviewHost }] = await Promise.all([
+      load(daSdkUrl(window.location.search), 'The DA SDK'),
+      load(previewHostUrl(window.location.search), 'The preview SDK'),
+      readRows(editor),
+    ]);
+    state.createPreviewHost = createPreviewHost;
+    const actions = createHostActions({ port: editor.port, capabilities: editor.capabilities });
+    state.bridge = createBridge({
+      actions,
+      editor,
+      sitePath,
+      onRecord: ({ schema }) => {
+        if (state.ready && schema === state.schema) return;
+        state.schema = schema;
+        state.ready = true;
+        chooseChannels();
+        update();
+      },
+    });
+  } catch (error) {
+    state.problem = error.message;
+    update();
+    return;
+  }
+  if (state.host) state.bridge.attach(state.host);
+
+  // Without live data the record's schema never arrives: pick the pages for any schema.
+  const withoutSchema = () => {
+    if (state.ready) return;
+    state.ready = true;
+    chooseChannels();
+    update();
+  };
+  if (state.bridge.live) setTimeout(withoutSchema, SCHEMA_WAIT);
+  else withoutSchema();
+}
+
+start();

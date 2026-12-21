@@ -1,0 +1,23 @@
+{
+  "metadata": {
+    "schemaName": "roast",
+    "title": "Morning Ritual"
+  },
+  "data": {
+    "sku": "HBMR211",
+    "name": "Morning Ritual",
+    "origin": "Colombia & Brazil blend",
+    "roastLevel": "Medium",
+    "tastingNotes": [
+      "Milk chocolate",
+      "Toasted almond",
+      "Caramel"
+    ],
+    "description": "The everyday cup the Atelier was tuned on. Round, sweet and forgiving in milk or black. Our most-ordered cup.",
+    "image": "https://main--frescopa26--aemxsc.aem.live/media/media_1a75229f0e74d87f22d5305aa33e46572db1d67d2.jpg",
+    "imageAlt": "Latte with leaf latte art in a dark cup",
+    "price": 16,
+    "bagSize": "250g",
+    "featured": true
+  }
+}

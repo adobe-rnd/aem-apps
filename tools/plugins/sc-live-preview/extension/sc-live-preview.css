@@ -1,0 +1,208 @@
+/*
+ * The split-view pane: a slim toolbar, then the page on its screen. The chrome follows the
+ * system's light or dark theme; everything inside the screen belongs to the framed website.
+ */
+
+:root {
+  --bg: light-dark(#fff, #1e1e1e);
+  --text: light-dark(#222, #ebebeb);
+  --muted: light-dark(#6e6e6e, #a8a8a8);
+  --line: light-dark(#e1e1e1, #3c3c3c);
+  --field: light-dark(#f8f8f8, #2a2a2a);
+  --focus: light-dark(#1473e6, #5c9cff);
+  --live: light-dark(#12805c, #3ecf6e);
+  --pending: light-dark(#b45f06, #ebad54);
+  --off: light-dark(#6e6e6e, #a8a8a8);
+
+  /* Around the screen: the transparency grid DA Live shows behind images, larger and quieter. */
+  --grid-size: 16px;
+  --grid-a: light-dark(#f6f6f6, #2b2b2b);
+  --grid-b: light-dark(#ececec, #323232);
+
+  color-scheme: light dark;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 500 0.8125rem/1.3 system-ui, sans-serif;
+}
+
+sc-live-preview-pane { display: contents; }
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Toolbar */
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 8px 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.field {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  color: var(--muted);
+}
+
+.field select {
+  min-width: 0;
+  max-width: 220px;
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+}
+
+.field select:disabled {
+  opacity: 1;
+  appearance: none;
+  padding-inline: 8px;
+}
+
+.status {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0 auto 0 0;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.status .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--off);
+}
+
+.status[data-tone='live'] { color: var(--text); }
+.status[data-tone='live'] .dot { background: var(--live); }
+
+.status[data-tone='pending'] .dot {
+  background: var(--pending);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+/* The off state reads as a hollow dot, not only a grey one. */
+.status[data-tone='off'] .dot {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--off);
+}
+
+@keyframes pulse {
+  50% { opacity: 0.35; }
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.icon:hover { background: var(--field); }
+
+.icon svg { fill: currentcolor; }
+
+/* Stage: the page's screen, as large as the pane allows */
+
+.stage {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  overflow: hidden;
+  padding: 16px;
+  background-color: var(--grid-a);
+  background-image: conic-gradient(
+    var(--grid-b) 90deg, transparent 90deg 180deg,
+    var(--grid-b) 180deg 270deg, transparent 270deg
+  );
+  background-size: var(--grid-size) var(--grid-size);
+}
+
+.screen {
+  overflow: hidden;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 28%);
+}
+
+/* A device: the page gets the device's real viewport, drawn at the scale that fits. */
+.screen.scaled {
+  width: calc(var(--screen-width) * var(--screen-scale));
+  height: calc(var(--screen-height) * var(--screen-scale));
+}
+
+.screen.scaled iframe {
+  width: var(--screen-width);
+  height: var(--screen-height);
+  scale: var(--screen-scale);
+  transform-origin: 0 0;
+}
+
+.screen.fit {
+  place-self: stretch;
+  border-radius: 8px;
+}
+
+.screen iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* Messages: not opened from the editor, no page for the record, a module that didn't load */
+
+.message,
+.loading {
+  grid-row: 1 / -1;
+  align-self: center;
+  justify-self: center;
+  max-width: 44ch;
+  margin: 0;
+  padding: 24px;
+  color: var(--muted);
+}
+
+.message h1 {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 1.125rem;
+  text-wrap: balance;
+}
+
+.message p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status[data-tone='pending'] .dot { animation: none; }
+}
