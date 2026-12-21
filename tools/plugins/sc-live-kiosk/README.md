@@ -57,6 +57,68 @@ All in `src/`:
 
 `preview.js` is the [minimal change](../sc-live/README.md#make-your-website-previewable), done properly for a website that renders a list and a detail page. Its `HOSTS` lists the extension's origins.
 
+## How the draft replaces the published content
+
+The website never receives a new page or a reload. It keeps asking `content.js` for its data, as in production; in the editor, `content.js` answers some of those questions with the author's draft instead.
+
+### Production: one source
+
+The app asks `content.js` for what the route shows, and `content.js` fetches the published JSON:
+
+```js
+// App.jsx
+const data = await content.record('/forms/sc-studio/roasts/morning-ritual');
+// content.js: no other source, so it fetches CONTENT_ROOT + path + '.json'
+```
+
+### In the editor: a source in front
+
+When the editor welcomes the website, `preview.js` registers a second source with `content.use(...)`. From then on, every `content.record(path)` asks that source first:
+
+```js
+// preview.js (simplified)
+content.use({
+  // The record the author has open: its draft. Any other path: undefined, so the published one.
+  record: (path) => (draft && draft.path === normalizePath(path) ? draft.data : undefined),
+  // The menu: the published list, with the draft's row replaced (or added when never published).
+  list: (items) => listWithDraft(items, draft, { overlay: preview.overlay, normalizePath }),
+  // Called when the draft changes.
+  subscribe: (onChange) => preview.onRecord(() => { onChange(); return site.rendered(); }),
+});
+```
+
+So the override only covers the record the author is editing: the roast screen of that record, and its row in the menu. Every other record and the rest of the list still come from the published content. Drafts of other schemas are ignored (`SCHEMA`).
+
+### One keystroke, step by step
+
+```mermaid
+sequenceDiagram
+  participant Form as Structured content editor
+  participant Ext as sc-live extension
+  participant Adapter as preview.js
+  participant Content as content.js
+  participant App as React app
+  Form->>Ext: the author types; the draft changes
+  Ext->>Adapter: record { path, schema, data } (preview SDK, postMessage)
+  Adapter->>Content: onChange()
+  Content->>App: content.onChange listeners
+  App->>Content: content.record(path)
+  Content-->>App: the draft's data (from the source in front)
+  App->>App: setScreen, React renders
+  App->>Adapter: onRender() after the screen is on the page
+  Adapter-->>Ext: ack (the onRecord promise resolves)
+  Ext->>Form: status "Live · showing your edits"
+```
+
+1. The author types. The extension sends the draft (`{ path, schema, data }`, unsaved) to the website through the preview SDK.
+2. `preview.onRecord` fires in `preview.js`; `preview.record` now holds that draft.
+3. `preview.js` calls `onChange()`, so `content.js` tells its listeners the content changed.
+4. `App.jsx` listens with `content.onChange(load)`. `load()` asks `content.record(path)` again, which now returns the draft's data. It is mapped by `toProduct` like a published record and set as React state.
+5. React renders the new screen. Its effect calls `onRender`, which resolves `site.rendered()`.
+6. That resolves the promise `preview.js` returned to `onRecord`; the SDK acknowledges it to the extension, which shows **Live · showing your edits**. Without the ack, the extension doesn't claim the website shows the edits.
+
+Nothing is saved or published along the way: the draft lives only in the editor and in this page's memory. Close the editor, or open the website on its own, and it shows published content again.
+
 ## The demo content
 
 The website reads `content/`: a snapshot of three published roasts and their index. A real website reads its delivery origin. Point `CONTENT_ROOT` in `src/content.js` at it; that origin must send CORS headers for the website's origin.
