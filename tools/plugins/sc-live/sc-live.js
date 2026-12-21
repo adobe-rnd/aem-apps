@@ -37,15 +37,17 @@ import {
 const STATUS = {
   waiting: { label: 'Connecting…', tone: 'pending' },
   connecting: { label: 'Connecting…', tone: 'pending' },
-  live: { label: 'Live · showing your edits', tone: 'live' },
+  live: { label: 'Live', detail: 'showing your edits', tone: 'live' },
   lagging: { label: 'Catching up…', tone: 'pending' },
   'not-listening': {
-    label: 'Not showing your edits',
+    label: 'Not live',
+    detail: 'not showing your edits',
     tone: 'off',
     hint: 'This page doesn’t use the preview SDK: it shows the content it loads itself.',
   },
   'no-live-data': {
-    label: 'Not showing your edits',
+    label: 'Not live',
+    detail: 'not showing your edits',
     tone: 'off',
     hint: 'This editor doesn’t share unsaved edits with extensions.',
   },
@@ -97,36 +99,51 @@ function screenStyle() {
   return `--screen-width: ${width}px; --screen-height: ${height}px; --screen-scale: ${scale}`;
 }
 
+/** One page shows as its name; several as a picker. */
+function pagePicker(channel) {
+  if (state.channels.length < 2) {
+    return html`<span class="page-name" title="Page">${channel.label}</span>`;
+  }
+  return html`
+    <select class="picker page" aria-label="Page" title="Page"
+      @change=${(e) => selectChannel(Number(e.target.value))}>
+      ${state.channels.map((c, i) => html`
+        <option value=${i} ?selected=${i === state.channel}>${c.label}</option>`)}
+    </select>`;
+}
+
+/**
+ * The toolbar, in three zones: what the pane shows (page and screen), what a click on the page
+ * does (Browse, Inspect, Edit), and the page's status with its actions. A hint about why the
+ * page isn't live gets its own line under them.
+ */
 function toolbar() {
   const channel = state.channels[state.channel];
   const status = STATUS[state.bridge?.live === false ? 'no-live-data' : state.status];
+  const full = status.detail ? `${status.label} · ${status.detail}` : status.label;
   return html`
     <header class="toolbar">
-      <label class="field">
-        <span>Page</span>
-        <select ?disabled=${state.channels.length < 2}
-          @change=${(e) => selectChannel(Number(e.target.value))}>
-          ${state.channels.map((c, i) => html`
-            <option value=${i} ?selected=${i === state.channel}>${c.label}</option>`)}
-        </select>
-      </label>
-      <label class="field">
-        <span>Screen</span>
-        <select @change=${(e) => { state.device = e.target.value; update(); }}>
+      <div class="zone start">
+        ${pagePicker(channel)}
+        <select class="picker" aria-label="Screen" title="Screen"
+          @change=${(e) => { state.device = e.target.value; update(); }}>
           ${Object.entries(DEVICES).map(([id, d]) => html`
             <option value=${id} ?selected=${id === state.device}>${d.label}</option>`)}
         </select>
-      </label>
-      ${modeSwitch('select', 'Inspect', 'Click a part of the page to go to its field in the form')}
-      ${modeSwitch('edit', 'Edit', 'Click text on the page to edit it there')}
-      <p class="status" data-tone=${status.tone} role="status">
-        <span class="dot" aria-hidden="true"></span>${status.label}
-        ${status.hint ? html`<span class="hint">${status.hint}</span>` : ''}
-      </p>
-      <button type="button" class="icon" title="Reload the page" aria-label="Reload the page"
-        @click=${reload}>${icon(RELOAD)}</button>
-      <a class="icon" href=${channel.url} target="_blank" rel="noopener"
-        title="Open this page in a new tab" aria-label="Open this page in a new tab">${icon(EXTERNAL)}</a>
+      </div>
+      ${modeControl()}
+      <div class="zone end">
+        <p class="status" data-tone=${status.tone} role="status" title=${full}>
+          <span class="dot" aria-hidden="true"></span><span class="status-text">${status.label}</span>
+          ${status.detail ? html`<span class="sr-only"> · ${status.detail}</span>` : ''}
+        </p>
+        <span class="divider" aria-hidden="true"></span>
+        <button type="button" class="icon" title="Reload the page" aria-label="Reload the page"
+          @click=${reload}>${icon(RELOAD)}</button>
+        <a class="icon" href=${channel.url} target="_blank" rel="noopener"
+          title="Open this page in a new tab" aria-label="Open this page in a new tab">${icon(EXTERNAL)}</a>
+      </div>
+      ${status.hint ? html`<p class="hint">${status.hint}</p>` : ''}
     </header>`;
 }
 
@@ -143,25 +160,34 @@ function applyMode() {
   else host.setSelectMode(state.mode === 'select');
 }
 
+const MODES = [
+  { mode: 'browse', label: 'Browse', title: 'Use the page like a visitor' },
+  { mode: 'select', label: 'Inspect', title: 'Click a part of the page to go to its field in the form' },
+  { mode: 'edit', label: 'Edit', title: 'Click text on the page to edit it there' },
+];
+
 /**
- * The Inspect and Edit switches, one at a time. Inspect is shown when the page tags its fields
- * and the editor can select them: clicks on the page pick fields instead of using the site.
- * Edit also needs the page and the editor to write text: a click on text edits it on the page.
+ * What a click on the page does: Browse, Inspect or Edit, one at a time. Inspect is offered
+ * when the page tags its fields and the editor can select them; Edit also needs the page and
+ * the editor to write text. Without Inspect or Edit there is nothing to choose.
  */
-function modeSwitch(mode, label, title) {
-  if (!canUse(mode)) return '';
-  const on = state.mode === mode;
-  const toggle = () => {
-    state.mode = on ? 'browse' : mode;
+function modeControl() {
+  const modes = MODES.filter(({ mode }) => mode === 'browse' || canUse(mode));
+  if (modes.length < 2) return '';
+  const choose = (mode) => {
+    if (mode === state.mode) return;
+    state.mode = mode;
     applyMode();
     update();
   };
   return html`
-    <button type="button" class="switch" role="switch" aria-checked=${on ? 'true' : 'false'}
-      title=${title} @click=${toggle}>
-      <span class="track" aria-hidden="true"><span class="thumb"></span></span>
-      <span>${label}</span>
-    </button>`;
+    <div class="modes" role="group" aria-label="Clicks on the page">
+      ${modes.map(({ mode, label, title }) => html`
+        <button type="button" class="mode" title=${title}
+          aria-pressed=${state.mode === mode ? 'true' : 'false'} @click=${() => choose(mode)}>
+          <span class="mode-text" data-text=${label}>${label}</span>
+        </button>`)}
+    </div>`;
 }
 
 function message(title, body) {
