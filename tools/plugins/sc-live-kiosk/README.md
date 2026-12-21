@@ -10,19 +10,9 @@ It is an ordinary React website that reads published roasts, built with esbuild 
 | Extension | [`tools/plugins/sc-live/`](../sc-live/README.md) | Frames the website next to the form and keeps it on the author's draft. Knows nothing about this website. |
 | Website | `tools/plugins/sc-live-kiosk/` (this folder) | The kiosk, a React app: source in `src/`, the built website in `dist/`. Only `src/preview.js` knows about the editor. |
 
-```mermaid
-flowchart LR
-  subgraph ext["sc-live extension"]
-    bridge["bridge.js"]
-  end
-  subgraph site["Kiosk website (its own origin)"]
-    adapter["preview.js"]
-    app["React app / content.js"]
-  end
-  bridge -- "preview SDK: record, selection" --> adapter
-  adapter -- "select, ack" --> bridge
-  adapter -- "content.use(draft)" --> app
-```
+![How the kiosk website takes the draft from sc-live](diagrams/architecture.svg)
+
+Source: [`diagrams/architecture.html`](diagrams/architecture.html), drawn with [diagram-design](https://cathrynlavery.github.io/diagram-design/).
 
 ## Try it
 
@@ -91,24 +81,9 @@ So the override only covers the record the author is editing: the roast screen o
 
 ### One keystroke, step by step
 
-```mermaid
-sequenceDiagram
-  participant Form as Structured content editor
-  participant Ext as sc-live extension
-  participant Adapter as preview.js
-  participant Content as content.js
-  participant App as React app
-  Form->>Ext: the author types; the draft changes
-  Ext->>Adapter: record { path, schema, data } (preview SDK, postMessage)
-  Adapter->>Content: onChange()
-  Content->>App: content.onChange listeners
-  App->>Content: content.record(path)
-  Content-->>App: the draft's data (from the source in front)
-  App->>App: setScreen, React renders
-  App->>Adapter: onRender() after the screen is on the page
-  Adapter-->>Ext: ack (the onRecord promise resolves)
-  Ext->>Form: status "Live · showing your edits"
-```
+![One keystroke, from the editor to the rendered kiosk and back](diagrams/keystroke.svg)
+
+Source: [`diagrams/keystroke.html`](diagrams/keystroke.html), drawn with [diagram-design](https://cathrynlavery.github.io/diagram-design/).
 
 1. The author types. The extension sends the draft (`{ path, schema, data }`, unsaved) to the website through the preview SDK.
 2. `preview.onRecord` fires in `preview.js`; `preview.record` now holds that draft.

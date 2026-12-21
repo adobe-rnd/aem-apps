@@ -49,6 +49,13 @@
         "prepend": " * "
       }
     },
+    "jsx": {
+      "prepend": "/*",
+      "append": " */",
+      "eachLine": {
+        "prepend": " * "
+      }
+    },
     "html": {
       "prepend": "<!--",
       "append": "-->",

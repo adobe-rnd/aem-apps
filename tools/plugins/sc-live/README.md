@@ -4,22 +4,9 @@ A split-view extension of the structured content editor. It frames the site's ow
 
 It has no built-in pages: the site config says which pages preview which schema. Any website can be previewed once it adds the preview SDK (below).
 
-```mermaid
-flowchart LR
-  subgraph editor["da.live: structured content editor"]
-    form["Form fields"]
-  end
-  subgraph ext["sc-live (aem-apps origin)"]
-    bridge["bridge.js"]
-  end
-  subgraph site["Your website (its own origin)"]
-    adapter["Preview SDK client"]
-  end
-  form -- "DA SDK: live data, selection" --> bridge
-  bridge -- "setSelection" --> form
-  bridge -- "preview SDK: record, selection" --> adapter
-  adapter -- "select, ack" --> bridge
-```
+![How sc-live connects the structured content editor and a website](diagrams/architecture.svg)
+
+Source: [`diagrams/architecture.html`](diagrams/architecture.html), drawn with [diagram-design](https://cathrynlavery.github.io/diagram-design/).
 
 The draft travels by `postMessage` between frames, to exact origins only. Nothing goes through a query parameter, a cookie or the network. Opened on its own, the website is the production website.
 

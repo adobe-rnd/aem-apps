@@ -1,0 +1,193 @@
+<!--
+ Copyright 2026 Adobe Systems Incorporated
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Diagram</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;   /* white-smoke */
+      --color-ink:     #2d3142;   /* jet-black */
+      --color-muted:   #4f5d75;   /* blue-slate */
+      --color-accent:  #bf4520;   /* burnt-tangerine */
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+    /* The SVG holds its readable width (min-width == the viewBox width, so the
+       type ramp is never silently scaled down). This wrapper lets a narrow
+       screen scroll the diagram instead of the whole page. */
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 960px; display: block; }
+    /* Paper has no scrollbar, so the local scroller would clip instead of
+       scroll. Let the diagram scale down to the sheet: smaller but whole
+       beats sharp but cut off. Must come after the svg rule above - a media
+       query adds no specificity, so a later plain rule would win. */
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Sequence · sc-live-kiosk</p>
+    <h1>One keystroke, from the form to the screen</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 960 672" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="kiosk-keystroke-title kiosk-keystroke-desc">
+        <title id="kiosk-keystroke-title">One keystroke, from the form to the screen</title>
+        <desc id="kiosk-keystroke-desc">The draft travels from the editor through sc-live to the kiosk's preview adapter, which notifies content.js; the React app reloads the record, gets the draft and renders, and the acknowledgement makes sc-live report the preview as live.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+
+          <!-- OPTIONAL: dot-pattern background. Uncomment the <pattern> and the second <rect> below if you want the dotted paper look. -->
+          <!--
+          <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+            <circle cx="1" cy="1" r="0.9" fill="rgba(45,49,66,0.10)"/>
+          </pattern>
+          -->
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <!-- <rect width="100%" height="100%" fill="url(#dots)" opacity="0.55"/> -->
+
+<line x1="112" y1="104" x2="112" y2="584" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="296" y1="104" x2="296" y2="584" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="480" y1="104" x2="480" y2="584" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="664" y1="104" x2="664" y2="584" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<line x1="848" y1="104" x2="848" y2="584" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+<rect x="292" y="152" width="8" height="400" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="476" y="192" width="8" height="320" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<rect x="844" y="272" width="8" height="200" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+<line x1="112" y1="152" x2="292" y2="152" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="300" y1="192" x2="476" y2="192" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<line x1="484" y1="232" x2="664" y2="232" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="664" y1="272" x2="844" y2="272" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="844" y1="312" x2="664" y2="312" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="664" y1="352" x2="844" y2="352" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<line x1="844" y1="472" x2="484" y2="472" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="476" y1="512" x2="300" y2="512" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<line x1="292" y1="552" x2="112" y2="552" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+<path d="M 852 392 H 888 V 432 H 852" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="164.0" y="132" width="80" height="12" rx="2" fill="#f5f5f5"/>
+<text x="204.0" y="141" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">DRAFT CHANGES</text>
+<rect x="366.0" y="172" width="44" height="12" rx="2" fill="#f5f5f5"/>
+<text x="388.0" y="181" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">RECORD</text>
+<rect x="540.0" y="212" width="64" height="12" rx="2" fill="#f5f5f5"/>
+<text x="572.0" y="221" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ONCHANGE()</text>
+<rect x="726.0" y="252" width="60" height="12" rx="2" fill="#f5f5f5"/>
+<text x="756.0" y="261" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">LISTENERS</text>
+<rect x="718.0" y="292" width="76" height="12" rx="2" fill="#f5f5f5"/>
+<text x="756.0" y="301" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">RECORD(PATH)</text>
+<rect x="724.0" y="332" width="64" height="12" rx="2" fill="#f5f5f5"/>
+<text x="756.0" y="341" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">DRAFT DATA</text>
+<rect x="724.0" y="452" width="64" height="12" rx="2" fill="#f5f5f5"/>
+<text x="756.0" y="461" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ONRENDER()</text>
+<rect x="374.0" y="492" width="28" height="12" rx="2" fill="#f5f5f5"/>
+<text x="388.0" y="501" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ACK</text>
+<rect x="188.0" y="532" width="32" height="12" rx="2" fill="#f5f5f5"/>
+<text x="204.0" y="541" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">LIVE</text>
+<rect x="896" y="406" width="44" height="12" rx="2" fill="#f5f5f5"/>
+<text x="918.0" y="415" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">RENDER</text>
+<rect x="36" y="40" width="152" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="36" y="40" width="152" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+<rect x="44" y="48" width="20" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+<text x="54.0" y="57" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">UI</text>
+<text x="112.0" y="78.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Editor</text>
+<text x="112.0" y="94.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">the author types</text>
+<rect x="220" y="40" width="152" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="220" y="40" width="152" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<rect x="228" y="48" width="24" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+<text x="240.0" y="57" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+<text x="296.0" y="78.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">sc-live</text>
+<text x="296.0" y="94.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">bridge.js</text>
+<rect x="404" y="40" width="152" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="404" y="40" width="152" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="412" y="48" width="36" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+<text x="430.0" y="57" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ADAPT</text>
+<text x="480.0" y="78.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Preview adapter</text>
+<text x="480.0" y="94.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">src/preview.js</text>
+<rect x="588" y="40" width="152" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="588" y="40" width="152" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="596" y="48" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+<text x="610.0" y="57" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DATA</text>
+<text x="664.0" y="78.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Content source</text>
+<text x="664.0" y="94.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">src/content.js</text>
+<rect x="772" y="40" width="152" height="64" rx="6" fill="#f5f5f5"/>
+<rect x="772" y="40" width="152" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+<rect x="780" y="48" width="20" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+<text x="790.0" y="57" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">UI</text>
+<text x="848.0" y="78.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">React app</text>
+<text x="848.0" y="94.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">src/App.jsx</text>
+<line x1="48" y1="608" x2="912" y2="608" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+<text x="48" y="624" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+<line x1="48" y1="645" x2="76" y2="645" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<text x="84" y="648" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Preview SDK message</text>
+<line x1="232" y1="645" x2="260" y2="645" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="268" y="648" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Call</text>
+<line x1="416" y1="645" x2="444" y2="645" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<text x="452" y="648" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Reply</text>
+<line x1="600" y1="645" x2="628" y2="645" stroke="#bf4520" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+<text x="636" y="648" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Shown as Live</text>
+<rect x="784" y="640" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+<text x="804" y="648" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif">Hosts the preview</text>
+
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
