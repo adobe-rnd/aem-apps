@@ -145,7 +145,7 @@ function toolbar() {
 
 const canUse = (mode) => {
   if (!state.selectable || !state.bridge?.canSelect) return false;
-  return mode !== 'edit' || (!!state.host?.editable && state.bridge.canEdit);
+  return mode !== 'edit' || state.bridge.canEdit;
 };
 
 /**

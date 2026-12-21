@@ -45,14 +45,14 @@ if (window.parent !== window) {
   const { connect } = await import('https://da.live/nx/public/sc-preview/v1/index.js');
   const preview = await connect({ hosts: ['https://main--aem-apps--adobe-rnd.aem.page'] });
   // The DA document this page shows, e.g. '/forms/products/oat-milk': the {path} of its row.
-  preview?.onRecord(documentPath, (data) => render(data));
+  preview?.onRecord((data) => render(data), { path: documentPath });
 }
 ```
 
 Run it in a module script (`<script type="module">`): it uses top-level `await`.
 
 - `hosts` lists the origins allowed to frame the website: this extension's. Add `'http://localhost:3000'` while you run the extension locally.
-- `onRecord` takes the DA document path, the same value the sheet fills into `{path}`, which is often not `location.pathname`. With another path the page never gets the record and the status stays on **Connecting…**. `onRecord((data, record) => …)` takes every record.
+- `onRecord`'s `path` is the DA document path, the same value the sheet fills into `{path}`, which is often not `location.pathname`. With another path the page never gets the record and the status stays on **Connecting…**. Without `path`, `onRecord((data, record) => …)` takes every record.
 - `connect()` resolves `null` when no trusted parent answers, after 3 seconds. The website keeps its published content.
 - `onRecord` gets the record's `data`; return a promise that settles once it is on screen, so the status says **Live** only when the author can see the edit.
 - Content the website lists itself (an index, a search, a feed) takes the draft with `preview.overlay(items)`.

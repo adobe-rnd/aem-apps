@@ -34,7 +34,7 @@ export const toEditorPointer = (pointer) => `/data${pointer || ''}`;
 
 /**
  * @param {object} opts
- * @param {object | null} opts.actions the DA SDK actions, null when they could not be loaded
+ * @param {object} opts.actions the DA SDK actions
  * @param {{ capabilities: object, context: { path: string } }} opts.editor
  * @param {(path: string) => string} opts.sitePath
  * @param {(record: { schema: string }) => void} [opts.onRecord] after each draft
@@ -42,12 +42,9 @@ export const toEditorPointer = (pointer) => `/data${pointer || ''}`;
 export function createBridge({
   actions, editor, sitePath, onRecord = () => {},
 }) {
-  const live = editor.capabilities.liveData === 1
-    && typeof actions?.subscribeLiveData === 'function';
-  const canSelect = editor.capabilities.setSelection === 1
-    && typeof actions?.setSelection === 'function';
-  const canEdit = editor.capabilities.setValue === 1
-    && typeof actions?.setValue === 'function';
+  const live = editor.capabilities.liveData === 1;
+  const canSelect = editor.capabilities.setSelection === 1;
+  const canEdit = editor.capabilities.setValue === 1;
   let host = null;
   let record = null;
   let recordKey = '';
