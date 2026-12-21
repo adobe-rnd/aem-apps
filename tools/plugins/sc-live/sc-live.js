@@ -18,7 +18,7 @@
 import { LitElement, html } from 'da-lit';
 import { createBridge } from './bridge.js';
 import {
-  demoRows, DEVICES, channelsFor, fitScreen,
+  DEVICES, channelsFor, fitScreen,
 } from './channels.js';
 import {
   daSdkUrl, previewHostUrl, sitePath, waitForEditor,
@@ -29,7 +29,7 @@ import {
  * on the author's draft.
  *
  *   1. `editor.js`    DA Live registers the extension: document, port, capabilities.
- *   2. `config.js`    the `sc-live-preview` sheet says which pages preview the record.
+ *   2. `config.js`    the `sc-live` sheet says which pages preview the record.
  *   3. `bridge.js`    the draft goes from the editor to the framed page, clicks come back.
  *   4. this file      the toolbar, the screen around the page, and the page's status.
  */
@@ -60,8 +60,8 @@ const state = {
   editor: null,
   bridge: null,
   createPreviewHost: null,
-  rows: demoRows(window.location.search),
-  rowsSource: 'demo',
+  rows: [],
+  configError: null,
   schema: '',
   channels: [],
   skipped: [],
@@ -83,8 +83,8 @@ class LivePreviewPane extends LitElement {
 
   render() { return this.view; }
 }
-customElements.define('sc-live-preview-pane', LivePreviewPane);
-const app = document.body.appendChild(document.createElement('sc-live-preview-pane'));
+customElements.define('sc-live-pane', LivePreviewPane);
+const app = document.body.appendChild(document.createElement('sc-live-pane'));
 const SCHEMA_WAIT = 2000;
 
 function screenStyle() {
@@ -138,8 +138,23 @@ function view() {
     );
   }
   if (!state.ready) return html`<p class="loading" role="status">Loading the preview…</p>`;
+  if (['no-sheet', 'no-config'].includes(state.configError)) {
+    return message(
+      'No preview pages configured',
+      'Add an sc-live sheet to the site config, with a row per page: schema (or *), '
+        + 'label, url and device.',
+    );
+  }
+  if (state.configError) {
+    return message(
+      'The site config can’t be read',
+      state.configError === 'denied'
+        ? 'You don’t have access to this site’s config, which lists the preview pages.'
+        : 'Reload to try again. The config lists the preview pages.',
+    );
+  }
   if (!state.channels.length) {
-    const where = state.rowsSource === 'sheet' ? 'The sc-live-preview sheet has' : 'The demo has';
+    const where = 'The sc-live sheet has';
     const skipped = state.skipped.length
       ? ` (${state.skipped.join(', ')} can’t be framed: use an https URL)`
       : '';
@@ -228,10 +243,10 @@ function chooseChannels() {
 async function readRows(editor) {
   try {
     state.rows = await editor.readConfig();
-    state.rowsSource = 'sheet';
   } catch (error) {
-    // No sheet (or no access to it): the demo website previews roasts.
-    if (!['no-sheet', 'no-config'].includes(error.reason)) {
+    // The pages come from the config only: without it, the pane says what to add.
+    state.configError = error.reason ?? 'failed';
+    if (!['no-sheet', 'no-config'].includes(state.configError)) {
       // eslint-disable-next-line no-console
       console.warn(error.message);
     }

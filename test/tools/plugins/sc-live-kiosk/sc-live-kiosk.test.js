@@ -15,9 +15,9 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createContent } from '../../../../tools/plugins/sc-live-preview/website/content.js';
-import { toListItem, toProduct } from '../../../../tools/plugins/sc-live-preview/website/record.js';
-import { closestPointer, listWithDraft, sdkUrl } from '../../../../tools/plugins/sc-live-preview/website/preview.js';
+import { createContent } from '../../../../tools/plugins/sc-live-kiosk/content.js';
+import { toListItem, toProduct } from '../../../../tools/plugins/sc-live-kiosk/record.js';
+import { closestPointer, listWithDraft, sdkUrl } from '../../../../tools/plugins/sc-live-kiosk/preview.js';
 
 const ROOT = 'https://cdn.example';
 const decaf = { name: 'Atelier Decaf', price: 18, origin: 'Huila' };

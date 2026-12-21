@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 /**
- * Config: reads this extension's `sc-live-preview` sheet from the site config in DA.
+ * Config: reads this extension's `sc-live` sheet from the site config in DA.
  *
  * It is read with the user's IMS token from the editor handshake. This is the only module that
  * sees the token: `editor.js` passes it straight into `createConfigReader`, so it stays in this
@@ -23,7 +23,7 @@
 
 export const CONFIG_ORIGIN = 'https://admin.da.live';
 
-export const CONFIG_SHEET = 'sc-live-preview';
+export const CONFIG_SHEET = 'sc-live';
 
 /**
  * Why the sheet could not be read: `no-token` (not opened from the editor), `denied` (401/403),

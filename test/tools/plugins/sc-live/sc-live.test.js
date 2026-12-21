@@ -16,23 +16,18 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  channelsFor, demoRows, expandUrl, fitScreen,
-} from '../../../../tools/plugins/sc-live-preview/extension/channels.js';
+  channelsFor, expandUrl, fitScreen,
+} from '../../../../tools/plugins/sc-live/channels.js';
 import {
   createBridge, toEditorPointer, toRecordPointer,
-} from '../../../../tools/plugins/sc-live-preview/extension/bridge.js';
+} from '../../../../tools/plugins/sc-live/bridge.js';
 import {
   nxOrigin, parseHandshake, sitePath,
-} from '../../../../tools/plugins/sc-live-preview/extension/editor.js';
+} from '../../../../tools/plugins/sc-live/editor.js';
 
 const record = { org: 'acme', site: 'cafe', path: '/forms/roasts/café decaf' };
 
 describe('channels', () => {
-  it('passes the extension’s nx on to the demo website, before its route', () => {
-    assert.match(demoRows('')[0].url, /website\/index\.html#\/roast\{path\}$/);
-    assert.match(demoRows('?nx=local')[0].url, /website\/index\.html\?nx=local#\/roast\{path\}$/);
-  });
-
   it('fills the URL template with encoded values', () => {
     assert.equal(
       expandUrl('https://{site}--{org}.example/roast{path}?slug={slug}', record),

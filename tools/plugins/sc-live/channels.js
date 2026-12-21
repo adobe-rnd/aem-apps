@@ -16,9 +16,9 @@
 /**
  * Channels: the pages that preview a record, and the screen each is shown on. Pure, no DOM.
  *
- * They come from the `sc-live-preview` sheet of the site config, columns
+ * They come from the `sc-live` sheet of the site config, columns
  * `schema | label | url | device`. The rows of the record's schema win; `*` rows serve every
- * other schema. Without a sheet the demo website previews roasts.
+ * other schema. Without a sheet nothing is previewed: the extension has no built-in pages.
  *
  * `url` is a template: `{org}`, `{site}`, `{path}` (the record's site path, `/forms/roasts/decaf`)
  * and `{slug}` (its last segment, `decaf`) are filled in, encoded. Only https pages are framed,
@@ -35,26 +35,6 @@ export const DEVICES = Object.freeze({
 });
 
 export const ANY_SCHEMA = '*';
-
-/** The demo website next to this extension. */
-export const DEMO_WEBSITE = new URL('../website/index.html', import.meta.url).href;
-
-/**
- * The channels used when the site has no `sc-live-preview` sheet: the demo website. The
- * extension's `nx` (where the preview SDK comes from) is passed on to it.
- */
-export function demoRows(search = '') {
-  const nx = new URLSearchParams(search).get('nx');
-  const site = nx ? `${DEMO_WEBSITE}?${new URLSearchParams({ nx })}` : DEMO_WEBSITE;
-  return [
-    {
-      schema: 'roast', label: 'Kiosk · roast screen', url: `${site}#/roast{path}`, device: 'kiosk',
-    },
-    {
-      schema: 'roast', label: 'Kiosk · menu', url: `${site}#/`, device: 'tablet',
-    },
-  ];
-}
 
 const cell = (value) => (typeof value === 'string' ? value.trim() : '');
 

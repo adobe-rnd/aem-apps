@@ -34,7 +34,7 @@ body {
   font: 500 0.8125rem/1.3 system-ui, sans-serif;
 }
 
-sc-live-preview-pane { display: contents; }
+sc-live-pane { display: contents; }
 
 :focus-visible {
   outline: 2px solid var(--focus);

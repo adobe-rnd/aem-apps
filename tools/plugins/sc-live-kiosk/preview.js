@@ -31,8 +31,8 @@ import { toListItem } from './record.js';
 
 /**
  * The preview SDK, from da.live. For development, `?nx=<branch>` on this page's URL loads it from
- * a da-nx branch, and `?nx=local` from a local da-nx (port 6456); the extension passes its own
- * `nx` on to this demo.
+ * a da-nx branch, and `?nx=local` from a local da-nx (port 6456): put it in the page's URL in the
+ * `sc-live` sheet.
  */
 export function sdkUrl(search) {
   const nx = new URLSearchParams(search).get('nx');
