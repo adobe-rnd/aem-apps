@@ -117,7 +117,8 @@ export async function connectPreview(site, {
   // 2. and 3. Selection and click to edit: the SDK outlines the field the author is on, and
   // in the editor's Select mode a click on a tagged element (`screens.jsx`) selects its field.
   // The colors are the site's own, in `site.css`.
-  preview.enableSelection({ root });
+  // An older SDK has no click to edit: the draft still shows.
+  preview.enableSelection?.({ root });
 
   return preview;
 }
