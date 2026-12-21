@@ -26,7 +26,7 @@ Source: [`diagrams/architecture.html`](diagrams/architecture.html), drawn with [
    The website is on `.aem.live` and the extension on `.aem.page`: sc-live refuses a page on its own origin. Until these folders are on `main`, use the branch hosts, `https://scpreview--aem-apps--adobe-rnd.aem.page/...` in the `sc-library` sheet and `https://scpreview--aem-apps--adobe-rnd.aem.live/...` in the `sc-live` sheet.
 
 2. Open a roast in the structured content editor, for example `https://da.live/form#/exp-workspace/frescopa6/forms/sc-studio/roasts/morning-ritual`, and choose **Live preview**.
-3. Type in the form. The kiosk shows each change; the field you are on is outlined. Turn on **Select** in the toolbar and click a field on the kiosk to jump to it in the form; turn it off to use the kiosk's own links again.
+3. Type in the form. The kiosk shows each change; the field you are on is outlined. Turn on **Inspect** in the toolbar and click a field on the kiosk to jump to it in the form; turn it off to use the kiosk's own links again.
 
 To load the preview SDK from a da-nx branch, add `?nx=<branch>` (`?nx=local` for a local da-nx on port 6456) to the website's URLs in the sheet, before the `#`, and to the extension's path.
 
@@ -39,7 +39,7 @@ All in `src/`:
 3. **`content.js`**: where the website gets its content. `use(source)` lets another source go first; the website doesn't know what it is.
 4. **`preview.js`**: the adapter, the only file that knows about the editor. It connects with the preview SDK, then:
    - puts the draft in front of the published content (`content.use`), in the product screen and in the menu (`preview.overlay`);
-   - calls `preview.enableSelection()`: the SDK outlines the field the author is on and, in Select mode, turns a click on a tagged element into a selection. `site.css` sets its colors (`--sc-preview-hover`, `--sc-preview-selected`).
+   - calls `preview.enableSelection()`: the SDK outlines the field the author is on and, while Inspect is on, turns a click on a tagged element into a selection. `site.css` sets its colors (`--sc-preview-hover`, `--sc-preview-selected`).
 5. **`screens.jsx`**: the components. `data-sc-path` marks the element showing a record, `data-sc-pointer` the elements showing its fields.
 
 `record.js` maps a record to what the screens show, and `route.js` reads the hash route.

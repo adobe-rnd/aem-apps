@@ -140,14 +140,14 @@ sc-live-pane { display: contents; }
 
 .icon svg { fill: currentcolor; }
 
-/* Select: pressed reads by its filled background and ring, not by color alone. */
-.toggle {
+/* Inspect: a switch; on reads by the thumb's position and the filled track, not color alone. */
+.switch {
   display: flex;
-  gap: 4px;
+  gap: 8px;
   align-items: center;
   height: 30px;
-  padding: 0 10px 0 6px;
-  border: 1px solid var(--line);
+  padding: 0 8px 0 4px;
+  border: 0;
   border-radius: 6px;
   background: none;
   color: var(--text);
@@ -155,14 +155,40 @@ sc-live-pane { display: contents; }
   cursor: pointer;
 }
 
-.toggle svg { fill: currentcolor; }
+.switch:hover { background: var(--field); }
 
-.toggle:hover { background: var(--field); }
+.switch .track {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  border: 1.5px solid var(--muted);
+  border-radius: 8px;
+  transition: background-color 0.15s, border-color 0.15s;
+}
 
-.toggle[aria-pressed='true'] {
+.switch .thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: translate 0.15s ease-out, background-color 0.15s;
+}
+
+.switch[aria-checked='true'] .track {
   border-color: var(--text);
-  background: var(--field);
-  box-shadow: inset 0 0 0 1px var(--text);
+  background: var(--text);
+}
+
+.switch[aria-checked='true'] .thumb {
+  translate: 12px 0;
+  background: var(--bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch .track, .switch .thumb { transition: none; }
 }
 
 /* Stage: the page's screen, as large as the pane allows */

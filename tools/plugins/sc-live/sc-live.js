@@ -54,7 +54,6 @@ const STATUS = {
 const icon = (path) => html`
   <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d=${path}/></svg>`;
 const RELOAD = 'M15.6 6.1A6.5 6.5 0 1 0 16.5 10h-1.6a4.9 4.9 0 1 1-1-3h-2.4v1.6h5V3.6h-1.6z';
-const POINTER = 'M5 2.5v13.3l3.5-3.3 2.2 5 2.1-.9-2.2-4.9H15.5z';
 const EXTERNAL = 'M11 3h6v6h-1.6V5.7l-6.3 6.3-1.1-1.1 6.3-6.3H11zM4 5h5v1.6H5.6v7.8h7.8V11H15v5H4z';
 
 const state = {
@@ -130,15 +129,17 @@ function toolbar() {
 }
 
 /**
- * Click to edit. Shown only when the page tags its fields and the editor can select them; while
- * it's on, clicks on the page pick fields instead of using the site.
+ * The Inspect switch. Shown only when the page tags its fields and the editor can select them;
+ * while it's on, clicks on the page pick fields instead of using the site.
  */
 function selectToggle() {
   if (!state.selectable || !state.bridge?.canSelect) return '';
   return html`
-    <button type="button" class="toggle" aria-pressed=${state.selectMode ? 'true' : 'false'}
-      title="Click a part of the page to edit its field" @click=${toggleSelectMode}>
-      ${icon(POINTER)}<span>Select</span>
+    <button type="button" class="switch" role="switch"
+      aria-checked=${state.selectMode ? 'true' : 'false'}
+      title="Click a part of the page to go to its field in the form" @click=${toggleSelectMode}>
+      <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+      <span>Inspect</span>
     </button>`;
 }
 
