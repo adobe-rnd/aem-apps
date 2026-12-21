@@ -82,10 +82,16 @@ export function createBridge({
       if (record) host.sendRecord(record);
       if (selection) host.sendSelection(selection);
     },
-    /** A click on a field in the website: select it in the form. */
-    select({ path, pointer }) {
+    /**
+     * A click on a field in the website: select it in the form. `focus: false` (an edit on the
+     * website started) shows the field in the form but keeps the focus on the website.
+     */
+    select({ path, pointer, focus }) {
       if (!canSelect || sitePath(path) !== editor.context.path) return;
-      actions.setSelection(toEditorPointer(pointer), { path: editorPath }).catch(() => {});
+      actions.setSelection(toEditorPointer(pointer), {
+        path: editorPath,
+        ...(focus === false && { focus: false }),
+      }).catch(() => {});
     },
     /**
      * Text the author typed on the website: write it to the form as their own input. A refused

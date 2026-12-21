@@ -208,7 +208,11 @@ describe('bridge', () => {
     push({ path: '/forms/a.json', json: { data: {} } });
     bridge.select({ path: '/forms/a', pointer: '/tastingNotes/0' });
     bridge.select({ path: '/forms/b', pointer: '/name' });
-    assert.deepEqual(selected, [['/data/tastingNotes/0', { path: '/forms/a.json' }]]);
+    bridge.select({ path: '/forms/a', pointer: '/name', focus: false });
+    assert.deepEqual(selected, [
+      ['/data/tastingNotes/0', { path: '/forms/a.json' }],
+      ['/data/name', { path: '/forms/a.json', focus: false }],
+    ]);
   });
 
   it('writes text edited on the page to the form, for the open document only', () => {
