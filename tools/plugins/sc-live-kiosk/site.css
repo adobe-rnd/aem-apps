@@ -46,7 +46,6 @@ body {
   font: 500 clamp(16px, calc(2.6 * var(--u)), 30px) / 1.4 'Hanken Grotesk', system-ui, sans-serif;
 }
 
-fc-screen { display: contents; }
 
 main {
   display: flex;
@@ -334,7 +333,7 @@ h1 {
 
 /* Landscape screens (the menu board, a desktop): photo left, story right */
 
-@media (orientation: landscape) and (min-width: 900px) {
+@media (orientation: landscape) and (width >= 900px) {
   .product {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

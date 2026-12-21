@@ -17,7 +17,7 @@ import { toListItem } from './record.js';
 
 /**
  * The preview adapter: the only file of this website that knows about the structured content
- * editor. `site.js` loads it only inside a frame; outside the editor it is never fetched.
+ * editor. `main.jsx` loads it only inside a frame; outside the editor it is never fetched.
  *
  * It connects to the editor through the preview SDK and does three things:
  * 1. Content: puts the author's draft in front of the published content (`content.use`), so the
@@ -86,7 +86,9 @@ const PREVIEW_STYLES = `
 
 /**
  * Connects the site to the editor that frames it.
- * @param {ReturnType<import('./site.js').start>} site
+ * @param {{ content: ReturnType<import('./content.js').createContent>, root: Element,
+ *   onRender: (listener: () => void) => () => void, rendered: () => Promise<void> }} site
+ *   the website, from `main.jsx`; `rendered()` resolves once React shows the next screen
  * @param {{ load?: (url: string) => Promise<object>, search?: string }} [opts]
  * @returns {Promise<object | null>} the connection, or null when no editor welcomed the site
  */

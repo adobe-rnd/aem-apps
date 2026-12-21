@@ -2,13 +2,13 @@
 
 A demo, and a guide to copy: the Fréscopa kiosk website, previewed next to the structured content editor by the [sc-live](../sc-live/README.md) extension, updating as the author types, before anything is saved, previewed or published.
 
-It is an ordinary website that reads published roasts. One line in `site.js` and one file, `preview.js`, make it previewable. Opened on its own, it is the production website.
+It is an ordinary React website that reads published roasts, built with esbuild like a customer's app would be built with its own toolchain. A few lines in `src/main.jsx` and one file, `src/preview.js`, make it previewable. Opened on its own, it is the production website.
 
 | Part | Where | What it is |
 |---|---|---|
 | Preview SDK | da-nx, `nx/public/sc-preview/v1/` ([docs](https://github.com/adobe/da-nx/blob/sclive/docs/sc-preview-sdk.md)) | The protocol between a page that frames a website and the website. Shared, versioned, owned by DA. |
 | Extension | [`tools/plugins/sc-live/`](../sc-live/README.md) | Frames the website next to the form and keeps it on the author's draft. Knows nothing about this website. |
-| Website | `tools/plugins/sc-live-kiosk/` (this folder) | The kiosk. Only `preview.js` knows about the editor. |
+| Website | `tools/plugins/sc-live-kiosk/` (this folder) | The kiosk, a React app: source in `src/`, the built website in `dist/`. Only `src/preview.js` knows about the editor. |
 
 ```mermaid
 flowchart LR
@@ -17,7 +17,7 @@ flowchart LR
   end
   subgraph site["Kiosk website (its own origin)"]
     adapter["preview.js"]
-    app["site.js / content.js"]
+    app["React app / content.js"]
   end
   bridge -- "preview SDK: record, selection" --> adapter
   adapter -- "select, ack" --> bridge
@@ -42,19 +42,34 @@ To load the preview SDK from a da-nx branch, add `?nx=<branch>` (`?nx=local` for
 
 ## Read it in this order
 
-1. **`site.js`**: an ordinary website. Look at the last lines: inside a frame, it loads `preview.js`. That is the whole change to the website's own code.
-2. **`content.js`**: where the website gets its content. `use(source)` lets another source go first; the website doesn't know what it is.
-3. **`preview.js`**: the adapter, the only file that knows about the editor. It connects with the preview SDK, then:
+All in `src/`:
+
+1. **`main.jsx`**: starts the React app. Look at the last lines: inside a frame, it loads `preview.js`. That is the whole change to the website's own code. The bundler puts `preview.js` in its own file, so outside the editor it is never downloaded.
+2. **`App.jsx`**: routing and data. It reads the screen's content from `content.js` and reloads it when the content changes; after each screen is on the page it calls `onRender`, which tells the editor the draft is shown.
+3. **`content.js`**: where the website gets its content. `use(source)` lets another source go first; the website doesn't know what it is.
+4. **`preview.js`**: the adapter, the only file that knows about the editor. It connects with the preview SDK, then:
    - puts the draft in front of the published content (`content.use`), in the product screen and in the menu (`preview.overlay`);
    - outlines the element showing the field the author is on (`data-sc-pointer`);
    - turns a click on such an element into `preview.select`.
-4. **`render.js`**: the markup. `data-sc-path` marks the element showing a record, `data-sc-pointer` the elements showing its fields.
+5. **`screens.jsx`**: the components. `data-sc-path` marks the element showing a record, `data-sc-pointer` the elements showing its fields.
+
+`record.js` maps a record to what the screens show, and `route.js` reads the hash route.
 
 `preview.js` is the [minimal change](../sc-live/README.md#make-your-website-previewable), done properly for a website that renders a list and a detail page. Its `HOSTS` lists the extension's origins.
 
 ## The demo content
 
-The website reads `content/`: a snapshot of three published roasts and their index. A real website reads its delivery origin. Point `CONTENT_ROOT` in `content.js` at it; that origin must send CORS headers for the website's origin.
+The website reads `content/`: a snapshot of three published roasts and their index. A real website reads its delivery origin. Point `CONTENT_ROOT` in `src/content.js` at it; that origin must send CORS headers for the website's origin.
+
+## Build it
+
+The website serves the built app, `dist/`, which is committed so aem.live can host it without a build step. After changing `src/`, rebuild it:
+
+```sh
+npm run build:sc-live-kiosk
+```
+
+React and esbuild are dev dependencies of aem-apps. At runtime the website loads only its own files; inside the editor, the preview adapter also loads the preview SDK from da.live.
 
 ## Run it locally
 

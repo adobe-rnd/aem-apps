@@ -15,9 +15,10 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createContent } from '../../../../tools/plugins/sc-live-kiosk/content.js';
-import { toListItem, toProduct } from '../../../../tools/plugins/sc-live-kiosk/record.js';
-import { closestPointer, listWithDraft, sdkUrl } from '../../../../tools/plugins/sc-live-kiosk/preview.js';
+import { createContent } from '../../../../tools/plugins/sc-live-kiosk/src/content.js';
+import { toListItem, toProduct } from '../../../../tools/plugins/sc-live-kiosk/src/record.js';
+import { route } from '../../../../tools/plugins/sc-live-kiosk/src/route.js';
+import { closestPointer, listWithDraft, sdkUrl } from '../../../../tools/plugins/sc-live-kiosk/src/preview.js';
 
 const ROOT = 'https://cdn.example';
 const decaf = { name: 'Atelier Decaf', price: 18, origin: 'Huila' };
@@ -52,6 +53,14 @@ describe('website record mapping', () => {
     assert.deepEqual(toListItem('/roasts/decaf', decaf), {
       path: '/roasts/decaf', name: 'Atelier Decaf', origin: 'Huila', roastLevel: '', price: 18, bagSize: '', image: '', imageAlt: '',
     });
+  });
+});
+
+describe('website routes', () => {
+  it('reads the menu and roast routes from the hash', () => {
+    assert.deepEqual(route(''), { view: 'menu' });
+    assert.deepEqual(route('#/roast'), { view: 'menu' });
+    assert.deepEqual(route('#/roast/roasts/morning%20ritual'), { view: 'product', path: '/roasts/morning ritual' });
   });
 });
 

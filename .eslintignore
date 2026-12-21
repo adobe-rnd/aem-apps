@@ -2,3 +2,4 @@ helix-importer-ui
 *.min.js
 tools/deps/
 .no-legacy-*/
+tools/plugins/sc-live-kiosk/dist/

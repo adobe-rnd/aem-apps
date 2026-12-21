@@ -10,6 +10,7 @@
     "node_modules/**",
     "**/legacy/fixtures/**",
     "tools/deps/**",
+    "tools/plugins/sc-live-kiosk/dist/**",
     ".thinkrail/**",
     "**/*.css",
     "**/*.md",

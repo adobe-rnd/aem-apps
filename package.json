@@ -13,6 +13,7 @@
     "lint": "npm run lint:js && npm run lint:css",
     "lint:fix": "npm run lint:js -- --fix && npm run lint:css -- --fix",
     "build:da-sc-sdk": "esbuild --format=esm --minify ./tools/deps/da-sc-sdk/src/index.js --bundle --outfile=./tools/deps/da-sc-sdk/dist/index.js",
+    "build:sc-live-kiosk": "esbuild ./tools/plugins/sc-live-kiosk/src/main.jsx --bundle --splitting --format=esm --minify --jsx=automatic --define:process.env.NODE_ENV=\\\"production\\\" --entry-names=kiosk --chunk-names=[name] --outdir=./tools/plugins/sc-live-kiosk/dist",
     "license:check": "license-check-and-add check -f license-check-and-add-config.json",
     "license:add": "license-check-and-add add -f license-check-and-add-config.json",
     "license:remove": "license-check-and-add remove -f license-check-and-add-config.json",
@@ -37,6 +38,8 @@
     "eslint-plugin-import": "2.32.0",
     "husky": "^9.1.7",
     "license-check-and-add": "^4.0.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "stylelint": "18.2.0",
     "stylelint-config-standard": "41.1.0"
   }

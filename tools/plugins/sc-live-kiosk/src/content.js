@@ -22,7 +22,7 @@
  */
 
 /** Where the published content lives. Swap it for your delivery origin (it must allow CORS). */
-export const CONTENT_ROOT = new URL('./content', import.meta.url).href;
+export const CONTENT_ROOT = new URL('../content', import.meta.url).href;
 
 /**
  * A content source that takes precedence over the published content.
