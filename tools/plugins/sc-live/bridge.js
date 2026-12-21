@@ -50,6 +50,7 @@ export function createBridge({
     && typeof actions?.setValue === 'function';
   let host = null;
   let record = null;
+  let recordKey = '';
   let selection = null;
   let editorPath = editor.context.path;
 
@@ -57,8 +58,17 @@ export function createBridge({
     if (!update?.json || sitePath(update.path) !== editor.context.path) return;
     editorPath = update.path;
     const { metadata, data } = update.json;
-    record = { path: editor.context.path, schema: metadata?.schemaName ?? '', data: data ?? null };
-    host?.sendRecord(record);
+    const next = { path: editor.context.path, schema: metadata?.schemaName ?? '', data: data ?? null };
+    // The editor also sends its live data when only the selection changed. Such an update is
+    // not a new record: sending one would re-render the website, and the website holds records
+    // while the author edits on the page, then renders them in the middle of their next click.
+    const nextKey = JSON.stringify(next);
+    const changed = nextKey !== recordKey;
+    if (changed) {
+      record = next;
+      recordKey = nextKey;
+      host?.sendRecord(record);
+    }
     if ('selection' in update) {
       selection = {
         path: editor.context.path,
@@ -66,7 +76,7 @@ export function createBridge({
       };
       host?.sendSelection(selection);
     }
-    onRecord(record);
+    if (changed) onRecord(record);
   }) : () => {};
 
   return {

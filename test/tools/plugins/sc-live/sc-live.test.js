@@ -203,6 +203,24 @@ describe('bridge', () => {
     assert.deepEqual(next.sent, host.sent);
   });
 
+  it('sends a selection change alone, without a record the website would render again', () => {
+    const { bridge, push, records } = setup();
+    const host = fakeHost();
+    bridge.attach(host);
+    const json = { metadata: { schemaName: 'product' }, data: { name: 'A' } };
+    push({ path: '/forms/a.json', json, selection: { pointer: '/data/name' } });
+    push({ path: '/forms/a.json', json: structuredClone(json), selection: { pointer: '/data' } });
+    push({ path: '/forms/a.json', json: { ...json, data: { name: 'B' } }, selection: { pointer: '/data' } });
+    assert.deepEqual(host.sent, [
+      ['record', { path: '/forms/a', schema: 'product', data: { name: 'A' } }],
+      ['selection', { path: '/forms/a', pointer: '/name' }],
+      ['selection', { path: '/forms/a', pointer: '' }],
+      ['record', { path: '/forms/a', schema: 'product', data: { name: 'B' } }],
+      ['selection', { path: '/forms/a', pointer: '' }],
+    ]);
+    assert.equal(records.length, 2);
+  });
+
   it('selects a clicked field in the form, for the open document only', () => {
     const { bridge, push, selected } = setup();
     push({ path: '/forms/a.json', json: { data: {} } });
