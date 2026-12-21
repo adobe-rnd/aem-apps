@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg width="960" height="672" viewBox="0 0 960 672" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="kiosk-keystroke-title kiosk-keystroke-desc" id="keystroke-root">
         <title id="kiosk-keystroke-title">One keystroke, from the form to the screen</title>
-        <desc id="kiosk-keystroke-desc">The draft travels from the editor through sc-live to the kiosk's preview adapter, which notifies content.js; the React app reloads the record, gets the draft and renders, and the acknowledgement makes sc-live report the preview as live.</desc>
+        <desc id="kiosk-keystroke-desc">The draft travels from the editor through sc-live to the kiosk's preview adapter, which notifies content.js; the React app reloads the record, gets the draft and renders, and on the acknowledgement sc-live shows the preview as live.</desc>
         <defs>
       <style>#keystroke-root { --color-paper:   #f5f5f5;   
       --color-ink:     #2d3142;   
@@ -46,7 +46,7 @@
 <line x1="664" y1="352" x2="844" y2="352" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#keystroke-arrow)"/>
 <line x1="844" y1="472" x2="484" y2="472" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#keystroke-arrow)"/>
 <line x1="476" y1="512" x2="300" y2="512" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#keystroke-arrow)"/>
-<line x1="292" y1="552" x2="112" y2="552" stroke="#bf4520" stroke-width="1.4" marker-end="url(#keystroke-arrow-accent)"/>
+<path d="M 300 528 H 336 V 548 H 300" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#keystroke-arrow-accent)"/>
 <path d="M 852 392 H 888 V 432 H 852" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#keystroke-arrow)"/>
 <rect x="164.0" y="132" width="80" height="12" rx="2" fill="#f5f5f5"/>
 <text x="204.0" y="141" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">DRAFT CHANGES</text>
@@ -64,8 +64,8 @@
 <text x="756.0" y="461" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ONRENDER()</text>
 <rect x="374.0" y="492" width="28" height="12" rx="2" fill="#f5f5f5"/>
 <text x="388.0" y="501" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ACK</text>
-<rect x="188.0" y="532" width="32" height="12" rx="2" fill="#f5f5f5"/>
-<text x="204.0" y="541" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">LIVE</text>
+<rect x="344" y="532" width="60" height="12" rx="2" fill="#f5f5f5"/>
+<text x="374.0" y="541" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SHOWS LIVE</text>
 <rect x="896" y="406" width="44" height="12" rx="2" fill="#f5f5f5"/>
 <text x="918.0" y="415" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">RENDER</text>
 <rect x="36" y="40" width="152" height="64" rx="6" fill="#f5f5f5"/>

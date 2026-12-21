@@ -6,7 +6,7 @@ It is an ordinary React website that reads published roasts, built with esbuild 
 
 | Part | Where | What it is |
 |---|---|---|
-| Preview SDK | da-nx, `nx/public/sc-preview/v1/` ([docs](https://github.com/adobe/da-nx/blob/sclive/docs/sc-preview-sdk.md)) | The protocol between a page that frames a website and the website. Shared, versioned, owned by DA. |
+| Preview SDK | da-nx, `nx/public/sc-preview/v1/` ([docs](https://github.com/adobe/da-nx/blob/main/docs/sc-preview-sdk.md)) | The protocol between a page that frames a website and the website. Shared, versioned, owned by DA. |
 | Extension | [`tools/plugins/sc-live/`](../sc-live/README.md) | Frames the website next to the form and keeps it on the author's draft. Knows nothing about this website. |
 | Website | `tools/plugins/sc-live-kiosk/` (this folder) | The kiosk, a React app: source in `src/`, the built website in `dist/`. Only `src/preview.js` knows about the editor. |
 
@@ -26,7 +26,7 @@ Source: [`diagrams/architecture.html`](diagrams/architecture.html), drawn with [
    The website is on `.aem.live` and the extension on `.aem.page`: sc-live refuses a page on its own origin. Until these folders are on `main`, use the branch hosts, `https://scpreview--aem-apps--adobe-rnd.aem.page/...` in the `sc-library` sheet and `https://scpreview--aem-apps--adobe-rnd.aem.live/...` in the `sc-live` sheet.
 
 2. Open a roast in the structured content editor, for example `https://da.live/form#/exp-workspace/frescopa6/forms/sc-studio/roasts/morning-ritual`, and choose **Live preview**.
-3. Type in the form. The kiosk shows each change; the field you are on is highlighted. Choose **Inspect** in the toolbar and click a field on the kiosk to jump to it in the form; choose **Browse** to use the kiosk's own links again. Choose **Edit** and click the roast's name, origin, a tasting note or the description to type straight on the kiosk; the form follows. The price and roast level are formatted, so they are only selected.
+3. Type in the form. The kiosk shows each change; the field you are on is highlighted. Click a field on the kiosk to jump to it in the form. Click the roast's name, origin, a tasting note or the description to type straight on the kiosk; the form follows. Enter or a click elsewhere finishes, Escape undoes. The price and roast level are formatted, so they are only selected. Untagged parts of the kiosk, such as the menu's links, work as usual.
 
 To load the preview SDK from a da-nx branch, add `?nx=<branch>` (`?nx=local` for a local da-nx on port 6456) to the website's URLs in the sheet, before the `#`, and to the extension's path.
 
@@ -39,8 +39,8 @@ All in `src/`:
 3. **`content.js`**: where the website gets its content. `use(source)` lets another source go first; the website doesn't know what it is.
 4. **`preview.js`**: the adapter, the only file that knows about the editor. It connects with the preview SDK, then:
    - puts the draft in front of the published content (`content.use`), in the product screen and in the menu (`preview.overlay`);
-   - calls `preview.enableSelection()`: the SDK highlights the field the author is on and, with Inspect, turns a click on a tagged element into a selection. The highlights keep the SDK's editing blue: the brand's terracotta and amber would read as part of the page, and amber is too faint on cream.
-5. **`screens.jsx`**: the components. `data-sc-path` marks the element showing a record, `data-sc-pointer` the elements showing its fields.
+   - calls `preview.enableSelection()`: the SDK highlights the field the author is on, turns a click on a tagged element into a selection, and makes plain text editable on the page. The highlights keep the SDK's editing blue: the brand's terracotta and amber would read as part of the page, and amber is too faint on cream.
+5. **`screens.jsx`**: the components. `data-sc-path` marks the element showing a record, `data-sc-pointer` the elements showing its fields. A list item's pointer uses its index in the record (`record.js` keeps it), so a skipped empty item doesn't shift the others.
 
 `record.js` maps a record to what the screens show, and `route.js` reads the hash route.
 
