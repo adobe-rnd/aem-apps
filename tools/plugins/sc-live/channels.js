@@ -20,9 +20,9 @@
  * `schema | label | url | device`. The rows of the record's schema win; `*` rows serve every
  * other schema. Without a sheet nothing is previewed: the extension has no built-in pages.
  *
- * `url` is a template: `{org}`, `{site}`, `{path}` (the record's site path, `/forms/roasts/decaf`)
- * and `{slug}` (its last segment, `decaf`) are filled in, encoded. Only https pages are framed,
- * and http on localhost for development.
+ * `url` is a template: `{org}`, `{site}`, `{path}` (the record's site path,
+ * `/forms/products/oat-milk`) and `{slug}` (its last segment, `oat-milk`) are filled in, encoded.
+ * Only https pages are framed, and http on localhost for development.
  */
 
 /** Screen sizes in CSS pixels. `fit` fills the pane instead. */

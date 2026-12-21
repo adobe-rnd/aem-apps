@@ -25,18 +25,18 @@ import {
   nxOrigin, parseHandshake, sitePath,
 } from '../../../../tools/plugins/sc-live/editor.js';
 
-const record = { org: 'acme', site: 'cafe', path: '/forms/roasts/café decaf' };
+const record = { org: 'acme', site: 'cafe', path: '/forms/products/café crème' };
 
 describe('channels', () => {
   it('fills the URL template with encoded values', () => {
     assert.equal(
-      expandUrl('https://{site}--{org}.example/roast{path}?slug={slug}', record),
-      'https://cafe--acme.example/roast/forms/roasts/caf%C3%A9%20decaf?slug=caf%C3%A9%20decaf',
+      expandUrl('https://{site}--{org}.example/product{path}?slug={slug}', record),
+      'https://cafe--acme.example/product/forms/products/caf%C3%A9%20cr%C3%A8me?slug=caf%C3%A9%20cr%C3%A8me',
     );
   });
 
   it('frames only https pages, and http on localhost', () => {
-    assert.equal(expandUrl('http://localhost:3000/{slug}', record), 'http://localhost:3000/caf%C3%A9%20decaf');
+    assert.equal(expandUrl('http://localhost:3000/{slug}', record), 'http://localhost:3000/caf%C3%A9%20cr%C3%A8me');
     assert.equal(expandUrl('http://example.com/', record), null);
     assert.equal(expandUrl(['javascript', 'alert(1)'].join(':'), record), null);
     assert.equal(expandUrl('not a url', record), null);
@@ -44,16 +44,16 @@ describe('channels', () => {
 
   const rows = [
     {
-      schema: 'roast', label: 'Kiosk', url: 'https://kiosk.example{path}', device: 'Kiosk',
+      schema: 'product', label: 'Store screen', url: 'https://screen.example{path}', device: 'Kiosk',
     },
-    { schema: 'roast', label: 'Broken', url: 'http://kiosk.example' },
+    { schema: 'product', label: 'Broken', url: 'http://screen.example' },
     { schema: '*', label: 'Site', url: 'https://site.example{path}' },
   ];
 
   it('prefers the rows of the record schema', () => {
-    const { channels, match, skipped } = channelsFor(rows, { ...record, schema: 'roast' });
+    const { channels, match, skipped } = channelsFor(rows, { ...record, schema: 'product' });
     assert.equal(match, 'schema');
-    assert.deepEqual(channels.map((c) => [c.label, c.device]), [['Kiosk', 'kiosk']]);
+    assert.deepEqual(channels.map((c) => [c.label, c.device]), [['Store screen', 'kiosk']]);
     assert.deepEqual(skipped, ['Broken']);
   });
 
@@ -71,8 +71,8 @@ describe('channels', () => {
 
 describe('editor', () => {
   it('normalises the document path', () => {
-    assert.equal(sitePath('forms/roasts/decaf.json'), '/forms/roasts/decaf');
-    assert.equal(sitePath('/forms/roasts/'), '/forms/roasts');
+    assert.equal(sitePath('forms/products/oat-milk.json'), '/forms/products/oat-milk');
+    assert.equal(sitePath('/forms/products/'), '/forms/products');
   });
 
   it('accepts the handshake only from the parent on a trusted origin', () => {
@@ -142,12 +142,12 @@ describe('bridge', () => {
     bridge.attach(host);
     push({
       path: '/forms/a.json',
-      json: { metadata: { schemaName: 'roast' }, data: { name: 'A' } },
+      json: { metadata: { schemaName: 'product' }, data: { name: 'A' } },
       selection: { pointer: '/data/name' },
     });
     push({ path: '/forms/other', json: { data: { name: 'B' } } });
     assert.deepEqual(host.sent, [
-      ['record', { path: '/forms/a', schema: 'roast', data: { name: 'A' } }],
+      ['record', { path: '/forms/a', schema: 'product', data: { name: 'A' } }],
       ['selection', { path: '/forms/a', pointer: '/name' }],
     ]);
     assert.equal(records.length, 1);
