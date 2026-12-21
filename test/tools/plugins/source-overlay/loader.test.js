@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { readFileSync } from 'node:fs';
 import {
   describe, it, beforeEach, mock,
 } from 'node:test';
@@ -340,6 +341,18 @@ describe('loader', () => {
       assert.deepEqual(injected, []);
       await send(hello(), 'https://main--aem-apps--adobe-rnd.aem.live');
       assert.equal(injected.length, 1);
+    });
+
+    it('trusts the README Sidekick plugin URL by default', async () => {
+      const readme = readFileSync(new URL('../../../../tools/plugins/source-overlay/README.md', import.meta.url), 'utf8');
+      const section = readme.split(/^### /m).find((part) => part.startsWith('1. Add the plugin to the Sidekick config\n'));
+      const snippet = section?.match(/^```json\n([\s\S]*?)\n```/m);
+      assert.ok(snippet, 'Missing Sidekick config JSON in the README');
+      const { url } = JSON.parse(snippet[1]);
+      const { origin } = new URL(url);
+      await sourceOverlay();
+      await send(hello(), origin);
+      assert.equal(api.connect.mock.callCount(), 1, `Loader did not connect to ${origin}`);
     });
 
     it('ignores other messages', async () => {
