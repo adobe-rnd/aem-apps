@@ -39,7 +39,7 @@ All in `src/`:
 3. **`content.js`**: where the website gets its content. `use(source)` lets another source go first; the website doesn't know what it is.
 4. **`preview.js`**: the adapter, the only file that knows about the editor. It connects with the preview SDK, then:
    - puts the draft in front of the published content (`content.use`), in the product screen and in the menu (`preview.overlay`);
-   - calls `preview.enableSelection()`: the SDK outlines the field the author is on and, while Inspect is on, turns a click on a tagged element into a selection. `site.css` sets its colors (`--sc-preview-hover`, `--sc-preview-selected`).
+   - calls `preview.enableSelection()`: the SDK outlines the field the author is on and, while Inspect is on, turns a click on a tagged element into a selection. The outlines keep the SDK's editing blue: the brand's terracotta and amber would read as part of the page, and amber is too faint on cream.
 5. **`screens.jsx`**: the components. `data-sc-path` marks the element showing a record, `data-sc-pointer` the elements showing its fields.
 
 `record.js` maps a record to what the screens show, and `route.js` reads the hash route.

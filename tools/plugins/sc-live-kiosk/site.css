@@ -29,10 +29,6 @@
   --muted: #6b5748;
   --charcoal: #211914;
 
-  /* Click to edit: the preview SDK's outlines, in the site's colors. */
-  --sc-preview-hover: var(--terracotta);
-  --sc-preview-selected: var(--amber);
-
   /* One step of the screen: 1% of its short side, so a kiosk and a phone keep their proportions. */
   --u: 1vmin;
   --gutter: clamp(20px, calc(5 * var(--u)), 64px);
