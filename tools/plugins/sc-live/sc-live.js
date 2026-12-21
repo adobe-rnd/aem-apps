@@ -71,8 +71,6 @@ const state = {
   device: 'fit',
   status: 'waiting',
   selectable: false,
-  // Whether the author turned on editing on the page. Otherwise a click inspects.
-  editing: false,
   frame: null,
   host: null,
   pane: { width: 0, height: 0 },
@@ -113,9 +111,8 @@ function pagePicker(channel) {
 }
 
 /**
- * The toolbar, in three zones: what the pane shows (page and screen), the switch for editing
- * on the page, and the page's status with its actions. A hint about why the
- * page isn't live gets its own line under them.
+ * The toolbar, in two zones: what the pane shows (page and screen), and the page's status
+ * with its actions. A hint about why the page isn't live gets its own line under them.
  */
 function toolbar() {
   const channel = state.channels[state.channel];
@@ -131,7 +128,6 @@ function toolbar() {
             <option value=${id} ?selected=${id === state.device}>${d.label}</option>`)}
         </select>
       </div>
-      ${editToggle()}
       <div class="zone end">
         <p class="status" data-tone=${status.tone} role="status" title=${full}>
           <span class="dot" aria-hidden="true"></span><span class="status-text">${status.label}</span>
@@ -153,12 +149,12 @@ const canUse = (mode) => {
 };
 
 /**
- * What a click on the page does. A page that tags its fields is inspected: a click selects
- * the field in the form. Edit, when the author turns it on, writes text on the page instead.
- * A page without tags works as usual.
+ * What a click on the page does. On a page that tags its fields it selects the field in the
+ * form, and on text the editor can write it also edits that text in place. A page without tags
+ * works as usual.
  */
 function currentMode() {
-  if (state.editing && canUse('edit')) return 'edit';
+  if (canUse('edit')) return 'edit';
   return canUse('select') ? 'select' : 'browse';
 }
 
@@ -169,21 +165,6 @@ function applyMode() {
   const mode = currentMode();
   if (typeof host.setMode === 'function') host.setMode(mode);
   else host.setSelectMode(mode === 'select');
-}
-
-/** The switch for editing on the page, offered when the page and the editor can write text. */
-function editToggle() {
-  if (!canUse('edit')) return '';
-  const toggle = () => {
-    state.editing = !state.editing;
-    applyMode();
-    update();
-  };
-  return html`
-    <button type="button" class="edit-toggle" aria-pressed=${state.editing ? 'true' : 'false'}
-      title="Click text on the page to edit it there" @click=${toggle}>
-      <span class="switch" aria-hidden="true"></span>Live edit
-    </button>`;
 }
 
 function message(title, body) {

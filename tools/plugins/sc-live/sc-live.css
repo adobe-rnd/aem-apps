@@ -41,12 +41,12 @@ sc-live-pane { display: contents; }
   outline-offset: 2px;
 }
 
-/* Toolbar: page and screen | Browse, Inspect, Edit | status and actions */
+/* Toolbar: page and screen | status and actions */
 
 .toolbar {
   display: grid;
-  grid-template-areas: 'start modes end' 'hint hint hint';
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas: 'start end' 'hint hint';
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 0 12px;
   align-items: center;
   padding: 6px 8px 6px 12px;
@@ -153,19 +153,6 @@ sc-live-pane { display: contents; }
   white-space: nowrap;
 }
 
-/* A narrow pane: page, screen and status on the first row, the edit switch on its own. */
-@media (width < 600px) {
-  .toolbar {
-    grid-template-areas: 'start end' 'modes modes' 'hint hint';
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .edit-toggle {
-    justify-self: start;
-    margin-top: 6px;
-  }
-}
-
 @media (width < 400px) {
   .status-text { display: none; }
 }
@@ -190,60 +177,6 @@ sc-live-pane { display: contents; }
 .icon:hover { background: var(--field); }
 
 .icon svg { fill: currentcolor; }
-
-/* Live edit: a switch whose knob moves and fills when on, so it doesn't rely on color alone. */
-.edit-toggle {
-  grid-area: modes;
-  display: inline-flex;
-  gap: 8px;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.edit-toggle:hover { background: var(--field); }
-
-.switch {
-  position: relative;
-  width: 26px;
-  height: 14px;
-  border: 2px solid var(--muted);
-  border-radius: 9px;
-  transition: background-color 0.15s, border-color 0.15s;
-}
-
-.switch::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--muted);
-  transition: transform 0.15s, background-color 0.15s;
-}
-
-.edit-toggle[aria-pressed='true'] .switch {
-  border-color: var(--focus);
-  background: var(--focus);
-}
-
-.edit-toggle[aria-pressed='true'] .switch::after {
-  background: var(--bg);
-  transform: translateX(12px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .switch, .switch::after { transition: none; }
-}
 
 /* Stage: the page's screen, as large as the pane allows */
 
