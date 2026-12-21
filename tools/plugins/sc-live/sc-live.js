@@ -71,8 +71,8 @@ const state = {
   device: 'fit',
   status: 'waiting',
   selectable: false,
-  // 'browse' (the site works as usual), 'select' (Inspect) or 'edit' (Edit).
-  mode: 'browse',
+  // Whether the author turned on editing on the page. Otherwise a click inspects.
+  editing: false,
   frame: null,
   host: null,
   pane: { width: 0, height: 0 },
@@ -113,8 +113,8 @@ function pagePicker(channel) {
 }
 
 /**
- * The toolbar, in three zones: what the pane shows (page and screen), what a click on the page
- * does (Browse, Inspect, Edit), and the page's status with its actions. A hint about why the
+ * The toolbar, in three zones: what the pane shows (page and screen), the switch for editing
+ * on the page, and the page's status with its actions. A hint about why the
  * page isn't live gets its own line under them.
  */
 function toolbar() {
@@ -131,7 +131,7 @@ function toolbar() {
             <option value=${id} ?selected=${id === state.device}>${d.label}</option>`)}
         </select>
       </div>
-      ${modeControl()}
+      ${editToggle()}
       <div class="zone end">
         <p class="status" data-tone=${status.tone} role="status" title=${full}>
           <span class="dot" aria-hidden="true"></span><span class="status-text">${status.label}</span>
@@ -152,42 +152,38 @@ const canUse = (mode) => {
   return mode !== 'edit' || (!!state.host?.editable && state.bridge.canEdit);
 };
 
+/**
+ * What a click on the page does. A page that tags its fields is inspected: a click selects
+ * the field in the form. Edit, when the author turns it on, writes text on the page instead.
+ * A page without tags works as usual.
+ */
+function currentMode() {
+  if (state.editing && canUse('edit')) return 'edit';
+  return canUse('select') ? 'select' : 'browse';
+}
+
 /** Older hosts only know select mode. */
 function applyMode() {
   const { host } = state;
   if (!host) return;
-  if (typeof host.setMode === 'function') host.setMode(state.mode);
-  else host.setSelectMode(state.mode === 'select');
+  const mode = currentMode();
+  if (typeof host.setMode === 'function') host.setMode(mode);
+  else host.setSelectMode(mode === 'select');
 }
 
-const MODES = [
-  { mode: 'browse', label: 'Browse', title: 'Use the page like a visitor' },
-  { mode: 'select', label: 'Inspect', title: 'Click a part of the page to go to its field in the form' },
-  { mode: 'edit', label: 'Edit', title: 'Click text on the page to edit it there' },
-];
-
-/**
- * What a click on the page does: Browse, Inspect or Edit, one at a time. Inspect is offered
- * when the page tags its fields and the editor can select them; Edit also needs the page and
- * the editor to write text. Without Inspect or Edit there is nothing to choose.
- */
-function modeControl() {
-  const modes = MODES.filter(({ mode }) => mode === 'browse' || canUse(mode));
-  if (modes.length < 2) return '';
-  const choose = (mode) => {
-    if (mode === state.mode) return;
-    state.mode = mode;
+/** The switch for editing on the page, offered when the page and the editor can write text. */
+function editToggle() {
+  if (!canUse('edit')) return '';
+  const toggle = () => {
+    state.editing = !state.editing;
     applyMode();
     update();
   };
   return html`
-    <div class="modes" role="group" aria-label="Clicks on the page">
-      ${modes.map(({ mode, label, title }) => html`
-        <button type="button" class="mode" title=${title}
-          aria-pressed=${state.mode === mode ? 'true' : 'false'} @click=${() => choose(mode)}>
-          <span class="mode-text" data-text=${label}>${label}</span>
-        </button>`)}
-    </div>`;
+    <button type="button" class="edit-toggle" aria-pressed=${state.editing ? 'true' : 'false'}
+      title="Click text on the page to edit it there" @click=${toggle}>
+      <span class="switch" aria-hidden="true"></span>Live edit
+    </button>`;
 }
 
 function message(title, body) {
@@ -280,11 +276,7 @@ function connectFrame() {
     },
     onSelectable: (selectable) => {
       state.selectable = selectable;
-      // A page that can't edit in place (or a reloaded one that can't any more) stays usable.
-      if (state.mode !== 'browse' && !canUse(state.mode)) {
-        state.mode = canUse('select') ? 'select' : 'browse';
-        applyMode();
-      }
+      applyMode();
       update();
     },
   });
