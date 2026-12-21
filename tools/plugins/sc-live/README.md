@@ -52,7 +52,7 @@ if (window.parent !== window) {
 - `connect()` resolves `null` when no trusted parent answers, after 3 seconds. The website keeps its published content.
 - `onRecord` gets the record's `data`; return a promise that settles once it is on screen, so the status says **Live** only when the author can see the edit.
 - Content the website lists itself (an index, a search, a feed) takes the draft with `preview.overlay(items)`.
-- Click to edit is optional: tag the elements with `data-sc-path` (a record) and `data-sc-pointer` (a field), and call `preview.enableSelection()`. The toolbar then shows an **Inspect** switch: while it's on, a click on a tagged element selects its field in the form instead of using the site; while it's off, the site works as usual. The field the author is on is always outlined.
+- Click to edit is optional: tag the elements with `data-sc-path` (a record) and `data-sc-pointer` (a field), and call `preview.enableSelection()`. The toolbar then shows an **Inspect** switch: while it's on, a click on a tagged element selects its field in the form instead of using the site; while it's off, the site works as usual. The field the author is on is always highlighted, and while Inspect is on every field that can be clicked is shown, with the field's name under the pointer.
 - If the website sends CSP headers, `frame-ancestors` must allow every page above it: `https://da.live` and this extension's origin. `script-src` must allow the SDK.
 
 ## Status
