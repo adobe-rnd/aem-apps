@@ -106,29 +106,22 @@ function isNearLimit(resp) {
 }
 
 /**
- * Creates a folder lister for the site.
- * @param {object} opts
- * @param {string} opts.org
- * @param {string} opts.repo
- * @param {string} opts.token IMS token from the DA SDK
- * @param {boolean} opts.hlx6 list from the source bus instead of admin.da.live
+ * Creates a fetch for source bus requests, paced and retried like the
+ * listings of `createLister`.
+ * @param {object} [opts]
  * @param {Function} [opts.fetchFn]
- * @param {number} [opts.concurrency] max parallel source bus requests
+ * @param {number} [opts.concurrency] max parallel requests
  * @param {Function} [opts.sleep] delay function used for pacing and retries
  * @param {Function} [opts.now] clock used for pacing
  * @param {Function} [opts.onPause] called when the source bus rate limit
- *   pauses all listings
- * @returns {(path: string) => Promise<{ok: boolean, items: object[],
- *   failed?: boolean, status?: number}>} lists a site-relative folder path
- *   ('' for the root, '/fragments', ...). A source bus folder that couldn't be
- *   listed (anything but a 404) comes back `failed`, with the HTTP status of
- *   its last answer (0 without one).
+ *   pauses all requests
+ * @returns {(url: string, init?: object) => Promise<Response|null>} null after
+ *   a network error on every try, or once the rate limit paused requests twice
  */
-export function createLister({
-  org, repo, token, hlx6, fetchFn = fetch, concurrency = HLX6_CONCURRENCY,
-  sleep = defaultSleep, now = Date.now, onPause = () => {},
-}) {
-  const headers = { Authorization: `Bearer ${token}` };
+export function createPacedFetch({
+  fetchFn = fetch, concurrency = HLX6_CONCURRENCY, sleep = defaultSleep,
+  now = Date.now, onPause = () => {},
+} = {}) {
   const limit = createLimiter(concurrency);
   let nextStart = 0;
   let pausedUntil = 0;
@@ -174,7 +167,7 @@ export function createLister({
     nextStart = Math.max(nextStart, pausedUntil);
   };
 
-  const fetchSource = (url) => limit(async () => {
+  return (url, init) => limit(async () => {
     let retries = 0;
     while (!gaveUp) {
       // eslint-disable-next-line no-await-in-loop
@@ -183,7 +176,7 @@ export function createLister({
       let resp = null;
       try {
         // eslint-disable-next-line no-await-in-loop
-        resp = await fetchFn(url, { headers });
+        resp = await fetchFn(url, init);
       } catch {
         // a network error, retried like a 503
       }
@@ -201,11 +194,40 @@ export function createLister({
     }
     return null;
   });
+}
+
+/**
+ * Creates a folder lister for the site.
+ * @param {object} opts
+ * @param {string} opts.org
+ * @param {string} opts.repo
+ * @param {string} opts.token IMS token from the DA SDK
+ * @param {boolean} opts.hlx6 list from the source bus instead of admin.da.live
+ * @param {Function} [opts.fetchFn]
+ * @param {number} [opts.concurrency] max parallel source bus requests
+ * @param {Function} [opts.sleep] delay function used for pacing and retries
+ * @param {Function} [opts.now] clock used for pacing
+ * @param {Function} [opts.onPause] called when the source bus rate limit
+ *   pauses all listings
+ * @returns {(path: string) => Promise<{ok: boolean, items: object[],
+ *   failed?: boolean, status?: number}>} lists a site-relative folder path
+ *   ('' for the root, '/fragments', ...). A source bus folder that couldn't be
+ *   listed (anything but a 404) comes back `failed`, with the HTTP status of
+ *   its last answer (0 without one).
+ */
+export function createLister({
+  org, repo, token, hlx6, fetchFn = fetch, concurrency = HLX6_CONCURRENCY,
+  sleep = defaultSleep, now = Date.now, onPause = () => {},
+}) {
+  const headers = { Authorization: `Bearer ${token}` };
+  const fetchSource = createPacedFetch({
+    fetchFn, concurrency, sleep, now, onPause,
+  });
 
   return async (path) => {
     const folderPath = (path || '').replace(/\/$/, '');
     const resp = hlx6
-      ? await fetchSource(aemApiUrl(org, repo, `source${folderPath}/`))
+      ? await fetchSource(aemApiUrl(org, repo, `source${folderPath}/`), { headers })
       : await fetchFn(`${DA_ADMIN}/list/${org}/${repo}${folderPath}`, { headers });
     const body = resp?.ok ? await resp.json().catch(() => undefined) : undefined;
     if (body === undefined) {

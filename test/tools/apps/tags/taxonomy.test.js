@@ -25,6 +25,7 @@ import {
   parseDaSourceUrl,
   resolveTaxonomyLocation,
   invalidLocationMessage,
+  taxonomyAdminUrl,
   INVALID_TAXONOMY_LOCATION,
   INVALID_SITE,
 } from '../../../../tools/apps/tags/taxonomy.js';
@@ -379,6 +380,13 @@ describe('parseDaSourceUrl', () => {
     );
   });
 
+  it('splits a Helix 6 source bus URL into org, repo and path', () => {
+    assert.deepEqual(
+      parseDaSourceUrl('https://api.aem.live/org/sites/site/source/shared/taxonomy.json'),
+      { org: 'org', repo: 'site', path: '/shared/taxonomy.json' },
+    );
+  });
+
   it('returns null for URLs that are not DA source URLs, or not URLs', () => {
     assert.equal(parseDaSourceUrl('https://example.com/taxonomy.json'), null);
     assert.equal(parseDaSourceUrl('https://example.invalid/source/org/site/taxonomy.json'), null);
@@ -422,6 +430,10 @@ describe('resolveTaxonomyLocation', () => {
       'https:admin.da.live/source/org/site/taxonomy.json',
       'https://admin.da.live/source/%2e%2e/other/taxonomy.json',
       'https://admin.da.live/source/org/site/shared%2ftaxonomy.json',
+      'http://api.aem.live/org/sites/site/source/taxonomy.json',
+      'https://api.aem.live/org/site/source/taxonomy.json',
+      'https://api.aem.live/org/sites/site/preview/taxonomy.json',
+      'https://api.aem.live/org/sites/site/source/',
     ];
     invalid.forEach((input) => assert.equal(resolveTaxonomyLocation('org', 'site', input), null));
   });
@@ -430,6 +442,22 @@ describe('resolveTaxonomyLocation', () => {
     const url = 'https://admin.da.live/source/a/b/../../other/shared/taxonomy.json';
     assert.deepEqual(resolveTaxonomyLocation('org', 'site', url), {
       org: 'other', repo: 'shared', path: '/taxonomy.json', sourceUrl: 'https://admin.da.live/source/other/shared/taxonomy.json',
+    });
+  });
+
+  it('uses the source bus for the default and bare paths on a Helix 6 site', () => {
+    assert.deepEqual(resolveTaxonomyLocation('org', 'site', '', true), {
+      org: 'org', repo: 'site', path: '/taxonomy.json', sourceUrl: 'https://api.aem.live/org/sites/site/source/taxonomy.json',
+    });
+    assert.deepEqual(resolveTaxonomyLocation('org', 'site', 'docs/taxonomy.json', true), {
+      org: 'org', repo: 'site', path: '/docs/taxonomy.json', sourceUrl: 'https://api.aem.live/org/sites/site/source/docs/taxonomy.json',
+    });
+  });
+
+  it('targets the site named in a source bus URL', () => {
+    const url = 'https://api.aem.live/other/sites/shared/source/taxonomy.json';
+    assert.deepEqual(resolveTaxonomyLocation('org', 'site', url), {
+      org: 'other', repo: 'shared', path: '/taxonomy.json', sourceUrl: url,
     });
   });
 
@@ -494,5 +522,33 @@ describe('saveTaxonomySheet', () => {
     };
     const url = 'https://admin.da.live/source/a/b/../../other/shared/taxonomy.json#x';
     assert.deepEqual(await saveTaxonomySheet(daFetch, url, sheet), { success: true, status: 201 });
+  });
+
+  it('saves to the source bus as plain JSON', async () => {
+    const sheet = { data: [{ Namespace: 'Topics' }] };
+    const daFetch = async (target, opts) => {
+      assert.equal(target, 'https://api.aem.live/org/sites/site/source/taxonomy.json');
+      assert.equal(opts.method, 'PUT');
+      assert.equal(opts.redirect, 'error');
+      assert.equal(opts.headers['Content-Type'], 'application/json');
+      assert.equal(opts.body, JSON.stringify(sheet));
+      return new Response(null, { status: 201 });
+    };
+    const url = 'https://api.aem.live/org/sites/site/source/taxonomy.json';
+    assert.deepEqual(await saveTaxonomySheet(daFetch, url, sheet), { success: true, status: 201 });
+  });
+});
+
+describe('taxonomyAdminUrl', () => {
+  it('previews and publishes a DA source on admin.hlx.page', () => {
+    const location = resolveTaxonomyLocation('org', 'site', 'docs/taxonomy.json');
+    assert.equal(taxonomyAdminUrl('preview', location), 'https://admin.hlx.page/preview/org/site/main/docs/taxonomy.json');
+    assert.equal(taxonomyAdminUrl('live', location), 'https://admin.hlx.page/live/org/site/main/docs/taxonomy.json');
+  });
+
+  it('previews and publishes a source bus taxonomy on api.aem.live', () => {
+    const location = resolveTaxonomyLocation('org', 'site', 'docs/taxonomy.json', true);
+    assert.equal(taxonomyAdminUrl('preview', location), 'https://api.aem.live/org/sites/site/preview/docs/taxonomy.json');
+    assert.equal(taxonomyAdminUrl('live', location), 'https://api.aem.live/org/sites/site/live/docs/taxonomy.json');
   });
 });

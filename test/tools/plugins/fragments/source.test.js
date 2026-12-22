@@ -16,7 +16,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  isHlx6, createLister, crawlHtml, discoverFragmentRoots, incompleteListMessage,
+  isHlx6, createLister, createPacedFetch, crawlHtml, discoverFragmentRoots, incompleteListMessage,
 } from '../../../../tools/plugins/fragments/source.js';
 
 function fakeResponse({ status = 200, headers = {}, body = [] } = {}) {
@@ -37,6 +37,32 @@ function fakeFetch(routes) {
   };
   fn.calls = calls;
   return fn;
+}
+
+// Virtual timers: run() fires the earliest sleep once nothing else is pending.
+function fakeClock() {
+  let time = 0;
+  const timers = [];
+  return {
+    now: () => time,
+    sleep: (ms) => new Promise((resolve) => { timers.push({ at: time + ms, resolve }); }),
+    async run(promise) {
+      let done = false;
+      promise.then(() => { done = true; }, () => { done = true; });
+      while (!done) {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => { setImmediate(resolve); });
+        if (!done) {
+          if (!timers.length) throw new Error('stuck: nothing pending');
+          timers.sort((a, b) => a.at - b.at);
+          const timer = timers.shift();
+          time = Math.max(time, timer.at);
+          timer.resolve();
+        }
+      }
+      return promise;
+    },
+  };
 }
 
 const API = 'https://api.aem.live/acme/sites/web/source';
@@ -117,32 +143,6 @@ describe('createLister (hlx6)', () => {
 });
 
 describe('createLister (hlx6 rate limit)', () => {
-  // Virtual timers: run() fires the earliest sleep once nothing else is pending.
-  function fakeClock() {
-    let time = 0;
-    const timers = [];
-    return {
-      now: () => time,
-      sleep: (ms) => new Promise((resolve) => { timers.push({ at: time + ms, resolve }); }),
-      async run(promise) {
-        let done = false;
-        promise.then(() => { done = true; }, () => { done = true; });
-        while (!done) {
-          // eslint-disable-next-line no-await-in-loop
-          await new Promise((resolve) => { setImmediate(resolve); });
-          if (!done) {
-            if (!timers.length) throw new Error('stuck: nothing pending');
-            timers.sort((a, b) => a.at - b.at);
-            const timer = timers.shift();
-            time = Math.max(time, timer.at);
-            timer.resolve();
-          }
-        }
-        return promise;
-      },
-    };
-  }
-
   it('keeps at most `concurrency` requests in flight', async () => {
     const clock = fakeClock();
     let inFlight = 0;
@@ -514,6 +514,54 @@ describe('createLister (hlx6 rate limit)', () => {
     assert.deepEqual(await list('/fragments'), {
       ok: false, items: [], failed: true, status: 200,
     });
+  });
+});
+
+describe('createPacedFetch', () => {
+  it('spaces requests at least 334 ms apart and passes the request options on', async () => {
+    const clock = fakeClock();
+    const starts = [];
+    const fetchFn = async (url, opts) => {
+      starts.push(clock.now());
+      assert.equal(opts.headers.Accept, 'text/html');
+      return fakeResponse();
+    };
+    const pacedFetch = createPacedFetch({ fetchFn, ...clock });
+
+    await clock.run(Promise.all(Array.from({ length: 4 }, (_, i) => pacedFetch(`${API}/p${i}.html`, { headers: { Accept: 'text/html' } }))));
+
+    const gaps = starts.slice(1).map((t, i) => t - starts[i]);
+    assert.ok(gaps.every((gap) => gap >= 1000 / 3), `gaps ${gaps}`);
+  });
+
+  it('pauses for retry-after on a 429 and returns the later response', async () => {
+    const clock = fakeClock();
+    const starts = [];
+    const fetchFn = async () => {
+      starts.push(clock.now());
+      return fakeResponse({ status: starts.length < 2 ? 429 : 200, headers: { 'retry-after': '5' } });
+    };
+    let pauses = 0;
+    const pacedFetch = createPacedFetch({ fetchFn, ...clock, onPause: () => { pauses += 1; } });
+
+    const resp = await clock.run(pacedFetch(`${API}/page.html`));
+
+    assert.equal(resp.status, 200);
+    assert.deepEqual(starts, [0, 5000]);
+    assert.equal(pauses, 1);
+  });
+
+  it('returns null after a network error on every try', async () => {
+    const clock = fakeClock();
+    const starts = [];
+    const fetchFn = async () => {
+      starts.push(clock.now());
+      throw new TypeError('Failed to fetch');
+    };
+    const pacedFetch = createPacedFetch({ fetchFn, ...clock });
+
+    assert.equal(await clock.run(pacedFetch(`${API}/page.html`)), null);
+    assert.deepEqual(starts, [0, 1000, 3000, 7000]);
   });
 });
 

@@ -34,7 +34,10 @@ configure where its taxonomy sheet lives.
 ## Taxonomy location
 
 By default the plugin fetches `taxonomy.json` from the current site's DA
-source root (`/source/{org}/{repo}/taxonomy.json`). A site can point it
+source root (`/source/{org}/{repo}/taxonomy.json`). On a Helix 6 site (the
+admin ping sends `x-api-upgrade-available`) it reads the site's source bus
+instead (`https://api.aem.live/{org}/sites/{repo}/source/taxonomy.json`),
+and a site-relative path does the same. A site can point it
 elsewhere with a `taxonomy` query param on the plugin URL, set in the
 `path` column of the DA config library row (see **Registration** below):
 
@@ -42,10 +45,13 @@ elsewhere with a `taxonomy` query param on the plugin URL, set in the
   `/tools/plugins/tags/tags.html?taxonomy=/config/taxonomy.json`
 - A full DA source URL, to share one taxonomy sheet across multiple
   sites/orgs, e.g.
-  `/tools/plugins/tags/tags.html?taxonomy=https://admin.da.live/source/{org}/{repo}/taxonomy.json`
+  `/tools/plugins/tags/tags.html?taxonomy=https://admin.da.live/source/{org}/{repo}/taxonomy.json`,
+  or for a Helix 6 site
+  `/tools/plugins/tags/tags.html?taxonomy=https://api.aem.live/{org}/sites/{repo}/source/taxonomy.json`
 
-The override must be a site-relative path or an HTTPS `admin.da.live` source
-URL. The picker reports invalid overrides without fetching a sheet.
+The override must be a site-relative path or an HTTPS source URL on
+`admin.da.live` or `api.aem.live`. The picker reports invalid overrides
+without fetching a sheet.
 
 ## Registration
 
