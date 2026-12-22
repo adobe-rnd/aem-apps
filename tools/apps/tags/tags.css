@@ -214,15 +214,14 @@ sl-button.pw-quiet-danger::part(base):hover:not(:disabled) {
 }
 
 .sheet-link {
-  color: var(--pw-accent);
-  font-size: 13px;
-  font-weight: 600;
+  flex: none;
+  text-decoration: none;
   white-space: nowrap;
 }
 
 .sheet-link.is-disabled {
-  color: var(--s2-gray-500);
-  cursor: not-allowed;
+  opacity: 0.4;
+  pointer-events: none;
 }
 
 .sheet-link-info {
