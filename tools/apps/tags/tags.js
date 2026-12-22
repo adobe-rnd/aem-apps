@@ -40,6 +40,7 @@ import { icon } from './icons.js';
 const NX = 'https://da.live/nx2';
 let nexter = null;
 let sl = null;
+let buttons = null;
 let styles = null;
 try {
   const [{ default: getStyle }, { loadStyle, getColorScheme }] = await Promise.all([
@@ -52,9 +53,10 @@ try {
     loadStyle(`${NX}/public/sl/styles.css`),
   ]);
   await import(`${NX}/public/sl/components.js`);
-  [nexter, sl, styles] = await Promise.all([
+  [nexter, sl, buttons, styles] = await Promise.all([
     getStyle(`${NX}/styles/styles.css`),
     getStyle(`${NX}/public/sl/styles.css`),
+    getStyle(`${NX}/styles/buttons.css`),
     getStyle(import.meta.url),
   ]);
 } catch (e) {
@@ -139,7 +141,7 @@ class TaggerApp extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
-    this.shadowRoot.adoptedStyleSheets = [nexter, sl, styles].filter(Boolean);
+    this.shadowRoot.adoptedStyleSheets = [nexter, sl, buttons, styles].filter(Boolean);
 
     this._state = 'idle';
     this._orgValue = '';
@@ -700,11 +702,14 @@ class TaggerApp extends LitElement {
   renderSheetLink() {
     const url = this.sheetUrl();
     if (!url || !this._sheetExists) return nothing;
+    const content = html`
+      ${icon('S2_Icon_OpenIn_20_N')}
+      <span>Open sheet</span>`;
     const link = this._dirty
-      ? html`<span class="sheet-link is-disabled" aria-disabled="true"
-          aria-describedby="sheet-link-tip">Open sheet</span>`
-      : html`<a class="sheet-link" href=${url} target="_blank" rel="noopener"
-          aria-describedby="sheet-link-tip">Open sheet</a>`;
+      ? html`<span class="nx-action-btn nx-btn-sm sheet-link is-disabled" aria-disabled="true"
+          aria-describedby="sheet-link-tip">${content}</span>`
+      : html`<a class="nx-action-btn nx-btn-sm sheet-link" href=${url} target="_blank" rel="noopener"
+          aria-describedby="sheet-link-tip">${content}</a>`;
     const tip = this._dirty
       ? 'Save before editing the sheet.'
       : 'Edit extra columns in the sheet. Reload this app before saving again.';
