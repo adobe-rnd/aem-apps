@@ -17,6 +17,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { mapPages } from '../../../../tools/apps/findreplace-pro/findreplace-pro-utils.js';
 
 const source = readFileSync(new URL('../../../../tools/apps/findreplace-pro/findreplace-pro.js', import.meta.url), 'utf8');
 const operationsSource = source.slice(
@@ -41,6 +42,7 @@ async function runOperation(operation, paths, ref = 'feature', respond = () => (
     validateOrgSite: () => true,
     parseOrgSite: () => ({ org: 'example', site: 'website' }),
     confirm: () => true,
+    mapPages,
     updateProgress: () => {},
     showMessage: (text, type) => messages.push({ text, type }),
     setTimeout: (callback) => callback(),

@@ -162,6 +162,7 @@ preview and publish on the wrong backend.
 - The API host allows 10 requests per second per site. The app sends at the
   site's pace (a scan reads about 4 files a second), waits while the site is
   limited and sends the call again. Large sites take longer to scan than sites on DA.
+  Replace, revert and unpublish work on 10 files at a time.
 - The folder autocomplete lists the site's folders at the same pace. If it has
   not finished after 2 minutes (30 seconds on DA), it stops and suggests no
   folders; any path can still be typed.

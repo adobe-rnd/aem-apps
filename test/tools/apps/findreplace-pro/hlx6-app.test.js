@@ -22,7 +22,7 @@ import vm from 'node:vm';
 import fakeApiClock from '../../../fixtures/api-clock.js';
 import { apiClock, isRateLimited, SITE_BUSY } from '../../../../tools/shared/hlx6.js';
 import {
-  createHTMLSearchRegex, createSearchRegex, getMatchContext,
+  createHTMLSearchRegex, createSearchRegex, getMatchContext, mapPages,
 } from '../../../../tools/apps/findreplace-pro/findreplace-pro-utils.js';
 import { createHlx6Client, toBulkPath } from '../../../../tools/apps/findreplace-pro/findreplace-pro-hlx6.js';
 
@@ -570,6 +570,7 @@ describe('preview and publish', () => {
         fetch: legacyFetch,
         isRateLimited,
         toBulkPath,
+        mapPages,
         SITE_BUSY,
         console: silent,
       },
@@ -804,6 +805,7 @@ describe('200 pages on a site that is rate-limited for a minute on the way', () 
         validateOrgSite: () => true,
         parseOrgSite: () => ({ org: 'org', site: 'site', hlx6 }),
         createHTMLSearchRegex,
+        mapPages,
         confirm: () => true,
         updateProgress() {},
         showMessage: (text) => messages.push(text),

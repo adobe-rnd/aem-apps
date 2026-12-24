@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import {
-  createSearchRegex, createHTMLSearchRegex, getMatchContext,
+  createSearchRegex, createHTMLSearchRegex, getMatchContext, mapPages,
 } from '../../../../tools/apps/findreplace-pro/findreplace-pro-utils.js';
 
 const moduleUrl = new URL('../../../../tools/apps/findreplace-pro/findreplace-pro.js', import.meta.url);
@@ -141,6 +141,7 @@ it('reports separate success, skipped-backup, and failure counts for bulk revert
         fileCache: new Map(),
       },
       confirm: () => true,
+      mapPages,
       updateProgress() {},
       showMessage: (...args) => messages.push(args),
       revertToPreFindReplaceVersion: async (path) => outcomes[path.split('/').pop()],
@@ -187,6 +188,7 @@ it('reports separate success, skipped-backup, and failure counts for bulk revert
           return scenario !== 'save failure';
         },
         createHTMLSearchRegex,
+        mapPages,
         updateProgress() {},
         showMessage: (...args) => messages.push(args),
       },
@@ -320,4 +322,23 @@ it('keeps JSON scanning read-only and handles zero-width regex matches', async (
     );
     assert.equal(elements['files-scanned'].textContent, includeSubfolders ? 2 : 1);
   });
+});
+
+it('works on 10 pages at a time on Helix 6, on all at once on DA, and keeps their order', async () => {
+  const pages = Array.from({ length: 25 }, (_, i) => `/page-${i}`);
+  const run = async (hlx6) => {
+    let active = 0;
+    let most = 0;
+    const results = await mapPages(pages, hlx6, async (page, index) => {
+      active += 1;
+      most = Math.max(most, active);
+      await new Promise((resolve) => { setTimeout(resolve, index % 3); });
+      active -= 1;
+      return [page, index];
+    });
+    assert.deepEqual(results, pages.map((page, index) => [page, index]));
+    return most;
+  };
+  assert.equal(await run({}), 10);
+  assert.equal(await run(), 25);
 });
