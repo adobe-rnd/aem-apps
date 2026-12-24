@@ -110,3 +110,54 @@ it('finishes text and HTML searches with zero-width and mixed regex matches', ()
     });
   });
 });
+
+// Searches and replaces as the app does, with every match selected except those in `skipped`.
+function replace(content, search, replacement, { type = 'contains', skipped = [] } = {}) {
+  const { searchInContent, replaceSelectedMatches } = loadContent({ 'search-type': { value: type } });
+  const { matches } = searchInContent(content, search);
+  matches.forEach((match, index) => { match.selected = !skipped.includes(index); });
+  return replaceSelectedMatches(content, matches, search, replacement);
+}
+
+it('replaces the selected matches and leaves the rest of the page as it is', () => {
+  // White space between inline tags and text shows on the page
+  assert.equal(replace('<p>Old H<sub>2</sub>O</p>', 'Old', 'New'), '<p>New H<sub>2</sub>O</p>');
+  assert.equal(replace('<p><strong>Old</strong><em>er</em></p>', 'Old', 'New'), '<p><strong>New</strong><em>er</em></p>');
+  assert.equal(replace('<p>\u00a0Old\u00a0</p>', 'Old', 'New'), '<p>\u00a0New\u00a0</p>');
+  // So does the indentation of code
+  assert.equal(
+    replace('<pre><code>if (Old) {\n    run(Old);\n}</code></pre>', 'Old', 'New', { skipped: [0] }),
+    '<pre><code>if (Old) {\n    run(New);\n}</code></pre>',
+  );
+  assert.equal(replace('\n  <p title="a > b">\n\n    Old\n  </p>\n', 'Old', 'New'), '\n  <p title="a > b">\n\n    New\n  </p>\n');
+});
+
+it('replaces a regex match that includes white space or has no length', () => {
+  const type = 'regex';
+  assert.equal(replace('<p>a  b</p>', '\\sb', '-', { type }), '<p>a -</p>');
+  assert.equal(replace('<p>a  b</p>', 'a\\s', '-', { type }), '<p>- b</p>');
+  assert.equal(replace('<h1><b>x</b>\n  <i>y</i></h1>', '</b>\\s+<i>', '</b><i>', { type }), '<h1><b>x</b><i>y</i></h1>');
+  assert.equal(replace('<h1>ab</h1>', '(?=b)', '-', { type }), '<h1>a-b</h1>');
+  assert.equal(replace('<h1>ab</h1>', '(?<first>a)(b)', '$2$1', { type }), '<h1>ba</h1>');
+  // Only the match list has white space between this tag and its text
+  assert.equal(replace('<h1>ab</h1>', '\\s+', ' ', { type }), '<h1>ab</h1>');
+});
+
+it('takes regex groups from the page, not from the match list', () => {
+  const type = 'regex';
+  assert.equal(
+    replace('<p>x<strong>y</strong>z</p>', '<strong>([^<]*)</strong>', '<em>$1</em>', { type }),
+    '<p>x<em>y</em>z</p>',
+  );
+  assert.equal(
+    replace('<code>a {\n    b\n}</code>', '<code>([^<]*)</code>', '<code>$1;</code>', { type }),
+    '<code>a {\n    b\n};</code>',
+  );
+  // Only the match list has the white space this needs
+  assert.equal(replace('<h1>ab</h1>', '<h1>\\s+(a)', '<h1>$1-', { type }), '<h1>a-b</h1>');
+});
+
+it('replaces on a page with thousands of paragraphs', () => {
+  const page = '<p>Some text here</p>'.repeat(12000);
+  assert.equal(replace(`${page}<p>Old</p>`, 'Old', 'New'), `${page}<p>New</p>`);
+});
