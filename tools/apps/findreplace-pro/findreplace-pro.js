@@ -26,6 +26,7 @@ import { getColorScheme } from 'https://da.live/nx2/scripts/nx.js';
 import { isRateLimited, pingBackend, SITE_BUSY } from '../../shared/hlx6.js';
 import {
   isPageEmpty, getMatchContext, createSearchRegex, createHTMLSearchRegex, formatHTML,
+  mapPages,
 } from './findreplace-pro-utils.js';
 import { createHlx6Client, toBulkPath } from './findreplace-pro-hlx6.js';
 
@@ -663,7 +664,7 @@ async function bulkRevertLastReplacement() {
   try {
     updateProgress(0, 'Finding pre-replacement versions...');
 
-    const revertPromises = selectedResults.map(async (result, index) => {
+    const results = await mapPages(selectedResults, app.orgSiteCache?.hlx6, async (result, index) => {
       const filePath = result.file.path;
       const fileName = filePath.split('/').pop();
       updateProgress(((index + 1) / selectedResults.length) * 100, `Reverting ${fileName}...`);
@@ -675,7 +676,6 @@ async function bulkRevertLastReplacement() {
       return { ...outcome, path: filePath };
     });
 
-    const results = await Promise.all(revertPromises);
     const successCount = results.filter((r) => r.success).length;
     const skippedFiles = results.filter((r) => r.skipped).map((r) => r.path);
     const failedFiles = results.filter((r) => !r.success && !r.skipped).map((r) => r.path);
@@ -1902,7 +1902,7 @@ async function executeReplace() {
     let successCount = 0;
     let versionCount = 0;
 
-    const replacePromises = selected.map(async (result, index) => {
+    const results = await mapPages(selected, app.orgSiteCache?.hlx6, async (result, index) => {
       const fileName = result.file.path.split('/').pop();
 
       // Step 1: Create version before making changes (REQUIRED)
@@ -1939,7 +1939,6 @@ async function executeReplace() {
       return { success, versionCreated: true, skipped: false };
     });
 
-    const results = await Promise.all(replacePromises);
     successCount = results.filter((r) => r.success).length;
     versionCount = results.filter((r) => r.versionCreated).length;
     const skippedCount = results.filter((r) => r.skipped).length;
@@ -2092,7 +2091,7 @@ async function handleBulkUnpublish(paths, org, site, token, hlx6) {
   // Use 'main' for unpublish operations
   const branch = 'main';
 
-  const unpublishPromises = paths.map(async (path, index) => {
+  const results = await mapPages(paths, hlx6, async (path, index) => {
     const url = `${API.LIVE}/${org}/${site}/${branch}${path}`;
     try {
       const response = hlx6 ? await hlx6.unpublish(path) : await fetch(url, {
@@ -2111,7 +2110,6 @@ async function handleBulkUnpublish(paths, org, site, token, hlx6) {
     }
   });
 
-  const results = await Promise.all(unpublishPromises);
   const successful = results.filter((r) => r.success).length;
 
   updateProgress(100, 'Unpublish completed!');

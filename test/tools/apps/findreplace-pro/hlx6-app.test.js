@@ -19,11 +19,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { isRateLimited, SITE_BUSY } from '../../../../tools/shared/hlx6.js';
+import fakeApiClock from '../../../fixtures/api-clock.js';
+import { apiClock, isRateLimited, SITE_BUSY } from '../../../../tools/shared/hlx6.js';
 import {
-  createSearchRegex, getMatchContext,
+  createHTMLSearchRegex, createSearchRegex, getMatchContext, mapPages,
 } from '../../../../tools/apps/findreplace-pro/findreplace-pro-utils.js';
-import { toBulkPath } from '../../../../tools/apps/findreplace-pro/findreplace-pro-hlx6.js';
+import { createHlx6Client, toBulkPath } from '../../../../tools/apps/findreplace-pro/findreplace-pro-hlx6.js';
 
 const source = readFileSync(new URL('../../../../tools/apps/findreplace-pro/findreplace-pro.js', import.meta.url), 'utf8');
 
@@ -569,6 +570,7 @@ describe('preview and publish', () => {
         fetch: legacyFetch,
         isRateLimited,
         toBulkPath,
+        mapPages,
         SITE_BUSY,
         console: silent,
       },
@@ -750,5 +752,86 @@ describe('preview and publish', () => {
     const { client } = fakeClient({ unpublish: (path) => (path.endsWith('first') ? rateLimited() : ok(null, { status: 204 })) });
     const { messages } = await run('unpublish', two, client);
     assert.deepEqual(messages.at(-1), { text: 'Unpublished 1/2 files', type: 'warning' });
+  });
+});
+
+// The calls for 200 pages take 80 s (unpublish) or more, and a call waits at most 2
+// minutes for a rate-limited site.
+describe('200 pages on a site that is rate-limited for a minute on the way', () => {
+  // Runs one of the app's operations on a site that answers 429 for 60 s, 70 s into the run.
+  async function run(test, operation) {
+    fakeApiClock(test);
+    const limited = apiClock.now() + 70000;
+    let refused = 0;
+    const hlx6 = createHlx6Client({
+      org: 'org',
+      site: 'site',
+      fetchFn: async (url, { method = 'GET' } = {}) => {
+        await apiClock.sleep(500);
+        if (apiClock.now() >= limited && apiClock.now() < limited + 60000) {
+          refused += 1;
+          return ok(null, { status: 429, headers: { 'retry-after': '60' } });
+        }
+        if (method !== 'GET') return ok(null, { status: 201 });
+        if (!url.endsWith('/.versions')) return ok('<main>Old</main>');
+        return Response.json([{ version: '01A', 'version-comment': 'Backup', 'version-date': '2026-12-01T10:00:00.000Z' }]);
+      },
+    });
+    const messages = [];
+    const elements = {
+      'search-term': { value: 'Old' },
+      'replace-term': { value: 'New' },
+      'html-mode': { checked: true },
+      'bulk-operation-type': { value: 'unpublish' },
+    };
+    const operations = loadFunctions(
+      'async function createVersion(',
+      'async function copySelectedUrlsFromBulk(',
+      ['executeReplace', 'bulkRevertLastReplacement', 'bulkOperation'],
+      {
+        app: {
+          context: {},
+          fileCache: new Map(),
+          orgSiteCache: { hlx6 },
+          results: Array.from({ length: 200 }, (_, i) => ({
+            file: { path: `/org/site/page-${i}.html` },
+            selected: true,
+            matches: [{ selected: true }],
+            originalContent: '<main>Old</main>',
+          })),
+        },
+        API: {},
+        document: { getElementById: (id) => elements[id] },
+        validateOrgSite: () => true,
+        parseOrgSite: () => ({ org: 'org', site: 'site', hlx6 }),
+        createHTMLSearchRegex,
+        mapPages,
+        confirm: () => true,
+        updateProgress() {},
+        showMessage: (text) => messages.push(text),
+        setTimeout: (callback) => callback(),
+        fetch: legacyFetch,
+        console: silent,
+      },
+    );
+    await operations[operation]();
+    assert.ok(refused > 0);
+    return messages;
+  }
+
+  it('replaces on every page', async (test) => {
+    assert.deepEqual(await run(test, 'executeReplace'), [
+      'Updated 200/200 files successfully! Created 200 backup versions.',
+    ]);
+  });
+
+  it('reverts every page', async (test) => {
+    assert.deepEqual(await run(test, 'bulkRevertLastReplacement'), [
+      'Successfully reverted 200 files to most recent versions',
+    ]);
+  });
+
+  it('unpublishes every page', async (test) => {
+    assert.deepEqual(await run(test, 'bulkOperation'), ['Unpublished 200/200 files']);
   });
 });

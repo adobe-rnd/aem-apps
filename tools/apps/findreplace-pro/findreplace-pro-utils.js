@@ -95,3 +95,20 @@ export function formatHTML(html) {
   });
   return formattedLines.join('\n');
 }
+
+// Promise.all(pages.map(callback)), on Helix 6 with 10 pages at a time. A call there gives up
+// when a rate-limit pause would end more than 2 minutes after the call was made (see
+// shared/hlx6.js), so the calls for the last pages can't all be made at the start.
+export async function mapPages(pages, hlx6, callback) {
+  const results = [];
+  const queue = [...pages.entries()];
+  const workers = Array.from({ length: hlx6 ? 10 : queue.length }, async () => {
+    while (queue.length) {
+      const [index, page] = queue.shift();
+      // eslint-disable-next-line no-await-in-loop
+      results[index] = await callback(page, index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
