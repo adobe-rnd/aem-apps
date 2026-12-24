@@ -31,14 +31,19 @@ export default function fakeApiClock(test) {
   apiClock.preflighted = new Set();
   apiClock.now = () => now;
   apiClock.random = () => 0;
-  // Sleeps that overlap end together: each moves the time to its own end. Each
-  // lasts one turn of the event loop, so an answer that is already due comes first.
-  apiClock.sleep = async (ms) => {
-    const until = now + ms;
+  // Sleeps end one after the other, in the order of their ends, as timers do. Each
+  // lasts at least one turn of the event loop, so an answer that is already due comes first.
+  const pending = [];
+  apiClock.sleep = (ms) => new Promise((resolve) => {
     sleeps.push(ms);
-    await new Promise((resolve) => { setImmediate(resolve); });
-    now = Math.max(now, until);
-  };
+    pending.push({ until: now + ms, resolve });
+    setImmediate(() => {
+      pending.sort((a, b) => a.until - b.until);
+      const next = pending.shift();
+      now = Math.max(now, next.until);
+      next.resolve();
+    });
+  });
   test.after(() => Object.assign(apiClock, saved));
   return { now: () => now, sleeps };
 }
