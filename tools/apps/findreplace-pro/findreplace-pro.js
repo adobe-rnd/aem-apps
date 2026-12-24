@@ -1813,10 +1813,12 @@ function replaceSelectedMatches(content, matches, searchTerm, replaceTerm) {
 
   const lineMatchCounts = {};
 
-  // Use replace function with a callback to selectively replace only chosen matches
-  const updatedFormattedContent = formattedContent.replace(regex, (matchText, ...args) => {
-    // Get the offset (last argument in replace callback)
-    const offset = args[args.length - 2];
+  // Matches are found in the formatted lines, but replaced in the content itself: the white
+  // space the formatting adds and removes can show on the page.
+  const toContent = mapFormattedHTML(formattedContent, content);
+  let updatedContent = '';
+  let end = 0;
+  Array.from(formattedContent.matchAll(regex)).forEach(({ 0: matchText, index: offset }) => {
     const lineNum = formattedContent.substring(0, offset).split('\n').length;
 
     // Track the sequence of this match on its line
@@ -1829,23 +1831,44 @@ function replaceSelectedMatches(content, matches, searchTerm, replaceTerm) {
 
     // Only replace if this match was selected
     if (selectedMatchIdentifiers.has(identifier)) {
+      const start = toContent(offset);
+      const next = toContent(offset + matchText.length);
+      // Skip white space that only the formatted lines have
+      if (matchText && start === next) return;
+
       let finalReplaceTerm = replaceTerm;
 
       if (searchType === 'regex' && replaceTerm.includes('$')) {
         // Handle regex capture groups
         const flags = caseSensitive ? '' : 'i';
         const regexForReplacement = new RegExp(searchTerm, flags);
-        finalReplaceTerm = matchText.replace(regexForReplacement, replaceTerm);
+        // The groups come from the content too, unless the regex needs the formatted white space
+        const contentText = content.slice(start, next);
+        const isMatch = regexForReplacement.exec(contentText)?.[0] === contentText;
+        finalReplaceTerm = (isMatch ? contentText : matchText).replace(regexForReplacement, replaceTerm);
       }
 
-      return finalReplaceTerm;
+      updatedContent += content.slice(end, start) + finalReplaceTerm;
+      end = next;
     }
-    // Don't replace this match, return original
-    return matchText;
   });
 
-  // Match identities use formatted lines, so preserve that representation when writing replacements.
-  return updatedFormattedContent;
+  return updatedContent + content.slice(end);
+}
+
+// Where an offset in formatHTML(html) is in the html, for offsets in rising order. The
+// formatting only adds and removes white space, so the other characters keep their order.
+function mapFormattedHTML(formatted, html) {
+  let from = 0;
+  let to = 0;
+  return (offset) => {
+    for (; from < offset; from += 1) {
+      if (formatted[from].trim()) to = html.indexOf(formatted[from], to) + 1;
+      else if (html[to]?.trim() === '') to += 1;
+    }
+    if (formatted[offset]?.trim()) to = html.indexOf(formatted[offset], to);
+    return to;
+  };
 }
 
 async function executeReplace() {
