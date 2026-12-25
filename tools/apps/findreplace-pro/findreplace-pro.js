@@ -398,6 +398,7 @@ async function fetchContent(path, useCache = true) {
   try {
     const response = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store', // The browser can have an old copy
     });
 
     if (response.ok) {
@@ -407,7 +408,8 @@ async function fetchContent(path, useCache = true) {
       if (useCache) {
         app.fileCache.set(path, content);
       }
-      return { success: true, content };
+      // DA never matches a weak ETag (W/), and a compressed page comes with one
+      return { success: true, content, etag: response.headers.get('etag')?.replace(/^W\//, '') };
     }
     // Non-200 response (404, 500, etc.) - not empty, just inaccessible
     return { success: false, error: `HTTP ${response.status}` };
@@ -514,7 +516,8 @@ async function getVersionContentByUrl(versionUrl) {
   }
 }
 
-async function saveContent(path, content) {
+// Saves only over the version with the `etag`, if there is one. Returns null if the page changed.
+async function saveContent(path, content, etag) {
   const { token } = app;
   const cleanPath = path.startsWith('/') ? path.substring(1) : path;
   const url = `${API.SOURCE}/${cleanPath}`;
@@ -527,12 +530,13 @@ async function saveContent(path, content) {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
+        ...(etag && { 'If-Match': etag }),
       },
       body,
     });
 
     if (!response.ok) console.error('Content save failed:', path, response.status);
-    return response.ok;
+    return response.status === 412 ? null : response.ok;
   } catch (error) {
     console.error('Content save failed:', path, error);
     return false;
@@ -577,7 +581,7 @@ async function revertToPreFindReplaceVersion(filePath, onRestore = () => {}) {
 
     // Restore the previous content
     const success = await saveContent(filePath, previousContent);
-    if (success) onRestore(previousContent);
+    if (success) await onRestore(previousContent);
 
     return { success, skipped: false };
   } catch (error) {
@@ -1032,8 +1036,10 @@ function searchInContent(content, searchTerm, replaceTerm = '') {
 
 // Searches the saved page again, as the next Replace starts from it. The matches come back
 // unselected, as the new text can match too.
-function updateResult(result, content) {
+async function updateResult(result, savedContent) {
   if (result.isJsonFile) return; // Its matches are not from a search in a page
+  // Helix 6 can store a page in another format than it was sent
+  const { content = savedContent } = await fetchContent(result.file.path, false);
   Object.assign(result, { originalContent: content, updatedContent: content, matches: [] });
   try {
     result.matches = searchInContent(content, document.getElementById('search-term').value.trim()).matches;
@@ -1906,6 +1912,12 @@ async function executeReplace() {
       // Step 1: Create version before making changes (REQUIRED)
       updateProgress((index / selected.length) * 50, `Creating backup version for ${fileName}...`);
 
+      // Check the page before the backup, which would create a deleted page again
+      const page = await fetchContent(result.file.path, false);
+      if (page.content !== result.originalContent) {
+        return { success: false, changed: page.success || page.error === 'HTTP 404' };
+      }
+
       const versionResult = await createVersion(result.file.path);
 
       if (!versionResult.success) {
@@ -1934,10 +1946,11 @@ async function executeReplace() {
         // Use granular replacement function for selected matches only
         updatedContent = replaceSelectedMatches(result.originalContent, result.matches, searchTerm, replaceTerm, notFound);
       }
-      const saved = await saveContent(result.file.path, updatedContent);
-      if (saved) updateResult(result, updatedContent);
+      const saved = await saveContent(result.file.path, updatedContent, page.etag);
+      if (saved) await updateResult(result, updatedContent);
       return {
         success: saved && !notFound.size,
+        changed: saved === null,
         notFound: saved && notFound.size,
         versionCreated: true,
         skipped: false,
@@ -1948,10 +1961,19 @@ async function executeReplace() {
     successCount = results.filter((r) => r.success).length;
     versionCount = results.filter((r) => r.versionCreated).length;
     const skippedCount = results.filter((r) => r.skipped).length;
-    const failedCount = results.filter((r) => !r.success && !r.skipped && !r.notFound).length;
+    const failedCount = results.filter((r) => !r.success && !r.skipped && !r.notFound && !r.changed).length;
     const notFoundCounts = results.map((r) => r.notFound).filter(Boolean);
     const notFoundText = notFoundCounts.length
       ? ` Left ${notFoundCounts.length} files incomplete: ${notFoundCounts.reduce((sum, count) => sum + count)} selected matches were not found and not replaced.` : '';
+    const changedFiles = selected.filter((r, index) => results[index].changed);
+    // Unselect them, as Revert and Publish should leave them alone too
+    changedFiles.forEach((r) => {
+      r.selected = false;
+      r.matches.forEach((match) => { match.selected = false; });
+      app.selectedFiles.delete(app.results.indexOf(r));
+    });
+    const changedText = changedFiles.length
+      ? ` Skipped ${changedFiles.length} files that changed since the scan. Scan again to replace in them: ${changedFiles.map((r) => r.file.path.split('/').slice(3).join('/')).join(', ')}.` : '';
 
     // Clear entire cache after replace operations to ensure fresh content on next search
     app.fileCache.clear();
@@ -1960,11 +1982,11 @@ async function executeReplace() {
     updateProgress(100, 'Complete!');
 
     if (skippedCount > 0) {
-      showMessage(`Updated ${successCount}/${selected.length} files. Skipped ${skippedCount} files due to version creation failures. Failed ${failedCount} files while saving changes.${notFoundText} Created ${versionCount} backup versions.`, 'warning');
+      showMessage(`Updated ${successCount}/${selected.length} files. Skipped ${skippedCount} files due to version creation failures. Failed ${failedCount} files while saving changes.${notFoundText} Created ${versionCount} backup versions.${changedText}`, 'warning');
     } else if (failedCount > 0) {
-      showMessage(`Updated ${successCount}/${selected.length} files. Failed ${failedCount} files while saving changes.${notFoundText} Created ${versionCount} backup versions.`, 'warning');
-    } else if (notFoundText) {
-      showMessage(`Updated ${successCount}/${selected.length} files.${notFoundText} Created ${versionCount} backup versions.`, 'warning');
+      showMessage(`Updated ${successCount}/${selected.length} files. Failed ${failedCount} files while saving changes.${notFoundText} Created ${versionCount} backup versions.${changedText}`, 'warning');
+    } else if (notFoundText || changedText) {
+      showMessage(`Updated ${successCount}/${selected.length} files.${notFoundText} Created ${versionCount} backup versions.${changedText}`, 'warning');
     } else if (versionCount === selected.length) {
       showMessage(`Updated ${successCount}/${selected.length} files successfully! Created ${versionCount} backup versions.`, 'success');
     } else {
