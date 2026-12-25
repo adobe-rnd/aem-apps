@@ -24,7 +24,7 @@ import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { crawl } from 'https://da.live/nx/public/utils/tree.js';
 import { getColorScheme } from 'https://da.live/nx2/scripts/nx.js';
 import {
-  hideUrls,
+  hideUrls, fillGroups,
   isPageEmpty, getMatchContext, createSearchRegex, createHTMLSearchRegex, formatHTML,
 } from './findreplace-pro-utils.js';
 
@@ -297,9 +297,13 @@ async function runSiteOperation(operation) {
   if (app.loadingSite || app.activeOperation || !validateOrgSite()) return;
   app.activeOperation = true;
   updateSiteToolbar();
+  // Replace and Revert read and update the matches, so the selection must not change meanwhile
+  const resultsContainer = document.querySelector('.results-container');
+  resultsContainer.inert = [executeReplace, bulkRevertLastReplacement].includes(operation);
   try {
     await operation();
   } finally {
+    resultsContainer.inert = false;
     app.activeOperation = false;
     updateSiteToolbar();
   }
@@ -535,7 +539,7 @@ async function saveContent(path, content) {
   }
 }
 
-async function revertToPreFindReplaceVersion(filePath) {
+async function revertToPreFindReplaceVersion(filePath, onRestore = () => {}) {
   try {
     // Get all versions for this file
     const versions = await getVersionList(filePath);
@@ -573,6 +577,7 @@ async function revertToPreFindReplaceVersion(filePath) {
 
     // Restore the previous content
     const success = await saveContent(filePath, previousContent);
+    if (success) onRestore(previousContent);
 
     return { success, skipped: false };
   } catch (error) {
@@ -608,7 +613,7 @@ async function bulkRevertLastReplacement() {
       const fileName = filePath.split('/').pop();
       updateProgress(((index + 1) / selectedResults.length) * 100, `Reverting ${fileName}...`);
 
-      const outcome = await revertToPreFindReplaceVersion(filePath);
+      const outcome = await revertToPreFindReplaceVersion(filePath, (content) => updateResult(result, content));
       if (outcome.skipped) {
         updateProgress(((index + 1) / selectedResults.length) * 100, `Skipped ${fileName} - backup creation failed`);
       }
@@ -622,6 +627,7 @@ async function bulkRevertLastReplacement() {
 
     // Clear entire cache after revert operations to ensure fresh content on next search
     app.fileCache.clear();
+    displayResults(app.pagination?.filteredResults);
 
     updateProgress(100, 'Revert complete!');
 
@@ -701,6 +707,36 @@ function filterContentByTarget(content, targetType, customSelector) {
     // If DOM parsing fails, return original content
     return content;
   }
+}
+
+// The text of an HTML source, with the place of each character in the page
+function getText(source, start) {
+  const places = [];
+  const text = source.replace(/&[#\w]+;|[\s\S]/g, (part, i) => {
+    const decoded = part.length > 1
+      ? new DOMParser().parseFromString(`<body>${part}`, 'text/html').documentElement.textContent : part;
+    // A character reference has one place, an unknown one stays as text
+    for (let j = 0; j < decoded.length; j += 1) places.push(start + i + (decoded === part ? j : 0));
+    return decoded;
+  });
+  return { text, places: [...places, start + source.length] };
+}
+
+// The texts between the tags of the page that are in the target
+function getTargetTexts(content, targetType, customSelector) {
+  // The parsed page does not know the places, so number the texts to see which ones it has in the
+  // target. White space gets no number, as that could change how the page parses.
+  const parts = content.split(/(<!--[\s\S]*?-->|<[a-z/!](?:=\s*(?:"[^"]*"|'[^']*')|=(?!\s*["'])|[^=>])*>)/i);
+  const numberedContent = parts
+    .map((part, i) => (i % 2 || !/[^\t\n\f\r ]/.test(part) ? part : `\uFDD0${i};${part}`))
+    .join('');
+  const targetContent = filterContentByTarget(numberedContent, targetType, customSelector);
+  const inTarget = new Set(targetContent.match(/\uFDD0\d+;/g));
+  let end = 0;
+  return parts.flatMap((part, i) => {
+    end += part.length;
+    return inTarget.has(`\uFDD0${i};`) ? getText(part, end - part.length) : [];
+  });
 }
 
 function replaceTextInElement(element, regex, replaceTerm) {
@@ -881,18 +917,13 @@ function searchInContent(content, searchTerm, replaceTerm = '') {
 
   if (!searchTerm) return { matches: [], updatedContent: content };
 
-  // Format HTML content for better line-by-line parsing
-  const formattedContent = formatHTML(content);
-  let contentForSearch = formattedContent;
-
-  // Filter content based on target type
-  if (targetType !== 'all') {
-    contentForSearch = filterContentByTarget(formattedContent, targetType, customSelector);
-  }
+  // Format HTML content for better line-by-line parsing, or take only the texts in the target
+  const targetTexts = targetType === 'all' ? null : getTargetTexts(content, targetType, customSelector);
+  let contentForSearch = targetTexts ? targetTexts.map(({ text }) => text).join('\n') : formatHTML(content);
 
   const excludeUrls = document.getElementById('exclude-urls').checked;
   const contentWithoutUrls = excludeUrls ? hideUrls(contentForSearch) : '';
-  if (!excludeUrls) {
+  if (!excludeUrls && !targetTexts) {
     // Remove class and id attributes (not URLs)
     contentForSearch = contentForSearch
       .replace(/class="[^"]*"/gi, '')
@@ -911,8 +942,25 @@ function searchInContent(content, searchTerm, replaceTerm = '') {
 
   const regex = createSearchRegex(searchTerm, searchType, caseSensitive);
 
+  // In a target, a match is within one text and has its place in the page
+  let textIndex = 0;
+  const targetMatches = targetTexts?.flatMap(({ text, places }) => {
+    const found = Array.from(text.matchAll(regex), (match) => ({
+      0: match[0],
+      index: textIndex + match.index,
+      place: {
+        start: places[match.index],
+        end: places[match.index + match[0].length],
+        groups: { ...[...match], ...match.groups },
+        regex: String(regex),
+      },
+    }));
+    textIndex += text.length + 1;
+    return found;
+  });
+
   const lineMatchCounts = {}; // Track how many matches per line
-  const matches = Array.from(contentForSearch.matchAll(regex), (match) => {
+  const matches = Array.from(targetMatches ?? contentForSearch.matchAll(regex), (match) => {
     const lineNum = contentForSearch.substring(0, match.index).split('\n').length;
 
     // Track the sequence of this match on its line
@@ -927,6 +975,7 @@ function searchInContent(content, searchTerm, replaceTerm = '') {
       line: lineNum,
       context: getMatchContext(contentForSearch, match.index, 75),
       sequenceOnLine: lineMatchCounts[lineNum],
+      place: match.place,
     };
   }).filter(({ match, index }) => (
     // After counting, as the replace counts the matches in URLs too. A regex match can be empty.
@@ -979,6 +1028,18 @@ function searchInContent(content, searchTerm, replaceTerm = '') {
   }
 
   return { matches, updatedContent };
+}
+
+// Searches the saved page again, as the next Replace starts from it. The matches come back
+// unselected, as the new text can match too.
+function updateResult(result, content) {
+  if (result.isJsonFile) return; // Its matches are not from a search in a page
+  Object.assign(result, { originalContent: content, updatedContent: content, matches: [] });
+  try {
+    result.matches = searchInContent(content, document.getElementById('search-term').value.trim()).matches;
+  } catch (error) {
+    // The page is saved, but the search can have an unfinished regular expression by now
+  }
 }
 
 async function scanFiles() {
@@ -1049,6 +1110,7 @@ async function scanFiles() {
 
     // Both modes find files the same way and differ only in how each file is checked
     let processItem;
+    const scannedPaths = new Set(); // The search paths can overlap, so check each file only once
 
     // JSON mode: check .json files only
     if (findJsonFiles) {
@@ -1062,7 +1124,8 @@ async function scanFiles() {
       const { token } = app;
 
       processItem = async (item) => {
-        if (item.ext !== 'json' || isFilteredOut(item)) return;
+        if (item.ext !== 'json' || isFilteredOut(item) || scannedPaths.has(item.path)) return;
+        scannedPaths.add(item.path);
 
         filesScanned++;
         updateProgress(20 + Math.min((filesScanned / 100) * 70, 70), `Checking ${item.name}...`);
@@ -1143,7 +1206,8 @@ async function scanFiles() {
     } else {
       processItem = async (item) => {
         // Only process HTML files
-        if (!item.path.endsWith('.html')) return;
+        if (!item.path.endsWith('.html') || scannedPaths.has(item.path)) return;
+        scannedPaths.add(item.path);
 
         filesScanned++;
         updateProgress(20 + Math.min((filesScanned / 100) * 70, 70), `Scanning ${item.name}...`);
@@ -1706,6 +1770,19 @@ function replaceSelectedMatches(content, matches, searchTerm, replaceTerm, notFo
   const searchType = document.getElementById('search-type')?.value || 'contains';
   const caseSensitive = document.getElementById('case-sensitive')?.checked || false;
 
+  // Matches in a target have their place in the page, which is only right for the same search
+  if (selectedMatches[0].place) {
+    if (String(createSearchRegex(searchTerm, searchType, caseSensitive)) !== selectedMatches[0].place.regex) {
+      selectedMatches.forEach((match) => notFound.add(match));
+      return content;
+    }
+    return selectedMatches.reduce((updated, { place: { start, end, groups } }) => (
+      updated.slice(0, start)
+      + (searchType === 'regex' ? fillGroups(groups, replaceTerm) : replaceTerm)
+      + updated.slice(end)
+    ), content);
+  }
+
   // Build unique identifiers for each selected match using text + line + sequence
   const selectedMatchIdentifiers = new Set();
   selectedMatches.forEach((match) => {
@@ -1759,16 +1836,31 @@ function replaceSelectedMatches(content, matches, searchTerm, replaceTerm, notFo
   return updatedFormattedContent;
 }
 
+// Function to replace only selected matches of an HTML Mode search. All of them stay in notFound
+// if the search does not find the same matches as the scan.
+function replaceSelectedHTML(content, matches, regex, replaceTerm, notFound) {
+  const found = Array.from(content.matchAll(regex));
+  if (found.length !== matches.length || matches.some(({ match, index }, i) => (
+    match !== undefined && (match !== found[i][0] || index !== found[i].index)))) {
+    matches.filter((match) => match.selected).forEach((match) => notFound.add(match));
+    return content;
+  }
+  // Every second part is a replacement with its regex groups filled in
+  return content.replace(regex, `\uFDD0${replaceTerm}\uFDD0`).split('\uFDD0')
+    .map((part, i) => (i % 2 && !matches[(i - 1) / 2].selected ? found[(i - 1) / 2][0] : part))
+    .join('');
+}
+
 async function executeReplace() {
   const findJsonFiles = document.getElementById('find-json-files')?.checked || false;
   if (findJsonFiles) {
     showMessage('Replace is disabled in JSON search-only mode.', 'warning');
     return;
   }
-  const selected = app.results.filter((r) => r.selected);
+  const selected = app.results.filter((r) => r.selected && r.matches.some((match) => match.selected));
 
   if (selected.length === 0) {
-    showMessage('No files selected', 'error');
+    showMessage('No matches selected for replacement', 'error');
     return;
   }
 
@@ -1797,11 +1889,6 @@ async function executeReplace() {
 
   // Count total selected matches across all files
   const totalSelectedMatches = selected.reduce((total, result) => total + result.matches.filter((match) => match.selected).length, 0);
-
-  if (totalSelectedMatches === 0) {
-    showMessage('No matches selected for replacement', 'error');
-    return;
-  }
 
   const replaceText = replaceEmptyChecked ? '(remove text)' : `"${replaceTerm}"`;
   // eslint-disable-next-line no-alert
@@ -1842,12 +1929,13 @@ async function executeReplace() {
         const caseSensitive = document.getElementById('case-sensitive')?.checked || false;
         const searchType = document.getElementById('search-type')?.value || 'contains';
         const replacementRegex = createHTMLSearchRegex(searchTerm, searchType, caseSensitive);
-        updatedContent = result.originalContent.replace(replacementRegex, replaceEmptyChecked ? '' : replaceTerm);
+        updatedContent = replaceSelectedHTML(result.originalContent, result.matches, replacementRegex, replaceEmptyChecked ? '' : replaceTerm, notFound);
       } else {
         // Use granular replacement function for selected matches only
         updatedContent = replaceSelectedMatches(result.originalContent, result.matches, searchTerm, replaceTerm, notFound);
       }
       const saved = await saveContent(result.file.path, updatedContent);
+      if (saved) updateResult(result, updatedContent);
       return {
         success: saved && !notFound.size,
         notFound: saved && notFound.size,
@@ -1867,6 +1955,7 @@ async function executeReplace() {
 
     // Clear entire cache after replace operations to ensure fresh content on next search
     app.fileCache.clear();
+    displayResults(app.pagination?.filteredResults);
 
     updateProgress(100, 'Complete!');
 
@@ -3229,7 +3318,8 @@ function setupEventListeners() {
   if (toggleAll) {
     toggleAll.addEventListener('click', () => {
       // Work directly with app.results data instead of DOM elements
-      const allSelected = app.results.every((result) => result.selected);
+      const allSelected = app.results.every((result) => result.selected
+        && result.matches.every((match) => match.selected));
       const newSelectionState = !allSelected;
 
       // Update all results data

@@ -43,6 +43,7 @@ async function searchAndReplace(pages, { settings, change = () => {} } = {}) {
     document: { getElementById: (id) => elements[id] },
     confirm: () => true,
     updateProgress() {},
+    displayResults() {},
     showMessage: (...args) => messages.push(args),
     createVersion: async () => ({ success: true }),
     saveContent: async (path, content) => {
@@ -57,9 +58,10 @@ async function searchAndReplace(pages, { settings, change = () => {} } = {}) {
       file: { path: `/org/site/${index}.html` }, matches, originalContent: page, selected: true,
     };
   });
+  const found = app.results.map(({ matches }) => matches.length);
   change(app.results, elements);
   await executeReplace();
-  return { found: app.results.map(({ matches }) => matches.length), saved, messages };
+  return { found, saved, messages };
 }
 
 const page = '<main><div><p>Old 1 <a href="/old">Old link</a></p><p>Old 2, data-driven</p>'

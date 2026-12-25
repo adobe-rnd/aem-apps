@@ -142,6 +142,7 @@ it('reports separate success, skipped-backup, and failure counts for bulk revert
       },
       confirm: () => true,
       updateProgress() {},
+      displayResults() {},
       showMessage: (...args) => messages.push(args),
       revertToPreFindReplaceVersion: async (path) => outcomes[path.split('/').pop()],
     },
@@ -160,7 +161,7 @@ it('reports separate success, skipped-backup, and failure counts for bulk revert
     const messages = [];
     const saved = [];
     const { executeReplace } = loadFunctions(
-      'async function executeReplace(',
+      'function replaceSelectedHTML(',
       'async function handleSingleFileOperation(',
       ['executeReplace'],
       {
@@ -188,6 +189,8 @@ it('reports separate success, skipped-backup, and failure counts for bulk revert
         },
         createHTMLSearchRegex,
         updateProgress() {},
+        displayResults() {},
+        updateResult() {},
         showMessage: (...args) => messages.push(args),
       },
     );
@@ -204,11 +207,41 @@ it('reports separate success, skipped-backup, and failure counts for bulk revert
   });
 });
 
+it('selects the matches that a Replace left with Select All', () => {
+  const app = {
+    results: [{ selected: true, matches: [{ selected: false }] }], selectedFiles: new Set(),
+  };
+  const listeners = {};
+  const { setupEventListeners } = loadFunctions(
+    'function setupEventListeners(',
+    'async function init(',
+    ['setupEventListeners'],
+    {
+      app,
+      document: {
+        getElementById: (id) => (id === 'toggle-all' ? {
+          addEventListener: (type, listener) => { listeners[type] = listener; },
+        } : null),
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        addEventListener() {},
+      },
+      updateActionButtons() {},
+      updateExportButtonText() {},
+    },
+  );
+  setupEventListeners();
+  listeners.click();
+  assert.equal(app.results[0].matches[0].selected, true);
+  listeners.click();
+  assert.equal(app.results[0].matches[0].selected, false);
+});
+
 it('keeps JSON scanning read-only and handles zero-width regex matches', async () => {
   const raw = '{"text":"aba"}';
   const messages = [];
   const app = {
-    searchPaths: [], results: [], selectedFiles: new Set(), token: 'test-token',
+    searchPaths: ['/', '/data'], results: [], selectedFiles: new Set(), token: 'test-token',
   };
   const elements = {
     'search-term': { value: 'a|$' },
@@ -265,9 +298,9 @@ it('keeps JSON scanning read-only and handles zero-width regex matches', async (
 });
 
 [false, true].forEach((includeSubfolders) => {
-  it(`HTML scans honor Include Subfolders: ${includeSubfolders ? 'checked' : 'unchecked'}`, async () => {
+  it(`HTML scans list each file once and honor Include Subfolders: ${includeSubfolders ? 'checked' : 'unchecked'}`, async () => {
     const app = {
-      searchPaths: ['/en'], results: [], selectedFiles: new Set(), token: 'test-token',
+      searchPaths: ['/en', '/en/news'], results: [], selectedFiles: new Set(), token: 'test-token',
     };
     const elements = {
       'search-term': { value: 'usta.com' },
@@ -312,8 +345,9 @@ it('keeps JSON scanning read-only and handles zero-width regex matches', async (
       },
     );
     await scanFiles();
-    assert.deepEqual(listed, includeSubfolders ? [] : ['/example/website/en']);
-    assert.deepEqual(crawled, includeSubfolders ? ['/example/website/en'] : []);
+    const folders = ['/example/website/en', '/example/website/en/news'];
+    assert.deepEqual(listed, includeSubfolders ? [] : folders);
+    assert.deepEqual(crawled, includeSubfolders ? folders : []);
     assert.deepEqual(
       Array.from(app.results, ({ file }) => file.path),
       includeSubfolders ? [direct.path, nested.path] : [direct.path],

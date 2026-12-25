@@ -37,6 +37,7 @@ organization and site you want to work with.
 1. Select files using checkboxes (or use Select All/Clear Selection)
 2. Enter **replacement text** (use $1, $2 for regex groups)
 3. Click **"Execute Replace"**
+4. The list then shows the matches in the saved pages, none selected. Select matches to replace again without a new scan
 
 **For publishing:**
 1. Select files to publish
@@ -84,7 +85,8 @@ and dynamically generated icons resolve relative to the JavaScript module.
 ### Search and Discovery
 
 - **Content search** — search all content or scope to page metadata, section
-  metadata, block content, main content, or a custom CSS selector.
+  metadata, block content, main content, or a custom CSS selector. A scoped
+  search reads the text without tags, and a match cannot span a tag.
 - **Element discovery** — leave the search term empty to find pages containing
   the selected elements.
 - **Search types** — Contains, Exact Match, and Regular Expression, with optional
