@@ -37,6 +37,7 @@ organization and site you want to work with.
 1. Select files using checkboxes (or use Select All/Clear Selection)
 2. Enter **replacement text** (use $1, $2 for regex groups)
 3. Click **"Execute Replace"**
+4. The list then shows the matches in the saved pages, none selected. Select matches to replace again without a new scan
 
 **For publishing:**
 1. Select files to publish
