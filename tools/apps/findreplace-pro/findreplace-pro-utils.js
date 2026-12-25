@@ -72,6 +72,15 @@ export function createHTMLSearchRegex(searchTerm, searchType, caseSensitive) {
   return new RegExp(pattern, flags);
 }
 
+// The content with \0 for each character of URLs, attributes with URLs, data-*, class and id, and
+// links without tags inside. The length stays the same, so a match has the same place in both.
+export function hideUrls(content) {
+  return content.replace(
+    /<a[^>]*>[^<]*<\/a>|(?:href|src|srcset|action|media|data-[^\s=]*|class|id)="[^"]*"|url\([^)]*\)|https?:\/\/[^\s<>"']+/gi,
+    (match) => '\0'.repeat(match.length),
+  );
+}
+
 // Match line/sequence identifiers depend on this legacy formatting; it is not an HTML serializer.
 export function formatHTML(html) {
   let formatted = html;

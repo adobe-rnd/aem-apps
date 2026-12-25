@@ -24,6 +24,7 @@ import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { crawl } from 'https://da.live/nx/public/utils/tree.js';
 import { getColorScheme } from 'https://da.live/nx2/scripts/nx.js';
 import {
+  hideUrls,
   isPageEmpty, getMatchContext, createSearchRegex, createHTMLSearchRegex, formatHTML,
 } from './findreplace-pro-utils.js';
 
@@ -889,26 +890,14 @@ function searchInContent(content, searchTerm, replaceTerm = '') {
     contentForSearch = filterContentByTarget(formattedContent, targetType, customSelector);
   }
 
-  // Conditionally remove URLs and attributes from search content
   const excludeUrls = document.getElementById('exclude-urls').checked;
-  if (excludeUrls) {
+  const contentWithoutUrls = excludeUrls ? hideUrls(contentForSearch) : '';
+  if (!excludeUrls) {
+    // Remove class and id attributes (not URLs)
     contentForSearch = contentForSearch
-      .replace(/href="[^"]*"/gi, '')
-      .replace(/src="[^"]*"/gi, '')
-      .replace(/srcset="[^"]*"/gi, '')
-      .replace(/data-src="[^"]*"/gi, '')
-      .replace(/action="[^"]*"/gi, '')
-      .replace(/media="[^"]*"/gi, '')
-      .replace(/url\([^)]*\)/gi, '')
-      .replace(/https?:\/\/[^\s<>"']+/gi, '')
-      .replace(/<a[^>]*>[^<]*<\/a>/gi, '')
-      .replace(/data-[^=]*="[^"]*"/gi, '');
+      .replace(/class="[^"]*"/gi, '')
+      .replace(/id="[^"]*"/gi, '');
   }
-
-  // Always remove class and id attributes (not URLs)
-  contentForSearch = contentForSearch
-    .replace(/class="[^"]*"/gi, '')
-    .replace(/id="[^"]*"/gi, '');
 
   // Get search options
   const searchType = document.getElementById('search-type')?.value || 'contains';
@@ -939,7 +928,10 @@ function searchInContent(content, searchTerm, replaceTerm = '') {
       context: getMatchContext(contentForSearch, match.index, 75),
       sequenceOnLine: lineMatchCounts[lineNum],
     };
-  });
+  }).filter(({ match, index }) => (
+    // After counting, as the replace counts the matches in URLs too. A regex match can be empty.
+    !excludeUrls || !contentWithoutUrls.slice(index, index + (match.length || 1)).includes('\0')
+  ));
 
   let updatedContent = content;
   if (replaceTerm && matches.length > 0) {
@@ -1699,8 +1691,8 @@ function resetPagination() {
   app.pagination.filteredResults = null;
 }
 
-// Function to replace only selected matches in content
-function replaceSelectedMatches(content, matches, searchTerm, replaceTerm) {
+// Function to replace only selected matches in content, those it does not find stay in notFound
+function replaceSelectedMatches(content, matches, searchTerm, replaceTerm, notFound = new Set()) {
   // Get only selected matches, sorted by index in reverse order
   // (to avoid index shifting when replacing from beginning)
   const selectedMatches = matches
@@ -1719,6 +1711,7 @@ function replaceSelectedMatches(content, matches, searchTerm, replaceTerm) {
   selectedMatches.forEach((match) => {
     const identifier = `${match.match}|${match.line}|${match.sequenceOnLine || 1}`;
     selectedMatchIdentifiers.add(identifier);
+    notFound.add(identifier);
   });
 
   // Create the replacement regex
@@ -1747,6 +1740,7 @@ function replaceSelectedMatches(content, matches, searchTerm, replaceTerm) {
     // Only replace if this match was selected
     if (selectedMatchIdentifiers.has(identifier)) {
       let finalReplaceTerm = replaceTerm;
+      notFound.delete(identifier);
 
       if (searchType === 'regex' && replaceTerm.includes('$')) {
         // Handle regex capture groups
@@ -1841,6 +1835,7 @@ async function executeReplace() {
       // Check if HTML mode is enabled
       const htmlMode = document.getElementById('html-mode')?.checked || false;
 
+      const notFound = new Set();
       let updatedContent;
       if (htmlMode) {
         // For HTML mode, use the same logic as searchAndReplaceHTML
@@ -1850,17 +1845,25 @@ async function executeReplace() {
         updatedContent = result.originalContent.replace(replacementRegex, replaceEmptyChecked ? '' : replaceTerm);
       } else {
         // Use granular replacement function for selected matches only
-        updatedContent = replaceSelectedMatches(result.originalContent, result.matches, searchTerm, replaceTerm);
+        updatedContent = replaceSelectedMatches(result.originalContent, result.matches, searchTerm, replaceTerm, notFound);
       }
-      const success = await saveContent(result.file.path, updatedContent);
-      return { success, versionCreated: true, skipped: false };
+      const saved = await saveContent(result.file.path, updatedContent);
+      return {
+        success: saved && !notFound.size,
+        notFound: saved && notFound.size,
+        versionCreated: true,
+        skipped: false,
+      };
     });
 
     const results = await Promise.all(replacePromises);
     successCount = results.filter((r) => r.success).length;
     versionCount = results.filter((r) => r.versionCreated).length;
     const skippedCount = results.filter((r) => r.skipped).length;
-    const failedCount = results.filter((r) => !r.success && !r.skipped).length;
+    const failedCount = results.filter((r) => !r.success && !r.skipped && !r.notFound).length;
+    const notFoundCounts = results.map((r) => r.notFound).filter(Boolean);
+    const notFoundText = notFoundCounts.length
+      ? ` Left ${notFoundCounts.length} files incomplete: ${notFoundCounts.reduce((sum, count) => sum + count)} selected matches were not found and not replaced.` : '';
 
     // Clear entire cache after replace operations to ensure fresh content on next search
     app.fileCache.clear();
@@ -1868,9 +1871,11 @@ async function executeReplace() {
     updateProgress(100, 'Complete!');
 
     if (skippedCount > 0) {
-      showMessage(`Updated ${successCount}/${selected.length} files. Skipped ${skippedCount} files due to version creation failures. Failed ${failedCount} files while saving changes. Created ${versionCount} backup versions.`, 'warning');
+      showMessage(`Updated ${successCount}/${selected.length} files. Skipped ${skippedCount} files due to version creation failures. Failed ${failedCount} files while saving changes.${notFoundText} Created ${versionCount} backup versions.`, 'warning');
     } else if (failedCount > 0) {
-      showMessage(`Updated ${successCount}/${selected.length} files. Failed ${failedCount} files while saving changes. Created ${versionCount} backup versions.`, 'warning');
+      showMessage(`Updated ${successCount}/${selected.length} files. Failed ${failedCount} files while saving changes.${notFoundText} Created ${versionCount} backup versions.`, 'warning');
+    } else if (notFoundText) {
+      showMessage(`Updated ${successCount}/${selected.length} files.${notFoundText} Created ${versionCount} backup versions.`, 'warning');
     } else if (versionCount === selected.length) {
       showMessage(`Updated ${successCount}/${selected.length} files successfully! Created ${versionCount} backup versions.`, 'success');
     } else {
