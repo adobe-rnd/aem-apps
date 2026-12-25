@@ -81,6 +81,16 @@ export function hideUrls(content) {
   );
 }
 
+// Fills the regex groups of a match into the replacement, which is HTML, so the groups are escaped
+export function fillGroups(groups, replaceTerm) {
+  return replaceTerm.replace(/\$(?:([$&1-9])|<(\w+)>)/g, (reference, key, name) => {
+    if (key === '$') return '$';
+    const group = name ?? (key === '&' ? 0 : key);
+    if (!Object.hasOwn(groups, group)) return reference;
+    return (groups[group] ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  });
+}
+
 // Match line/sequence identifiers depend on this legacy formatting; it is not an HTML serializer.
 export function formatHTML(html) {
   let formatted = html;

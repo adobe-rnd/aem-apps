@@ -24,7 +24,7 @@ import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { crawl } from 'https://da.live/nx/public/utils/tree.js';
 import { getColorScheme } from 'https://da.live/nx2/scripts/nx.js';
 import {
-  hideUrls,
+  hideUrls, fillGroups,
   isPageEmpty, getMatchContext, createSearchRegex, createHTMLSearchRegex, formatHTML,
 } from './findreplace-pro-utils.js';
 
@@ -703,6 +703,36 @@ function filterContentByTarget(content, targetType, customSelector) {
   }
 }
 
+// The text of an HTML source, with the place of each character in the page
+function getText(source, start) {
+  const places = [];
+  const text = source.replace(/&[#\w]+;|[\s\S]/g, (part, i) => {
+    const decoded = part.length > 1
+      ? new DOMParser().parseFromString(`<body>${part}`, 'text/html').documentElement.textContent : part;
+    // A character reference has one place, an unknown one stays as text
+    for (let j = 0; j < decoded.length; j += 1) places.push(start + i + (decoded === part ? j : 0));
+    return decoded;
+  });
+  return { text, places: [...places, start + source.length] };
+}
+
+// The texts between the tags of the page that are in the target
+function getTargetTexts(content, targetType, customSelector) {
+  // The parsed page does not know the places, so number the texts to see which ones it has in the
+  // target. White space gets no number, as that could change how the page parses.
+  const parts = content.split(/(<!--[\s\S]*?-->|<[a-z/!](?:=\s*(?:"[^"]*"|'[^']*')|=(?!\s*["'])|[^=>])*>)/i);
+  const numberedContent = parts
+    .map((part, i) => (i % 2 || !/[^\t\n\f\r ]/.test(part) ? part : `\uFDD0${i};${part}`))
+    .join('');
+  const targetContent = filterContentByTarget(numberedContent, targetType, customSelector);
+  const inTarget = new Set(targetContent.match(/\uFDD0\d+;/g));
+  let end = 0;
+  return parts.flatMap((part, i) => {
+    end += part.length;
+    return inTarget.has(`\uFDD0${i};`) ? getText(part, end - part.length) : [];
+  });
+}
+
 function replaceTextInElement(element, regex, replaceTerm) {
   // Walk through all text nodes and replace content
   const walker = document.createTreeWalker(
@@ -881,18 +911,13 @@ function searchInContent(content, searchTerm, replaceTerm = '') {
 
   if (!searchTerm) return { matches: [], updatedContent: content };
 
-  // Format HTML content for better line-by-line parsing
-  const formattedContent = formatHTML(content);
-  let contentForSearch = formattedContent;
-
-  // Filter content based on target type
-  if (targetType !== 'all') {
-    contentForSearch = filterContentByTarget(formattedContent, targetType, customSelector);
-  }
+  // Format HTML content for better line-by-line parsing, or take only the texts in the target
+  const targetTexts = targetType === 'all' ? null : getTargetTexts(content, targetType, customSelector);
+  let contentForSearch = targetTexts ? targetTexts.map(({ text }) => text).join('\n') : formatHTML(content);
 
   const excludeUrls = document.getElementById('exclude-urls').checked;
   const contentWithoutUrls = excludeUrls ? hideUrls(contentForSearch) : '';
-  if (!excludeUrls) {
+  if (!excludeUrls && !targetTexts) {
     // Remove class and id attributes (not URLs)
     contentForSearch = contentForSearch
       .replace(/class="[^"]*"/gi, '')
@@ -911,8 +936,25 @@ function searchInContent(content, searchTerm, replaceTerm = '') {
 
   const regex = createSearchRegex(searchTerm, searchType, caseSensitive);
 
+  // In a target, a match is within one text and has its place in the page
+  let textIndex = 0;
+  const targetMatches = targetTexts?.flatMap(({ text, places }) => {
+    const found = Array.from(text.matchAll(regex), (match) => ({
+      0: match[0],
+      index: textIndex + match.index,
+      place: {
+        start: places[match.index],
+        end: places[match.index + match[0].length],
+        groups: { ...[...match], ...match.groups },
+        regex: String(regex),
+      },
+    }));
+    textIndex += text.length + 1;
+    return found;
+  });
+
   const lineMatchCounts = {}; // Track how many matches per line
-  const matches = Array.from(contentForSearch.matchAll(regex), (match) => {
+  const matches = Array.from(targetMatches ?? contentForSearch.matchAll(regex), (match) => {
     const lineNum = contentForSearch.substring(0, match.index).split('\n').length;
 
     // Track the sequence of this match on its line
@@ -927,6 +969,7 @@ function searchInContent(content, searchTerm, replaceTerm = '') {
       line: lineNum,
       context: getMatchContext(contentForSearch, match.index, 75),
       sequenceOnLine: lineMatchCounts[lineNum],
+      place: match.place,
     };
   }).filter(({ match, index }) => (
     // After counting, as the replace counts the matches in URLs too. A regex match can be empty.
@@ -1705,6 +1748,19 @@ function replaceSelectedMatches(content, matches, searchTerm, replaceTerm, notFo
 
   const searchType = document.getElementById('search-type')?.value || 'contains';
   const caseSensitive = document.getElementById('case-sensitive')?.checked || false;
+
+  // Matches in a target have their place in the page, which is only right for the same search
+  if (selectedMatches[0].place) {
+    if (String(createSearchRegex(searchTerm, searchType, caseSensitive)) !== selectedMatches[0].place.regex) {
+      selectedMatches.forEach((match) => notFound.add(match));
+      return content;
+    }
+    return selectedMatches.reduce((updated, { place: { start, end, groups } }) => (
+      updated.slice(0, start)
+      + (searchType === 'regex' ? fillGroups(groups, replaceTerm) : replaceTerm)
+      + updated.slice(end)
+    ), content);
+  }
 
   // Build unique identifiers for each selected match using text + line + sequence
   const selectedMatchIdentifiers = new Set();
