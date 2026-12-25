@@ -145,7 +145,7 @@ it('reads the stored page and saves it only if it is still the same', async () =
   const { etag } = await fetchContent('/example/website/page.html', false);
   assert.equal(await saveContent('/example/website/page.html', '<p>New</p>', etag), true);
   assert.equal(await saveContent('/example/website/page.html', '<p>New</p>', '"0"'), null);
-  assert.equal(requests[0].cache, 'no-store', 'The browser can have an old copy');
+  assert.equal(requests[0].cache, 'reload', 'The browser can have an old copy');
   assert.equal(requests.length, 3);
 });
 
@@ -172,6 +172,7 @@ it('reports separate success, skipped-backup, and failure counts for bulk revert
       displayResults() {},
       showMessage: (...args) => messages.push(args),
       revertToPreFindReplaceVersion: async (path) => outcomes[path.split('/').pop()],
+      skipChangedFiles: () => '',
     },
   );
   await bulkRevertLastReplacement();
@@ -267,6 +268,7 @@ it('selects the matches that a Replace left with Select All', () => {
 
 it('keeps JSON scanning read-only and handles zero-width regex matches', async () => {
   const raw = '{"text":"aba"}';
+  const stored = `\n${raw}`;
   const messages = [];
   const app = {
     searchPaths: ['/', '/data'], results: [], selectedFiles: new Set(), token: 'test-token',
@@ -304,7 +306,7 @@ it('keeps JSON scanning read-only and handles zero-width regex matches', async (
       fetch: async (url, options) => {
         assert.equal(url, 'https://admin.da.live/source/example/website/data.json');
         assert.equal(options.method || 'GET', 'GET');
-        return new Response(raw);
+        return new Response(stored);
       },
       createSearchRegex,
       getMatchContext,
@@ -323,6 +325,10 @@ it('keeps JSON scanning read-only and handles zero-width regex matches', async (
   assert.ok(app.results[0].matches.every((match) => match.selected));
   assert.equal(elements['execute-btn'].disabled, true);
   assert.equal(messages.at(-1)[1], 'success');
+  assert.equal(app.results[0].storedContent, stored, 'Revert compares with it');
+  elements['search-term'].value = '';
+  await scanFiles();
+  assert.equal(app.results[0].storedContent, stored);
 });
 
 [false, true].forEach((includeSubfolders) => {
