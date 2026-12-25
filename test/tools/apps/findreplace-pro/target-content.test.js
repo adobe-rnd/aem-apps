@@ -17,48 +17,10 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import DOMParser from '../../../fixtures/dom-parser.js';
 import * as utils from '../../../../tools/apps/findreplace-pro/findreplace-pro-utils.js';
 
 const source = readFileSync(new URL('../../../../tools/apps/findreplace-pro/findreplace-pro.js', import.meta.url), 'utf8');
-
-const entities = {
-  '&amp;': '&', '&#x26;': '&', '&lt;': '<', '&#x3C;': '<', '&gt;': '>',
-};
-
-// The part of the DOM that the search uses, for well-formed HTML. It selects tags and classes only.
-function DOMParser() {
-  this.parseFromString = (html) => {
-    const elements = [];
-    const querySelectorAll = (selectors) => elements
-      .filter(({ names }) => selectors.split(', ').some((selector) => names.includes(selector)));
-    const querySelector = (selectors) => querySelectorAll(selectors)[0] ?? null;
-    const doc = { textContent: '', querySelectorAll, querySelector };
-    const open = [doc];
-    Array.from(html.matchAll(/<!--.*?-->|<(\/?)(\w+)((?:"[^"]*"|[^">])*)>|[^<]+/g)).forEach(([text, close, tag, attributes]) => {
-      if (text.startsWith('<!--')) return;
-      if (!tag) {
-        const decoded = text.replace(/&\S+?;/g, (entity) => entities[entity]);
-        open.forEach((element) => { element.textContent += decoded; });
-      } else if (close) open.pop();
-      else {
-        const parents = [...open];
-        const classes = attributes.match(/ class="([^"]*)"/)?.[1].split(' ') ?? [];
-        const element = {
-          names: [tag, ...classes.map((name) => `.${name}`)],
-          textContent: '',
-          querySelector,
-          cloneNode: () => element,
-          remove: () => parents.forEach((parent) => {
-            parent.textContent = parent.textContent.replace(element.textContent, '');
-          }),
-        };
-        elements.push(element);
-        if (!['br', 'img'].includes(tag)) open.push(element);
-      }
-    });
-    return Object.assign(doc, { documentElement: doc });
-  };
-}
 
 // Searches the page in the target and replaces the matches that `select` picks, as the app does
 function searchAndReplace(page, target, {
