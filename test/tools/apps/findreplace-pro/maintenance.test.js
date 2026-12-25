@@ -122,6 +122,33 @@ it('distinguishes a failed restore write from a skipped backup', async () => {
   assert.equal(fixture.calls.length, 4);
 });
 
+it('reads the stored page and saves it only if it is still the same', async () => {
+  const requests = [];
+  const { fetchContent, saveContent } = loadFunctions(
+    'async function fetchContent(',
+    'async function revertToPreFindReplaceVersion(',
+    ['fetchContent', 'saveContent'],
+    {
+      app: { token: 'test-token', fileCache: new Map() },
+      API: { SOURCE: 'https://admin.da.live/source' },
+      fetch: async (url, options) => {
+        requests.push(options);
+        // The browser gets a weak ETag for a compressed page, but DA compares strong ones
+        if (!options.method) return new Response('<p>Old</p>', { headers: { etag: 'W/"1"' } });
+        return new Response(null, { status: options.headers['If-Match'] === '"1"' ? 200 : 412 });
+      },
+      Blob,
+      FormData,
+      console: { error() {} },
+    },
+  );
+  const { etag } = await fetchContent('/example/website/page.html', false);
+  assert.equal(await saveContent('/example/website/page.html', '<p>New</p>', etag), true);
+  assert.equal(await saveContent('/example/website/page.html', '<p>New</p>', '"0"'), null);
+  assert.equal(requests[0].cache, 'no-store', 'The browser can have an old copy');
+  assert.equal(requests.length, 3);
+});
+
 it('reports separate success, skipped-backup, and failure counts for bulk revert', async () => {
   const messages = [];
   const outcomes = {
@@ -182,6 +209,7 @@ it('reports separate success, skipped-backup, and failure counts for bulk revert
           }[id]),
         },
         confirm: () => true,
+        fetchContent: async () => ({ success: true, content: '<p>Old</p>' }),
         createVersion: async () => ({ success: scenario !== 'backup failure' }),
         saveContent: async (path, content) => {
           saved.push([path, content]);

@@ -22,11 +22,12 @@ import * as utils from '../../../../tools/apps/findreplace-pro/findreplace-pro-u
 
 const source = readFileSync(new URL('../../../../tools/apps/findreplace-pro/findreplace-pro.js', import.meta.url), 'utf8');
 
-// The app after a scan of the `stored` pages. Backups and saves fail for the pages in `failing`.
-function scan(stored, settings = {}) {
+// The app after a scan of the `stored` pages. Reads, backups and saves fail for the pages in
+// `failing`. As on Helix 6, a page is stored in another format than it was sent.
+function scan(stored, settings = {}, afterBackup = () => {}) {
   const values = { 'search-type': 'regex', 'search-term': 'Old \\d', ...settings };
-  const app = { fileCache: new Map() };
-  const failing = { backup: [], save: [] };
+  const app = { fileCache: new Map(), selectedFiles: new Set() };
+  const failing = { read: [], backup: [], save: [] };
   const versions = [];
   const messages = [];
   let list;
@@ -45,18 +46,26 @@ function scan(stored, settings = {}) {
       list = app.results.map(({ matches }) => Array.from(matches, ({ match }) => match));
     },
     showMessage: (message) => messages.push(message),
+    fetchContent: async (path) => {
+      await new Promise(setImmediate); // So that a missing await shows
+      if (failing.read.includes(path)) return { success: false, error: 'HTTP 500' };
+      if (!(path in stored)) return { success: false, error: 'HTTP 404' };
+      return { success: true, content: stored[path], etag: stored[path] };
+    },
     createVersion: async (path, label = 'Replace') => {
       if (failing.backup.includes(path)) return { success: false };
       const url = versions.length + 1;
       versions.push({
         path, label, content: stored[path], url, timestamp: url,
       });
+      afterBackup(path);
       return { success: true };
     },
     getVersionList: async (path) => versions.filter((version) => version.path === path),
     getVersionContentByUrl: async (url) => versions[url - 1].content,
-    saveContent: async (path, content) => {
+    saveContent: async (path, content, etag = stored[path]) => {
       if (failing.save.includes(path)) return false;
+      if (etag !== stored[path]) return null;
       stored[path] = content.replace(/\n\s*/g, '');
       return true;
     },
@@ -165,4 +174,60 @@ it('reverts with an unfinished regular expression in the search field', async ()
   app.values['search-term'] = '(';
   assert.match(await app.revert(), /^Successfully reverted 1 files/);
   assert.equal(stored['/page.html'], '<p>Old 1</p>');
+});
+
+it('leaves the pages alone that changed since the scan', async () => {
+  const stored = {
+    '/org/site/en/a.html': '<p>Old 1</p>', '/org/site/b.html': '<p>Old 2</p>', '/org/site/c.html': '<p>Old 3</p>',
+  };
+  const app = scan(stored);
+  stored['/org/site/en/a.html'] = '<p>Old 1 and an edit</p>';
+  delete stored['/org/site/b.html'];
+  app.failing.backup.push('/org/site/c.html');
+  const skipped = 'Skipped 2 files that changed since the scan. Scan again to replace in them: en/a.html, b.html.';
+  assert.ok((await app.replace('New')).endsWith(`failures. Failed 0 files while saving changes. Created 0 backup versions. ${skipped}`));
+  assert.deepEqual(app.results.map(({ selected }) => selected), [false, false, true]);
+  assert.deepEqual(app.results.map(({ matches }) => matches[0].selected), [false, false, true]);
+  app.failing.backup.pop();
+  assert.match(await app.replace('New'), /^Updated 1\/1 files successfully!/);
+  app.results.slice(0, 2).forEach((result) => { result.selected = true; });
+  app.select('Old 1', 'Old 2');
+  assert.equal(await app.replace('New'), `Updated 0/2 files. Created 0 backup versions. ${skipped}`);
+  assert.deepEqual(stored, { '/org/site/en/a.html': '<p>Old 1 and an edit</p>', '/org/site/c.html': '<p>New</p>' });
+  assert.deepEqual(app.versions.map(({ path }) => path), ['/org/site/c.html']);
+});
+
+it('leaves a page alone that changed after the first Replace, also in a Revert', async () => {
+  const stored = { '/org/site/a.html': '<p>Old 1 Old 2</p>', '/org/site/b.html': '<p>Old 1 Old 2</p>' };
+  const app = scan(stored);
+  app.select('Old 1');
+  await app.replace('New');
+  stored['/org/site/a.html'] += '<p>An edit</p>';
+  app.select('Old 2');
+  assert.match(await app.replace('New'), /^Updated 1\/2 files. .* Skipped 1 files that changed since the scan/);
+  await app.revert();
+  assert.deepEqual(stored, { '/org/site/a.html': '<p>New Old 2</p><p>An edit</p>', '/org/site/b.html': '<p>New Old 2</p>' });
+});
+
+it('leaves a page alone that changed between the backup and the save', async () => {
+  const stored = { '/org/site/page.html': '<p>Old 1</p>' };
+  const app = scan(stored, {}, (path) => { stored[path] = '<p>An edit</p>'; });
+  assert.match(await app.replace('New'), /^Updated 0\/1 files. .* Skipped 1 files that changed since the scan/);
+  assert.equal(stored['/org/site/page.html'], '<p>An edit</p>');
+});
+
+it('does not replace in a page that it cannot read again', async () => {
+  const stored = { '/page.html': '<p>Old 1</p>' };
+  const app = scan(stored);
+  app.failing.read.push('/page.html');
+  assert.equal(await app.replace('New'), 'Updated 0/1 files. Failed 1 files while saving changes. Created 0 backup versions.');
+  app.failing.read.pop();
+  assert.match(await app.replace('New'), /^Updated 1\/1 files successfully!/);
+});
+
+it('goes on from the page it sent when it cannot read the saved page', async () => {
+  const app = scan({ '/page.html': '<p>Old 1 Old 2</p>' }, {}, (path) => app.failing.read.push(path));
+  app.select('Old 1');
+  await app.replace('New');
+  assert.deepEqual(app.list(), [['Old 2']]);
 });
