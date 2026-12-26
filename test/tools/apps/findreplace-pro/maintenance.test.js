@@ -111,6 +111,7 @@ it('fetches the intended version before creating a backup and only then restores
     ['https://admin.da.live/versionsource/example/website/page.html', 'POST'],
     ['https://admin.da.live/source/example/website/page.html', 'POST'],
   ]);
+  assert.equal(fixture.calls[1].options.cache, 'no-store', 'DA answers 403 when the browser has a copy');
   assert.equal(await fixture.calls[3].options.body.get('data').text(), '<p>Restore target</p>');
 });
 
@@ -120,6 +121,33 @@ it('distinguishes a failed restore write from a skipped backup', async () => {
   assert.equal(result.success, false);
   assert.equal(result.skipped, false);
   assert.equal(fixture.calls.length, 4);
+});
+
+it('reads the stored page and saves it only if it is still the same', async () => {
+  const requests = [];
+  const { fetchContent, saveContent } = loadFunctions(
+    'async function fetchContent(',
+    'async function revertToPreFindReplaceVersion(',
+    ['fetchContent', 'saveContent'],
+    {
+      app: { token: 'test-token', fileCache: new Map() },
+      API: { SOURCE: 'https://admin.da.live/source' },
+      fetch: async (url, options) => {
+        requests.push(options);
+        // The browser gets a weak ETag for a compressed page, but DA compares strong ones
+        if (!options.method) return new Response('<p>Old</p>', { headers: { etag: 'W/"1"' } });
+        return new Response(null, { status: options.headers['If-Match'] === '"1"' ? 200 : 412 });
+      },
+      Blob,
+      FormData,
+      console: { error() {} },
+    },
+  );
+  const { etag } = await fetchContent('/example/website/page.html', false);
+  assert.equal(await saveContent('/example/website/page.html', '<p>New</p>', etag), true);
+  assert.equal(await saveContent('/example/website/page.html', '<p>New</p>', '"0"'), null);
+  assert.equal(requests[0].cache, 'reload', 'The browser can have an old copy');
+  assert.equal(requests.length, 3);
 });
 
 it('reports separate success, skipped-backup, and failure counts for bulk revert', async () => {
@@ -145,6 +173,8 @@ it('reports separate success, skipped-backup, and failure counts for bulk revert
       displayResults() {},
       showMessage: (...args) => messages.push(args),
       revertToPreFindReplaceVersion: async (path) => outcomes[path.split('/').pop()],
+      skipChangedFiles: () => '',
+      unselectFiles() {},
     },
   );
   await bulkRevertLastReplacement();
@@ -152,7 +182,8 @@ it('reports separate success, skipped-backup, and failure counts for bulk revert
   assert.equal(messages[0][1], 'warning');
   assert.equal(
     messages[0][0],
-    'Reverted 1/3 files. Skipped 1 (backup creation failed): skipped.html. Failed 1: failed.html.',
+    'Reverted 1/3 files. Unselected the reverted files; select them again to preview or publish them. '
+      + 'Skipped 1 (backup creation failed): skipped.html. Failed 1: failed.html.',
   );
 });
 
@@ -182,6 +213,7 @@ it('reports separate success, skipped-backup, and failure counts for bulk revert
           }[id]),
         },
         confirm: () => true,
+        fetchContent: async () => ({ success: true, content: '<p>Old</p>' }),
         createVersion: async () => ({ success: scenario !== 'backup failure' }),
         saveContent: async (path, content) => {
           saved.push([path, content]);
@@ -239,6 +271,7 @@ it('selects the matches that a Replace left with Select All', () => {
 
 it('keeps JSON scanning read-only and handles zero-width regex matches', async () => {
   const raw = '{"text":"aba"}';
+  const stored = `\n${raw}`;
   const messages = [];
   const app = {
     searchPaths: ['/', '/data'], results: [], selectedFiles: new Set(), token: 'test-token',
@@ -276,7 +309,7 @@ it('keeps JSON scanning read-only and handles zero-width regex matches', async (
       fetch: async (url, options) => {
         assert.equal(url, 'https://admin.da.live/source/example/website/data.json');
         assert.equal(options.method || 'GET', 'GET');
-        return new Response(raw);
+        return new Response(stored);
       },
       createSearchRegex,
       getMatchContext,
@@ -295,6 +328,10 @@ it('keeps JSON scanning read-only and handles zero-width regex matches', async (
   assert.ok(app.results[0].matches.every((match) => match.selected));
   assert.equal(elements['execute-btn'].disabled, true);
   assert.equal(messages.at(-1)[1], 'success');
+  assert.equal(app.results[0].storedContent, stored, 'Revert compares with it');
+  elements['search-term'].value = '';
+  await scanFiles();
+  assert.equal(app.results[0].storedContent, stored);
 });
 
 [false, true].forEach((includeSubfolders) => {

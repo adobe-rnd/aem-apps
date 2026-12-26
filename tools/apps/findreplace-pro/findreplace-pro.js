@@ -398,6 +398,7 @@ async function fetchContent(path, useCache = true) {
   try {
     const response = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
+      cache: 'reload', // The browser can have an old copy, which a JSON scan would read too
     });
 
     if (response.ok) {
@@ -407,7 +408,8 @@ async function fetchContent(path, useCache = true) {
       if (useCache) {
         app.fileCache.set(path, content);
       }
-      return { success: true, content };
+      // DA never matches a weak ETag (W/), and a compressed page comes with one
+      return { success: true, content, etag: response.headers.get('etag')?.replace(/^W\//, '') };
     }
     // Non-200 response (404, 500, etc.) - not empty, just inaccessible
     return { success: false, error: `HTTP ${response.status}` };
@@ -500,6 +502,7 @@ async function getVersionContentByUrl(versionUrl) {
   try {
     const response = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store', // DA answers 403 when the browser has a copy of the version
     });
 
     if (response.ok) {
@@ -514,7 +517,8 @@ async function getVersionContentByUrl(versionUrl) {
   }
 }
 
-async function saveContent(path, content) {
+// Saves only over the version with the `etag`, if there is one. Returns null if the page changed.
+async function saveContent(path, content, etag) {
   const { token } = app;
   const cleanPath = path.startsWith('/') ? path.substring(1) : path;
   const url = `${API.SOURCE}/${cleanPath}`;
@@ -527,22 +531,27 @@ async function saveContent(path, content) {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
+        ...(etag && { 'If-Match': etag }),
       },
       body,
     });
 
     if (!response.ok) console.error('Content save failed:', path, response.status);
-    return response.ok;
+    return response.status === 412 ? null : response.ok;
   } catch (error) {
     console.error('Content save failed:', path, error);
     return false;
   }
 }
 
-async function revertToPreFindReplaceVersion(filePath, onRestore = () => {}) {
+async function revertToPreFindReplaceVersion(filePath, check = () => ({ success: true }), onRestore = () => {}) {
   try {
     // Get all versions for this file
     const versions = await getVersionList(filePath);
+
+    // Check the page here, as a deleted page has no versions
+    const page = await check();
+    if (!page.success) return page;
 
     if (!versions || !Array.isArray(versions)) {
       return { success: false, skipped: false };
@@ -553,33 +562,30 @@ async function revertToPreFindReplaceVersion(filePath, onRestore = () => {}) {
       .filter((version) => version.url && version.label && version.timestamp)
       .sort((a, b) => b.timestamp - a.timestamp);
 
-    if (namedVersions.length === 0) {
-      return { success: false, skipped: false };
-    }
-
-    // Get the most recent version (first in sorted array)
-    const latestVersion = namedVersions[0];
-    const versionUrl = latestVersion.url;
-    const versionLabel = latestVersion.label;
-
-    // Get content from that version using the full versionsource URL
-    const previousContent = await getVersionContentByUrl(versionUrl);
+    // Get the most recent version, but pass over the backups of Reverts that could not save the page
+    let latestVersion;
+    let previousContent;
+    do {
+      latestVersion = namedVersions.shift();
+      if (!latestVersion) return { success: false, skipped: false };
+      previousContent = await getVersionContentByUrl(latestVersion.url);
+    } while (previousContent === page.content && latestVersion.label.startsWith('Revert('));
 
     if (!previousContent) {
       return { success: false, skipped: false };
     }
 
     // Keep version selection before backup creation so the new backup cannot become the restore target.
-    const backup = await createVersion(filePath, `Revert(${versionLabel})`);
+    const backup = await createVersion(filePath, `Revert(${latestVersion.label})`);
     if (!backup.success) {
       return { success: false, skipped: true };
     }
 
     // Restore the previous content
-    const success = await saveContent(filePath, previousContent);
-    if (success) onRestore(previousContent);
+    const success = await saveContent(filePath, previousContent, page.etag);
+    if (success) await onRestore(previousContent);
 
-    return { success, skipped: false };
+    return success === null ? { changed: true } : { success, skipped: false };
   } catch (error) {
     console.error('Version restore failed:', filePath, error);
     return { success: false, skipped: false };
@@ -613,7 +619,12 @@ async function bulkRevertLastReplacement() {
       const fileName = filePath.split('/').pop();
       updateProgress(((index + 1) / selectedResults.length) * 100, `Reverting ${fileName}...`);
 
-      const outcome = await revertToPreFindReplaceVersion(filePath, (content) => updateResult(result, content));
+      const outcome = await revertToPreFindReplaceVersion(
+        filePath,
+        // The empty originalContent of a JSON file also lets Revert restore an emptied one
+        () => checkPage(filePath, result.originalContent, result.storedContent),
+        (content) => updateResult(result, content),
+      );
       if (outcome.skipped) {
         updateProgress(((index + 1) / selectedResults.length) * 100, `Skipped ${fileName} - backup creation failed`);
       }
@@ -623,7 +634,11 @@ async function bulkRevertLastReplacement() {
     const results = await Promise.all(revertPromises);
     const successCount = results.filter((r) => r.success).length;
     const skippedFiles = results.filter((r) => r.skipped).map((r) => r.path);
-    const failedFiles = results.filter((r) => !r.success && !r.skipped).map((r) => r.path);
+    const failedFiles = results.filter((r) => !r.success && !r.skipped && !r.changed).map((r) => r.path);
+    const changedText = skipChangedFiles(selectedResults, results);
+    // People revert again after a failure, which would bring the replaced text back in the restored files
+    const unselectRestored = successCount > 0 && failedFiles.length + skippedFiles.length > 0;
+    if (unselectRestored) unselectFiles(selectedResults.filter((result, index) => results[index].success));
 
     // Clear entire cache after revert operations to ensure fresh content on next search
     app.fileCache.clear();
@@ -631,15 +646,16 @@ async function bulkRevertLastReplacement() {
 
     updateProgress(100, 'Revert complete!');
 
-    if (failedFiles.length > 0 || skippedFiles.length > 0) {
+    if (failedFiles.length > 0 || skippedFiles.length > 0 || changedText) {
       const messages = [`Reverted ${successCount}/${selectedResults.length} files.`];
+      if (unselectRestored) messages.push('Unselected the reverted files; select them again to preview or publish them.');
       if (skippedFiles.length > 0) {
         messages.push(`Skipped ${skippedFiles.length} (backup creation failed): ${skippedFiles.map((f) => f.split('/').pop()).join(', ')}.`);
       }
       if (failedFiles.length > 0) {
         messages.push(`Failed ${failedFiles.length}: ${failedFiles.map((f) => f.split('/').pop()).join(', ')}.`);
       }
-      showMessage(messages.join(' '), 'warning');
+      showMessage(messages.join(' ') + changedText, 'warning');
     } else {
       showMessage(
         `Successfully reverted ${successCount} files to most recent versions`,
@@ -1032,8 +1048,13 @@ function searchInContent(content, searchTerm, replaceTerm = '') {
 
 // Searches the saved page again, as the next Replace starts from it. The matches come back
 // unselected, as the new text can match too.
-function updateResult(result, content) {
-  if (result.isJsonFile) return; // Its matches are not from a search in a page
+async function updateResult(result, savedContent) {
+  // Helix 6 can store a page in another format than it was sent
+  const { content = savedContent } = await fetchContent(result.file.path, false);
+  if (result.isJsonFile) {
+    result.storedContent = content;
+    return; // Its matches are not from a search in a page
+  }
   Object.assign(result, { originalContent: content, updatedContent: content, matches: [] });
   try {
     result.matches = searchInContent(content, document.getElementById('search-term').value.trim()).matches;
@@ -1163,6 +1184,7 @@ async function scanFiles() {
               foundElements: false,
               elementCount: 0,
               isJsonFile: true,
+              storedContent: contentText,
             });
             matchesFound += 1;
             return;
@@ -1197,6 +1219,7 @@ async function scanFiles() {
             foundElements: false,
             elementCount: 0,
             isJsonFile: true,
+            storedContent: contentText,
           });
           matchesFound += matches.length;
         } catch (error) {
@@ -1851,6 +1874,30 @@ function replaceSelectedHTML(content, matches, regex, replaceTerm, notFound) {
     .join('');
 }
 
+// Reads the page again. It has `changed` if it is gone or has none of the `known` contents.
+async function checkPage(path, ...known) {
+  const page = await fetchContent(path, false);
+  if (page.success && known.includes(page.content)) return page;
+  return { success: false, changed: page.success || page.error === 'HTTP 404' };
+}
+
+// Unselects the files with their matches, so that Replace, Revert and Publish leave them alone
+function unselectFiles(files) {
+  files.forEach((result) => {
+    result.selected = false;
+    result.matches.forEach((match) => { match.selected = false; });
+    app.selectedFiles.delete(app.results.indexOf(result));
+  });
+}
+
+// Unselects the changed files and returns the text that names them
+function skipChangedFiles(selected, results) {
+  const changedFiles = selected.filter((result, index) => results[index].changed);
+  unselectFiles(changedFiles);
+  return changedFiles.length
+    ? ` Skipped ${changedFiles.length} files that changed since the scan. Scan again to include them: ${changedFiles.map((result) => result.file.path.split('/').slice(3).join('/')).join(', ')}.` : '';
+}
+
 async function executeReplace() {
   const findJsonFiles = document.getElementById('find-json-files')?.checked || false;
   if (findJsonFiles) {
@@ -1906,6 +1953,10 @@ async function executeReplace() {
       // Step 1: Create version before making changes (REQUIRED)
       updateProgress((index / selected.length) * 50, `Creating backup version for ${fileName}...`);
 
+      // Check the page before the backup, which would create a deleted page again
+      const page = await checkPage(result.file.path, result.originalContent);
+      if (!page.success) return page;
+
       const versionResult = await createVersion(result.file.path);
 
       if (!versionResult.success) {
@@ -1934,10 +1985,11 @@ async function executeReplace() {
         // Use granular replacement function for selected matches only
         updatedContent = replaceSelectedMatches(result.originalContent, result.matches, searchTerm, replaceTerm, notFound);
       }
-      const saved = await saveContent(result.file.path, updatedContent);
-      if (saved) updateResult(result, updatedContent);
+      const saved = await saveContent(result.file.path, updatedContent, page.etag);
+      if (saved) await updateResult(result, updatedContent);
       return {
         success: saved && !notFound.size,
+        changed: saved === null,
         notFound: saved && notFound.size,
         versionCreated: true,
         skipped: false,
@@ -1948,10 +2000,11 @@ async function executeReplace() {
     successCount = results.filter((r) => r.success).length;
     versionCount = results.filter((r) => r.versionCreated).length;
     const skippedCount = results.filter((r) => r.skipped).length;
-    const failedCount = results.filter((r) => !r.success && !r.skipped && !r.notFound).length;
+    const failedCount = results.filter((r) => !r.success && !r.skipped && !r.notFound && !r.changed).length;
     const notFoundCounts = results.map((r) => r.notFound).filter(Boolean);
     const notFoundText = notFoundCounts.length
       ? ` Left ${notFoundCounts.length} files incomplete: ${notFoundCounts.reduce((sum, count) => sum + count)} selected matches were not found and not replaced.` : '';
+    const changedText = skipChangedFiles(selected, results);
 
     // Clear entire cache after replace operations to ensure fresh content on next search
     app.fileCache.clear();
@@ -1960,11 +2013,11 @@ async function executeReplace() {
     updateProgress(100, 'Complete!');
 
     if (skippedCount > 0) {
-      showMessage(`Updated ${successCount}/${selected.length} files. Skipped ${skippedCount} files due to version creation failures. Failed ${failedCount} files while saving changes.${notFoundText} Created ${versionCount} backup versions.`, 'warning');
+      showMessage(`Updated ${successCount}/${selected.length} files. Skipped ${skippedCount} files due to version creation failures. Failed ${failedCount} files while saving changes.${notFoundText} Created ${versionCount} backup versions.${changedText}`, 'warning');
     } else if (failedCount > 0) {
-      showMessage(`Updated ${successCount}/${selected.length} files. Failed ${failedCount} files while saving changes.${notFoundText} Created ${versionCount} backup versions.`, 'warning');
-    } else if (notFoundText) {
-      showMessage(`Updated ${successCount}/${selected.length} files.${notFoundText} Created ${versionCount} backup versions.`, 'warning');
+      showMessage(`Updated ${successCount}/${selected.length} files. Failed ${failedCount} files while saving changes.${notFoundText} Created ${versionCount} backup versions.${changedText}`, 'warning');
+    } else if (notFoundText || changedText) {
+      showMessage(`Updated ${successCount}/${selected.length} files.${notFoundText} Created ${versionCount} backup versions.${changedText}`, 'warning');
     } else if (versionCount === selected.length) {
       showMessage(`Updated ${successCount}/${selected.length} files successfully! Created ${versionCount} backup versions.`, 'success');
     } else {

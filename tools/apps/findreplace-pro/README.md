@@ -121,9 +121,14 @@ find saved versions. Both replacement and revert require successful backup
 creation before writing content; failed backups skip the affected file without
 saving changes. Revert selects and fetches the newest labeled version with a URL
 and timestamp before creating the safety backup, so that backup cannot become
-the restore target. Bulk results distinguish successful writes, skipped backups,
-failed writes, and files with selected matches that were not found. Review the
-operational limits below before making bulk changes.
+the restore target. Revert passes over the backups of Reverts that couldn't save
+the file: versions labeled `Revert(...)` with the text that the file still has.
+Both skip and unselect a file that was changed or deleted since the app last
+read it, and ask for a new scan. Revert doesn't notice an edit made before the
+scan: it restores the newest labeled version, and the edit is then in the safety
+backup. Bulk results distinguish successful writes, skipped backups, failed
+writes, changed files, and files with selected matches that were not found.
+Review the operational limits below before making bulk changes.
 
 Publishing uses the AEM Admin API (`admin.hlx.page`), with `main` for
 publish/unpublish and the current branch for preview.
