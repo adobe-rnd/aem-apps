@@ -636,6 +636,9 @@ async function bulkRevertLastReplacement() {
     const skippedFiles = results.filter((r) => r.skipped).map((r) => r.path);
     const failedFiles = results.filter((r) => !r.success && !r.skipped && !r.changed).map((r) => r.path);
     const changedText = skipChangedFiles(selectedResults, results);
+    // People revert again after a failure, which would bring the replaced text back in the restored files
+    const unselectRestored = successCount > 0 && failedFiles.length + skippedFiles.length > 0;
+    if (unselectRestored) unselectFiles(selectedResults.filter((result, index) => results[index].success));
 
     // Clear entire cache after revert operations to ensure fresh content on next search
     app.fileCache.clear();
@@ -645,6 +648,7 @@ async function bulkRevertLastReplacement() {
 
     if (failedFiles.length > 0 || skippedFiles.length > 0 || changedText) {
       const messages = [`Reverted ${successCount}/${selectedResults.length} files.`];
+      if (unselectRestored) messages.push('Unselected the reverted files; select them again to preview or publish them.');
       if (skippedFiles.length > 0) {
         messages.push(`Skipped ${skippedFiles.length} (backup creation failed): ${skippedFiles.map((f) => f.split('/').pop()).join(', ')}.`);
       }
@@ -1877,14 +1881,19 @@ async function checkPage(path, ...known) {
   return { success: false, changed: page.success || page.error === 'HTTP 404' };
 }
 
-// Unselects the changed files, so that Replace, Revert and Publish leave them alone, and returns the text that names them
-function skipChangedFiles(selected, results) {
-  const changedFiles = selected.filter((result, index) => results[index].changed);
-  changedFiles.forEach((result) => {
+// Unselects the files with their matches, so that Replace, Revert and Publish leave them alone
+function unselectFiles(files) {
+  files.forEach((result) => {
     result.selected = false;
     result.matches.forEach((match) => { match.selected = false; });
     app.selectedFiles.delete(app.results.indexOf(result));
   });
+}
+
+// Unselects the changed files and returns the text that names them
+function skipChangedFiles(selected, results) {
+  const changedFiles = selected.filter((result, index) => results[index].changed);
+  unselectFiles(changedFiles);
   return changedFiles.length
     ? ` Skipped ${changedFiles.length} files that changed since the scan. Scan again to include them: ${changedFiles.map((result) => result.file.path.split('/').slice(3).join('/')).join(', ')}.` : '';
 }
