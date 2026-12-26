@@ -174,6 +174,7 @@ it('reports separate success, skipped-backup, and failure counts for bulk revert
       showMessage: (...args) => messages.push(args),
       revertToPreFindReplaceVersion: async (path) => outcomes[path.split('/').pop()],
       skipChangedFiles: () => '',
+      unselectFiles() {},
     },
   );
   await bulkRevertLastReplacement();
@@ -181,7 +182,8 @@ it('reports separate success, skipped-backup, and failure counts for bulk revert
   assert.equal(messages[0][1], 'warning');
   assert.equal(
     messages[0][0],
-    'Reverted 1/3 files. Skipped 1 (backup creation failed): skipped.html. Failed 1: failed.html.',
+    'Reverted 1/3 files. Unselected the reverted files; select them again to preview or publish them. '
+      + 'Skipped 1 (backup creation failed): skipped.html. Failed 1: failed.html.',
   );
 });
 

@@ -310,6 +310,25 @@ it('restores the right version after Reverts that could not save the files', asy
   assert.equal(reloaded.versions.at(-1).label, 'Revert(Replace)');
 });
 
+['save', 'backup'].forEach((failure) => {
+  it(`reverts only the failed files when reverting again after a failed ${failure}`, async () => {
+    const stored = {
+      '/org/site/a.html': '<p>New</p>', '/org/site/b.json': '["New"]', '/org/site/c.html': '<p>New</p>', '/org/site/d.html': '<p>New</p>',
+    };
+    const app = scan(stored, { 'search-term': 'New' });
+    Object.keys(stored).forEach((path) => app.addVersion(path, 'Replace', 'Before'));
+    app.failing[failure].push('/org/site/c.html');
+    stored['/org/site/d.html'] = '<p>An edit</p>';
+    assert.match(await app.revert(), /^Reverted 2\/4 files. Unselected the reverted files; /);
+    assert.deepEqual(app.results.map(({ selected }) => selected), [false, false, true, false]);
+    assert.ok(!app.results[1].matches.some(({ selected }) => selected));
+    assert.deepEqual([...app.selectedFiles], [2]);
+    app.failing[failure].pop();
+    assert.match(await app.revert(), /^Successfully reverted 1 files/);
+    assert.deepEqual(Object.values(stored), ['Before', 'Before', 'Before', '<p>An edit</p>']);
+  });
+});
+
 it('reverts no page without a readable newest version or with only backups of failed Reverts', async () => {
   const app = scan({ '/org/site/a.html': '<p>New</p>', '/org/site/b.html': '<p>New</p>' });
   app.addVersion('/org/site/a.html', 'Replace', '<p>Old 1</p>');
