@@ -29,6 +29,12 @@ function scan(stored, settings = {}, afterBackup = () => {}) {
   const app = { fileCache: new Map(), selectedFiles: new Set() };
   const failing = { read: [], backup: [], save: [] };
   const versions = [];
+  const addVersion = (path, label, content) => {
+    const url = versions.length + 1;
+    versions.push({
+      path, label, content, url, timestamp: url,
+    });
+  };
   const messages = [];
   let list;
   const { searchInContent, executeReplace, bulkRevertLastReplacement } = vm.runInNewContext([
@@ -41,6 +47,7 @@ function scan(stored, settings = {}, afterBackup = () => {}) {
     app,
     document: { getElementById: (id) => ({ value: values[id], checked: values[id] }) },
     confirm: () => true,
+    console: { error: assert.fail }, // So that a swallowed exception shows
     updateProgress() {},
     displayResults: () => {
       list = app.results.map(({ matches }) => Array.from(matches, ({ match }) => match));
@@ -54,10 +61,7 @@ function scan(stored, settings = {}, afterBackup = () => {}) {
     },
     createVersion: async (path, label = 'Replace') => {
       if (failing.backup.includes(path)) return { success: false };
-      const url = versions.length + 1;
-      versions.push({
-        path, label, content: stored[path], url, timestamp: url,
-      });
+      addVersion(path, label, stored[path]);
       afterBackup(path);
       return { success: true };
     },
@@ -91,6 +95,7 @@ function scan(stored, settings = {}, afterBackup = () => {}) {
     values,
     failing,
     versions,
+    addVersion,
     list: () => list,
     select: (...texts) => app.results.forEach(({ matches }) => matches.forEach((match) => {
       match.selected = texts.includes(match.match);
@@ -267,14 +272,13 @@ it('reverts no page that changed between the backup and the save', async () => {
   assert.equal(stored['/org/site/page.html'], '<p>An edit</p>');
 });
 
-it('neither backs up a page that changed while Revert listed its versions nor reads one', async () => {
+it('backs up no page that changed while Revert listed its versions', async () => {
   const path = '/org/site/page.html';
   const stored = { [path]: '<p>Old 1</p>' };
   const app = scan(stored);
   await app.replace('New');
-  Object.defineProperties(app.versions[0], {
-    path: { get: () => { stored[path] = '<p>An edit</p>'; return path; } },
-    content: { get: () => assert.fail('DA answers 403 when the browser reads it again after a new scan') },
+  Object.defineProperty(app.versions[0], 'path', {
+    get: () => { stored[path] = '<p>An edit</p>'; return path; },
   });
   assert.match(await app.revert(), /^Reverted 0\/1 files. Skipped 1 files that changed since the scan/);
   assert.equal(stored[path], '<p>An edit</p>');
@@ -292,12 +296,46 @@ it('reverts no page that it cannot read again', async () => {
   assert.match(await app.revert(), /^Successfully reverted 1 files/);
 });
 
+it('restores the right version after Reverts that could not save the files', async () => {
+  const stored = { '/org/site/page.html': '<p>New</p>', '/org/site/emptied.json': '' };
+  const app = scan(stored);
+  Object.keys(stored).forEach((path) => app.addVersion(path, 'Replace', 'Before'));
+  app.failing.save.push(...Object.keys(stored));
+  await app.revert();
+  assert.equal(await app.revert(), 'Reverted 0/2 files. Failed 2: page.html, emptied.json.');
+  const reloaded = scan(stored); // Only the versions tell about the Reverts before
+  reloaded.versions.push(...app.versions);
+  assert.match(await reloaded.revert(), /^Successfully reverted 2 files/);
+  assert.deepEqual(Object.values(stored), ['Before', 'Before']);
+  assert.equal(reloaded.versions.at(-1).label, 'Revert(Replace)');
+});
+
+it('reverts no page without a readable newest version or with only backups of failed Reverts', async () => {
+  const app = scan({ '/org/site/a.html': '<p>New</p>', '/org/site/b.html': '<p>New</p>' });
+  app.addVersion('/org/site/a.html', 'Replace', '<p>Old 1</p>');
+  app.addVersion('/org/site/a.html', 'Revert(Replace)', null);
+  app.addVersion('/org/site/b.html', 'Revert(Replace)', '<p>New</p>');
+  assert.equal(await app.revert(), 'Reverted 0/2 files. Failed 2: a.html, b.html.');
+  assert.equal(app.versions.length, 3);
+});
+
+it('restores no older version of a page that Replace backed up but could not save', async () => {
+  const stored = { '/page.html': '<p>Old 1 Old 2</p>' };
+  const app = scan(stored);
+  app.select('Old 1');
+  await app.replace('New');
+  app.select('Old 2');
+  app.failing.save.push('/page.html');
+  await app.replace('New');
+  app.failing.save.pop();
+  assert.match(await app.revert(), /^Successfully reverted 1 files/);
+  assert.equal(stored['/page.html'], '<p>New Old 2</p>');
+});
+
 it('reverts a JSON file that is as scanned or empty, but not one that changed', async () => {
   const stored = { '/org/site/a.json': '["Old 1"]', '/org/site/b.json': '["Old 2"]', '/org/site/c.json': '["Old 3"]' };
   const app = scan(stored);
-  Object.keys(stored).forEach((path, i) => app.versions.push({
-    path, label: 'Replace', content: '["Before"]', url: i + 1, timestamp: i + 1,
-  }));
+  Object.keys(stored).forEach((path) => app.addVersion(path, 'Replace', '["Before"]'));
   stored['/org/site/b.json'] = '';
   stored['/org/site/c.json'] = '["Repaired"]';
   assert.match(await app.revert(), /^Reverted 2\/3 files. Skipped 1 files that changed since the scan.*: c.json.$/);

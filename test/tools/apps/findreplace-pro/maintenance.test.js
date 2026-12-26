@@ -111,6 +111,7 @@ it('fetches the intended version before creating a backup and only then restores
     ['https://admin.da.live/versionsource/example/website/page.html', 'POST'],
     ['https://admin.da.live/source/example/website/page.html', 'POST'],
   ]);
+  assert.equal(fixture.calls[1].options.cache, 'no-store', 'DA answers 403 when the browser has a copy');
   assert.equal(await fixture.calls[3].options.body.get('data').text(), '<p>Restore target</p>');
 });
 
