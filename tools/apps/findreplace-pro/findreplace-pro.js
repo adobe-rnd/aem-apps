@@ -502,6 +502,7 @@ async function getVersionContentByUrl(versionUrl) {
   try {
     const response = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store', // DA answers 403 when the browser has a copy of the version
     });
 
     if (response.ok) {
@@ -548,8 +549,7 @@ async function revertToPreFindReplaceVersion(filePath, check = () => ({ success:
     // Get all versions for this file
     const versions = await getVersionList(filePath);
 
-    // Check the page here: a deleted page has no versions, and DA answers 403 when the browser
-    // reads a version for the second time, as it would after a new scan
+    // Check the page here, as a deleted page has no versions
     const page = await check();
     if (!page.success) return page;
 
@@ -562,24 +562,21 @@ async function revertToPreFindReplaceVersion(filePath, check = () => ({ success:
       .filter((version) => version.url && version.label && version.timestamp)
       .sort((a, b) => b.timestamp - a.timestamp);
 
-    if (namedVersions.length === 0) {
-      return { success: false, skipped: false };
-    }
-
-    // Get the most recent version (first in sorted array)
-    const latestVersion = namedVersions[0];
-    const versionUrl = latestVersion.url;
-    const versionLabel = latestVersion.label;
-
-    // Get content from that version using the full versionsource URL
-    const previousContent = await getVersionContentByUrl(versionUrl);
+    // Get the most recent version, but pass over the backups of Reverts that could not save the page
+    let latestVersion;
+    let previousContent;
+    do {
+      latestVersion = namedVersions.shift();
+      if (!latestVersion) return { success: false, skipped: false };
+      previousContent = await getVersionContentByUrl(latestVersion.url);
+    } while (previousContent === page.content && latestVersion.label.startsWith('Revert('));
 
     if (!previousContent) {
       return { success: false, skipped: false };
     }
 
     // Keep version selection before backup creation so the new backup cannot become the restore target.
-    const backup = await createVersion(filePath, `Revert(${versionLabel})`);
+    const backup = await createVersion(filePath, `Revert(${latestVersion.label})`);
     if (!backup.success) {
       return { success: false, skipped: true };
     }
