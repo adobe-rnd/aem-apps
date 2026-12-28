@@ -58,6 +58,7 @@ async function scan(test, site, answer = () => new Response('')) {
     // eslint-disable-next-line no-await-in-loop
     await new Promise((resolve) => { setImmediate(resolve); });
   }
+  assert.equal(status.className, 'status-message error');
   return { reads, message: status.textContent };
 }
 
