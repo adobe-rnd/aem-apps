@@ -1066,7 +1066,7 @@ async function scanFiles() {
       const modifiedSince = modifiedSinceInput ? new Date(modifiedSinceInput) : null;
       const isFilteredOut = (item) => excludePaths.some((excludePath) => (
         item.path.includes(excludePath.startsWith('/') ? excludePath : `/${excludePath}`)
-      )) || (modifiedSince && new Date(item.lastModified * 1000) < modifiedSince);
+      )) || (modifiedSince && item.lastModified < modifiedSince);
       const { token } = app;
 
       processItem = async (item) => {
