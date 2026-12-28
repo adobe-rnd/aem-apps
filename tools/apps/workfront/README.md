@@ -17,6 +17,8 @@ and add the following keys to the `data` sheet:
 | `workfront.origin` | `https://your-tenant.my.workfront.com` |
 | `workfront.origin.proxy` | **Required for live Workfront access.** HTTPS CORS proxy URL: an origin, or a base URL with a path such as an Adobe I/O Runtime action URL. See the [Cloudflare Worker](./cors/README.md) and [Adobe I/O Runtime](./adobeio/README.md) examples |
 
+A site with neither key uses those in its organization's `data` sheet (`https://da.live/config#/<org>/`). A Helix 6 site reads only its own `data` sheet: if it relies on the organization's keys, copy them into the site's.
+
 The plugin connects through the official [EW/DA SDK](https://da.live/nx/utils/sdk.js).
 
 **A CORS proxy is currently required to access the Workfront APIs from the plugin.** Deploy a proxy and set `workfront.origin.proxy`; do not leave it blank or omit it for live access. [Demo mode](#demo-mode) does not need a proxy or Workfront configuration. API calls go to `<proxy URL>/attask/api/...`; links to Workfront records keep using `workfront.origin`. Two sample implementations are available:

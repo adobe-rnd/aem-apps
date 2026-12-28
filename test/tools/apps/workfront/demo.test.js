@@ -67,6 +67,7 @@ test('demo parameter presence enables standalone demo regardless of its value', 
 test('normal connection still loads DA configuration and uses the host token', async (t) => {
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.includes('/ping/')) return new Response(null, { status: 200 });
     requests.push({ url, options });
     return {
       ok: true,
