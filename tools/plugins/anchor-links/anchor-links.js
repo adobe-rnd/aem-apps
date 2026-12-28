@@ -16,6 +16,7 @@
 /* eslint-disable import/no-unresolved */
 import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { DA_ORIGIN } from 'https://da.live/nx/public/utils/constants.js';
+import { aemApiUrl, pingBackend } from '../../shared/hlx6.js';
 
 const sdk = DA_SDK;
 
@@ -58,9 +59,14 @@ async function scanPageHeadings() {
 
   try {
     const { context, actions } = await sdk;
-    const sourceUrl = `${DA_ORIGIN}/source/${context.org}/${context.repo}${context.path}.html`;
+    const { org, repo, path } = context;
+    const backend = await pingBackend(org, repo);
+    if (!backend) throw new Error('Could not find out whether the site is on Helix 6');
+    const sourceUrl = backend === 'hlx6'
+      ? aemApiUrl(org, repo, `source${path}.html`)
+      : `${DA_ORIGIN}/source/${org}/${repo}${path}.html`;
     const response = await actions.daFetch(sourceUrl);
-    if (!response.ok) throw new Error(`DA source fetch failed: ${response.status}`);
+    if (!response.ok) throw new Error(`Page source fetch failed: ${response.status}`);
 
     const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
     const headings = [...doc.querySelectorAll('h1, h2, h3, h4, h5, h6')]
