@@ -45,6 +45,7 @@ async function searchAndReplace(pages, { settings, change = () => {} } = {}) {
     updateProgress() {},
     displayResults() {},
     showMessage: (...args) => messages.push(args),
+    fetchContent: async (path) => ({ success: true, content: pages[path.match(/\d/)] }),
     createVersion: async () => ({ success: true }),
     saveContent: async (path, content) => {
       saved.push(content.replace(/\n\s*/g, ''));
