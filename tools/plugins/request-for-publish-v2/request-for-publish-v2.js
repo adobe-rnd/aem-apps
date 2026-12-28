@@ -16,7 +16,9 @@
 /* eslint-disable import/no-unresolved */
 import DA_SDK from 'https://da.live/nx/utils/sdk.js';
 import { daFetch, setImsDetails } from 'https://da.live/nx/utils/daFetch.js';
-import { createClient, workerOrigin, createWorkspaceActions } from './workflow.js';
+import {
+  createClient, workerOrigin, createWorkspaceActions, createPanelLoader, tabStorage,
+} from './workflow.js';
 import {
   adminUrl, isRateLimited, pacedAemApiFetch, SITE_BUSY, writeBackend,
 } from '../../shared/hlx6.js';
@@ -66,6 +68,10 @@ function makePanel({ context, token, actions }) {
     beforePreview: () => panel.workspace.save(),
     // The worker's backend first, the admin ping when the worker can't tell, else legacy.
     resolveBackend: ({ org, site }, workerBackend) => writeBackend(org, site, workerBackend),
+  });
+  // Page loads joined, and cached in the tab for a minute under a hash of the token.
+  panel.loader = createPanelLoader({
+    client: panel.client, token, storage: tabStorage(window), subtle: window.crypto?.subtle,
   });
   return panel;
 }

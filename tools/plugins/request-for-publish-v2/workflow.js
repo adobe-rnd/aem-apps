@@ -510,6 +510,11 @@ export function createClient({
         backend: named.get(siteKey(context)) ?? null,
       };
     },
+    // The `backend` of a cached load (createPanelLoader), kept as if the worker had just
+    // named it, so a submission previews where that answer said.
+    useBackend(context, backend) {
+      if (typeof backend === 'string') named.set(siteKey(context), backend);
+    },
     async submit(context, comment, onPhase = () => {}) {
       // A .da folder holds site config and request data: never previewed or requested.
       if (isDaFolderPath(context.path)) throw failure(DA_FOLDER_REFUSAL);
@@ -573,6 +578,166 @@ export function createClient({
           status: error.status, published: true, clearReceipt: error.clearReceipt,
         });
       }
+    },
+  };
+}
+
+/**
+ * How long a page load counts as fresh: a return to the tab within it doesn't re-read the
+ * page, and a remount within it is served from the tab's cache (createPanelLoader).
+ */
+export const PANEL_FRESH_MS = 60000;
+
+/** Whether a load made at `loadedAt` (ms) is still fresh. A clock that went back isn't. */
+export function isFresh(loadedAt, now = Date.now()) {
+  const age = now - loadedAt;
+  return Number.isFinite(age) && age >= 0 && age < PANEL_FRESH_MS;
+}
+
+/** The page data once its pending request is gone (withdrawn or rejected), from every queue. */
+export function withoutRequest(data, path) {
+  const gone = (row) => row?.path === path && row.status === 'pending';
+  const keep = (rows) => (Array.isArray(rows) ? rows.filter((row) => !gone(row)) : rows);
+  return {
+    ...data, own: keep(data.own), approvable: keep(data.approvable), page: keep(data.page),
+  };
+}
+
+/**
+ * The page data after a clean withdraw, resend or reject, shown at once while the panel
+ * re-reads the page: a withdraw or reject removed the page's pending row, a resend changed
+ * nothing. `null` when the view waits for that re-read: any other action, an unconfirmed
+ * result, or `emailErrors`, since an email can fail after the row was written or deleted.
+ */
+export function settledLocally(action, data, path, result) {
+  if (!data || result?.success !== true) return null;
+  const { emailErrors } = result;
+  const emailed = emailErrors === undefined || (Array.isArray(emailErrors) && !emailErrors.length);
+  if (!emailed) return null;
+  if (action === 'resend') return data;
+  if (action === 'withdraw' || action === 'reject') return withoutRequest(data, path);
+  return null;
+}
+
+/** The tab's sessionStorage, or null where it can't be used. */
+export function tabStorage(win = typeof window === 'undefined' ? {} : window) {
+  try { return win.sessionStorage || null; } catch { return null; }
+}
+
+const CACHE_PREFIX = 'request-for-publish-v2:panel:';
+const DATA_LISTS = ['own', 'approvable', 'page', 'approvers', 'cc', 'steps'];
+
+async function sha256Hex(subtle, text) {
+  const digest = await subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Loads a page through `client.load` with fewer worker calls:
+ * - a load of the page already running is joined, unless an action started since
+ *   (`invalidate`), so a read from before an action is never reused;
+ * - with `storage` (the tab's sessionStorage), `crypto.subtle` and the token, an answer is
+ *   kept for PANEL_FRESH_MS under the page and a SHA-256 of the token (never the token), so a
+ *   remount, or the panel and Prepare dialog in one tab, read the page once. `force` skips
+ *   the cached answer (the Refresh button, the re-read after an action).
+ * - `invalidate(page)`, at the start and end of every action, and a failed read forget the
+ *   page; a read that started before that, in any panel of the tab, isn't cached.
+ * Without storage or crypto.subtle it only joins loads. `load` answers `{ data, at }`, `at`
+ * being when that answer's read started.
+ */
+export function createPanelLoader({
+  client, token, storage, subtle, now = () => Date.now(),
+} = {}) {
+  const running = new Map();
+  let generation = 0;
+  let hashing;
+  const pageId = ({ org, site, path }) => `${org}/${site}${path}`;
+  const keyFor = async (page) => {
+    if (!storage || !token || typeof subtle?.digest !== 'function') return null;
+    hashing ??= sha256Hex(subtle, token).catch(() => null);
+    const hash = await hashing;
+    return hash && `${CACHE_PREFIX}${hash}:${pageId(page)}`;
+  };
+  const stored = (key) => {
+    if (!key) return null;
+    try { return JSON.parse(storage.getItem(key)); } catch { return null; }
+  };
+  // The tab's sessionStorage is shared by every tool of the origin: before each write, drop
+  // this cache's answers and cleared marks of any token that are PANEL_FRESH_MS old or more,
+  // or unreadable, so it holds about a minute of answers. Other keys are never touched.
+  const prune = () => {
+    try {
+      for (let index = storage.length - 1; index >= 0; index -= 1) {
+        const key = storage.key(index);
+        if (key?.startsWith(CACHE_PREFIX)) {
+          let entry = null;
+          try { entry = JSON.parse(storage.getItem(key)); } catch { /* unreadable */ }
+          if (!isFresh(entry?.at ?? entry?.cleared, now())) storage.removeItem(key);
+        }
+      }
+    } catch { /* nothing to prune */ }
+  };
+  // A write the storage refuses (full) removes the page's entry instead, so an older answer
+  // can't outlive the one that should have replaced it; the panel goes on without the cache.
+  const put = (key, value) => {
+    if (!key) return;
+    prune();
+    try { storage.setItem(key, JSON.stringify(value)); } catch {
+      try { storage.removeItem(key); } catch { /* no cache */ }
+    }
+  };
+  // A cleared page keeps when it was cleared, so a read that started earlier isn't cached.
+  const clear = (key, at) => put(key, { cleared: at });
+  const cached = (key) => {
+    const entry = stored(key);
+    const valid = entry && isFresh(entry.at, now()) && entry.data && typeof entry.data === 'object'
+      && DATA_LISTS.every((list) => Array.isArray(entry.data[list]))
+      && entry.data.settings && typeof entry.data.settings === 'object';
+    return valid ? { data: entry.data, at: entry.at } : null;
+  };
+  // Not when another panel of the tab acted (cleared the page) after this read started.
+  const save = (key, at, data) => {
+    if (!key || stored(key)?.cleared > at) return;
+    put(key, { at, data });
+  };
+
+  return {
+    client,
+    async load(page, { force = false } = {}) {
+      // When the load was asked for: an action after this makes it a read from before it.
+      const started = now();
+      const current = generation;
+      const key = await keyFor(page);
+      if (!force) {
+        const hit = cached(key);
+        if (hit) {
+          client.useBackend?.(page, hit.data.backend);
+          return hit;
+        }
+      }
+      const id = pageId(page);
+      const joined = running.get(id);
+      if (joined && joined.generation === current && current === generation) return joined.promise;
+      const read = (async () => {
+        try {
+          const data = await client.load(page);
+          if (current === generation) save(key, started, data);
+          return { data, at: started };
+        } catch (error) {
+          clear(key, now());
+          throw error;
+        }
+      })();
+      const entry = { generation: current, promise: read };
+      running.set(id, entry);
+      read.catch(() => {}).finally(() => { if (running.get(id) === entry) running.delete(id); });
+      return read;
+    },
+    async invalidate(page) {
+      const at = now();
+      generation += 1;
+      running.delete(pageId(page));
+      clear(await keyFor(page), at);
     },
   };
 }

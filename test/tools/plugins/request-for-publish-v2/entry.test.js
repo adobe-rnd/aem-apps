@@ -37,6 +37,8 @@ function loadPanel(overrides = {}) {
     createWorkspaceActions: () => ({ save: async () => {} }),
     createClient: (options) => options,
     normalizeContext: workflow.normalizeContext,
+    createPanelLoader: workflow.createPanelLoader,
+    tabStorage: workflow.tabStorage,
     adminUrl: hlx6.adminUrl,
     isHlx6: async () => false,
     writeBackend: hlx6.writeBackend,
@@ -322,4 +324,22 @@ it('keeps a legacy preview as before: no wait, no retry', async (test) => {
   });
   assert.equal(resp.status, 500);
   assert.equal(calls.length, 1);
+});
+
+// The panel's per-tab cache is keyed by a hash of the SDK token, so the entry hands both over.
+it('gives the panel a loader for its client and token', () => {
+  const made = [];
+  const storage = { getItem() {} };
+  const makePanel = loadPanel({
+    createPanelLoader: (options) => { made.push(options); return { client: options.client }; },
+    tabStorage: () => storage,
+    window: { location: new URL('https://apps.example.com/'), crypto: { subtle: 'subtle' } },
+  });
+  const panel = makePanel({ context: {}, token: 'sdk-token', actions: {} });
+  assert.equal(made.length, 1);
+  assert.equal(made[0].client, panel.client);
+  assert.equal(made[0].token, 'sdk-token');
+  assert.equal(made[0].storage, storage);
+  assert.equal(made[0].subtle, 'subtle');
+  assert.equal(panel.loader.client, panel.client);
 });
