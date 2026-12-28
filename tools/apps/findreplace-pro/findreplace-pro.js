@@ -34,6 +34,9 @@ const CONFIG = {
   MAX_PAGINATION_BUTTONS: 5, // Maximum number of page buttons to show
 };
 
+// Labels the backups that Replace makes. Revert finds them by it, so a new label would lose the old backups.
+const REPLACE_LABEL = 'Version created by FindReplace Pro';
+
 const app = {
   context: null,
   token: null,
@@ -419,7 +422,7 @@ async function fetchContent(path, useCache = true) {
   }
 }
 
-async function createVersion(path, description = 'Version created by FindReplace Pro') {
+async function createVersion(path, description = REPLACE_LABEL) {
   const { token } = app;
   const cleanPath = path.startsWith('/') ? path.substring(1) : path;
   const url = `${API.VERSION_CREATE}/${cleanPath}`;
@@ -557,20 +560,13 @@ async function revertToPreFindReplaceVersion(filePath, check = () => ({ success:
       return { success: false, skipped: false };
     }
 
-    // Sort versions by timestamp (most recent first) and get the latest one with a URL
-    const namedVersions = versions
-      .filter((version) => version.url && version.label && version.timestamp)
+    // Get the backup of the last Replace, not a version that an author named or the backup of a Revert
+    const [latestVersion] = versions
+      .filter((version) => version.url && version.label === REPLACE_LABEL && version.timestamp)
       .sort((a, b) => b.timestamp - a.timestamp);
+    if (!latestVersion) return { success: false, noBackup: true };
 
-    // Get the most recent version, but pass over the backups of Reverts that could not save the page
-    let latestVersion;
-    let previousContent;
-    do {
-      latestVersion = namedVersions.shift();
-      if (!latestVersion) return { success: false, skipped: false };
-      previousContent = await getVersionContentByUrl(latestVersion.url);
-    } while (previousContent === page.content && latestVersion.label.startsWith('Revert('));
-
+    const previousContent = await getVersionContentByUrl(latestVersion.url);
     if (!previousContent) {
       return { success: false, skipped: false };
     }
@@ -605,8 +601,8 @@ async function bulkRevertLastReplacement() {
 
   // eslint-disable-next-line no-alert
   const confirmation = confirm(
-    `Revert ${selectedResults.length} selected files to their most recent saved versions?\n\n`
-    + 'This will restore each file to its latest saved version. Files will only be restored if a safety backup succeeds.',
+    `Undo the last Replace in ${selectedResults.length} selected files?\n\n`
+    + 'This will restore each file to its newest backup from Replace, however old, without the edits made since. Files will only be restored if a safety backup succeeds.',
   );
 
   if (!confirmation) return;
@@ -634,9 +630,10 @@ async function bulkRevertLastReplacement() {
     const results = await Promise.all(revertPromises);
     const successCount = results.filter((r) => r.success).length;
     const skippedFiles = results.filter((r) => r.skipped).map((r) => r.path);
-    const failedFiles = results.filter((r) => !r.success && !r.skipped && !r.changed).map((r) => r.path);
+    const noBackupFiles = results.filter((r) => r.noBackup).map((r) => r.path);
+    const failedFiles = results.filter((r) => !r.success && !r.skipped && !r.changed && !r.noBackup).map((r) => r.path);
     const changedText = skipChangedFiles(selectedResults, results);
-    // People revert again after a failure, which would bring the replaced text back in the restored files
+    // People revert again after a failure, which only the failed files need
     const unselectRestored = successCount > 0 && failedFiles.length + skippedFiles.length > 0;
     if (unselectRestored) unselectFiles(selectedResults.filter((result, index) => results[index].success));
 
@@ -646,21 +643,21 @@ async function bulkRevertLastReplacement() {
 
     updateProgress(100, 'Revert complete!');
 
-    if (failedFiles.length > 0 || skippedFiles.length > 0 || changedText) {
+    if (failedFiles.length > 0 || skippedFiles.length > 0 || noBackupFiles.length > 0 || changedText) {
       const messages = [`Reverted ${successCount}/${selectedResults.length} files.`];
       if (unselectRestored) messages.push('Unselected the reverted files; select them again to preview or publish them.');
       if (skippedFiles.length > 0) {
         messages.push(`Skipped ${skippedFiles.length} (backup creation failed): ${skippedFiles.map((f) => f.split('/').pop()).join(', ')}.`);
+      }
+      if (noBackupFiles.length > 0) {
+        messages.push(`Skipped ${noBackupFiles.length} without a Replace backup: ${noBackupFiles.map((f) => f.split('/').pop()).join(', ')}.`);
       }
       if (failedFiles.length > 0) {
         messages.push(`Failed ${failedFiles.length}: ${failedFiles.map((f) => f.split('/').pop()).join(', ')}.`);
       }
       showMessage(messages.join(' ') + changedText, 'warning');
     } else {
-      showMessage(
-        `Successfully reverted ${successCount} files to most recent versions`,
-        'success',
-      );
+      showMessage(`Successfully reverted ${successCount} files`, 'success');
     }
   } catch (error) {
     showMessage(`Bulk revert failed: ${error.message}`, 'error');
