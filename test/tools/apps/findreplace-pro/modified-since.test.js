@@ -20,7 +20,7 @@ import vm from 'node:vm';
 
 const source = readFileSync(new URL('../../../../tools/apps/findreplace-pro/findreplace-pro.js', import.meta.url), 'utf8');
 
-async function scanJson(modifiedSince) {
+async function scanJson(modifiedSince, listed = [Date.UTC(2024, 2, 1), Date.UTC(2025, 5, 1)]) {
   const app = { searchPaths: [], results: [], selectedFiles: new Set() };
   const elements = {
     'find-json-files': { checked: true },
@@ -42,14 +42,9 @@ async function scanJson(modifiedSince) {
       parseOrgSite: () => ({ org: 'example', site: 'website' }),
       showMessage() {},
       updateProgress() {},
-      listFolderFiles: async () => [
-        {
-          path: '/example/website/old.json', name: 'old', ext: 'json', lastModified: Date.UTC(2024, 2, 1),
-        },
-        {
-          path: '/example/website/new.json', name: 'new', ext: 'json', lastModified: Date.UTC(2025, 5, 1),
-        },
-      ],
+      listFolderFiles: async () => ['old', 'new'].map((name, i) => ({
+        path: `/example/website/${name}.json`, name, ext: 'json', lastModified: listed[i],
+      })),
       API: { SOURCE: 'https://admin.da.live/source' },
       fetch: async () => new Response('{"data":[]}'),
       displayResults() {},
@@ -67,4 +62,12 @@ it('scans only the JSON files modified since the date', async () => {
 
 it('scans all JSON files without a date', async () => {
   assert.deepEqual(await scanJson(''), { files: ['old', 'new'], scanned: 2 });
+});
+
+it('starts the date at midnight in the time zone of the user', async (t) => {
+  const { TZ } = process.env;
+  t.after(() => { if (TZ) process.env.TZ = TZ; else delete process.env.TZ; });
+  process.env.TZ = 'Australia/Sydney';
+  const midnight = Date.UTC(2024, 11, 31, 13);
+  assert.deepEqual(await scanJson('2025-01-01', [midnight - 1, midnight]), { files: ['new'], scanned: 1 });
 });
