@@ -41,6 +41,7 @@ function loadVersionFunctions(fetch, errors = []) {
     ['revertToPreFindReplaceVersion'],
     {
       app: { token: 'test-token' },
+      REPLACE_LABEL: /REPLACE_LABEL = '(.*)'/.exec(source)[1],
       API: {
         SOURCE: 'https://admin.da.live/source',
         VERSION_CREATE: 'https://admin.da.live/versionsource',
@@ -61,9 +62,10 @@ function versionRequestFixture(backupResponse, saveStatus = 200) {
   const calls = [];
   const errors = [];
   const versions = [
-    { url: '/versionsource/older', label: 'Older', timestamp: 100 },
+    { url: '/versionsource/older', label: 'Version created by FindReplace Pro', timestamp: 100 },
     { url: '/versionsource/autosave', timestamp: 300 },
-    { url: '/versionsource/newer', label: 'Newer', timestamp: 200 },
+    { url: '/versionsource/approved', label: 'Approved', timestamp: 250 },
+    { url: '/versionsource/newer', label: 'Version created by FindReplace Pro', timestamp: 200 },
   ];
   const functions = loadVersionFunctions(async (url, options = {}) => {
     calls.push({ url, options });
@@ -94,7 +96,7 @@ function versionRequestFixture(backupResponse, saveStatus = 200) {
     assert.equal(fixture.calls.length, 3);
     assert.equal(fixture.calls[1].url, 'https://admin.da.live/versionsource/newer');
     assert.equal(fixture.calls[2].options.method, 'POST');
-    assert.equal(JSON.parse(fixture.calls[2].options.body).label, 'Revert(Newer)');
+    assert.equal(JSON.parse(fixture.calls[2].options.body).label, 'Revert(Version created by FindReplace Pro)');
     assert.equal(fixture.errors.length, 1);
     assert.equal(fixture.calls.some(({ url }) => url.startsWith('https://admin.da.live/source/')), false);
   });

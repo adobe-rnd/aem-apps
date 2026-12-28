@@ -45,6 +45,7 @@ function scan(stored, settings = {}, afterBackup = () => {}) {
     ...utils,
     DOMParser,
     app,
+    REPLACE_LABEL: 'Replace',
     document: { getElementById: (id) => ({ value: values[id], checked: values[id] }) },
     confirm: () => true,
     console: { error: assert.fail }, // So that a swallowed exception shows
@@ -329,13 +330,42 @@ it('restores the right version after Reverts that could not save the files', asy
   });
 });
 
-it('reverts no page without a readable newest version or with only backups of failed Reverts', async () => {
-  const app = scan({ '/org/site/a.html': '<p>New</p>', '/org/site/b.html': '<p>New</p>' });
+it('reverts to the backup of the last Replace, not to a version made after it', async () => {
+  const stored = { '/org/site/page.html': '<p>Old 1 Old 2</p>' };
+  const app = scan(stored);
+  app.select('Old 1');
+  await app.replace('New');
+  app.addVersion('/org/site/page.html', 'Approved', '<p>Approved</p>');
+  assert.equal(await app.revert(), 'Successfully reverted 1 files');
+  assert.equal(stored['/org/site/page.html'], '<p>Old 1 Old 2</p>');
+  await app.revert();
+  assert.equal(stored['/org/site/page.html'], '<p>Old 1 Old 2</p>', 'Reverting again does not bring the replaced text back');
+  app.select('Old 2');
+  await app.replace('Newer');
+  app.addVersion('/org/site/page.html', 'Published', '<p>Published</p>');
+  await app.revert();
+  assert.equal(stored['/org/site/page.html'], '<p>Old 1 Old 2</p>');
+});
+
+it('leaves files without a backup of a Replace alone and names them', async () => {
+  const stored = { '/org/site/a.html': '<p>Old 1</p>', '/org/site/b.html': '<p>Old 2</p>', '/org/site/c.html': '<p>Old 3</p>' };
+  const app = scan(stored);
+  app.addVersion('/org/site/b.html', 'Approved', '<p>Approved</p>');
+  app.addVersion('/org/site/c.html', 'Revert(Replace)', '<p>New</p>');
+  app.select('Old 1');
+  await app.replace('New');
+  assert.equal(await app.revert(), 'Reverted 1/3 files. Skipped 2 without a Replace backup: b.html, c.html.');
+  assert.deepEqual(Object.values(stored), ['<p>Old 1</p>', '<p>Old 2</p>', '<p>Old 3</p>']);
+  assert.equal(app.versions.length, 4, 'Only the reverted file gets a safety backup');
+  assert.ok(app.results.every(({ selected }) => selected));
+});
+
+it('reverts no page whose Replace backup it cannot read', async () => {
+  const app = scan({ '/org/site/a.html': '<p>New</p>' });
   app.addVersion('/org/site/a.html', 'Replace', '<p>Old 1</p>');
-  app.addVersion('/org/site/a.html', 'Revert(Replace)', null);
-  app.addVersion('/org/site/b.html', 'Revert(Replace)', '<p>New</p>');
-  assert.equal(await app.revert(), 'Reverted 0/2 files. Failed 2: a.html, b.html.');
-  assert.equal(app.versions.length, 3);
+  app.addVersion('/org/site/a.html', 'Replace', null);
+  assert.equal(await app.revert(), 'Reverted 0/1 files. Failed 1: a.html.');
+  assert.equal(app.versions.length, 2);
 });
 
 it('restores no older version of a page that Replace backed up but could not save', async () => {
@@ -361,6 +391,6 @@ it('reverts a JSON file that is as scanned or empty, but not one that changed', 
   assert.deepEqual(Object.values(stored), ['["Before"]', '["Before"]', '["Repaired"]']);
   app.results[1].selected = false;
   assert.match(await app.revert(), /^Successfully reverted 1 files/);
-  assert.deepEqual(Object.values(stored), ['["Old 1"]', '["Before"]', '["Repaired"]']);
+  assert.deepEqual(Object.values(stored), ['["Before"]', '["Before"]', '["Repaired"]']);
   assert.equal(app.results[0].originalContent, '', 'Replace leaves JSON files alone');
 });
