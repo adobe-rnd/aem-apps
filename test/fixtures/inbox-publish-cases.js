@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// Publish, bulk publish and job polling cases shared by the v1 and v2 inbox
-// tests: their api.js files have the same publish functions.
+// Publish, bulk publish, job polling and live host cases shared by the v1 and
+// v2 inbox tests: their api.js files have the same functions for them.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { pingFetch, stubDaFetch } from './da-fetch-stub.js';
@@ -117,6 +117,52 @@ export default function describeInboxPublish(name, load) {
       assert.equal(result.success, true);
       assert.deepEqual(result.job.data.resources, [{ path: '/a', status: 200 }]);
       assert.deepEqual(calls.map(({ url }) => url), [`${self}/details`, `${self}/details`]);
+    });
+
+    it('reads the live host of a legacy site through the proxied admin.hlx.page call', async (test) => {
+      const api = await load();
+      test.mock.method(global, 'fetch', pingFetch(HLX6));
+      const calls = stubDaFetch(() => Response.json({ host: 'www.example.com' }));
+      const config = await api.fetchSiteConfig('org', 'legacy-site');
+      assert.equal(api.getLiveHostFromConfig('org', 'legacy-site', config), 'www.example.com');
+      const sidekick = 'https://admin.hlx.page/sidekick/org/legacy-site/main/config.json';
+      assert.deepEqual(calls.map(({ url }) => url), [`${PROXY}?url=${encodeURIComponent(sidekick)}`]);
+    });
+
+    it('reads the live host of a Helix 6 site on api.aem.live', async (test) => {
+      const api = await load();
+      test.mock.method(global, 'fetch', pingFetch(HLX6));
+      const calls = stubDaFetch(() => Response.json({ host: 'www.example.com' }));
+      const config = await api.fetchSiteConfig('org', 'hlx6-site');
+      assert.equal(api.getLiveHostFromConfig('org', 'hlx6-site', config), 'www.example.com');
+      assert.deepEqual(calls.map(({ url }) => url), ['https://api.aem.live/org/sites/hlx6-site/sidekick']);
+    });
+
+    it('reads the live host on api.aem.live when the admin ping fails', async (test) => {
+      const api = await load();
+      test.mock.method(global, 'fetch', async () => new Response(null, { status: 503 }));
+      const calls = stubDaFetch(() => Response.json({ host: 'www.example.com' }));
+      const config = await api.fetchSiteConfig('org', 'host-ping-down');
+      assert.equal(api.getLiveHostFromConfig('org', 'host-ping-down', config), 'www.example.com');
+      assert.deepEqual(calls.map(({ url }) => url), ['https://api.aem.live/org/sites/host-ping-down/sidekick']);
+    });
+
+    it('falls back to the aem.live host when api.aem.live refuses the read, and still publishes', async (test) => {
+      const api = await load();
+      const refusals = { 'host-denied': 403, 'host-busy': 429 };
+      test.mock.method(global, 'fetch', pingFetch(Object.keys(refusals).map((site) => `org/${site}`)));
+      const calls = stubDaFetch((url) => (url.endsWith('/sidekick')
+        ? new Response(null, { status: refusals[url.split('/')[5]] }) : Response.json({ live: { status: 200 } })));
+      const denied = await api.fetchSiteConfig('org', 'host-denied');
+      const busy = await api.fetchSiteConfig('org', 'host-busy');
+      assert.equal(api.getLiveHostFromConfig('org', 'host-denied', denied), 'main--host-denied--org.aem.live');
+      assert.equal(api.getLiveHostFromConfig('org', 'host-busy', busy), 'main--host-busy--org.aem.live');
+      assert.equal((await api.publishContent('org', 'host-busy', '/a')).success, true);
+      assert.deepEqual(calls.map(({ url }) => url), [
+        'https://api.aem.live/org/sites/host-denied/sidekick',
+        'https://api.aem.live/org/sites/host-busy/sidekick',
+        'https://api.aem.live/org/sites/host-busy/live/a',
+      ]);
     });
   });
 }

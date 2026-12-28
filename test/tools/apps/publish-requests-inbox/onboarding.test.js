@@ -62,7 +62,7 @@ function onboarding({
     fetch,
     Object,
     getWorkerUrl: () => 'https://publish-requests-ci.aem-poc-lab.workers.dev',
-    getOpts: () => ({}),
+    getOpts: (token) => ({ token }),
     encodeURIComponent,
     Promise,
     Array,
@@ -181,20 +181,35 @@ describe('v1 inbox onboarding reads', () => {
           'publish-workflow-config': [{ pattern: '/*', approvers: 'a@example.com' }],
         },
       },
-      'https://admin.da.live/config/example/': { status: 404 },
     });
     const { fetchDaConfigs } = onboarding({
       hlx6: true,
       daFetch: (url) => { calls.push(url); return answers(url); },
     });
-    const { siteConfig, orgConfig } = await fetchDaConfigs('example', 'website');
+    const { siteConfig } = await fetchDaConfigs('example', 'website');
     assert.deepEqual(siteConfig['publish-workflow-config'].data, [{ pattern: '/*', approvers: 'a@example.com' }]);
-    assert.equal(JSON.stringify(orgConfig), '{}');
-    // The org config stays on DA, as in the worker.
-    assert.deepEqual(calls.sort(), [
-      'https://api.aem.live/example/sites/website/config/editor/da.json',
-      'https://admin.da.live/config/example/',
-    ].sort());
+    assert.deepEqual(calls, ['https://api.aem.live/example/sites/website/config/editor/da.json']);
+  });
+
+  it('asks the worker which rules a Helix 6 site gets from its org', async () => {
+    const asked = [];
+    const orgRules = async (status, body) => {
+      const { fetchDaConfigs } = onboarding({
+        hlx6: true,
+        daFetch: async () => new Response(null, { status: 404 }),
+        fetch: async (...args) => { asked.push(args); return Response.json(body, { status }); },
+      });
+      return (await fetchDaConfigs('example', 'website', 'token')).orgConfig;
+    };
+    const config = { 'publish-workflow-config': { data: [{ pattern: '/*', approvers: 'a@example.com' }] } };
+    assert.deepEqual(await orgRules(200, { config }), config);
+    // No rules in the site or the org.
+    assert.equal(JSON.stringify(await orgRules(200, { config: null })), '{}');
+    const url = 'https://publish-requests-ci.aem-poc-lab.workers.dev/api/config?org=example&site=website';
+    assert.deepEqual(asked, [[url, { token: 'token' }], [url, { token: 'token' }]]);
+    // The worker can't say: that blocks nothing.
+    assert.equal(await orgRules(403, { error: 'denied', code: 'org-config-unreadable' }), null);
+    assert.equal(await orgRules(404, { error: 'Not found' }), null);
   });
 
   it('reads the Helix 6 config at the site\'s pace, waiting while the site is busy', async (test) => {
@@ -237,7 +252,6 @@ describe('v1 inbox onboarding reads', () => {
         status: 200,
         body: { 'publish-workflow-config': [{ pattern: '/*', approvers: 'a@example.com' }] },
       },
-      'https://admin.da.live/config/example/': { status: 404 },
     });
     const { fetchDaConfigs, checkSiteExists } = onboarding({
       siteBackend: (org, site) => shared.v1Backend(org, site, null),
@@ -245,10 +259,7 @@ describe('v1 inbox onboarding reads', () => {
     });
     const { siteConfig } = await fetchDaConfigs('example', 'by-ping');
     assert.equal(await checkSiteExists('example', 'by-ping'), true);
-    assert.deepEqual(calls.sort(), [
-      'https://admin.da.live/config/example/',
-      'https://api.aem.live/example/sites/by-ping/config/editor/da.json',
-    ]);
+    assert.deepEqual(calls, ['https://api.aem.live/example/sites/by-ping/config/editor/da.json']);
     assert.equal(siteConfig['publish-workflow-config'].data.length, 1);
   });
 
@@ -290,10 +301,7 @@ describe('v1 inbox onboarding reads', () => {
     await fetchDaConfigs('example', 'website', 'tok');
     assert.equal(await checkSiteExists('example', 'website', 'tok'), true);
     assert.deepEqual(seen, [['example', 'website', 'tok'], ['example', 'website', 'tok']]);
-    assert.deepEqual(calls.sort(), [
-      'https://admin.da.live/config/example/',
-      'https://api.aem.live/example/sites/website/config/editor/da.json',
-    ]);
+    assert.deepEqual(calls, ['https://api.aem.live/example/sites/website/config/editor/da.json']);
   });
 
   it('keeps a missing org listing from blocking the site', async () => {
