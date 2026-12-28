@@ -17,7 +17,7 @@
 
 import {
   adminUrl, aemApiUrl, askWorkerBackend, createSourceVersion, isAemApiUrl, isRateLimited,
-  pacedAemApiFetch, readWorkerBusy, SITE_BUSY, v1Backend, watchAemApiJob,
+  pacedAemApiFetch, pingBackend, readWorkerBusy, SITE_BUSY, v1Backend, watchAemApiJob,
 } from '../../shared/hlx6.js';
 import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
 import notificationsDisabled from '../../shared/notifications.js';
@@ -97,11 +97,14 @@ function extractSetting(config, key) {
 }
 
 // ===========================================================================
-// Site config / live host (admin.hlx.page — unchanged, client-side)
+// Site config / live host (client-side)
 // ===========================================================================
 
 /**
- * Fetch site config from admin.hlx.page (CDN config, etc.) via CORS proxy.
+ * Fetch site config (CDN config, etc.) from api.aem.live, or for a legacy site
+ * from admin.hlx.page via CORS proxy. api.aem.live answers for legacy sites too,
+ * so it is also asked when the admin ping has no answer. Not paced: a refusal only
+ * costs the custom live host, and must not hold up a publish.
  * @param {string} org - Organization
  * @param {string} site - Site (repo)
  * @returns {Promise<Object|null>} Site config or null on failure
@@ -109,12 +112,13 @@ function extractSetting(config, key) {
 export async function fetchSiteConfig(org, site) {
   try {
     const configUrl = `https://admin.hlx.page/sidekick/${org}/${site}/main/config.json`;
-    const url = `${CORS_PROXY}?url=${encodeURIComponent(configUrl)}`;
+    const url = await pingBackend(org, site) === 'legacy'
+      ? `${CORS_PROXY}?url=${encodeURIComponent(configUrl)}` : aemApiUrl(org, site, 'sidekick');
     const response = await daFetch(url);
     if (!response.ok) return null;
     return response.json();
   } catch (error) {
-    console.warn('Failed to fetch site config from admin.hlx.page:', error);
+    console.warn('Failed to fetch site config:', error);
     return null;
   }
 }
@@ -182,10 +186,8 @@ async function getDaJson(url, missing = null, fetchFn = daFetch) {
 // Sites whose content is in the source bus keep their DA site config in
 // config/editor/da.json on api.aem.live, each tab a plain row array. Returned
 // in DA's shape ({ tab: { data: rows } }).
-async function getSiteConfig(org, site, token) {
-  if (await siteBackend(org, site, token) !== 'hlx6') {
-    return getDaJson(`${DA_ADMIN}/config/${org}/${site}/`, {});
-  }
+async function getSiteConfig(org, site, hlx6) {
+  if (!hlx6) return getDaJson(`${DA_ADMIN}/config/${org}/${site}/`, {});
   const config = await getDaJson(
     aemApiUrl(org, site, 'config/editor/da.json'),
     {},
@@ -195,12 +197,20 @@ async function getSiteConfig(org, site, token) {
     .map(([tab, rows]) => [tab, Array.isArray(rows) ? { data: rows } : rows]));
 }
 
+// The rules a Helix 6 site gets, its org's included, as the worker reads them.
+async function getWorkerRules(org, site, token) {
+  const url = `${getWorkerUrl()}/api/config?org=${encodeURIComponent(org)}&site=${encodeURIComponent(site)}`;
+  const answer = await getDaJson(url, null, () => fetch(url, getOpts(token)));
+  return answer && (answer.config || {});
+}
+
 // A config that doesn't exist is {} (no tabs); one that can't be read is null.
-// The org config stays on DA for Helix 6 sites too, as in the worker.
+// The org config is on DA: for a Helix 6 site the worker says what it adds.
 export async function fetchDaConfigs(org, site, token) {
+  const hlx6 = await siteBackend(org, site, token) === 'hlx6';
   const [siteConfig, orgConfig] = await Promise.all([
-    getSiteConfig(org, site, token),
-    getDaJson(`${DA_ADMIN}/config/${org}/`, {}),
+    getSiteConfig(org, site, hlx6),
+    hlx6 ? getWorkerRules(org, site, token) : getDaJson(`${DA_ADMIN}/config/${org}/`, {}),
   ]);
   return { siteConfig, orgConfig };
 }

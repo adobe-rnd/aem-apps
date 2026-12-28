@@ -85,8 +85,7 @@ describe('v1 inbox: the backend the worker names', () => {
     const { siteConfig } = await api.fetchDaConfigs('org', 'pinned-config', TOKEN);
     assert.equal(siteConfig['publish-workflow-config'].data.length, 1);
     assert.equal(await api.checkSiteExists('org', 'pinned-config', TOKEN), true);
-    assert.deepEqual(calls.map(({ url }) => url).sort(), [
-      'https://admin.da.live/config/org/',
+    assert.deepEqual(calls.map(({ url }) => url), [
       'https://api.aem.live/org/sites/pinned-config/config/editor/da.json',
     ]);
   });

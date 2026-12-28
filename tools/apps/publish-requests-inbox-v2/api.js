@@ -16,8 +16,8 @@
 /* eslint-disable import/no-unresolved, no-console, no-await-in-loop */
 
 import {
-  adminUrl, createSourceVersion, isAemApiUrl, isRateLimited, JOB_DONE, JOB_ENDED, pacedAemApiFetch,
-  SITE_BUSY, watchAemApiJob, workerBusyMessage, writeBackend,
+  adminUrl, aemApiUrl, createSourceVersion, isAemApiUrl, isRateLimited, JOB_DONE, JOB_ENDED,
+  pacedAemApiFetch, pingBackend, SITE_BUSY, watchAemApiJob, workerBusyMessage, writeBackend,
 } from '../../shared/hlx6.js';
 import { DA_FOLDER_REFUSAL, isDaFolderPath } from '../../shared/da-folder.js';
 import notificationsDisabled from '../../shared/notifications.js';
@@ -100,11 +100,14 @@ function extractSetting(config, key) {
 }
 
 // ===========================================================================
-// Site config / live host (admin.hlx.page — unchanged, client-side)
+// Site config / live host (client-side)
 // ===========================================================================
 
 /**
- * Fetch site config from admin.hlx.page (CDN config, etc.) via CORS proxy.
+ * Fetch site config (CDN config, etc.) from api.aem.live, or for a legacy site
+ * from admin.hlx.page via CORS proxy. api.aem.live answers for legacy sites too,
+ * so it is also asked when the admin ping has no answer. Not paced: a refusal only
+ * costs the custom live host, and must not hold up a publish.
  * @param {string} org - Organization
  * @param {string} site - Site (repo)
  * @returns {Promise<Object|null>} Site config or null on failure
@@ -112,12 +115,13 @@ function extractSetting(config, key) {
 export async function fetchSiteConfig(org, site) {
   try {
     const configUrl = `https://admin.hlx.page/sidekick/${org}/${site}/main/config.json`;
-    const url = `${CORS_PROXY}?url=${encodeURIComponent(configUrl)}`;
+    const url = await pingBackend(org, site) === 'legacy'
+      ? `${CORS_PROXY}?url=${encodeURIComponent(configUrl)}` : aemApiUrl(org, site, 'sidekick');
     const response = await daFetch(url);
     if (!response.ok) return null;
     return response.json();
   } catch (error) {
-    console.warn('Failed to fetch site config from admin.hlx.page:', error);
+    console.warn('Failed to fetch site config:', error);
     return null;
   }
 }
