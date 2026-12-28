@@ -1063,10 +1063,10 @@ async function scanFiles() {
       const excludePathsInput = document.getElementById('exclude-paths')?.value?.trim() || '';
       const excludePaths = excludePathsInput ? excludePathsInput.split(',').map((p) => p.trim()) : [];
       const modifiedSinceInput = document.getElementById('modified-since')?.value;
-      const modifiedSince = modifiedSinceInput ? new Date(modifiedSinceInput) : null;
+      const modifiedSince = modifiedSinceInput ? new Date(`${modifiedSinceInput}T00:00`) : null;
       const isFilteredOut = (item) => excludePaths.some((excludePath) => (
         item.path.includes(excludePath.startsWith('/') ? excludePath : `/${excludePath}`)
-      )) || (modifiedSince && new Date(item.lastModified * 1000) < modifiedSince);
+      )) || (modifiedSince && item.lastModified < modifiedSince);
       const { token } = app;
 
       processItem = async (item) => {
