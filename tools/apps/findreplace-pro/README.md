@@ -54,7 +54,7 @@ organization and site you want to work with.
 1. Open **Advanced Filters** and enable **Find JSON files**.
 2. Enter a **Search For** term (supports Contains, Exact Match, and Regular Expression with case sensitivity).
 3. Click **Scan & Preview**.
-4. Review results; replacement is disabled in JSON mode.
+4. Review results; replacement is disabled for JSON files, also after you turn the option off.
 5. Click a JSON result to open the resource in the sheet editor (e.g., `https://da.live/sheet#/org/site/path`).
 
 ## Configuration

@@ -264,6 +264,49 @@ it('keeps JSON scanning read-only and handles zero-width regex matches', async (
   assert.equal(messages.at(-1)[1], 'success');
 });
 
+[true, false].forEach((checked) => {
+  it(`Replace leaves the files of a JSON search alone: Find JSON files ${checked ? 'checked' : 'unchecked'}`, async () => {
+    const messages = [];
+    const writes = [];
+    const { executeReplace } = loadFunctions(
+      'async function executeReplace(',
+      'async function handleSingleFileOperation(',
+      ['executeReplace'],
+      {
+        app: {
+          results: [{
+            file: { path: '/example/website/data.json' },
+            selected: true,
+            matches: [{ selected: true }],
+            originalContent: '',
+            isJsonFile: true,
+          }],
+          fileCache: new Map(),
+        },
+        document: {
+          getElementById: (id) => ({
+            'find-json-files': { checked },
+            'search-term': { value: 'Old' },
+            'replace-term': { value: 'New' },
+            'html-mode': { checked: true },
+          }[id]),
+        },
+        confirm: () => true,
+        createVersion: async (path) => writes.push(['backup', path]) && { success: true },
+        saveContent: async (path, content) => writes.push(['save', path, content]) && true,
+        createHTMLSearchRegex,
+        updateProgress() {},
+        showMessage: (...args) => messages.push(args),
+      },
+    );
+    await executeReplace();
+    assert.deepEqual(writes, []);
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0][1], 'warning');
+    assert.match(messages[0][0], /Replace is disabled for JSON files/);
+  });
+});
+
 [false, true].forEach((includeSubfolders) => {
   it(`HTML scans honor Include Subfolders: ${includeSubfolders ? 'checked' : 'unchecked'}`, async () => {
     const app = {

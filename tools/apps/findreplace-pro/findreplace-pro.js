@@ -1063,10 +1063,10 @@ async function scanFiles() {
       const excludePathsInput = document.getElementById('exclude-paths')?.value?.trim() || '';
       const excludePaths = excludePathsInput ? excludePathsInput.split(',').map((p) => p.trim()) : [];
       const modifiedSinceInput = document.getElementById('modified-since')?.value;
-      const modifiedSince = modifiedSinceInput ? new Date(modifiedSinceInput) : null;
+      const modifiedSince = modifiedSinceInput ? new Date(`${modifiedSinceInput}T00:00`) : null;
       const isFilteredOut = (item) => excludePaths.some((excludePath) => (
         item.path.includes(excludePath.startsWith('/') ? excludePath : `/${excludePath}`)
-      )) || (modifiedSince && new Date(item.lastModified * 1000) < modifiedSince);
+      )) || (modifiedSince && item.lastModified < modifiedSince);
       const { token } = app;
 
       processItem = async (item) => {
@@ -1767,8 +1767,9 @@ function replaceSelectedMatches(content, matches, searchTerm, replaceTerm) {
 
 async function executeReplace() {
   const findJsonFiles = document.getElementById('find-json-files')?.checked || false;
-  if (findJsonFiles) {
-    showMessage('Replace is disabled in JSON search-only mode.', 'warning');
+  // The results of a JSON search have no content, so Replace would save empty files
+  if (findJsonFiles || app.results.some((result) => result.isJsonFile)) {
+    showMessage('Replace is disabled for JSON files. Turn off "Find JSON files" and scan again.', 'warning');
     return;
   }
   const selected = app.results.filter((r) => r.selected);
