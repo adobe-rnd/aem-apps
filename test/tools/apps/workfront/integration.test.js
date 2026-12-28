@@ -13,11 +13,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+/* global globalThis */
 /* eslint-disable no-restricted-syntax, no-await-in-loop -- Test each case sequentially. */
 /* eslint-disable import/no-relative-packages -- Repository tests import the local app package. */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import test from 'node:test';
+import test, { before, mock } from 'node:test';
 import loadConfig from '../../../../tools/apps/workfront/config.js';
 import { createTokenStore, normalizeContext, putBriefInChat } from '../../../../tools/apps/workfront/host.js';
 
@@ -26,6 +27,11 @@ const configResponse = (rows, status = 200) => ({
   status,
   json: async () => ({ data: { data: rows } }),
 });
+
+// The admin ping: every site is a legacy one unless it is named here.
+before(() => mock.method(globalThis, 'fetch', async (url) => new Response(null, {
+  headers: url.endsWith('/ping/northstar/helix6') ? { 'x-api-upgrade-available': 'true' } : {},
+})));
 
 test('DA site settings use dotted data-sheet keys and authenticated uncached fetch', async () => {
   const calls = [];
@@ -92,6 +98,61 @@ test('a missing DA site config falls back to org and supports a single-sheet res
   assert.equal(config.workfrontOrigin, 'https://northstar.my.workfront.com');
   assert.equal(config.proxyOrigin, '');
   assert.equal(reads, 2);
+});
+
+test('a Helix 6 site reads its own settings from api.aem.live', async () => {
+  const calls = [];
+  const config = await loadConfig('northstar/helix6', async (url, options) => {
+    calls.push({ url, options });
+    return Response.json({
+      data: [
+        { key: 'workfront.origin', value: 'https://northstar.my.workfront.com' },
+        { key: 'workfront.origin.proxy', value: 'https://proxy.example' },
+      ],
+      library: [{ title: 'Workfront' }],
+    });
+  });
+  assert.deepEqual(config, {
+    workfrontOrigin: 'https://northstar.my.workfront.com',
+    proxyOrigin: 'https://proxy.example',
+  });
+  assert.deepEqual(calls, [{
+    url: 'https://api.aem.live/northstar/sites/helix6/config/editor/da.json',
+    // no-store would send a new preflight each time, which the rate limit refuses.
+    options: undefined,
+  }]);
+});
+
+test('a Helix 6 site without Workfront settings names the site config and never reads the org', async () => {
+  for (const respond of [
+    () => Response.json({ data: [{ key: 'editor.setting', value: 'true' }] }),
+    () => Response.json({ data: [{ key: 'workfront.origin.proxy', value: 'https://proxy.example' }] }),
+    () => new Response(null, { status: 404 }),
+  ]) {
+    const urls = [];
+    await assert.rejects(loadConfig('northstar/helix6', async (url) => {
+      urls.push(url);
+      return respond();
+    }), /Set workfront.origin in the site DA configuration/);
+    assert.deepEqual(urls, ['https://api.aem.live/northstar/sites/helix6/config/editor/da.json']);
+  }
+});
+
+test('a rate-limited Helix 6 site is named busy, other refusals keep the permission hint', async () => {
+  for (const [status, message] of [[429, /site is busy/], [403, /HTTP 403.*permissions/]]) {
+    await assert.rejects(
+      loadConfig('northstar/helix6', async () => new Response(null, { status })),
+      message,
+    );
+  }
+});
+
+test('no settings are read while the admin ping has no answer', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  await assert.rejects(
+    loadConfig('northstar/unknown', () => assert.fail('Unexpected fetch')),
+    /Helix 6.*retry/,
+  );
 });
 
 test('missing Workfront settings fail without a hardcoded tenant or proxy', async () => {
