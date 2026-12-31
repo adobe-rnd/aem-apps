@@ -26,12 +26,24 @@
  * while loading. `busy`: the path being
  * translated. `error`, `note`: the last translation's. `msm`: Multi-site Management's address.
  * `unavailable`: why the panel can't work. `publishing`: the locales list is being published
- * (`publish-list`). Fires `translate` with the row as `detail`, `open`
+ * (`publish-list`). `delivering`: the preview or publish in flight, as `<path>|<action>`. A
+ * delivery badge of an own copy is a button: it fires `deliver` (`{ path, action }`: `preview`,
+ * `publish`, `unpreview` or `unpublish`), the last two after asking. Fires `translate` with the
+ * row as `detail`, `open`
  * with the row on a plain click of a copy's name, and `refresh`.
  */
 /* eslint-disable import/no-unresolved, no-underscore-dangle */
 import { LitElement, html, nothing } from 'da-lit';
 import { localeBadge, outOfDateTab } from '../core/locations.js';
+import { deliveryAction } from '../core/storage.js';
+
+const VERB = {
+  preview: 'Preview', unpreview: 'Unpreview', publish: 'Publish', unpublish: 'Unpublish',
+};
+const UNDO_NOTE = {
+  unpreview: 'Remove the preview of this copy? If it is published, it is unpublished too. Its source is kept.',
+  unpublish: 'Unpublish this copy? It stays previewed.',
+};
 
 const style = new CSSStyleSheet();
 style.replaceSync(await (await fetch(new URL('./sc-locales-panel.css', import.meta.url))).text());
@@ -46,13 +58,16 @@ class ScLocalesPanel extends LitElement {
     loading: { attribute: false },
     unavailable: { attribute: false },
     publishing: { attribute: false },
+    delivering: { attribute: false },
     _confirm: { state: true },
+    _ask: { state: true },
   };
 
   constructor() {
     super();
     this.rows = undefined;
     this._confirm = ''; // the location whose copy Retranslate is about to replace
+    this._ask = ''; // the `<path>|<action>` Unpreview or Unpublish is about to do
   }
 
   connectedCallback() {
@@ -76,12 +91,45 @@ class ScLocalesPanel extends LitElement {
     this._confirm = this._confirm === l.path ? '' : l.path;
   }
 
+  deliver(l, action) {
+    this._ask = '';
+    this.dispatchEvent(new CustomEvent('deliver', { detail: { path: l.path, action } }));
+  }
+
+  /** A delivery badge as a button: it does what isn't done yet, or undoes it (asking first). */
+  renderDelivery(l, kind, badge) {
+    const { action, undo } = deliveryAction(kind, badge.label);
+    const key = `${l.path}|${action}`;
+    return html`<button type="button" class="badge action ${badge.tone}"
+      ?disabled=${Boolean(this.delivering || this.busy)}
+      aria-expanded=${undo ? String(this._ask === key) : nothing}
+      title="${VERB[action]} ${l.path}"
+      @click=${() => (undo ? this.askDelivery(key) : this.deliver(l, action))}
+      >${this.delivering === key ? `${VERB[action]}ing…` : badge.label}</button>`;
+  }
+
+  askDelivery(key) {
+    this._ask = this._ask === key ? '' : key;
+  }
+
+  renderDeliveryConfirm(l) {
+    const [path, action] = this._ask.split('|');
+    if (path !== l.path) return nothing;
+    return html`<div class="confirm" role="group" aria-label="${VERB[action]} ${l.label}">
+      <p>${UNDO_NOTE[action]}</p>
+      <div class="confirm-actions">
+        <button type="button" class="btn quiet" @click=${() => { this._ask = ''; }}>Cancel</button>
+        <button type="button" class="btn accent" @click=${() => this.deliver(l, action)}>${VERB[action]}</button>
+      </div>
+    </div>`;
+  }
+
   /** Translate (no copy yet), or Retranslate (an older copy), which asks first. */
   renderAction(l) {
     if (!l.from) return nothing;
     if (this.busy === l.path) return html`<button type="button" class="btn" disabled>Translating…</button>`;
     const again = Boolean(l.stale);
-    return html`<button type="button" class="btn" ?disabled=${Boolean(this.busy)}
+    return html`<button type="button" class="btn" ?disabled=${Boolean(this.busy || this.delivering)}
       aria-expanded=${again ? String(this._confirm === l.path) : nothing}
       title="Translate ${l.from.path} into ${l.label}${again ? ' again' : ''}"
       @click=${() => (again ? this.ask(l) : this.translate(l))}>${again ? 'Retranslate' : 'Translate'}</button>`;
@@ -103,15 +151,18 @@ class ScLocalesPanel extends LitElement {
     const name = l.current || l.state !== 'own' ? html`<span class="name">${l.label}</span>`
       : html`<a class="name" href=${l.url} target="_top" title="Open ${l.path}"
           @click=${(e) => this.open(l, e)}>${l.label}</a>`;
-    return html`<li class="locale">
-      <div class="head">${name} <code>${l.language}</code></div>
+    const stated = s || l.publish;
+    return html`<li class="locale ${l.current ? 'current' : ''}" aria-current=${l.current ? 'true' : nothing}>
+      <div class="head">${name} <code>${l.language}</code>
+        ${l.source ? nothing : html`<span class="badge">Source</span>`}</div>
       <div class="action">${this.renderAction(l)}</div>
-      <div class="state">
-        <span class="badge ${s.tone}">${s.label}</span>
-        ${l.publish ? l.publish.map((p) => html`<span class="badge ${p.tone}">${p.label}</span>`) : nothing}
-        ${s.hint ? html`<span class="hint">${s.hint}</span>` : nothing}
-      </div>
+      ${stated ? html`<div class="state">
+        ${s?.label ? html`<span class="badge ${s.tone}">${s.label}</span>` : nothing}
+        ${l.publish ? l.publish.map((p, i) => this.renderDelivery(l, i ? 'publish' : 'preview', p)) : nothing}
+        ${s?.hint ? html`<span class="hint">${s.hint}</span>` : nothing}
+      </div>` : nothing}
       ${this.renderConfirm(l)}
+      ${this.renderDeliveryConfirm(l)}
     </li>`;
   }
 
@@ -120,13 +171,13 @@ class ScLocalesPanel extends LitElement {
     return html`<header>
       <h1>Locales</h1>
       ${this.rows ? html`<button type="button" class="btn accent publish-list"
-        ?disabled=${this.publishing || Boolean(this.busy)}
+        ?disabled=${this.publishing || Boolean(this.busy || this.delivering)}
         aria-busy=${Boolean(this.publishing)}
         title="Publish the site's locations as /locations.json, for apps that can't read the site config"
         @click=${() => this.dispatchEvent(new CustomEvent('publish-list'))}
         >${this.publishing ? 'Publishing…' : 'Publish locales list'}</button>` : nothing}
       ${alert ? html`<span class="badge warn">${alert}</span>` : nothing}
-      <button type="button" class="btn quiet refresh" ?disabled=${this.loading || Boolean(this.busy)}
+      <button type="button" class="btn quiet refresh" ?disabled=${this.loading || Boolean(this.busy || this.delivering)}
         @click=${() => this.dispatchEvent(new CustomEvent('refresh'))}>${this.loading ? 'Checking…' : 'Refresh'}</button>
     </header>`;
   }

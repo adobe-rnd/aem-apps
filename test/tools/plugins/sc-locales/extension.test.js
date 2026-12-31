@@ -16,8 +16,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aemAdminUrl, codeBlockText, dataSchemaOf, lastModifiedOf, listUrl, localesSheetJson, msmAppUrl,
-  parseRecordJson, publishStates, recordJson, sourceUrl, versionUrl,
+  aemAdminUrl, codeBlockText, dataSchemaOf, deliveryAction, lastModifiedOf, listUrl,
+  localesSheetJson, msmAppUrl, parseRecordJson, publishStates, recordJson, sourceUrl, versionUrl,
 } from '../../../../tools/plugins/sc-locales/core/storage.js';
 import { createSiteApi } from '../../../../tools/plugins/sc-locales/site/api.js';
 import { publishLocales, readLocales, translateRecord } from '../../../../tools/plugins/sc-locales/site/locales.js';
@@ -89,6 +89,15 @@ describe('records and models', () => {
         publishStates({ live: t('2026-01-02') }, 0).map((s) => s.label),
         ['Not previewed', 'Published'],
       );
+    });
+
+    it('turns a badge into the action that changes it: do what is not done, else undo it', () => {
+      assert.deepEqual(deliveryAction('preview', 'Not previewed'), { action: 'preview', undo: false });
+      assert.deepEqual(deliveryAction('preview', 'Previewed (out of date)'), { action: 'preview', undo: false });
+      assert.deepEqual(deliveryAction('preview', 'Previewed'), { action: 'unpreview', undo: true });
+      assert.deepEqual(deliveryAction('publish', 'Not published'), { action: 'publish', undo: false });
+      assert.deepEqual(deliveryAction('publish', 'Published (out of date)'), { action: 'publish', undo: false });
+      assert.deepEqual(deliveryAction('publish', 'Published'), { action: 'unpublish', undo: true });
     });
   });
 
@@ -363,6 +372,40 @@ describe('publishing the locales list', () => {
     const unreadable = { ...api, readSheet: async () => { throw new Error('no'); } };
     assert.equal((await publishLocales(unreadable, '/en/a')).ok, false);
     assert.equal(published.length, 2);
+  });
+
+  it('previews, publishes, unpublishes and unpreviews a record, on DA or the Source Bus', async () => {
+    const da = fakeFetch({
+      'GET https://admin.hlx.page/ping/acme/shop': { status: 200 },
+      'POST https://admin.hlx.page/preview/acme/shop/main/fr/a': { status: 200 },
+      'POST https://admin.hlx.page/live/acme/shop/main/fr/a': { status: 200 },
+      'DELETE https://admin.hlx.page/live/acme/shop/main/fr/a': { status: 204 },
+    });
+    const api = createSiteApi(at, 'tok', { request: da.request });
+    assert.deepEqual(await api.deliver('/fr/a', 'preview'), { ok: true });
+    assert.deepEqual(await api.deliver('/fr/a', 'publish'), { ok: true });
+    assert.deepEqual(await api.deliver('/fr/a', 'unpublish'), { ok: true });
+    assert.deepEqual(da.calls.slice(1).map((c) => `${c.method} ${c.url}`), [
+      'POST https://admin.hlx.page/preview/acme/shop/main/fr/a',
+      'POST https://admin.hlx.page/preview/acme/shop/main/fr/a',
+      'POST https://admin.hlx.page/live/acme/shop/main/fr/a',
+      'DELETE https://admin.hlx.page/live/acme/shop/main/fr/a',
+    ]);
+    // AEM's refusal comes back, with its status
+    const refused = await api.deliver('/fr/a', 'unpreview');
+    assert.equal(refused.ok, false);
+    assert.match(refused.error, /unpreview \/fr\/a \(404\)/);
+    assert.equal((await api.deliver('/fr/a', 'nope')).ok, false);
+
+    const bus = fakeFetch({
+      'GET https://admin.hlx.page/ping/acme/shop': { headers: { 'x-api-upgrade-available': 'true' } },
+      'POST https://api.aem.live/acme/sites/shop/preview/fr/a.json': { status: 200 },
+      'DELETE https://api.aem.live/acme/sites/shop/preview/fr/a.json': { status: 200 },
+    });
+    const helix6 = createSiteApi(at, 'tok', { request: bus.request });
+    assert.deepEqual(await helix6.deliver('/fr/a', 'preview'), { ok: true });
+    assert.deepEqual(await helix6.deliver('/fr/a', 'unpreview'), { ok: true });
+    assert.ok(bus.calls.slice(1).every((c) => c.opts.headers['x-content-source-authorization'] === 'Bearer tok'));
   });
 
   it('reads a published sheet, and does not take a broken one for an empty sheet', async () => {

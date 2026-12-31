@@ -88,6 +88,34 @@ export function createSiteApi({ org, site }, token, {
     },
 
     /**
+     * Previews, publishes (previews first, as the editor does, so the page published is the
+     * latest), unpublishes (the preview stays) or unpreviews (a published page is unpublished
+     * too) the record at `path`: `{ ok }` or `{ ok: false, error }`.
+     */
+    async deliver(path, action) {
+      const steps = {
+        preview: [['preview', 'POST']],
+        publish: [['preview', 'POST'], ['live', 'POST']],
+        unpublish: [['live', 'DELETE']],
+        unpreview: [['preview', 'DELETE']],
+      }[action];
+      if (!steps) return { ok: false, error: `Unknown action ${action}.` };
+      const onBus = await sourceBus();
+      for (let i = 0; i < steps.length; i += 1) {
+        const [route, method] = steps[i];
+        // eslint-disable-next-line no-await-in-loop
+        const resp = await signed(aemAdminUrl(route, { org, site, path }, onBus), {
+          method, headers: { 'x-content-source-authorization': `Bearer ${token}` },
+        });
+        if (!resp.ok) {
+          const why = resp.headers.get('x-error');
+          return { ok: false, error: `Couldn't ${action} ${path} (${resp.status}${why ? `: ${why}` : ''}).` };
+        }
+      }
+      return { ok: true };
+    },
+
+    /**
      * The rows of the sheet at `path` (without `.json`); [] when there is none. Throws when it
      * can't be read, so a failed read is never taken for an empty sheet and written over.
      */

@@ -30,6 +30,10 @@ import { createLimiter } from '../core/rate-limit.js';
 
 const editorHash = (org, site, path) => `#/${org}/${site}${path}`;
 
+const DELIVERED = {
+  preview: 'previewed', publish: 'published', unpreview: 'unpreviewed', unpublish: 'unpublished',
+};
+
 /**
  * @param {HTMLElement} panel an `sc-locales-panel`
  * @param {{ origin: string, port: MessagePort, context: { org: string, site: string,
@@ -41,6 +45,7 @@ export function createLocalesController(panel, {
   const { org, site, path } = context;
   const limit = createLimiter();
   let translating = ''; // one at a time, kept across reads
+  let delivery = ''; // the preview or publish in flight, as `<path>|<action>`
 
   Object.assign(panel, { msm: msmAppUrl(org, site), path });
 
@@ -76,6 +81,32 @@ export function createLocalesController(panel, {
     }
   });
 
+  panel.addEventListener('deliver', async (e) => {
+    const { path: target, action } = e.detail;
+    if (delivery || translating) return;
+    delivery = `${target}|${action}`;
+    Object.assign(panel, { delivering: delivery, error: '', note: '' });
+    let out;
+    try {
+      out = await api.deliver(target, action);
+    } catch (error) {
+      out = { ok: false, error: error.message };
+    }
+    if (!out.ok) {
+      delivery = '';
+      Object.assign(panel, { delivering: '', error: out.error });
+      return;
+    }
+    try {
+      await read();
+      panel.note = `${target} is ${DELIVERED[action]}.`;
+    } catch (error) {
+      panel.error = `${target} is ${DELIVERED[action]}, but Locales couldn't refresh: ${error.message}`;
+    }
+    delivery = '';
+    panel.delivering = '';
+  });
+
   panel.addEventListener('open', (e) => {
     port.postMessage({ action: 'setHash', details: editorHash(org, site, e.detail.path) });
   });
@@ -84,7 +115,7 @@ export function createLocalesController(panel, {
     const {
       path: target, language, from, stale,
     } = e.detail;
-    if (translating) return;
+    if (translating || delivery) return;
     translating = target;
     Object.assign(panel, { busy: target, error: '', note: '' });
     const out = await translateRecord(api, {

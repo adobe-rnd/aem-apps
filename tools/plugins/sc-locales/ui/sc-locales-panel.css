@@ -52,11 +52,18 @@ h1 {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px 16px;
   align-items: center;
-  padding: 16px 0;
+  margin-inline: -8px;
+  padding: 16px 8px;
   border-bottom: 1px solid var(--line);
 
   &:first-child {
-    padding-top: 4px;
+    padding-top: 12px;
+  }
+
+  /* the record being edited: a slight tint and an accent edge, no text */
+  &.current {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    box-shadow: inset 3px 0 0 var(--accent);
   }
 }
 
@@ -121,10 +128,25 @@ code {
     color: light-dark(#8a4400, #ffb873);
   }
 
-  &.info {
-    background: light-dark(#e0ebff, #14284d);
-    color: light-dark(#1f45c5, #a3bfff);
+  /* a delivery status that is also the button that changes it */
+  &.action {
+    border: 0;
+    font-family: inherit;
+    cursor: pointer;
+
+    &:disabled {
+      cursor: default;
+      opacity: 0.6;
+    }
+
+    &:hover:not(:disabled) {
+      box-shadow: inset 0 0 0 1px currentcolor;
+    }
   }
+}
+
+.head .badge {
+  margin-inline-start: 4px;
 }
 
 .btn {
@@ -174,6 +196,7 @@ code {
 
 a.name,
 .btn,
+.badge.action,
 .info-note a {
   &:focus-visible {
     outline: 2px solid var(--accent);

@@ -25,16 +25,27 @@ One row per location, for the copy of the open record at the same path:
 
 | State | Shown |
 |---|---|
-| The open record | **This record** |
-| A copy | **Translated**, **Rolled out** or **Source**, plus separate preview and publication badges |
+| The open record | Its row is highlighted, with no badge |
+| A copy | **Translated** or **Rolled out** (a source location's copy has none), plus separate preview and publication badges |
 | No copy, the source has one | **Not translated** and **Translate**, or **Not rolled out** with a link to Multi-site Management |
 | No copy, the location is `missingPages: linked` | **Uses &lt;source&gt;** |
 | No copy, the source neither | **Needs &lt;source&gt; first** |
 | The source changed after the copy | **Out of date**, a badge in the header, and **Retranslate** (it asks first) |
 
-A plain click on a location's name opens that copy in the editor (`setHash`); the link still works with a modifier key or a middle click. **Refresh** reads the states again.
+A location that has no source of its own gets a **Source** label beside its name. A plain click on a location's name opens that copy in the editor (`setHash`); the link still works with a modifier key or a middle click. **Refresh** reads the states again.
 
 Delivery badges show **Previewed** / **Not previewed** and **Published** / **Not published** independently. Existing previews or publications older than the saved record are marked **(out of date)**; a publication older than the latest preview is also out of date. Delivery badges are omitted when the status cannot be read.
+
+The badges of a copy are also its buttons, for sites where the editor's own Preview and Publish don't work (such as a Helix 6 site, where they leave `.json` off the path):
+
+| Badge | Click |
+|---|---|
+| **Not previewed**, **Previewed (out of date)** | Previews the copy |
+| **Not published**, **Published (out of date)** | Previews, then publishes the copy, so what goes live is the latest |
+| **Previewed** | **Unpreview**, after asking: removes the preview, and the live page too if it is published; the source is kept |
+| **Published** | **Unpublish**, after asking: takes the copy off live; it stays previewed |
+
+Unpreview and Unpublish are AEM's `DELETE` on `preview` and `live`, so they need the author's publish role. AEM's answer is shown if it refuses. Neither updates `/locale-status.json`: click **Publish locales list** after changing a copy.
 
 ## Translate writes
 

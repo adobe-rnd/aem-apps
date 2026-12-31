@@ -126,6 +126,17 @@ export function publishStates(status, edited) {
   });
 }
 
+/**
+ * What clicking a delivery badge does. `kind` is `preview` or `publish`; `label` the badge's. A
+ * badge that isn't current (not done, or out of date) does it; a current one undoes it
+ * (`unpreview`, `unpublish`), which the panel asks about first.
+ * @returns {{ action: string, undo: boolean }}
+ */
+export function deliveryAction(kind, label) {
+  const current = label === (kind === 'preview' ? 'Previewed' : 'Published');
+  return current ? { action: `un${kind}`, undo: true } : { action: kind, undo: false };
+}
+
 /* Records as JSON (Helix 6) */
 
 function pruneEmpty(value) {
