@@ -45,17 +45,19 @@ export function listUrl({ org, site }, folder, sourceBus) {
     : `${DA_ADMIN}/list/${org}/${site}${folder}`;
 }
 
-/** AEM's admin URL for a route on a record (`path` without extension; `.json` on Helix 6). */
-export function aemAdminUrl(route, { org, site, path }, sourceBus) {
-  return sourceBus
-    ? `${AEM_API}/${org}/sites/${site}/${route}${path}.json`
-    : `${AEM_ADMIN}/${route}/${org}/${site}/main${path}`;
+/**
+ * AEM's admin URL for a route on a document (`path` without extension). On Helix 6 a record is
+ * addressed with its `.json`; a normal `page` (and a DA site's documents) without one.
+ */
+export function aemAdminUrl(route, { org, site, path }, sourceBus, page = false) {
+  if (!sourceBus) return `${AEM_ADMIN}/${route}/${org}/${site}/main${path}`;
+  return `${AEM_API}/${org}/sites/${site}/${route}${path}${page ? '' : '.json'}`;
 }
 
-/** The URL that saves a version of a record before it is replaced. */
-export function versionUrl({ org, site }, path, sourceBus, label) {
+/** The URL that saves a version of a document before it is replaced. */
+export function versionUrl({ org, site }, path, sourceBus, label, page = false) {
   if (!sourceBus) return `${DA_ADMIN}/versionsource/${org}/${site}${path}.html`;
-  const url = new URL(`${AEM_API}/${org}/sites/${site}/source${path}.json/.versions`);
+  const url = new URL(`${AEM_API}/${org}/sites/${site}/source${path}.${page ? 'html' : 'json'}/.versions`);
   if (label) url.searchParams.set('comment', label);
   return url.toString();
 }
@@ -67,13 +69,74 @@ export function lastModifiedOf(listing, path, ext = 'html') {
   return items.find((i) => i.name === name && i.ext === ext)?.lastModified;
 }
 
-/** Published, Previewed or Draft, from AEM's status and when the record was last saved. */
-export function publishState(status, edited) {
+const LOCALE_COLUMNS = ['path', 'language', 'label', 'source', 'actions', 'missingPages'];
+
+const sheetJson = (data) => JSON.stringify({
+  total: data.length, limit: data.length, offset: 0, data, ':type': 'sheet',
+});
+
+/**
+ * The `locations` sheet's rows as a published sheet (`/locations.json`), for clients that can't
+ * read the site config. Rows without a language are left out, as they aren't locations.
+ */
+export function localesSheetJson(rows) {
+  const data = (Array.isArray(rows) ? rows : [])
+    .filter((r) => typeof r?.language === 'string' && r.language.trim())
+    .map((r) => Object.fromEntries(LOCALE_COLUMNS.map((c) => [c, String(r[c] ?? '').trim()])));
+  return sheetJson(data);
+}
+
+/**
+ * The copies of the root page `page` that are previewed or published, one row each: a copy that
+ * is neither, or whose AEM status can't be read, is left out, so a reader never offers it.
+ * @param {string} page the root location's path of the record (`/en/a`)
+ * @param {object[]} rows readLocales rows
+ */
+export function localeStatusRows(page, rows) {
+  return (Array.isArray(rows) ? rows : [])
+    .filter((r) => r.state === 'own' && r.publish?.some((s) => !s.label.startsWith('Not ')))
+    .map((r) => ({
+      page,
+      language: r.language,
+      label: r.label,
+      copy: r.path,
+      preview: r.publish[0].label,
+      publish: r.publish[1].label,
+    }));
+}
+
+/**
+ * The site-wide locale status sheet (`/locale-status.json`): the rows `existing` already has,
+ * with those of `page` replaced by its current ones (localeStatusRows).
+ */
+export function localeStatusSheetJson(existing, page, rows) {
+  const kept = (Array.isArray(existing) ? existing : []).filter((r) => r && r.page !== page);
+  return sheetJson([...kept, ...localeStatusRows(page, rows)]);
+}
+
+/** Independent preview and publication badges, including copies older than the latest changes. */
+export function publishStates(status, edited) {
   const time = (s) => Date.parse(s?.lastModified ?? '') || 0;
   const [previewed, published] = [time(status?.preview), time(status?.live)];
-  if (published && published >= previewed && (!edited || published >= edited)) return { label: 'Published', tone: 'ok' };
-  if (previewed && (!edited || previewed >= edited)) return { label: 'Previewed', tone: 'warn' };
-  return { label: 'Draft', tone: 'muted' };
+  return [
+    [previewed, edited, 'Previewed', 'Not previewed'],
+    [published, Math.max(edited || 0, previewed), 'Published', 'Not published'],
+  ].map(([timestamp, latest, label, missing]) => {
+    if (!timestamp) return { label: missing, tone: 'muted' };
+    if (latest && timestamp < latest) return { label: `${label} (out of date)`, tone: 'warn' };
+    return { label, tone: 'ok' };
+  });
+}
+
+/**
+ * What clicking a delivery badge does. `kind` is `preview` or `publish`; `label` the badge's. A
+ * badge that isn't current (not done, or out of date) does it; a current one undoes it
+ * (`unpreview`, `unpublish`), which the panel asks about first.
+ * @returns {{ action: string, undo: boolean }}
+ */
+export function deliveryAction(kind, label) {
+  const current = label === (kind === 'preview' ? 'Previewed' : 'Published');
+  return current ? { action: `un${kind}`, undo: true } : { action: kind, undo: false };
 }
 
 /* Records as JSON (Helix 6) */

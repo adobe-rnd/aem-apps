@@ -94,8 +94,9 @@ const viaOf = (actions) => ['translate', 'rollout'].find((a) => actions.includes
  * the location gets its copies (`translate`, `rollout` or ''). `source`: its source location's
  * label. `waiting`: it has no copy and neither has its source, so there is nothing to make it from
  * yet. `stale`: its copy was saved before its source's. `from` (`{ path, language }`): the
- * source's record to translate it from, when the location translates and has no copy yet or a
- * stale one. The open record never gets `from`, so it is never replaced under the author.
+ * source's record to make the copy from, when the location translates or rolls out, whether it
+ * has a copy (to make it again) or not; `via` says which. The open record never gets `from`, so
+ * it is never replaced under the author.
  * @param {{ location: object, path: string, own: boolean, edited: number|null }[]} copies each
  *   counterpart (counterparts()), whether it has its own copy and when that was last saved (ms)
  * @param {string} current the open record's path
@@ -120,8 +121,8 @@ export function localeStates(copies, current) {
     if (!source) return row;
     if (!source.own) return own ? row : { ...row, waiting: true };
     const stale = own && Boolean(edited) && source.edited > edited;
-    const translates = !row.current && location.actions.includes('translate')
-      && (!own || stale);
+    const translates = !row.current
+      && (location.actions.includes('translate') || location.actions.includes('rollout'));
     return {
       ...row,
       ...(stale && { stale }),
@@ -138,14 +139,16 @@ const VIA = {
 
 /**
  * A `localeStates` row as the Locales panel badges it: `{ label, tone, hint? }`, the tone as the
- * record's status has it (ok, warn, muted) plus `info` for the open record; `hint` says what to
- * do about it, where there is something to do.
+ * record's status has it (ok, warn, muted); `hint` says what to do about it, where there is
+ * something to do. The open record has no badge of its own (the panel highlights its row), nor
+ * does a source location's copy (the panel labels the location as the source): then `null`, or
+ * just a `hint` when the open record's source moved on.
  */
 export function localeBadge(row) {
   const changed = `${row.source} changed after this copy`;
   if (row.current) {
     // the open record is never replaced under the author, but they are told its source moved on
-    return { label: 'This record', tone: 'info', ...(row.stale && { hint: changed }) };
+    return row.stale ? { hint: changed } : null;
   }
   if (row.stale) {
     // the panel translates it again (Retranslate), or else Multi-site Management does
@@ -157,7 +160,8 @@ export function localeBadge(row) {
     return { label: 'Out of date', tone: 'warn', hint };
   }
   if (row.state === 'own') {
-    return { label: VIA[row.via]?.own ?? (row.source ? 'Own copy' : 'Source'), tone: 'ok' };
+    const own = VIA[row.via]?.own ?? (row.source ? 'Own copy' : null);
+    return own && { label: own, tone: 'ok' };
   }
   // a linked location serves its source's copy, when that source has one
   if (row.state === 'inherited' && row.source && !row.waiting) {

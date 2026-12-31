@@ -90,8 +90,8 @@ test('localeStates: each copy\'s state, whether its source changed, and what can
     ['English', 'own', true, undefined, undefined],
     ['French', 'inherited', false, undefined, en],
     ['German', 'own', false, true, en],
-    ['Italian', 'own', false, true, undefined],
-    ['Spanish', 'own', false, undefined, undefined],
+    ['Italian', 'own', false, true, en],
+    ['Spanish', 'own', false, undefined, en],
   ]);
   const opened = localeStates([copy(0, true, 200), copy(2, true, 100)], '/de/offers/spring');
   assert.equal(opened[1].from, undefined, 'the open record is never replaced');
@@ -123,11 +123,11 @@ test('localeBadge: what each row is called, and what to do about it', async () =
     current: false, state: 'own', via: 'translate', source: 'English', ...more,
   });
   const from = { path: '/en/offers/spring', language: 'en' };
-  assert.deepEqual(localeBadge(row({ current: true })), { label: 'This record', tone: 'info' });
-  assert.deepEqual(localeBadge(row({ current: true, stale: true })), { label: 'This record', tone: 'info', hint: 'English changed after this copy' });
+  assert.equal(localeBadge(row({ current: true })), null, 'the open record is highlighted, not badged');
+  assert.deepEqual(localeBadge(row({ current: true, stale: true })), { hint: 'English changed after this copy' });
   assert.deepEqual(localeBadge(row({})), { label: 'Translated', tone: 'ok' });
   assert.deepEqual(localeBadge(row({ via: 'rollout' })), { label: 'Rolled out', tone: 'ok' });
-  assert.deepEqual(localeBadge(row({ via: '', source: undefined })), { label: 'Source', tone: 'ok' });
+  assert.equal(localeBadge(row({ via: '', source: undefined })), null, 'a source is labelled by its name');
   assert.deepEqual(localeBadge(row({ via: '' })), { label: 'Own copy', tone: 'ok' });
   assert.deepEqual(localeBadge(row({ stale: true, from })), { label: 'Out of date', tone: 'warn', hint: 'English changed after this copy' });
   assert.deepEqual(localeBadge(row({ stale: true, via: 'rollout' })), { label: 'Out of date', tone: 'warn', hint: 'Roll it out again in Multi-site Management' });

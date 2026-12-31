@@ -20,7 +20,10 @@
  * iframe, so the page's own (sc-locales.css) stand in for them.
  */
 :host {
-  display: block;
+  /* fills the panel, so the banners at its end sit at the bottom of the screen */
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 28px);
 }
 
 header {
@@ -52,11 +55,18 @@ h1 {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px 16px;
   align-items: center;
-  padding: 16px 0;
+  margin-inline: -8px;
+  padding: 16px 8px;
   border-bottom: 1px solid var(--line);
 
   &:first-child {
-    padding-top: 4px;
+    padding-top: 12px;
+  }
+
+  /* the record being edited: a slight tint and an accent edge, no text */
+  &.current {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    box-shadow: inset 3px 0 0 var(--accent);
   }
 }
 
@@ -89,10 +99,6 @@ code {
   font-family: inherit;
 }
 
-.action {
-  justify-self: end;
-}
-
 .state {
   grid-column: 1 / -1;
   display: flex;
@@ -121,10 +127,35 @@ code {
     color: light-dark(#8a4400, #ffb873);
   }
 
-  &.info {
-    background: light-dark(#e0ebff, #14284d);
-    color: light-dark(#1f45c5, #a3bfff);
+  /* a delivery status that is also the button that changes it */
+  &.action {
+    border: 0;
+    font-family: inherit;
+    cursor: pointer;
+
+    &:disabled {
+      cursor: default;
+      opacity: 0.6;
+    }
+
+    &:hover:not(:disabled) {
+      box-shadow: inset 0 0 0 1px currentcolor;
+    }
   }
+}
+
+/* a location with no source of its own: a quiet tag at the end of its row, not a badge */
+.tag {
+  justify-self: end;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 16px;
+  text-transform: uppercase;
 }
 
 .btn {
@@ -155,12 +186,28 @@ code {
   &.accent {
     border-color: var(--accent);
     background: var(--accent);
-    color: #fff;
+    color: light-dark(#fff, #1e1e1e);
+
+    /* keeps its fill on hover: the generic hover would leave its text on a light one */
+    &:hover:not(:disabled) {
+      border-color: color-mix(in srgb, var(--accent), light-dark(#000, #fff) 14%);
+      background: color-mix(in srgb, var(--accent), light-dark(#000, #fff) 14%);
+    }
+  }
+
+  &.publish-list {
+    flex-shrink: 0;
+    min-height: 32px;
+    padding-inline: 14px;
+    border-radius: 16px;
   }
 }
 
 a.name,
 .btn,
+.badge.action,
+.dismiss,
+.more a,
 .info-note a {
   &:focus-visible {
     outline: 2px solid var(--accent);
@@ -187,20 +234,133 @@ a.name,
   gap: 8px;
 }
 
-.info-note,
-.error {
-  margin: 16px 0 0;
+/* The last result, at the bottom of the screen: a success note or an error */
+.banners {
+  position: sticky;
+  bottom: 12px;
+  z-index: 1;
+  display: grid;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 8px 10px 12px;
+  border-radius: 8px;
+  background: var(--banner-bg);
+  box-shadow: inset 3px 0 0 var(--banner-fg), 0 4px 16px rgb(0 0 0 / 16%);
   font-size: 13px;
+  line-height: 1.4;
+
+  &.success {
+    --banner-bg: light-dark(#e3f7ea, #12301f);
+    --banner-fg: light-dark(#0a6b34, #77dba0);
+  }
+
+  &.error {
+    --banner-bg: light-dark(#fde8e6, #3d1a16);
+    --banner-fg: light-dark(#c8140d, #ff8f7d);
+  }
+
+  p {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin-top: 1px;
+
+    circle {
+      fill: var(--banner-fg);
+    }
+
+    path {
+      fill: none;
+      stroke: var(--banner-bg);
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .banner {
+    animation: banner-in 160ms ease-out;
+  }
+}
+
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.dismiss {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-block: -2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--banner-fg);
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+
+  &:hover {
+    background: color-mix(in srgb, var(--banner-fg) 16%, transparent);
+  }
+}
+
+/* The way to Multi-site Management, for what the panel doesn't do: rolling out, many records */
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 13px;
+
+  p {
+    margin: 0;
+    color: var(--muted);
+  }
+
+  a {
+    color: var(--accent-text);
+    font-weight: 600;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
 }
 
 .info-note {
+  margin: 16px 0 0;
   color: var(--muted);
+  font-size: 13px;
 
   a {
     color: var(--accent-text);
   }
-}
-
-.error {
-  color: var(--error);
 }
