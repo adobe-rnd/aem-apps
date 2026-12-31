@@ -118,6 +118,12 @@ class ScLocalesPanel extends LitElement {
     const { alert } = outOfDateTab(this.rows);
     return html`<header>
       <h1>Locales</h1>
+      ${this.rows ? html`<button type="button" class="btn accent publish-list"
+        ?disabled=${this.publishing || Boolean(this.busy)}
+        aria-busy=${Boolean(this.publishing)}
+        title="Publish the site's locations as /locations.json, for apps that can't read the site config"
+        @click=${() => this.dispatchEvent(new CustomEvent('publish-list'))}
+        >${this.publishing ? 'Publishing…' : 'Publish locales list'}</button>` : nothing}
       ${alert ? html`<span class="badge warn">${alert}</span>` : nothing}
       <button type="button" class="btn quiet refresh" ?disabled=${this.loading || Boolean(this.busy)}
         @click=${() => this.dispatchEvent(new CustomEvent('refresh'))}>${this.loading ? 'Checking…' : 'Refresh'}</button>
@@ -140,9 +146,6 @@ class ScLocalesPanel extends LitElement {
       ${this.renderBody()}
       ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}
       ${this.note ? html`<p class="info-note" role="status">${this.note}</p>` : nothing}
-      ${this.rows ? html`<button type="button" class="btn quiet" ?disabled=${this.publishing || Boolean(this.busy)}
-        title="Publish the site's locations as /locations.json, for apps that can't read the site config"
-        @click=${() => this.dispatchEvent(new CustomEvent('publish-list'))}>${this.publishing ? 'Publishing…' : 'Publish locales list'}</button>` : nothing}
       ${this.rows ? html`<p class="info-note">Roll out, or translate many records at once, in
         <a href=${this.msm} target="_blank" rel="noopener">Multi-site Management</a>.</p>` : nothing}`;
   }

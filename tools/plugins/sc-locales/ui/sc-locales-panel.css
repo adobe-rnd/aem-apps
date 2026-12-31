@@ -157,6 +157,19 @@ code {
     background: var(--accent);
     color: #fff;
   }
+
+  &.publish-list {
+    flex-shrink: 0;
+    min-height: 32px;
+    padding-inline: 14px;
+    border-radius: 16px;
+    color: light-dark(#fff, #1e1e1e);
+
+    &:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--accent), var(--text) 12%);
+      border-color: color-mix(in srgb, var(--accent), var(--text) 12%);
+    }
+  }
 }
 
 a.name,
