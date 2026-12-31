@@ -27,12 +27,20 @@ One row per location, for the copy of the open record at the same path:
 |---|---|
 | The open record | Its row is highlighted, with no badge |
 | A copy | **Translated** or **Rolled out** (a source location's copy has none), plus separate preview and publication badges |
-| No copy, the source has one | **Not translated** and **Translate**, or **Not rolled out** with a link to Multi-site Management |
+| No copy, the source has one | **Not translated** or **Not rolled out** |
 | No copy, the location is `missingPages: linked` | **Uses &lt;source&gt;** |
 | No copy, the source neither | **Needs &lt;source&gt; first** |
-| The source changed after the copy | **Out of date**, a badge in the header, and **Retranslate** (it asks first) |
+| The source changed after the copy | **Out of date**, and a badge in the header |
 
-A location that has no source of its own gets a **Source** label beside its name. A plain click on a location's name opens that copy in the editor (`setHash`); the link still works with a modifier key or a middle click. **Refresh** reads the states again.
+Where the panel can make a copy (its location translates, or rolls out, from its source), the state badge is the button, as the delivery badges are:
+
+| Badge | Click |
+|---|---|
+| **Not translated** | Translates the source into the copy |
+| **Not rolled out** | Rolls the source out to the copy: copies it as it is |
+| **Translated**, **Rolled out**, **Out of date** | Does it again, after asking: replaces the copy with a new translation, or with the source's current content; its current version is saved first, so it can be restored |
+
+A location that has no source of its own gets a **Source** tag at the end of its row. A plain click on a location's name opens that copy in the editor (`setHash`); the link still works with a modifier key or a middle click. **Refresh** reads the states again.
 
 Delivery badges show **Previewed** / **Not previewed** and **Published** / **Not published** independently. Existing previews or publications older than the saved record are marked **(out of date)**; a publication older than the latest preview is also out of date. Delivery badges are omitted when the status cannot be read.
 
@@ -47,16 +55,28 @@ The badges of a copy are also its buttons, for sites where the editor's own Prev
 
 Unpreview and Unpublish are AEM's `DELETE` on `preview` and `live`, so they need the author's publish role. AEM's answer is shown if it refuses. Neither updates `/locale-status.json`: click **Publish locales list** after changing a copy.
 
+## Roll out writes
+
+**Not rolled out** (and **Rolled out**, **Out of date** on a location whose `actions` is `rollout`) copies the source's file to the location as it is: a record's JSON on a Helix 6 site, or its HTML on DA, or a normal page's HTML. It is Multi-site Management's **Replace**, not its **Merge**: local edits to a copy that exists are lost, so the panel asks first, and saves a version of the copy before replacing it (if that can't be saved, nothing is replaced). The `conflictBehavior` and `onComplete` columns of the `locations` sheet are not applied, and sheets and media are not copied. A location that both translates and rolls out is translated. For merges, bulk rollouts and many pages at once, use Multi-site Management (linked at the end of the panel).
+
 ## Translate writes
 
-Translate and Retranslate are real writes, with the author's token:
+Translating a badge is a real write, with the author's token:
 
-1. Retranslate first saves a version of the copy (`Before translating from <source>`); if that fails, nothing is replaced. Translate refuses when the copy exists.
+1. Translating a copy that exists first saves a version of it (`Before translating from <source>`); if that fails, nothing is replaced. Translating refuses when a copy exists and the panel didn't ask to replace it.
 2. Reads the source record and its schema, and collects the translatable texts (strings, rich text; not ids, URLs, enums or references).
 3. Sends them in batches of up to 5000 characters to `translate.da.live` (Experience Workspace's translation service), at a limited rate.
 4. Normalizes the translated record with the structured content SDK's engine (`https://da.live/deps/da-sc-sdk/dist/index.js`) and saves it to the copy's path, as HTML on DA storage or JSON on the Source Bus.
 
 Nothing is published.
+
+## Normal pages
+
+The panel also works on a normal (non-structured-content) page, such as `/en/legal` opened in the canvas editor. It tells the two apart once, when it opens: on a Helix 6 site a record is `<path>.json` and a page `<path>.html`; on a DA site both are HTML, and a record is the one with a model name. For a page:
+
+- The locale rows, their **Previewed** / **Published** badges and the preview and publish buttons use the page's HTML source and AEM's page paths (no `.json`), and a copy opens in the canvas editor.
+- **Translate** and **Translate again** (which saves a version first, as for a record) translate the page's text through the same service, and save the result as HTML. A paragraph, heading or cell of only inline content goes as one piece of HTML, so its links and emphasis keep their place; where it holds other blocks or media, each text is translated on its own. Not translated: code, `section-metadata`, `metadata` rows other than title and description, numbers, URLs, attributes such as `alt` and `href`, images, and the page's structure and block names. Review a translated page, as for any machine translation.
+- **Publish locales list** is not shown: `/locations.json` and `/locale-status.json` are for structured content.
 
 ## Publish locales list
 

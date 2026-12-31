@@ -24,6 +24,7 @@ import {
 import { googleLang, textId, translationBatches } from '../core/translation-request.js';
 import { translatableTexts, withTranslations } from '../core/translation-rules.js';
 import { createLimiter } from '../core/rate-limit.js';
+import { parsePage } from '../core/page-rules.js';
 import {
   localeStatusRows, localeStatusSheetJson, localesSheetJson, publishStates,
 } from '../core/storage.js';
@@ -130,6 +131,60 @@ export async function translateRecord(api, {
     const saved = await api.saveRecord(to.path, document, model);
     if (!saved.ok) return { ok: false, error: `Couldn't save ${to.path} (${saved.status}).` };
     return { ok: true, path: to.path, invalid: Object.keys(validation?.errors ?? {}) };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+}
+
+/**
+ * Translates the normal page at `from.path` into the page at `to.path`, text by text (see
+ * core/page-rules.js), over the pages API (`api.pages`). Like translateRecord: a new page is only
+ * made where there is none; with `overwrite`, the page's current version is saved first. The
+ * result is `{ ok, path, invalid: [] }` or `{ ok: false, error }`.
+ */
+export async function translatePage(api, {
+  from, to, overwrite = false, parse = parsePage,
+  parseHtml = (html) => new DOMParser().parseFromString(html, 'text/html'),
+}) {
+  try {
+    if (overwrite) {
+      if (!await api.createVersion(to.path, `Before translating from ${from.path}`)) {
+        return { ok: false, error: `Couldn't save a version of ${to.path} first, so it wasn't replaced.` };
+      }
+    } else if (await api.exists(to.path)) {
+      return { ok: false, error: `${to.path} already has its own copy.` };
+    }
+    const { texts, apply } = parse(await api.loadPage(from.path));
+    const translated = texts.length
+      ? await translateTexts(api, texts, { from: from.language, to: to.language, parseHtml })
+      : [];
+    const saved = await api.savePage(to.path, apply(translated));
+    if (!saved.ok) return { ok: false, error: `Couldn't save ${to.path} (${saved.status}).` };
+    return { ok: true, path: to.path, invalid: [] };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+}
+
+/**
+ * Rolls the document at `from.path` out to `to.path`: its source file, copied as it is (a record
+ * or a normal page, over `api` or `api.pages`). Like the translations, a new copy is only made
+ * where there is none; with `overwrite` it replaces the copy, after saving a version of it, and
+ * nothing is replaced if that fails. Local edits to the copy are lost: this is Multi-site
+ * Management's Replace, not its Merge. `{ ok, path, invalid: [] }` or `{ ok: false, error }`.
+ */
+export async function rollOut(api, { from, to, overwrite = false }) {
+  try {
+    if (overwrite) {
+      if (!await api.createVersion(to.path, `Before rolling out from ${from.path}`)) {
+        return { ok: false, error: `Couldn't save a version of ${to.path} first, so it wasn't replaced.` };
+      }
+    } else if (await api.exists(to.path)) {
+      return { ok: false, error: `${to.path} already has its own copy.` };
+    }
+    const saved = await api.copy(from.path, to.path);
+    if (!saved.ok) return { ok: false, error: `Couldn't save ${to.path} (${saved.status}).` };
+    return { ok: true, path: to.path, invalid: [] };
   } catch (error) {
     return { ok: false, error: error.message };
   }

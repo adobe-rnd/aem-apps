@@ -45,17 +45,19 @@ export function listUrl({ org, site }, folder, sourceBus) {
     : `${DA_ADMIN}/list/${org}/${site}${folder}`;
 }
 
-/** AEM's admin URL for a route on a record (`path` without extension; `.json` on Helix 6). */
-export function aemAdminUrl(route, { org, site, path }, sourceBus) {
-  return sourceBus
-    ? `${AEM_API}/${org}/sites/${site}/${route}${path}.json`
-    : `${AEM_ADMIN}/${route}/${org}/${site}/main${path}`;
+/**
+ * AEM's admin URL for a route on a document (`path` without extension). On Helix 6 a record is
+ * addressed with its `.json`; a normal `page` (and a DA site's documents) without one.
+ */
+export function aemAdminUrl(route, { org, site, path }, sourceBus, page = false) {
+  if (!sourceBus) return `${AEM_ADMIN}/${route}/${org}/${site}/main${path}`;
+  return `${AEM_API}/${org}/sites/${site}/${route}${path}${page ? '' : '.json'}`;
 }
 
-/** The URL that saves a version of a record before it is replaced. */
-export function versionUrl({ org, site }, path, sourceBus, label) {
+/** The URL that saves a version of a document before it is replaced. */
+export function versionUrl({ org, site }, path, sourceBus, label, page = false) {
   if (!sourceBus) return `${DA_ADMIN}/versionsource/${org}/${site}${path}.html`;
-  const url = new URL(`${AEM_API}/${org}/sites/${site}/source${path}.json/.versions`);
+  const url = new URL(`${AEM_API}/${org}/sites/${site}/source${path}.${page ? 'html' : 'json'}/.versions`);
   if (label) url.searchParams.set('comment', label);
   return url.toString();
 }

@@ -94,8 +94,9 @@ const viaOf = (actions) => ['translate', 'rollout'].find((a) => actions.includes
  * the location gets its copies (`translate`, `rollout` or ''). `source`: its source location's
  * label. `waiting`: it has no copy and neither has its source, so there is nothing to make it from
  * yet. `stale`: its copy was saved before its source's. `from` (`{ path, language }`): the
- * source's record to translate it from, when the location translates and has no copy yet or a
- * stale one. The open record never gets `from`, so it is never replaced under the author.
+ * source's record to make the copy from, when the location translates or rolls out, whether it
+ * has a copy (to make it again) or not; `via` says which. The open record never gets `from`, so
+ * it is never replaced under the author.
  * @param {{ location: object, path: string, own: boolean, edited: number|null }[]} copies each
  *   counterpart (counterparts()), whether it has its own copy and when that was last saved (ms)
  * @param {string} current the open record's path
@@ -120,8 +121,8 @@ export function localeStates(copies, current) {
     if (!source) return row;
     if (!source.own) return own ? row : { ...row, waiting: true };
     const stale = own && Boolean(edited) && source.edited > edited;
-    const translates = !row.current && location.actions.includes('translate')
-      && (!own || stale);
+    const translates = !row.current
+      && (location.actions.includes('translate') || location.actions.includes('rollout'));
     return {
       ...row,
       ...(stale && { stale }),

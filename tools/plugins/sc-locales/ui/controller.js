@@ -24,7 +24,9 @@
  * the controller only ever serves the record it started with.
  */
 /* eslint-disable import/prefer-default-export */
-import { publishLocales, readLocales, translateRecord } from '../site/locales.js';
+import {
+  publishLocales, readLocales, rollOut, translatePage, translateRecord,
+} from '../site/locales.js';
 import { msmAppUrl } from '../core/storage.js';
 import { createLimiter } from '../core/rate-limit.js';
 
@@ -46,12 +48,20 @@ export function createLocalesController(panel, {
   const limit = createLimiter();
   let translating = ''; // one at a time, kept across reads
   let delivery = ''; // the preview or publish in flight, as `<path>|<action>`
+  let kind = ''; // `record` (structured content) or `page`, read once
+  let docs = api; // the API for that kind: pages are HTML, addressed without `.json`
 
   Object.assign(panel, { msm: msmAppUrl(org, site), path });
 
   async function read() {
-    const rows = await readLocales(api, path, { limit });
-    panel.rows = rows && rows.map((l) => ({ ...l, url: `${origin}/form${editorHash(org, site, l.path)}` }));
+    // set only once it is known, so a failed check is made again
+    kind ||= await api.documentKind(path);
+    const page = kind === 'page';
+    docs = page ? api.pages : api;
+    panel.page = page;
+    const rows = await readLocales(docs, path, { limit });
+    const editor = page ? 'canvas' : 'form';
+    panel.rows = rows && rows.map((l) => ({ ...l, url: `${origin}/${editor}${editorHash(org, site, l.path)}` }));
     panel.busy = translating;
   }
 
@@ -88,7 +98,7 @@ export function createLocalesController(panel, {
     Object.assign(panel, { delivering: delivery, error: '', note: '' });
     let out;
     try {
-      out = await api.deliver(target, action);
+      out = await docs.deliver(target, action);
     } catch (error) {
       out = { ok: false, error: error.message };
     }
@@ -111,15 +121,19 @@ export function createLocalesController(panel, {
     port.postMessage({ action: 'setHash', details: editorHash(org, site, e.detail.path) });
   });
 
-  panel.addEventListener('translate', async (e) => {
+  // Translating a location's copy, or rolling the source out to it: the row's `via` says which.
+  panel.addEventListener('localize', async (e) => {
     const {
-      path: target, language, from, stale,
+      path: target, language, from, state, via,
     } = e.detail;
     if (translating || delivery) return;
     translating = target;
     Object.assign(panel, { busy: target, error: '', note: '' });
-    const out = await translateRecord(api, {
-      from, to: { path: target, language }, overwrite: Boolean(stale),
+    const rolling = via === 'rollout';
+    let make = kind === 'page' ? translatePage : translateRecord;
+    if (rolling) make = rollOut;
+    const out = await make(docs, {
+      from, to: { path: target, language }, overwrite: state === 'own',
     });
     translating = '';
     if (!out.ok) {
@@ -136,7 +150,7 @@ export function createLocalesController(panel, {
       const fields = out.invalid.map((p) => p.replace(/^\/data\//, '')).join(', ');
       panel.note = `${target} is saved; check ${fields}: the translation breaks the model's rules.`;
     } else {
-      panel.note = `${target} is translated and saved.`;
+      panel.note = rolling ? `${target} is rolled out from ${from.path}.` : `${target} is translated and saved.`;
     }
   });
 

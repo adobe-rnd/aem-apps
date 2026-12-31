@@ -22,7 +22,6 @@
   --surface: light-dark(#f8f8f8, #2a2a2a);
   --accent: light-dark(#3b63fb, #5d89ff);
   --accent-text: light-dark(#274dea, #86a7ff);
-  --error: light-dark(#d31510, #ff7c65);
 
   color-scheme: light dark;
 }

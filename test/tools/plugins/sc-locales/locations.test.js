@@ -90,8 +90,8 @@ test('localeStates: each copy\'s state, whether its source changed, and what can
     ['English', 'own', true, undefined, undefined],
     ['French', 'inherited', false, undefined, en],
     ['German', 'own', false, true, en],
-    ['Italian', 'own', false, true, undefined],
-    ['Spanish', 'own', false, undefined, undefined],
+    ['Italian', 'own', false, true, en],
+    ['Spanish', 'own', false, undefined, en],
   ]);
   const opened = localeStates([copy(0, true, 200), copy(2, true, 100)], '/de/offers/spring');
   assert.equal(opened[1].from, undefined, 'the open record is never replaced');

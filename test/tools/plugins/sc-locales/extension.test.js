@@ -20,7 +20,9 @@ import {
   localesSheetJson, msmAppUrl, parseRecordJson, publishStates, recordJson, sourceUrl, versionUrl,
 } from '../../../../tools/plugins/sc-locales/core/storage.js';
 import { createSiteApi } from '../../../../tools/plugins/sc-locales/site/api.js';
-import { publishLocales, readLocales, translateRecord } from '../../../../tools/plugins/sc-locales/site/locales.js';
+import {
+  publishLocales, readLocales, rollOut, translatePage, translateRecord,
+} from '../../../../tools/plugins/sc-locales/site/locales.js';
 import { parseHandshake } from '../../../../tools/plugins/sc-locales/extension/handshake.js';
 
 const at = { org: 'acme', site: 'shop' };
@@ -33,6 +35,9 @@ describe('storage URLs', () => {
     assert.equal(listUrl(at, '/en', true), 'https://api.aem.live/acme/sites/shop/source/en/');
     assert.equal(aemAdminUrl('status', { ...at, path: '/en/a' }, false), 'https://admin.hlx.page/status/acme/shop/main/en/a');
     assert.equal(aemAdminUrl('status', { ...at, path: '/en/a' }, true), 'https://api.aem.live/acme/sites/shop/status/en/a.json');
+    assert.equal(aemAdminUrl('status', { ...at, path: '/en/a' }, true, true), 'https://api.aem.live/acme/sites/shop/status/en/a');
+    assert.equal(aemAdminUrl('status', { ...at, path: '/en/a' }, false, true), 'https://admin.hlx.page/status/acme/shop/main/en/a');
+    assert.equal(versionUrl(at, '/fr/a', true, 'Before x', true), 'https://api.aem.live/acme/sites/shop/source/fr/a.html/.versions?comment=Before+x');
     assert.equal(versionUrl(at, '/fr/a', false), 'https://admin.da.live/versionsource/acme/shop/fr/a.html');
     assert.equal(versionUrl(at, '/fr/a', true, 'Before x'), 'https://api.aem.live/acme/sites/shop/source/fr/a.json/.versions?comment=Before+x');
     assert.match(msmAppUrl('acme', 'shop'), /msm-next\?ref=msm-next#\/acme\/shop$/);
@@ -182,6 +187,73 @@ describe('site API', () => {
     await assert.rejects(api.exists('/en/c'));
   });
 
+  it('tells a normal page from structured content, and addresses a page as HTML', async () => {
+    const bus = fakeFetch({
+      'GET https://admin.hlx.page/ping/acme/shop': { headers: { 'x-api-upgrade-available': 'true' } },
+      'HEAD https://api.aem.live/acme/sites/shop/source/en/a.json': { status: 200 },
+      'HEAD https://api.aem.live/acme/sites/shop/source/en/legal.html': { status: 200 },
+      'HEAD https://api.aem.live/acme/sites/shop/source/fr/legal.html': { status: 200 },
+      'POST https://api.aem.live/acme/sites/shop/preview/fr/legal': { status: 200 },
+      'GET https://api.aem.live/acme/sites/shop/source/en/legal.html': { body: '<body><main><p>Hi</p></main></body>' },
+      'POST https://api.aem.live/acme/sites/shop/source/fr/legal.html': { status: 201 },
+    });
+    const api = createSiteApi(at, 'tok', { request: bus.request });
+    assert.equal(await api.documentKind('/en/a'), 'record');
+    assert.equal(await api.documentKind('/en/legal'), 'page');
+    assert.equal(await api.documentKind('/en/missing'), 'record');
+    assert.equal(await api.pages.exists('/fr/legal'), true);
+    assert.equal(await api.exists('/fr/legal'), false, 'as a record it would be /fr/legal.json');
+    assert.deepEqual(await api.pages.deliver('/fr/legal', 'preview'), { ok: true });
+    assert.equal(await api.pages.loadPage('/en/legal'), '<body><main><p>Hi</p></main></body>');
+    assert.deepEqual(await api.pages.savePage('/fr/legal', '<body></body>'), { ok: true, status: 201 });
+    assert.equal(bus.calls.at(-1).opts.headers['Content-Type'], 'text/html');
+
+    // DA keeps both as HTML: structured content is the one with a model name
+    const da = fakeFetch({
+      'GET https://admin.hlx.page/ping/acme/shop': { status: 200 },
+      'GET https://admin.da.live/source/acme/shop/en/offer.html': { body: 'schema' },
+      'GET https://admin.da.live/source/acme/shop/en/legal.html': { body: 'plain' },
+      'POST https://admin.da.live/source/acme/shop/fr/legal.html': { status: 201 },
+    });
+    const loadSdk = async () => ({
+      convertHtmlToJson: ({ html }) => ({ json: { metadata: html === 'schema' ? { schemaName: 'offer' } : {} } }),
+    });
+    const daApi = createSiteApi(at, 'tok', { request: da.request, loadSdk });
+    assert.equal(await daApi.documentKind('/en/offer'), 'record');
+    assert.equal(await daApi.documentKind('/en/legal'), 'page');
+    assert.equal(await daApi.documentKind('/en/missing'), 'record');
+    assert.deepEqual(await daApi.pages.savePage('/fr/legal', '<body></body>'), { ok: true, status: 201 });
+    assert.equal(await da.calls.at(-1).opts.body.get('data').text(), '<body></body>');
+  });
+
+  it('copies a document\'s source file as it is, on DA or the Source Bus', async () => {
+    const da = fakeFetch({
+      'GET https://admin.hlx.page/ping/acme/shop': { status: 200 },
+      'GET https://admin.da.live/source/acme/shop/en/a.html': { body: '<body><p>Hi</p></body>' },
+      'POST https://admin.da.live/source/acme/shop/en-ca/a.html': { status: 201 },
+    });
+    const api = createSiteApi(at, 'tok', { request: da.request });
+    assert.deepEqual(await api.copy('/en/a', '/en-ca/a'), { ok: true, status: 201 });
+    const sent = da.calls.at(-1).opts.body.get('data');
+    assert.equal(await sent.text(), '<body><p>Hi</p></body>');
+    assert.equal(sent.type, 'text/html');
+    await assert.rejects(api.copy('/en/missing', '/en-ca/a'));
+
+    const bus = fakeFetch({
+      'GET https://admin.hlx.page/ping/acme/shop': { headers: { 'x-api-upgrade-available': 'true' } },
+      'GET https://api.aem.live/acme/sites/shop/source/en/a.json': { body: '{"metadata":{},"data":{"h":"Hi"}}' },
+      'POST https://api.aem.live/acme/sites/shop/source/en-ca/a.json': { status: 201 },
+      'GET https://api.aem.live/acme/sites/shop/source/en/legal.html': { body: '<body>x</body>' },
+      'POST https://api.aem.live/acme/sites/shop/source/en-ca/legal.html': { status: 201 },
+    });
+    const helix6 = createSiteApi(at, 'tok', { request: bus.request });
+    assert.deepEqual(await helix6.copy('/en/a', '/en-ca/a'), { ok: true, status: 201 });
+    assert.equal(bus.calls.at(-1).opts.headers['Content-Type'], 'application/json');
+    assert.equal(bus.calls.at(-1).opts.body, '{"metadata":{},"data":{"h":"Hi"}}');
+    assert.deepEqual(await helix6.pages.copy('/en/legal', '/en-ca/legal'), { ok: true, status: 201 });
+    assert.equal(bus.calls.at(-1).opts.headers['Content-Type'], 'text/html');
+  });
+
   it('saves a DA record as the SDK\'s HTML', async () => {
     const { request, calls } = fakeFetch({
       'GET https://admin.hlx.page/ping/acme/shop': { status: 200 },
@@ -250,6 +322,86 @@ describe('locales', () => {
     const api = fakeApi({ copies: { '/en/a': { record } } });
     const rows = await readLocales(api, '/en/a');
     assert.equal(rows[0].publish, undefined);
+  });
+
+  it('translates a normal page text by text, and refuses to overwrite one', async () => {
+    const saved = {};
+    const pages = {
+      exists: async (p) => p === '/fr/taken',
+      createVersion: async (p, label) => { saved.version = [p, label]; return !saved.noVersion; },
+      loadPage: async () => '<main><p>Hello</p></main>',
+      savePage: async (p, html) => { saved[p] = html; return { ok: true, status: 201 }; },
+      translateHtml: async (html) => html.replace('Hello', 'Bonjour'),
+    };
+    // the page's DOM is the browser's: a stand-in finds its one text
+    const parse = (html) => ({
+      texts: [{ text: 'Hello', rich: true }],
+      apply: (t) => html.replace('Hello', t[0].text),
+    });
+    const from = { path: '/en/a', language: 'en' };
+    const out = await translatePage(pages, {
+      from, to: { path: '/fr/a', language: 'fr' }, parse, parseHtml,
+    });
+    assert.deepEqual(out, { ok: true, path: '/fr/a', invalid: [] });
+    assert.equal(saved['/fr/a'], '<main><p>Bonjour</p></main>');
+
+    const taken = await translatePage(pages, {
+      from, to: { path: '/fr/taken', language: 'fr' }, parse, parseHtml,
+    });
+    assert.equal(taken.ok, false);
+    assert.equal(saved['/fr/taken'], undefined);
+
+    const again = await translatePage(pages, {
+      from, to: { path: '/fr/taken', language: 'fr' }, overwrite: true, parse, parseHtml,
+    });
+    assert.equal(again.ok, true);
+    assert.deepEqual(saved.version, ['/fr/taken', 'Before translating from /en/a']);
+
+    saved.noVersion = true;
+    delete saved['/fr/taken'];
+    const refused = await translatePage(pages, {
+      from, to: { path: '/fr/taken', language: 'fr' }, overwrite: true, parse, parseHtml,
+    });
+    assert.equal(refused.ok, false);
+    assert.equal(saved['/fr/taken'], undefined, 'nothing is replaced without a version');
+  });
+
+  it('rolls out where there is no copy, or over one after saving a version of it', async () => {
+    const log = [];
+    let versioned = true;
+    const api = {
+      exists: async (p) => p === '/en-ca/taken',
+      createVersion: async (p, label) => { log.push(['version', p, label]); return versioned; },
+      copy: async (from, to) => { log.push(['copy', from, to]); return { ok: true, status: 201 }; },
+    };
+    const from = { path: '/en/a', language: 'en' };
+    assert.deepEqual(
+      await rollOut(api, { from, to: { path: '/en-ca/a', language: 'en-CA' } }),
+      { ok: true, path: '/en-ca/a', invalid: [] },
+    );
+    assert.deepEqual(log, [['copy', '/en/a', '/en-ca/a']]);
+
+    log.length = 0;
+    const taken = await rollOut(api, { from, to: { path: '/en-ca/taken', language: 'en-CA' } });
+    assert.equal(taken.ok, false);
+    assert.deepEqual(log, [], 'a copy is not replaced unless asked');
+
+    const again = await rollOut(api, {
+      from, to: { path: '/en-ca/taken', language: 'en-CA' }, overwrite: true,
+    });
+    assert.equal(again.ok, true);
+    assert.deepEqual(log, [
+      ['version', '/en-ca/taken', 'Before rolling out from /en/a'],
+      ['copy', '/en/a', '/en-ca/taken'],
+    ]);
+
+    log.length = 0;
+    versioned = false;
+    const refused = await rollOut(api, {
+      from, to: { path: '/en-ca/taken', language: 'en-CA' }, overwrite: true,
+    });
+    assert.equal(refused.ok, false);
+    assert.deepEqual(log.map(([step]) => step), ['version'], 'nothing is replaced without a version');
   });
 
   it('translates only text fields into a new copy, and refuses to overwrite one', async () => {

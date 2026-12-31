@@ -67,30 +67,18 @@ export function createSiteApi({ org, site }, token, {
     return bus;
   };
 
-  const file = async (path) => {
+  const file = async (path, page = false) => {
     const onBus = await sourceBus();
-    return { onBus, url: sourceUrl(at, `${path}.${recordExt(onBus)}`, onBus) };
+    return { onBus, url: sourceUrl(at, `${path}.${page ? 'html' : recordExt(onBus)}`, onBus) };
   };
 
-  return {
-    hasToken: Boolean(token),
-
-    /** The `locations` sheet's rows; [] when the site has no config or no such sheet. */
-    async locationRows() {
-      const onBus = await sourceBus();
-      const url = onBus ? `${AEM_API}/${org}/sites/${site}/config/editor/da.json` : `${DA_ADMIN}/config/${org}/${site}`;
-      const resp = await signed(url);
-      if (resp.status === 404) return [];
-      if (!resp.ok) throw new Error(`The site config couldn't be read (${resp.status}).`);
-      const config = (await resp.json()) ?? {};
-      const rows = onBus ? config.locations : config.locations?.data;
-      return Array.isArray(rows) ? rows : [];
-    },
-
+  // A document's source, status, versions and delivery are addressed by its kind: structured
+  // content (a record: `.json` on Helix 6) or a normal page (`.html`).
+  const docMethods = (page) => ({
     /**
      * Previews, publishes (previews first, as the editor does, so the page published is the
      * latest), unpublishes (the preview stays) or unpreviews (a published page is unpublished
-     * too) the record at `path`: `{ ok }` or `{ ok: false, error }`.
+     * too) the document at `path`: `{ ok }` or `{ ok: false, error }`.
      */
     async deliver(path, action) {
       const steps = {
@@ -104,7 +92,7 @@ export function createSiteApi({ org, site }, token, {
       for (let i = 0; i < steps.length; i += 1) {
         const [route, method] = steps[i];
         // eslint-disable-next-line no-await-in-loop
-        const resp = await signed(aemAdminUrl(route, { org, site, path }, onBus), {
+        const resp = await signed(aemAdminUrl(route, { org, site, path }, onBus, page), {
           method, headers: { 'x-content-source-authorization': `Bearer ${token}` },
         });
         if (!resp.ok) {
@@ -113,6 +101,113 @@ export function createSiteApi({ org, site }, token, {
         }
       }
       return { ok: true };
+    },
+
+    /** Whether the document has its own source file. Throws when that can't be told. */
+    async exists(path) {
+      const { url } = await file(path, page);
+      const resp = await signed(url, { method: 'HEAD' });
+      if (resp.ok) return true;
+      if (resp.status === 404) return false;
+      throw new Error(`Couldn't check ${path} (${resp.status}).`);
+    },
+
+    /** When the document was last saved (ms): 0 if its folder doesn't list it, null if unknown. */
+    async lastEdited(path) {
+      const onBus = await sourceBus();
+      const folder = path.slice(0, path.lastIndexOf('/'));
+      // DA's list has a Helix 6 site's files too, with their time
+      const resp = await signed(listUrl(at, folder, false), { cache: 'no-store' }).catch(() => null);
+      if (!resp?.ok) return null;
+      const listing = await resp.json().catch(() => null);
+      return listing ? lastModifiedOf(listing, path, page ? 'html' : recordExt(onBus)) ?? 0 : null;
+    },
+
+    /** AEM's status of the document (`{ preview, live }`), or null when it can't be read. */
+    async status(path) {
+      const onBus = await sourceBus();
+      const resp = await signed(aemAdminUrl('status', { org, site, path }, onBus, page), {
+        headers: { 'x-content-source-authorization': `Bearer ${token}` },
+      }).catch(() => null);
+      return resp?.ok ? resp.json().catch(() => null) : null;
+    },
+
+    /**
+     * Copies the document's source file to `toPath` as it is, with no translation:
+     * `{ ok, status }`. Throws when the source can't be read.
+     */
+    async copy(fromPath, toPath) {
+      const { onBus, url } = await file(fromPath, page);
+      const source = await signed(url, { cache: 'no-store' });
+      if (!source.ok) throw new Error(`Couldn't load ${fromPath} (${source.status}).`);
+      const text = await source.text();
+      const type = onBus && !page ? 'application/json' : 'text/html';
+      const { url: target } = await file(toPath, page);
+      let resp;
+      if (onBus) {
+        resp = await signed(target, { method: 'POST', headers: { 'Content-Type': type }, body: text });
+      } else {
+        const body = new FormData();
+        body.append('data', new Blob([text], { type }));
+        resp = await signed(target, { method: 'POST', body });
+      }
+      return { ok: resp.ok, status: resp.status };
+    },
+
+    /** Saves a version of the document as it is now. True when saved. */
+    async createVersion(path, label) {
+      const onBus = await sourceBus();
+      const url = versionUrl(at, path, onBus, label, page);
+      const opts = onBus ? { method: 'POST' } : {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(label ? { label } : {}),
+      };
+      const resp = await signed(url, opts).catch(() => null);
+      return Boolean(resp?.ok);
+    },
+  });
+
+  const api = {
+    hasToken: Boolean(token),
+
+    /**
+     * What the document at `path` is: `record` (structured content) or `page` (a normal page).
+     * Helix 6 keeps a record as JSON and a page as HTML. DA keeps both as HTML, and a record is
+     * the one with a model name.
+     */
+    async documentKind(path) {
+      const onBus = await sourceBus();
+      if (onBus) {
+        const check = async (ext) => {
+          const resp = await signed(sourceUrl(at, `${path}.${ext}`, true), { method: 'HEAD' });
+          if (resp.ok) return true;
+          if (resp.status === 404) return false;
+          throw new Error(`Couldn't check ${path} (${resp.status}).`);
+        };
+        if (await check('json')) return 'record';
+        return await check('html') ? 'page' : 'record';
+      }
+      try {
+        const resp = await signed(sourceUrl(at, `${path}.html`, false), { cache: 'no-store' });
+        if (!resp.ok) return 'record';
+        const { convertHtmlToJson } = await scSdk();
+        const { json, error } = convertHtmlToJson({ html: await resp.text() });
+        return !error && json?.metadata?.schemaName ? 'record' : 'page';
+      } catch {
+        return 'record';
+      }
+    },
+
+    ...docMethods(false),
+    /** The `locations` sheet's rows; [] when the site has no config or no such sheet. */
+    async locationRows() {
+      const onBus = await sourceBus();
+      const url = onBus ? `${AEM_API}/${org}/sites/${site}/config/editor/da.json` : `${DA_ADMIN}/config/${org}/${site}`;
+      const resp = await signed(url);
+      if (resp.status === 404) return [];
+      if (!resp.ok) throw new Error(`The site config couldn't be read (${resp.status}).`);
+      const config = (await resp.json()) ?? {};
+      const rows = onBus ? config.locations : config.locations?.data;
+      return Array.isArray(rows) ? rows : [];
     },
 
     /**
@@ -156,35 +251,6 @@ export function createSiteApi({ org, site }, token, {
         if (!resp.ok) return { ok: false, error: `Couldn't ${routes[i] === 'live' ? 'publish' : 'preview'} ${path}.json (${resp.status}).` };
       }
       return { ok: true };
-    },
-
-    /** Whether the record has its own source file. Throws when that can't be told. */
-    async exists(path) {
-      const { url } = await file(path);
-      const resp = await signed(url, { method: 'HEAD' });
-      if (resp.ok) return true;
-      if (resp.status === 404) return false;
-      throw new Error(`Couldn't check ${path} (${resp.status}).`);
-    },
-
-    /** When the record was last saved (ms): 0 if its folder doesn't list it, null if unknown. */
-    async lastEdited(path) {
-      const onBus = await sourceBus();
-      const folder = path.slice(0, path.lastIndexOf('/'));
-      // DA's list has a Helix 6 site's files too, with their time
-      const resp = await signed(listUrl(at, folder, false), { cache: 'no-store' }).catch(() => null);
-      if (!resp?.ok) return null;
-      const listing = await resp.json().catch(() => null);
-      return listing ? lastModifiedOf(listing, path, recordExt(onBus)) ?? 0 : null;
-    },
-
-    /** AEM's status of the record (`{ preview, live }`), or null when it can't be read. */
-    async status(path) {
-      const onBus = await sourceBus();
-      const resp = await signed(aemAdminUrl('status', { org, site, path }, onBus), {
-        headers: { 'x-content-source-authorization': `Bearer ${token}` },
-      }).catch(() => null);
-      return resp?.ok ? resp.json().catch(() => null) : null;
     },
 
     /** The record (`{ metadata, data }`). */
@@ -235,17 +301,6 @@ export function createSiteApi({ org, site }, token, {
       return { ok: resp.ok, status: resp.status };
     },
 
-    /** Saves a version of the record as it is now. True when saved. */
-    async createVersion(path, label) {
-      const onBus = await sourceBus();
-      const url = versionUrl(at, path, onBus, label);
-      const opts = onBus ? { method: 'POST' } : {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(label ? { label } : {}),
-      };
-      const resp = await signed(url, opts).catch(() => null);
-      return Boolean(resp?.ok);
-    },
-
     /** One batch of HTML through Experience Workspace's translation service. */
     async translateHtml(html, fromLang, toLang) {
       const body = new FormData();
@@ -259,4 +314,34 @@ export function createSiteApi({ org, site }, token, {
       return out.translated;
     },
   };
+
+  // The same API for normal pages: their source is HTML, and AEM addresses them without `.json`.
+  api.pages = {
+    ...api,
+    ...docMethods(true),
+
+    /** The page's HTML. */
+    async loadPage(path) {
+      const { url } = await file(path, true);
+      const resp = await signed(url, { cache: 'no-store' });
+      if (!resp.ok) throw new Error(`Couldn't load ${path} (${resp.status}).`);
+      return resp.text();
+    },
+
+    /** Saves a page's HTML: `{ ok, status }`. */
+    async savePage(path, html) {
+      const { onBus, url } = await file(path, true);
+      let resp;
+      if (onBus) {
+        resp = await signed(url, { method: 'POST', headers: { 'Content-Type': 'text/html' }, body: html });
+      } else {
+        const body = new FormData();
+        body.append('data', new Blob([html], { type: 'text/html' }));
+        resp = await signed(url, { method: 'POST', body });
+      }
+      return { ok: resp.ok, status: resp.status };
+    },
+  };
+
+  return api;
 }
