@@ -22,7 +22,7 @@ import { counterparts, localeStates, parseLocations } from '../core/locations.js
 import { googleLang, textId, translationBatches } from '../core/translation-request.js';
 import { translatableTexts, withTranslations } from '../core/translation-rules.js';
 import { createLimiter } from '../core/rate-limit.js';
-import { localesSheetJson, publishState } from '../core/storage.js';
+import { localesSheetJson, publishStates } from '../core/storage.js';
 
 /**
  * Publishes the site's locations as `/locations.json`, so apps that can't read the site config
@@ -46,7 +46,7 @@ export async function publishLocales(api) {
 export const siteLocations = (api) => api.locationRows().then(parseLocations).catch(() => []);
 
 /**
- * One row per location for the record at `path` (localeStates), with its publish state where
+ * One row per location for the record at `path` (localeStates), with its delivery states where
  * AEM's status can be read; null when the record is in no location.
  */
 export async function readLocales(api, path, { limit = createLimiter() } = {}) {
@@ -63,8 +63,8 @@ export async function readLocales(api, path, { limit = createLimiter() } = {}) {
   }));
   return localeStates(copies, path).map((row) => {
     const { own, edited, status } = copies.find((c) => c.path === row.path);
-    // a status that can't be read is left out, not shown as Draft
-    return own && status ? { ...row, publish: publishState(status, edited ?? 0) } : row;
+    // A status that can't be read is left out, not shown as unpreviewed or unpublished.
+    return own && status ? { ...row, publish: publishStates(status, edited ?? 0) } : row;
   });
 }
 

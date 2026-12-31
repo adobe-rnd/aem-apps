@@ -26,13 +26,15 @@ One row per location, for the copy of the open record at the same path:
 | State | Shown |
 |---|---|
 | The open record | **This record** |
-| A copy | **Translated**, **Rolled out** or **Source**, and its publish state: Draft, Previewed or Published |
+| A copy | **Translated**, **Rolled out** or **Source**, plus separate preview and publication badges |
 | No copy, the source has one | **Not translated** and **Translate**, or **Not rolled out** with a link to Multi-site Management |
 | No copy, the location is `missingPages: linked` | **Uses &lt;source&gt;** |
 | No copy, the source neither | **Needs &lt;source&gt; first** |
 | The source changed after the copy | **Out of date**, a badge in the header, and **Retranslate** (it asks first) |
 
 A plain click on a location's name opens that copy in the editor (`setHash`); the link still works with a modifier key or a middle click. **Refresh** reads the states again.
+
+Delivery badges show **Previewed** / **Not previewed** and **Published** / **Not published** independently. Existing previews or publications older than the saved record are marked **(out of date)**; a publication older than the latest preview is also out of date. Delivery badges are omitted when the status cannot be read.
 
 ## Translate writes
 

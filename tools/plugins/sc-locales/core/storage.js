@@ -82,13 +82,18 @@ export function localesSheetJson(rows) {
   });
 }
 
-/** Published, Previewed or Draft, from AEM's status and when the record was last saved. */
-export function publishState(status, edited) {
+/** Independent preview and publication badges, including copies older than the latest changes. */
+export function publishStates(status, edited) {
   const time = (s) => Date.parse(s?.lastModified ?? '') || 0;
   const [previewed, published] = [time(status?.preview), time(status?.live)];
-  if (published && published >= previewed && (!edited || published >= edited)) return { label: 'Published', tone: 'ok' };
-  if (previewed && (!edited || previewed >= edited)) return { label: 'Previewed', tone: 'warn' };
-  return { label: 'Draft', tone: 'muted' };
+  return [
+    [previewed, edited, 'Previewed', 'Not previewed'],
+    [published, Math.max(edited || 0, previewed), 'Published', 'Not published'],
+  ].map(([timestamp, latest, label, missing]) => {
+    if (!timestamp) return { label: missing, tone: 'muted' };
+    if (latest && timestamp < latest) return { label: `${label} (out of date)`, tone: 'warn' };
+    return { label, tone: 'ok' };
+  });
 }
 
 /* Records as JSON (Helix 6) */

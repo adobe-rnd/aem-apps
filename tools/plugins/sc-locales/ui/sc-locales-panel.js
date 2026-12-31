@@ -21,7 +21,8 @@
  * `sc-locales` (AEMXSC/sc-studio ui/locales/locales.js, by Courtney Remekie).
  *
  * `rows`: core/locations.js `localeStates`, each with `url` (its address in the editor) and, for
- * an own copy, `publish` ({ label, tone }); null when the record is in no location, undefined
+ * an own copy, `publish` (preview and publication badges, each { label, tone });
+ * null when the record is in no location, undefined
  * while loading. `busy`: the path being
  * translated. `error`, `note`: the last translation's. `msm`: Multi-site Management's address.
  * `unavailable`: why the panel can't work. `publishing`: the locales list is being published
@@ -107,7 +108,7 @@ class ScLocalesPanel extends LitElement {
       <div class="action">${this.renderAction(l)}</div>
       <div class="state">
         <span class="badge ${s.tone}">${s.label}</span>
-        ${l.publish ? html`<span class="badge ${l.publish.tone}">${l.publish.label}</span>` : nothing}
+        ${l.publish ? l.publish.map((p) => html`<span class="badge ${p.tone}">${p.label}</span>`) : nothing}
         ${s.hint ? html`<span class="hint">${s.hint}</span>` : nothing}
       </div>
       ${this.renderConfirm(l)}

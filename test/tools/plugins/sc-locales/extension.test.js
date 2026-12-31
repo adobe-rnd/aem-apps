@@ -17,7 +17,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   aemAdminUrl, codeBlockText, dataSchemaOf, lastModifiedOf, listUrl, localesSheetJson, msmAppUrl,
-  parseRecordJson, publishState, recordJson, sourceUrl, versionUrl,
+  parseRecordJson, publishStates, recordJson, sourceUrl, versionUrl,
 } from '../../../../tools/plugins/sc-locales/core/storage.js';
 import { createSiteApi } from '../../../../tools/plugins/sc-locales/site/api.js';
 import { publishLocales, readLocales, translateRecord } from '../../../../tools/plugins/sc-locales/site/locales.js';
@@ -40,22 +40,56 @@ describe('storage URLs', () => {
 });
 
 describe('records and models', () => {
-  it('reads a listing, a publish state, record JSON and a model in a code block', () => {
+  it('reads a listing, record JSON and a model in a code block', () => {
     const listing = [{ name: 'a', ext: 'json', lastModified: 1 }, { name: 'a', ext: 'html', lastModified: 2 }];
     assert.equal(lastModifiedOf(listing, '/en/a'), 2);
     assert.equal(lastModifiedOf(listing, '/en/a', 'json'), 1);
     assert.equal(lastModifiedOf(listing, '/en/b'), undefined);
-
-    const t = (iso) => ({ lastModified: iso });
-    assert.equal(publishState({ preview: t('2026-01-02'), live: t('2026-01-02') }, Date.parse('2026-01-01')).label, 'Published');
-    assert.equal(publishState({ preview: t('2026-01-03'), live: t('2026-01-02') }, Date.parse('2026-01-01')).label, 'Previewed');
-    assert.equal(publishState({ preview: t('2026-01-02') }, Date.parse('2026-01-05')).label, 'Draft');
 
     assert.equal(recordJson({ metadata: { schemaName: 'x' }, data: { a: '', b: [null, 'y'], c: {} } }), '{"metadata":{"schemaName":"x"},"data":{"b":["y"]}}');
     assert.deepEqual(parseRecordJson('{"data":{}}'), { data: {} });
     assert.throws(() => parseRecordJson('[]'));
 
     assert.equal(codeBlockText('<pre><code>{"a":"&lt;b&gt; &amp; &#x41;"}</code></pre>'), '{"a":"<b> & A"}');
+  });
+
+  describe('delivery states', () => {
+    const t = (iso) => ({ lastModified: iso });
+
+    it('shows both previewed and published when both are current', () => {
+      assert.deepEqual(publishStates({
+        preview: t('2026-01-02'), live: t('2026-01-02'),
+      }, Date.parse('2026-01-01')), [
+        { label: 'Previewed', tone: 'ok' },
+        { label: 'Published', tone: 'ok' },
+      ]);
+    });
+
+    it('keeps an older publication visible when a newer preview exists', () => {
+      assert.deepEqual(publishStates({
+        preview: t('2026-01-03'), live: t('2026-01-02'),
+      }, 0), [
+        { label: 'Previewed', tone: 'ok' },
+        { label: 'Published (out of date)', tone: 'warn' },
+      ]);
+    });
+
+    it('distinguishes outdated deliveries from ones that never existed', () => {
+      assert.deepEqual(publishStates({
+        preview: t('2026-01-02'), live: t('2026-01-02'),
+      }, Date.parse('2026-01-05')).map((s) => s.label), [
+        'Previewed (out of date)', 'Published (out of date)',
+      ]);
+      assert.deepEqual(
+        publishStates({ preview: t('2026-01-02') }, 0).map((s) => s.label),
+        ['Previewed', 'Not published'],
+      );
+      assert.deepEqual(publishStates({}, 0).map((s) => s.label), ['Not previewed', 'Not published']);
+      assert.deepEqual(
+        publishStates({ live: t('2026-01-02') }, 0).map((s) => s.label),
+        ['Not previewed', 'Published'],
+      );
+    });
   });
 
   it('unwraps a document schema to its data, keeping $defs and annotations', () => {
@@ -188,16 +222,25 @@ const parseHtml = (html) => {
 describe('locales', () => {
   const record = { metadata: { schemaName: 'offer', title: 'Spring' }, data: { headline: 'Hello', code: 'AB' } };
 
-  it('lists each location with its state and publish badge', async () => {
+  it('lists each location with its state and both delivery badges', async () => {
     const api = fakeApi({
       copies: {
         '/en/a': { record, edited: 100, status: { preview: { lastModified: '2030-01-01' }, live: { lastModified: '2030-01-01' } } },
       },
     });
     const rows = await readLocales(api, '/en/a');
-    assert.deepEqual(rows.map((r) => [r.path, r.state, r.publish?.label]), [['/en/a', 'own', 'Published'], ['/fr/a', 'missing', undefined]]);
+    assert.deepEqual(rows.map((r) => [r.path, r.state, r.publish?.map((s) => s.label)]), [
+      ['/en/a', 'own', ['Previewed', 'Published']],
+      ['/fr/a', 'missing', undefined],
+    ]);
     assert.equal(rows[1].from.path, '/en/a');
     assert.equal(await readLocales(api, '/other/a'), null);
+  });
+
+  it('does not report unreadable delivery status as unpreviewed or unpublished', async () => {
+    const api = fakeApi({ copies: { '/en/a': { record } } });
+    const rows = await readLocales(api, '/en/a');
+    assert.equal(rows[0].publish, undefined);
   });
 
   it('translates only text fields into a new copy, and refuses to overwrite one', async () => {
