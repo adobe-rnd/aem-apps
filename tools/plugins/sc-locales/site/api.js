@@ -87,6 +87,35 @@ export function createSiteApi({ org, site }, token, {
       return Array.isArray(rows) ? rows : [];
     },
 
+    /**
+     * Saves the `locations` rows as the sheet `/locations`, then previews and publishes it, so
+     * `/locations.json` serves them. `{ ok }` or `{ ok: false, error }`.
+     */
+    async publishLocalesSheet(json) {
+      const onBus = await sourceBus();
+      const url = sourceUrl(at, '/locations.json', onBus);
+      let saved;
+      if (onBus) {
+        saved = await signed(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: json });
+      } else {
+        const body = new FormData();
+        body.append('data', new Blob([json], { type: 'application/json' }));
+        saved = await signed(url, { method: 'POST', body });
+      }
+      if (!saved.ok) return { ok: false, error: `Couldn't save the locations sheet (${saved.status}).` };
+      // a sheet's address keeps its .json on DA; on Helix 6 the route adds it
+      const path = onBus ? '/locations' : '/locations.json';
+      const routes = ['preview', 'live'];
+      for (let i = 0; i < routes.length; i += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        const resp = await signed(aemAdminUrl(routes[i], { org, site, path }, onBus), {
+          method: 'POST', headers: { 'x-content-source-authorization': `Bearer ${token}` },
+        });
+        if (!resp.ok) return { ok: false, error: `Couldn't ${routes[i] === 'live' ? 'publish' : 'preview'} the locations sheet (${resp.status}).` };
+      }
+      return { ok: true };
+    },
+
     /** Whether the record has its own source file. Throws when that can't be told. */
     async exists(path) {
       const { url } = await file(path);

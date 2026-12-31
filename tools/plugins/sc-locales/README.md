@@ -45,6 +45,10 @@ Translate and Retranslate are real writes, with the author's token:
 
 Nothing is published.
 
+## Publish locales list
+
+**Publish locales list** saves the `locations` sheet's rows as the sheet `/locations` and previews and publishes it, so `/locations.json` serves them. Apps that can't read the site config (it needs a token), such as the Structured Content app, read that file to know which languages exist. Click it after the `locations` sheet changes; nothing publishes it automatically.
+
 ## How it works
 
 ```mermaid

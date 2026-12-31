@@ -67,6 +67,21 @@ export function lastModifiedOf(listing, path, ext = 'html') {
   return items.find((i) => i.name === name && i.ext === ext)?.lastModified;
 }
 
+const LOCALE_COLUMNS = ['path', 'language', 'label', 'source', 'actions', 'missingPages'];
+
+/**
+ * The `locations` sheet's rows as a published sheet (`/locations.json`), for clients that can't
+ * read the site config. Rows without a language are left out, as they aren't locations.
+ */
+export function localesSheetJson(rows) {
+  const data = (Array.isArray(rows) ? rows : [])
+    .filter((r) => typeof r?.language === 'string' && r.language.trim())
+    .map((r) => Object.fromEntries(LOCALE_COLUMNS.map((c) => [c, String(r[c] ?? '').trim()])));
+  return JSON.stringify({
+    total: data.length, limit: data.length, offset: 0, data, ':type': 'sheet',
+  });
+}
+
 /** Published, Previewed or Draft, from AEM's status and when the record was last saved. */
 export function publishState(status, edited) {
   const time = (s) => Date.parse(s?.lastModified ?? '') || 0;

@@ -24,7 +24,8 @@
  * an own copy, `publish` ({ label, tone }); null when the record is in no location, undefined
  * while loading. `busy`: the path being
  * translated. `error`, `note`: the last translation's. `msm`: Multi-site Management's address.
- * `unavailable`: why the panel can't work. Fires `translate` with the row as `detail`, `open`
+ * `unavailable`: why the panel can't work. `publishing`: the locales list is being published
+ * (`publish-list`). Fires `translate` with the row as `detail`, `open`
  * with the row on a plain click of a copy's name, and `refresh`.
  */
 /* eslint-disable import/no-unresolved, no-underscore-dangle */
@@ -43,6 +44,7 @@ class ScLocalesPanel extends LitElement {
     msm: { attribute: false },
     loading: { attribute: false },
     unavailable: { attribute: false },
+    publishing: { attribute: false },
     _confirm: { state: true },
   };
 
@@ -138,6 +140,9 @@ class ScLocalesPanel extends LitElement {
       ${this.renderBody()}
       ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}
       ${this.note ? html`<p class="info-note" role="status">${this.note}</p>` : nothing}
+      ${this.rows ? html`<button type="button" class="btn quiet" ?disabled=${this.publishing || Boolean(this.busy)}
+        title="Publish the site's locations as /locations.json, for apps that can't read the site config"
+        @click=${() => this.dispatchEvent(new CustomEvent('publish-list'))}>${this.publishing ? 'Publishing…' : 'Publish locales list'}</button>` : nothing}
       ${this.rows ? html`<p class="info-note">Roll out, or translate many records at once, in
         <a href=${this.msm} target="_blank" rel="noopener">Multi-site Management</a>.</p>` : nothing}`;
   }

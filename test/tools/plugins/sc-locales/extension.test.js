@@ -16,11 +16,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aemAdminUrl, codeBlockText, dataSchemaOf, lastModifiedOf, listUrl, msmAppUrl, parseRecordJson,
-  publishState, recordJson, sourceUrl, versionUrl,
+  aemAdminUrl, codeBlockText, dataSchemaOf, lastModifiedOf, listUrl, localesSheetJson, msmAppUrl,
+  parseRecordJson, publishState, recordJson, sourceUrl, versionUrl,
 } from '../../../../tools/plugins/sc-locales/core/storage.js';
 import { createSiteApi } from '../../../../tools/plugins/sc-locales/site/api.js';
-import { readLocales, translateRecord } from '../../../../tools/plugins/sc-locales/site/locales.js';
+import { publishLocales, readLocales, translateRecord } from '../../../../tools/plugins/sc-locales/site/locales.js';
 import { parseHandshake } from '../../../../tools/plugins/sc-locales/extension/handshake.js';
 
 const at = { org: 'acme', site: 'shop' };
@@ -252,5 +252,31 @@ describe('handshake', () => {
     }, { parent }), null);
     port1.close();
     port2.close();
+  });
+});
+
+describe('publishing the locales list', () => {
+  it('keeps the location columns and drops rows without a language', () => {
+    const sheet = JSON.parse(localesSheetJson([
+      {
+        path: '/ch', language: 'zh-Hans', label: ' 简体中文 ', extra: 'x',
+      },
+      { path: '/broken' },
+    ]));
+    assert.equal(sheet[':type'], 'sheet');
+    assert.deepEqual(sheet.data, [{
+      path: '/ch', language: 'zh-Hans', label: '简体中文', source: '', actions: '', missingPages: '',
+    }]);
+  });
+
+  it('saves the sheet, then previews and publishes it', async () => {
+    const calls = [];
+    const api = {
+      locationRows: async () => [{ path: '/en', language: 'en' }],
+      publishLocalesSheet: async (json) => { calls.push(json); return { ok: true }; },
+    };
+    assert.deepEqual(await publishLocales(api), { ok: true, count: 1 });
+    assert.equal(calls.length, 1);
+    assert.equal((await publishLocales({ ...api, locationRows: async () => [] })).ok, false);
   });
 });

@@ -24,7 +24,7 @@
  * the controller only ever serves the record it started with.
  */
 /* eslint-disable import/prefer-default-export */
-import { readLocales, translateRecord } from '../site/locales.js';
+import { publishLocales, readLocales, translateRecord } from '../site/locales.js';
 import { msmAppUrl } from '../core/storage.js';
 import { createLimiter } from '../core/rate-limit.js';
 
@@ -64,6 +64,14 @@ export function createLocalesController(panel, {
   }
 
   panel.addEventListener('refresh', () => refresh());
+
+  panel.addEventListener('publish-list', async () => {
+    Object.assign(panel, { publishing: true, error: '', note: '' });
+    const out = await publishLocales(api);
+    panel.publishing = false;
+    if (out.ok) panel.note = `Published ${out.count} locations to /locations.json.`;
+    else panel.error = out.error;
+  });
 
   panel.addEventListener('open', (e) => {
     port.postMessage({ action: 'setHash', details: editorHash(org, site, e.detail.path) });

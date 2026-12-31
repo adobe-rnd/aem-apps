@@ -22,7 +22,25 @@ import { counterparts, localeStates, parseLocations } from '../core/locations.js
 import { googleLang, textId, translationBatches } from '../core/translation-request.js';
 import { translatableTexts, withTranslations } from '../core/translation-rules.js';
 import { createLimiter } from '../core/rate-limit.js';
-import { publishState } from '../core/storage.js';
+import { localesSheetJson, publishState } from '../core/storage.js';
+
+/**
+ * Publishes the site's locations as `/locations.json`, so apps that can't read the site config
+ * (such as the Structured Content app) know which languages exist.
+ * `{ ok, count }` or `{ ok: false, error }`.
+ */
+export async function publishLocales(api) {
+  try {
+    const rows = await api.locationRows();
+    const json = localesSheetJson(rows);
+    const count = JSON.parse(json).data.length;
+    if (!count) return { ok: false, error: 'The site has no locations to publish.' };
+    const out = await api.publishLocalesSheet(json);
+    return out.ok ? { ok: true, count } : out;
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+}
 
 /** The site's locations; [] when it has none or its config can't be read. */
 export const siteLocations = (api) => api.locationRows().then(parseLocations).catch(() => []);
