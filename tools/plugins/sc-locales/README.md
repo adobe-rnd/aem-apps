@@ -49,7 +49,12 @@ Nothing is published.
 
 ## Publish locales list
 
-**Publish locales list**, next to the **Locales** heading, saves the `locations` sheet's rows as the sheet `/locations` and previews and publishes it, so `/locations.json` serves them. Apps that can't read the site config (it needs a token), such as the Structured Content app, read that file to know which languages exist. Click it after the `locations` sheet changes; nothing publishes it automatically.
+**Publish locales list**, next to the **Locales** heading, previews and publishes two sheets:
+
+- `/locations.json`, the `locations` sheet's rows. Apps that can't read the site config (it needs a token), such as the Structured Content app, read it to know which languages exist.
+- `<page>.locales.json` for the open record (for `/en/data/app/home`, `/en/data/app/home.locales.json`): one row per location with `label`, `language`, `page` (the copy's path), `state` (`own`, `inherited` or `missing`), `preview` and `publish`, as the panel shows them (**Previewed**, **Previewed (out of date)**, **Not previewed**, **Published**, and so on). `preview` and `publish` are empty when AEM's status can't be read.
+
+Click it after the `locations` sheet or the record's copies change; nothing publishes either sheet automatically.
 
 ## How it works
 

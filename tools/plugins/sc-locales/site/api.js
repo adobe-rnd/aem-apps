@@ -88,12 +88,12 @@ export function createSiteApi({ org, site }, token, {
     },
 
     /**
-     * Saves the `locations` rows as the sheet `/locations`, then previews and publishes it, so
-     * `/locations.json` serves them. `{ ok }` or `{ ok: false, error }`.
+     * Saves a sheet at `path` (without `.json`, such as `/locations`), then previews and
+     * publishes it, so `<path>.json` serves it. `{ ok }` or `{ ok: false, error }`.
      */
-    async publishLocalesSheet(json) {
+    async publishSheet(path, json) {
       const onBus = await sourceBus();
-      const url = sourceUrl(at, '/locations.json', onBus);
+      const url = sourceUrl(at, `${path}.json`, onBus);
       let saved;
       if (onBus) {
         saved = await signed(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: json });
@@ -102,16 +102,16 @@ export function createSiteApi({ org, site }, token, {
         body.append('data', new Blob([json], { type: 'application/json' }));
         saved = await signed(url, { method: 'POST', body });
       }
-      if (!saved.ok) return { ok: false, error: `Couldn't save the locations sheet (${saved.status}).` };
+      if (!saved.ok) return { ok: false, error: `Couldn't save ${path}.json (${saved.status}).` };
       // a sheet's address keeps its .json on DA; on Helix 6 the route adds it
-      const path = onBus ? '/locations' : '/locations.json';
+      const routePath = onBus ? path : `${path}.json`;
       const routes = ['preview', 'live'];
       for (let i = 0; i < routes.length; i += 1) {
         // eslint-disable-next-line no-await-in-loop
-        const resp = await signed(aemAdminUrl(routes[i], { org, site, path }, onBus), {
+        const resp = await signed(aemAdminUrl(routes[i], { org, site, path: routePath }, onBus), {
           method: 'POST', headers: { 'x-content-source-authorization': `Bearer ${token}` },
         });
-        if (!resp.ok) return { ok: false, error: `Couldn't ${routes[i] === 'live' ? 'publish' : 'preview'} the locations sheet (${resp.status}).` };
+        if (!resp.ok) return { ok: false, error: `Couldn't ${routes[i] === 'live' ? 'publish' : 'preview'} ${path}.json (${resp.status}).` };
       }
       return { ok: true };
     },

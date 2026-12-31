@@ -22,25 +22,7 @@ import { counterparts, localeStates, parseLocations } from '../core/locations.js
 import { googleLang, textId, translationBatches } from '../core/translation-request.js';
 import { translatableTexts, withTranslations } from '../core/translation-rules.js';
 import { createLimiter } from '../core/rate-limit.js';
-import { localesSheetJson, publishStates } from '../core/storage.js';
-
-/**
- * Publishes the site's locations as `/locations.json`, so apps that can't read the site config
- * (such as the Structured Content app) know which languages exist.
- * `{ ok, count }` or `{ ok: false, error }`.
- */
-export async function publishLocales(api) {
-  try {
-    const rows = await api.locationRows();
-    const json = localesSheetJson(rows);
-    const count = JSON.parse(json).data.length;
-    if (!count) return { ok: false, error: 'The site has no locations to publish.' };
-    const out = await api.publishLocalesSheet(json);
-    return out.ok ? { ok: true, count } : out;
-  } catch (error) {
-    return { ok: false, error: error.message };
-  }
-}
+import { localesSheetJson, pageLocalesSheetJson, publishStates } from '../core/storage.js';
 
 /** The site's locations; [] when it has none or its config can't be read. */
 export const siteLocations = (api) => api.locationRows().then(parseLocations).catch(() => []);
@@ -66,6 +48,30 @@ export async function readLocales(api, path, { limit = createLimiter() } = {}) {
     // A status that can't be read is left out, not shown as unpreviewed or unpublished.
     return own && status ? { ...row, publish: publishStates(status, edited ?? 0) } : row;
   });
+}
+
+/**
+ * Publishes the site's locations as `/locations.json`, so apps that can't read the site config
+ * (such as the Structured Content app) know which languages exist, and the record at `path`'s
+ * copies with their preview and publish status as `<path>.locales.json`.
+ * `{ ok, count, page }` or `{ ok: false, error }`.
+ */
+export async function publishLocales(api, path, { limit = createLimiter() } = {}) {
+  try {
+    const rows = await api.locationRows();
+    const json = localesSheetJson(rows);
+    const count = JSON.parse(json).data.length;
+    if (!count) return { ok: false, error: 'The site has no locations to publish.' };
+    const copies = await readLocales(api, path, { limit });
+    if (!copies) return { ok: false, error: 'This record isn\'t in any of the site\'s locations.' };
+    const list = await api.publishSheet('/locations', json);
+    if (!list.ok) return list;
+    const page = `${path}.locales`;
+    const out = await api.publishSheet(page, pageLocalesSheetJson(copies));
+    return out.ok ? { ok: true, count, page: `${page}.json` } : out;
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
 }
 
 // the service may add spaces around a text: keep the source's own at each end instead

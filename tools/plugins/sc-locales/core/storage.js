@@ -69,6 +69,10 @@ export function lastModifiedOf(listing, path, ext = 'html') {
 
 const LOCALE_COLUMNS = ['path', 'language', 'label', 'source', 'actions', 'missingPages'];
 
+const sheetJson = (data) => JSON.stringify({
+  total: data.length, limit: data.length, offset: 0, data, ':type': 'sheet',
+});
+
 /**
  * The `locations` sheet's rows as a published sheet (`/locations.json`), for clients that can't
  * read the site config. Rows without a language are left out, as they aren't locations.
@@ -77,9 +81,28 @@ export function localesSheetJson(rows) {
   const data = (Array.isArray(rows) ? rows : [])
     .filter((r) => typeof r?.language === 'string' && r.language.trim())
     .map((r) => Object.fromEntries(LOCALE_COLUMNS.map((c) => [c, String(r[c] ?? '').trim()])));
-  return JSON.stringify({
-    total: data.length, limit: data.length, offset: 0, data, ':type': 'sheet',
+  return sheetJson(data);
+}
+
+/**
+ * The open page's copy in each location, with its preview and publish status, as a published
+ * sheet (`{page}.locales.json`). A copy that doesn't exist is neither previewed nor published;
+ * the status of a copy whose AEM status can't be read is left empty.
+ */
+export function pageLocalesSheetJson(rows) {
+  const data = (Array.isArray(rows) ? rows : []).map((r) => {
+    let [preview, publish] = (r.publish ?? []).map((s) => s.label);
+    if (!r.publish && r.state !== 'own') [preview, publish] = ['Not previewed', 'Not published'];
+    return {
+      label: r.label,
+      language: r.language,
+      page: r.path,
+      state: r.state,
+      preview: preview ?? '',
+      publish: publish ?? '',
+    };
   });
+  return sheetJson(data);
 }
 
 /** Independent preview and publication badges, including copies older than the latest changes. */

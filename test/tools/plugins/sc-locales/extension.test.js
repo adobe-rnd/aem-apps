@@ -312,14 +312,43 @@ describe('publishing the locales list', () => {
     }]);
   });
 
-  it('saves the sheet, then previews and publishes it', async () => {
-    const calls = [];
+  it('publishes the locations and the page\'s locales with their status', async () => {
+    const published = [];
+    const live = { lastModified: '2030-01-01' };
     const api = {
-      locationRows: async () => [{ path: '/en', language: 'en' }],
-      publishLocalesSheet: async (json) => { calls.push(json); return { ok: true }; },
+      ...fakeApi({ copies: { '/en/a': { edited: 100, status: { preview: live, live } } } }),
+      publishSheet: async (path, json) => {
+        published.push([path, JSON.parse(json).data]);
+        return { ok: true };
+      },
     };
-    assert.deepEqual(await publishLocales(api), { ok: true, count: 1 });
-    assert.equal(calls.length, 1);
-    assert.equal((await publishLocales({ ...api, locationRows: async () => [] })).ok, false);
+    assert.deepEqual(await publishLocales(api, '/en/a'), { ok: true, count: 2, page: '/en/a.locales.json' });
+    assert.deepEqual(published.map(([path]) => path), ['/locations', '/en/a.locales']);
+    assert.deepEqual(published[1][1], [
+      {
+        label: 'English', language: 'en', page: '/en/a', state: 'own', preview: 'Previewed', publish: 'Published',
+      },
+      {
+        label: 'French', language: 'fr', page: '/fr/a', state: 'missing', preview: 'Not previewed', publish: 'Not published',
+      },
+    ]);
+    assert.equal((await publishLocales({ ...api, locationRows: async () => [] }, '/en/a')).ok, false);
+    assert.equal((await publishLocales(api, '/other/a')).ok, false);
+  });
+
+  it('saves a sheet at its path, then previews and publishes it', async () => {
+    const { request, calls } = fakeFetch({
+      'GET https://admin.hlx.page/ping/acme/shop': { status: 200 },
+      'POST https://admin.da.live/source/acme/shop/en/a.locales.json': { status: 201 },
+      'POST https://admin.hlx.page/preview/acme/shop/main/en/a.locales.json': { status: 200 },
+      'POST https://admin.hlx.page/live/acme/shop/main/en/a.locales.json': { status: 200 },
+    });
+    const api = createSiteApi(at, 'tok', { request });
+    assert.deepEqual(await api.publishSheet('/en/a.locales', '{}'), { ok: true });
+    assert.deepEqual(calls.slice(1).map((c) => `${c.method} ${c.url}`), [
+      'POST https://admin.da.live/source/acme/shop/en/a.locales.json',
+      'POST https://admin.hlx.page/preview/acme/shop/main/en/a.locales.json',
+      'POST https://admin.hlx.page/live/acme/shop/main/en/a.locales.json',
+    ]);
   });
 });
