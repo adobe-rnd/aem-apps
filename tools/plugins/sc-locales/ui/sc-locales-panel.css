@@ -177,7 +177,13 @@ code {
   &.accent {
     border-color: var(--accent);
     background: var(--accent);
-    color: #fff;
+    color: light-dark(#fff, #1e1e1e);
+
+    /* keeps its fill on hover: the generic hover would leave its text on a light one */
+    &:hover:not(:disabled) {
+      border-color: color-mix(in srgb, var(--accent), light-dark(#000, #fff) 14%);
+      background: color-mix(in srgb, var(--accent), light-dark(#000, #fff) 14%);
+    }
   }
 
   &.publish-list {
@@ -185,12 +191,6 @@ code {
     min-height: 32px;
     padding-inline: 14px;
     border-radius: 16px;
-    color: light-dark(#fff, #1e1e1e);
-
-    &:hover:not(:disabled) {
-      background: color-mix(in srgb, var(--accent), var(--text) 12%);
-      border-color: color-mix(in srgb, var(--accent), var(--text) 12%);
-    }
   }
 }
 
