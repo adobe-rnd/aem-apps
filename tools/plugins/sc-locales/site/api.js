@@ -88,6 +88,20 @@ export function createSiteApi({ org, site }, token, {
     },
 
     /**
+     * The rows of the sheet at `path` (without `.json`); [] when there is none. Throws when it
+     * can't be read, so a failed read is never taken for an empty sheet and written over.
+     */
+    async readSheet(path) {
+      const onBus = await sourceBus();
+      const resp = await signed(sourceUrl(at, `${path}.json`, onBus), { cache: 'no-store' });
+      if (resp.status === 404) return [];
+      if (!resp.ok) throw new Error(`Couldn't read ${path}.json (${resp.status}).`);
+      const sheet = await resp.json().catch(() => null);
+      if (!Array.isArray(sheet?.data)) throw new Error(`${path}.json isn't a sheet.`);
+      return sheet.data;
+    },
+
+    /**
      * Saves a sheet at `path` (without `.json`, such as `/locations`), then previews and
      * publishes it, so `<path>.json` serves it. `{ ok }` or `{ ok: false, error }`.
      */

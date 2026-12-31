@@ -85,24 +85,31 @@ export function localesSheetJson(rows) {
 }
 
 /**
- * The open page's copy in each location, with its preview and publish status, as a published
- * sheet (`{page}.locales.json`). A copy that doesn't exist is neither previewed nor published;
- * the status of a copy whose AEM status can't be read is left empty.
+ * The copies of the root page `page` that are previewed or published, one row each: a copy that
+ * is neither, or whose AEM status can't be read, is left out, so a reader never offers it.
+ * @param {string} page the root location's path of the record (`/en/a`)
+ * @param {object[]} rows readLocales rows
  */
-export function pageLocalesSheetJson(rows) {
-  const data = (Array.isArray(rows) ? rows : []).map((r) => {
-    let [preview, publish] = (r.publish ?? []).map((s) => s.label);
-    if (!r.publish && r.state !== 'own') [preview, publish] = ['Not previewed', 'Not published'];
-    return {
-      label: r.label,
+export function localeStatusRows(page, rows) {
+  return (Array.isArray(rows) ? rows : [])
+    .filter((r) => r.state === 'own' && r.publish?.some((s) => !s.label.startsWith('Not ')))
+    .map((r) => ({
+      page,
       language: r.language,
-      page: r.path,
-      state: r.state,
-      preview: preview ?? '',
-      publish: publish ?? '',
-    };
-  });
-  return sheetJson(data);
+      label: r.label,
+      copy: r.path,
+      preview: r.publish[0].label,
+      publish: r.publish[1].label,
+    }));
+}
+
+/**
+ * The site-wide locale status sheet (`/locale-status.json`): the rows `existing` already has,
+ * with those of `page` replaced by its current ones (localeStatusRows).
+ */
+export function localeStatusSheetJson(existing, page, rows) {
+  const kept = (Array.isArray(existing) ? existing : []).filter((r) => r && r.page !== page);
+  return sheetJson([...kept, ...localeStatusRows(page, rows)]);
 }
 
 /** Independent preview and publication badges, including copies older than the latest changes. */

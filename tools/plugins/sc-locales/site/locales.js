@@ -18,11 +18,15 @@
  * API (site/api.js). Ported from SC Studio (AEMXSC/sc-studio adapters/locales.js and
  * adapters/translate.js, by Courtney Remekie).
  */
-import { counterparts, localeStates, parseLocations } from '../core/locations.js';
+import {
+  counterparts, localeStates, locationOf, parseLocations, sourceChain,
+} from '../core/locations.js';
 import { googleLang, textId, translationBatches } from '../core/translation-request.js';
 import { translatableTexts, withTranslations } from '../core/translation-rules.js';
 import { createLimiter } from '../core/rate-limit.js';
-import { localesSheetJson, pageLocalesSheetJson, publishStates } from '../core/storage.js';
+import {
+  localeStatusRows, localeStatusSheetJson, localesSheetJson, publishStates,
+} from '../core/storage.js';
 
 /** The site's locations; [] when it has none or its config can't be read. */
 export const siteLocations = (api) => api.locationRows().then(parseLocations).catch(() => []);
@@ -52,9 +56,10 @@ export async function readLocales(api, path, { limit = createLimiter() } = {}) {
 
 /**
  * Publishes the site's locations as `/locations.json`, so apps that can't read the site config
- * (such as the Structured Content app) know which languages exist, and the record at `path`'s
- * copies with their preview and publish status as `<path>.locales.json`.
- * `{ ok, count, page }` or `{ ok: false, error }`.
+ * (such as the Structured Content app) know which languages exist, and the previewed or
+ * published copies of the record at `path` as rows of `/locale-status.json`, keyed by the page
+ * in the root location (`/en/a`) and replacing that page's earlier rows.
+ * `{ ok, count, page, shown }` or `{ ok: false, error }`.
  */
 export async function publishLocales(api, path, { limit = createLimiter() } = {}) {
   try {
@@ -64,11 +69,17 @@ export async function publishLocales(api, path, { limit = createLimiter() } = {}
     if (!count) return { ok: false, error: 'The site has no locations to publish.' };
     const copies = await readLocales(api, path, { limit });
     if (!copies) return { ok: false, error: 'This record isn\'t in any of the site\'s locations.' };
+    const locations = parseLocations(rows);
+    const root = sourceChain(locationOf(path, locations), locations).at(-1);
+    const page = counterparts(path, locations).find((c) => c.location === root).path;
+    // read just before writing, so another author's rows are kept
+    const existing = await api.readSheet('/locale-status');
     const list = await api.publishSheet('/locations', json);
     if (!list.ok) return list;
-    const page = `${path}.locales`;
-    const out = await api.publishSheet(page, pageLocalesSheetJson(copies));
-    return out.ok ? { ok: true, count, page: `${page}.json` } : out;
+    const out = await api.publishSheet('/locale-status', localeStatusSheetJson(existing, page, copies));
+    return out.ok ? {
+      ok: true, count, page, shown: localeStatusRows(page, copies).length,
+    } : out;
   } catch (error) {
     return { ok: false, error: error.message };
   }

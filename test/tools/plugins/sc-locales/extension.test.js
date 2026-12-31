@@ -312,28 +312,69 @@ describe('publishing the locales list', () => {
     }]);
   });
 
-  it('publishes the locations and the page\'s locales with their status', async () => {
+  it('publishes the locations and the previewed or published locales of the root page', async () => {
     const published = [];
-    const live = { lastModified: '2030-01-01' };
+    const t = { lastModified: '2030-01-01' };
     const api = {
-      ...fakeApi({ copies: { '/en/a': { edited: 100, status: { preview: live, live } } } }),
+      ...fakeApi({
+        copies: {
+          '/en/a': { edited: 100, status: { preview: t, live: t } },
+          '/fr/a': { edited: 100, status: { preview: t } },
+          '/de/a': { edited: 100, status: {} },
+        },
+      }),
+      locationRows: async () => [...LOCATIONS.locations.data, {
+        path: '/de', language: 'de', label: 'German', source: '/en', actions: 'translate',
+      }],
+      readSheet: async () => [
+        {
+          page: '/en/b', language: 'fr', label: 'French', copy: '/fr/b', preview: 'Previewed', publish: 'Not published',
+        },
+        {
+          page: '/en/a', language: 'de', label: 'German', copy: '/de/a', preview: 'Previewed', publish: 'Published',
+        },
+      ],
       publishSheet: async (path, json) => {
         published.push([path, JSON.parse(json).data]);
         return { ok: true };
       },
     };
-    assert.deepEqual(await publishLocales(api, '/en/a'), { ok: true, count: 2, page: '/en/a.locales.json' });
-    assert.deepEqual(published.map(([path]) => path), ['/locations', '/en/a.locales']);
+    // from the French copy: the rows are still keyed by the English page
+    assert.deepEqual(
+      await publishLocales(api, '/fr/a'),
+      {
+        ok: true, count: 3, page: '/en/a', shown: 2,
+      },
+    );
+    assert.deepEqual(published.map(([path]) => path), ['/locations', '/locale-status']);
     assert.deepEqual(published[1][1], [
       {
-        label: 'English', language: 'en', page: '/en/a', state: 'own', preview: 'Previewed', publish: 'Published',
+        page: '/en/b', language: 'fr', label: 'French', copy: '/fr/b', preview: 'Previewed', publish: 'Not published',
       },
       {
-        label: 'French', language: 'fr', page: '/fr/a', state: 'missing', preview: 'Not previewed', publish: 'Not published',
+        page: '/en/a', language: 'en', label: 'English', copy: '/en/a', preview: 'Previewed', publish: 'Published',
+      },
+      {
+        page: '/en/a', language: 'fr', label: 'French', copy: '/fr/a', preview: 'Previewed', publish: 'Not published',
       },
     ]);
     assert.equal((await publishLocales({ ...api, locationRows: async () => [] }, '/en/a')).ok, false);
     assert.equal((await publishLocales(api, '/other/a')).ok, false);
+    const unreadable = { ...api, readSheet: async () => { throw new Error('no'); } };
+    assert.equal((await publishLocales(unreadable, '/en/a')).ok, false);
+    assert.equal(published.length, 2);
+  });
+
+  it('reads a published sheet, and does not take a broken one for an empty sheet', async () => {
+    const { request } = fakeFetch({
+      'GET https://admin.hlx.page/ping/acme/shop': { status: 200 },
+      'GET https://admin.da.live/source/acme/shop/a.json': { body: { data: [{ page: '/en/a' }] } },
+      'GET https://admin.da.live/source/acme/shop/b.json': { body: 'nope' },
+    });
+    const api = createSiteApi(at, 'tok', { request });
+    assert.deepEqual(await api.readSheet('/a'), [{ page: '/en/a' }]);
+    assert.deepEqual(await api.readSheet('/missing'), []);
+    await assert.rejects(api.readSheet('/b'));
   });
 
   it('saves a sheet at its path, then previews and publishes it', async () => {

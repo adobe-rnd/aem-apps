@@ -69,8 +69,11 @@ export function createLocalesController(panel, {
     Object.assign(panel, { publishing: true, error: '', note: '' });
     const out = await publishLocales(api, path, { limit });
     panel.publishing = false;
-    if (out.ok) panel.note = `Published ${out.count} locations to /locations.json and their status to ${out.page}.`;
-    else panel.error = out.error;
+    if (out.ok) {
+      panel.note = `Published ${out.count} locations to /locations.json and ${out.shown} previewed or published locales of ${out.page} to /locale-status.json.`;
+    } else {
+      panel.error = out.error;
+    }
   });
 
   panel.addEventListener('open', (e) => {

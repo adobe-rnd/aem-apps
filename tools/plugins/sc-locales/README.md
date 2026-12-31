@@ -52,9 +52,9 @@ Nothing is published.
 **Publish locales list**, next to the **Locales** heading, previews and publishes two sheets:
 
 - `/locations.json`, the `locations` sheet's rows. Apps that can't read the site config (it needs a token), such as the Structured Content app, read it to know which languages exist.
-- `<page>.locales.json` for the open record (for `/en/data/app/home`, `/en/data/app/home.locales.json`): one row per location with `label`, `language`, `page` (the copy's path), `state` (`own`, `inherited` or `missing`), `preview` and `publish`, as the panel shows them (**Previewed**, **Previewed (out of date)**, **Not previewed**, **Published**, and so on). `preview` and `publish` are empty when AEM's status can't be read.
+- `/locale-status.json`, one site-wide sheet of the locales each page is available in. A row is `page` (the page in the root location, such as `/en/data/app/home`, whichever locale it is clicked from), `language`, `label`, `copy` (that locale's path), `preview` and `publish` (**Previewed**, **Previewed (out of date)**, **Not previewed**, **Published**, **Published (out of date)**, **Not published**). Only copies that are previewed or published get a row, so a reader that lists a page's rows never offers a locale that isn't. A click replaces the open page's rows and keeps every other page's. Sheets return 1000 rows by default, so read it with `?limit=`.
 
-Click it after the `locations` sheet or the record's copies change; nothing publishes either sheet automatically.
+Click it after the `locations` sheet or the record's copies change; nothing publishes either sheet automatically. `/locations.json` lists every location, so an app choosing among a page's locales should read `/locale-status.json`.
 
 ## How it works
 
